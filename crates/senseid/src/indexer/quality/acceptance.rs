@@ -20,135 +20,14 @@
 //! proves the walk handles what its author thought of; three shipping
 //! applications and a Rust workspace are where the unthought-of forms live.
 
+use super::corpus;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::barrier;
-use super::facts::{FileFacts, RefKind, RelationKind, Resolution, SymbolKind};
-use super::fqn::Reach;
-use super::lang::{self, Source, TypeHomes};
-use super::resolve::{World, member_names_of, members_declared_by, resolve, returns_declared_by};
-
-/// The directory a file's package is rooted at, from the file's own path.
-///
-/// Everything before `/src/`, or the first segment when there is none. Getting
-/// this wrong is not a small error: `module_path` strips the root, so a root of
-/// `.` left `crates/senseid/src/db/pg_store` standing as the module segment of
-/// every identity that file declares — which collapsed four different `Row`
-/// types onto one fqn and reported 1,111 identity collisions that were the
-/// harness's own doing.
-pub(super) fn package_root_of(path: &str) -> &str {
-    match path.find("/src/") {
-        Some(at) => &path[..at],
-        None => path.split('/').next().unwrap_or("."),
-    }
-}
-
-/// One file's facts, with the package that owns it and the text it was read
-/// from.
-///
-/// The TEXT is kept because the coverage barrier needs it — a `#[cfg(test)]`
-/// region is a property of the source and of nothing else — and re-opening the
-/// file at that point would make the measurement depend on the disk still
-/// holding what the walk read.
-pub(super) struct Read {
-    pub(super) package: String,
-    pub(super) path: String,
-    pub(super) text: String,
-    pub(super) facts: FileFacts,
-}
-
-/// Read the whole corpus — every language — through the adapter each extension
-/// dispatches to.
-///
-/// The barrier is here: every file is walked once with no type table so the
-/// type DECLARATIONS can be collected, then walked again with the table, which
-/// is what makes a member's identity independent of which file came first (R6).
-pub(super) fn read_the_corpus() -> Vec<Read> {
-    let mut sources: Vec<(String, String, String)> = Vec::new();
-    for (abs, text) in super::corpus_rust_sources() {
-        let package = super::package_of(&abs);
-        let rel = super::workspace_relative(&abs);
-        sources.push((package, rel, text));
-    }
-    for (rel, text) in super::corpus_web_sources() {
-        // ONE PACKAGE PER FRONT END, named after its directory.
-        //
-        // They were one package called `web`, on the grounds that the real names
-        // live in manifests this reader does not open and a wrong package would
-        // split one symbol into three. It does the opposite: `app/`, `dojo/` and
-        // `website/` are three separate applications that import nothing from
-        // each other, so filing them together MERGES two declarations that are
-        // genuinely distinct — `dojo/src/app.d.ts` and `website/src/app.d.ts`
-        // both minting `typescript·web·app·mod`.
-        //
-        // The directory is not the manifest name, but it is one package per
-        // package, which is the property every identity depends on.
-        let package = rel.split('/').next().unwrap_or("web").to_string();
-        sources.push((package, rel, text));
-    }
-
-    let read_all = |types: &TypeHomes| -> Vec<Read> {
-        let mut out = Vec::new();
-        for (package, path, text) in &sources {
-            let Some(ext) = path.rsplit_once('.').map(|(_, e)| format!(".{e}")) else {
-                continue;
-            };
-            let Some(adapter) = lang::adapter_for_ext(&ext) else { continue };
-            let module = adapter.module_path(path, package_root_of(path));
-            let source = Source { package, module: &module, path, text };
-            // A file the grammar rejects is a FACT this harness reports (A9),
-            // not one it hides.
-            if let Ok(facts) = adapter.read(&source, types) {
-                out.push(Read {
-                    package: package.clone(),
-                    path: path.clone(),
-                    text: text.clone(),
-                    facts,
-                });
-            }
-        }
-        out
-    };
-
-    let first = read_all(&TypeHomes::unknown());
-    let homes = TypeHomes::of(
-        first.iter().flat_map(|r| r.facts.symbols.iter().map(|s| (r.package.as_str(), s))),
-    );
-    // The SECOND pass, complete, before anything is placed. Every barrier
-    // artifact below is taken off it rather than off `first`, and for
-    // `declared_members` that is not a tidiness point: a member's identity
-    // carries the module its TYPE lives in, so the pre-barrier pass spells
-    // those members differently and a set taken from it would match nothing.
-    let anchored = read_all(&homes);
-
-    // AND THE LADDER. A walk states what it SAW; a target is placed by
-    // resolution (R7), so a harness that reads without resolving sees almost
-    // nothing resolved and would report every pattern as underivable. That is
-    // what the first run of this file did.
-    let first_party: BTreeSet<String> = sources.iter().map(|(p, _, _)| p.clone()).collect();
-    // The BOUNDARY table, from the same completed pass the type table came
-    // from: every member name any first-party type declares. A member the scan
-    // declares NOWHERE cannot become a first-party edge, so the ladder labels
-    // it the boundary rather than counting it as a miss.
-    let first_party_members = member_names_of(anchored.iter().map(|r| &r.facts));
-    let declared_members = members_declared_by(anchored.iter().map(|r| &r.facts));
-    let returns = returns_declared_by(anchored.iter().map(|r| &r.facts));
-    let scanned = BTreeSet::new();
-    let world = World {
-        first_party: &first_party,
-        first_party_members: &first_party_members,
-        declared_members: &declared_members,
-        returns: &returns,
-        scanned: &scanned,
-    };
-    anchored
-        .into_iter()
-        .map(|read| {
-            let grammar = lang::adapter_for(read.facts.language).grammar();
-            Read { facts: resolve(read.facts, grammar, &world), ..read }
-        })
-        .collect()
-}
+use super::reachability;
+use crate::indexer::facts::{RefKind, RelationKind, Resolution, SymbolKind};
+use crate::indexer::fqn::Reach;
+use crate::indexer::lang;
+use crate::indexer::resolve::member_names_of;
 
 /// THE REPORT. Every reason, every language, one table, the same shape on every
 /// run.
@@ -165,12 +44,12 @@ pub(super) fn read_the_corpus() -> Vec<Read> {
 #[test]
 #[ignore]
 fn report() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
 
     // Every language the registry reads, in a fixed order, whether or not the
     // corpus happened to contain one.
     let languages: Vec<&'static str> =
-        super::facts::Language::all().iter().map(|l| l.as_str()).collect();
+        crate::indexer::facts::Language::all().iter().map(|l| l.as_str()).collect();
     // Every reason, in a fixed order, whether or not it occurred.
     let reasons = [
         "Unplaced",
@@ -196,6 +75,10 @@ fn report() {
     let mut placed_relations: BTreeMap<&str, usize> = BTreeMap::new();
     let mut imports_local: BTreeMap<&str, usize> = BTreeMap::new();
     let mut imports_external: BTreeMap<&str, usize> = BTreeMap::new();
+    // The same two questions asked of IMPORTS, which this report counted
+    // without ever classifying (#242).
+    let mut import_cells: BTreeMap<(&str, String), usize> = BTreeMap::new();
+    let mut import_rungs: BTreeMap<(&str, &'static str), usize> = BTreeMap::new();
 
     for read in &corpus {
         let language = read.facts.language.as_str();
@@ -210,13 +93,27 @@ fn report() {
             .count();
         for import in &read.facts.imports {
             match import.origin {
-                super::facts::ImportOrigin::Local => {
+                crate::indexer::facts::ImportOrigin::Local => {
                     *imports_local.entry(language).or_default() += 1
                 }
-                super::facts::ImportOrigin::External { .. } => {
+                crate::indexer::facts::ImportOrigin::External { .. } => {
                     *imports_external.entry(language).or_default() += 1
                 }
             }
+            // HOW AN IMPORT TURNED OUT, which this report counted imports
+            // without ever saying. An import carried no placement at all until
+            // #242 — the specifier reached the database as a bare name and the
+            // occurrence recorded neither rung nor reason, so the edge's verdict
+            // columns came out NULL for 251,270 of 258,623 rows. A table that
+            // counts a fact but not its outcome is how that went unseen.
+            let row = match &import.target {
+                Resolution::Resolved { via, .. } => {
+                    *import_rungs.entry((language, via.as_label())).or_default() += 1;
+                    "RESOLVED".to_string()
+                }
+                Resolution::Unresolved { reason, .. } => format!("{reason:?}"),
+            };
+            *import_cells.entry((language, row)).or_default() += 1;
         }
         for reference in &read.facts.references {
             let row = match &reference.target {
@@ -302,14 +199,14 @@ fn report() {
     // has to invent a word for it — and the words invented so far collided with
     // `Unplaced`, which is a real variant meaning something else entirely.
     let doubt = |l: &str| -> usize {
-        super::facts::Reason::ALL
+        crate::indexer::facts::Reason::ALL
             .iter()
             .filter(|r| r.casts_doubt())
             .map(|r| cells.get(&(l, format!("{r:?}"))).copied().unwrap_or(0))
             .sum()
     };
     let verdicts = |l: &str| -> usize {
-        super::facts::Reason::ALL
+        crate::indexer::facts::Reason::ALL
             .iter()
             .filter(|r| !r.casts_doubt())
             .map(|r| cells.get(&(l, format!("{r:?}"))).copied().unwrap_or(0))
@@ -325,8 +222,29 @@ fn report() {
     println!("\n## Resolved references, by the rung that placed them\n");
     println!("{header}");
     println!("{rule}");
-    for rung in super::facts::Rung::ALL {
+    for rung in crate::indexer::facts::Rung::ALL {
         row(rung.as_label(), &|l| rungs.get(&(l, rung.as_label())).copied().unwrap_or(0));
+    }
+
+    // ── imports, which until #242 had no outcome to report ───────────────────
+    //
+    // Two tables rather than one, matching references: WHETHER it placed, then
+    // BY WHAT. `Unplaced` appearing in the reason table would mean the ladder
+    // never ran on an import, which is the state this section was added to make
+    // impossible to ship unnoticed.
+    println!("\n## Imports, by outcome\n");
+    println!("{header}");
+    println!("{rule}");
+    row("RESOLVED", &|l| import_cells.get(&(l, "RESOLVED".to_string())).copied().unwrap_or(0));
+    for reason in reasons {
+        row(reason, &|l| import_cells.get(&(l, reason.to_string())).copied().unwrap_or(0));
+    }
+
+    println!("\n## Placed imports, by the rung that placed them\n");
+    println!("{header}");
+    println!("{rule}");
+    for rung in crate::indexer::facts::Rung::ALL {
+        row(rung.as_label(), &|l| import_rungs.get(&(l, rung.as_label())).copied().unwrap_or(0));
     }
 
     let total: usize = cells.values().sum();
@@ -449,7 +367,7 @@ fn report() {
 #[test]
 #[ignore]
 fn an_import_named_target_resolves() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut hit: BTreeMap<&str, usize> = BTreeMap::new();
     let mut missed: BTreeMap<&str, (usize, BTreeMap<String, usize>)> = BTreeMap::new();
 
@@ -561,7 +479,7 @@ fn an_import_named_target_resolves() {
 #[test]
 #[ignore]
 fn every_first_party_edge_names_a_declaration_this_scan_holds() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let declared: BTreeSet<&str> =
         corpus.iter().flat_map(|r| r.facts.symbols.iter().map(|s| s.fqn.as_str())).collect();
 
@@ -587,8 +505,8 @@ fn every_first_party_edge_names_a_declaration_this_scan_holds() {
             // An external names a package we never open, so there is no
             // declaration of ours for it to match and counting it either way
             // would be meaningless.
-            match super::fqn::parse(fqn.as_str()) {
-                Ok(parsed) if parsed.origin == super::fqn::Origin::Lib => continue,
+            match crate::indexer::fqn::parse(fqn.as_str()) {
+                Ok(parsed) if parsed.origin == crate::indexer::fqn::Origin::Lib => continue,
                 // An identity that will not parse is a defect of its own, and
                 // it is one A7 and the fqn suite own. Counted as dangling here
                 // rather than skipped, because it certainly is not landed.
@@ -665,7 +583,7 @@ fn every_first_party_edge_names_a_declaration_this_scan_holds() {
 #[test]
 #[ignore]
 fn what_the_unimported_names_are() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
 
     // EVERY first-party declaration name, not just members: a bare name reaches
     // a free function or a type, which a member-only set would miss.
@@ -682,7 +600,8 @@ fn what_the_unimported_names_are() {
         let language = read.facts.language.as_str();
         let grammar = lang::adapter_for(read.facts.language).grammar();
         let prelude: BTreeSet<&str> = grammar.prelude.iter().map(|(name, _, _)| *name).collect();
-        let has_glob = read.facts.imports.iter().any(|i| i.binds == super::facts::Binding::Glob);
+        let has_glob =
+            read.facts.imports.iter().any(|i| i.binds == crate::indexer::facts::Binding::Glob);
 
         for reference in &read.facts.references {
             let Resolution::Unresolved { reason, evidence } = &reference.target else { continue };
@@ -740,7 +659,7 @@ fn what_the_unimported_names_are() {
 #[test]
 #[ignore]
 fn what_the_placeable_names_are() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut declared: BTreeSet<&str> = BTreeSet::new();
     for read in &corpus {
         for symbol in &read.facts.symbols {
@@ -813,7 +732,7 @@ type Ranked<'a> = (&'a (&'a str, &'a str), &'a (usize, Vec<String>));
 #[test]
 #[ignore]
 fn what_the_untyped_receivers_are() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut shapes: BTreeMap<(&str, &str), (usize, Vec<String>)> = BTreeMap::new();
 
     for read in &corpus {
@@ -824,7 +743,7 @@ fn what_the_untyped_receivers_are() {
                 continue;
             }
             let receiver = evidence.saw.iter().find_map(|o| match o {
-                super::facts::Observation::Receiver(text) => Some(text.as_str()),
+                crate::indexer::facts::Observation::Receiver(text) => Some(text.as_str()),
                 _ => None,
             });
             let Some(receiver) = receiver else { continue };
@@ -882,7 +801,7 @@ fn what_the_untyped_receivers_are() {
 #[test]
 #[ignore]
 fn where_going_deeper_would_pay() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
 
     // Every member name any first-party type declares — the same set the
     // ladder is handed as `World::first_party_members`, so this ceiling is
@@ -944,7 +863,7 @@ fn where_going_deeper_would_pay() {
 #[test]
 #[ignore]
 fn every_function_carries_what_a_reader_needs() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut per_language: BTreeMap<&str, [usize; 5]> = BTreeMap::new();
 
     for read in &corpus {
@@ -969,7 +888,7 @@ fn every_function_carries_what_a_reader_needs() {
             if !symbol.params.is_empty() {
                 counts[2] += 1;
             }
-            if matches!(symbol.declared_type, super::facts::DeclaredType::Stated(_)) {
+            if matches!(symbol.declared_type, crate::indexer::facts::DeclaredType::Stated(_)) {
                 counts[3] += 1;
             }
             if calls_from.contains_key(symbol.fqn.as_str()) {
@@ -1079,7 +998,7 @@ fn every_function_carries_what_a_reader_needs() {
 #[test]
 #[ignore]
 fn no_two_declarations_mint_one_identity() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut minted: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for read in &corpus {
         for symbol in &read.facts.symbols {
@@ -1109,8 +1028,8 @@ fn no_two_declarations_mint_one_identity() {
     // grand total would still sit under any single number.
     let mut per_language: BTreeMap<&str, usize> = BTreeMap::new();
     for (fqn, _) in &collisions {
-        if let Ok(parsed) = super::fqn::parse(fqn)
-            && let super::fqn::Origin::Local { lang, .. } = parsed.origin
+        if let Ok(parsed) = crate::indexer::fqn::parse(fqn)
+            && let crate::indexer::fqn::Origin::Local { lang, .. } = parsed.origin
         {
             *per_language.entry(lang.as_str()).or_default() += 1;
         }
@@ -1168,7 +1087,7 @@ fn no_two_declarations_mint_one_identity() {
 #[test]
 #[ignore]
 fn every_miss_is_accounted_for_in_every_language() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut by_language: BTreeMap<&str, (usize, usize, BTreeMap<String, usize>)> = BTreeMap::new();
     for read in &corpus {
         let entry =
@@ -1225,7 +1144,7 @@ fn every_miss_is_accounted_for_in_every_language() {
 #[test]
 #[ignore]
 fn the_facts_the_seven_patterns_need_are_all_emitted_and_two_are_derived() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
 
     let mut field_types = 0usize;
     let mut param_types = 0usize;
@@ -1238,7 +1157,8 @@ fn the_facts_the_seven_patterns_need_are_all_emitted_and_two_are_derived() {
 
     for read in &corpus {
         for symbol in &read.facts.symbols {
-            let stated = matches!(symbol.declared_type, super::facts::DeclaredType::Stated(_));
+            let stated =
+                matches!(symbol.declared_type, crate::indexer::facts::DeclaredType::Stated(_));
             match symbol.kind {
                 SymbolKind::Field | SymbolKind::Property if stated => field_types += 1,
                 SymbolKind::Function | SymbolKind::Method if stated => return_types += 1,
@@ -1248,7 +1168,9 @@ fn the_facts_the_seven_patterns_need_are_all_emitted_and_two_are_derived() {
             param_types += symbol
                 .params
                 .iter()
-                .filter(|p| matches!(p.declared_type, super::facts::DeclaredType::Stated(_)))
+                .filter(|p| {
+                    matches!(p.declared_type, crate::indexer::facts::DeclaredType::Stated(_))
+                })
                 .count();
         }
         for relation in &read.facts.relations {
@@ -1399,7 +1321,7 @@ fn the_facts_the_seven_patterns_need_are_all_emitted_and_two_are_derived() {
 #[test]
 #[ignore]
 fn every_import_is_classified_as_ours_or_a_librarys() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut local = 0usize;
     let mut external: BTreeMap<String, usize> = BTreeMap::new();
     let mut globs = 0usize;
@@ -1407,12 +1329,12 @@ fn every_import_is_classified_as_ours_or_a_librarys() {
     for read in &corpus {
         for import in &read.facts.imports {
             match &import.origin {
-                super::facts::ImportOrigin::Local => local += 1,
-                super::facts::ImportOrigin::External { package } => {
+                crate::indexer::facts::ImportOrigin::Local => local += 1,
+                crate::indexer::facts::ImportOrigin::External { package } => {
                     *external.entry(package.clone()).or_default() += 1;
                 }
             }
-            if import.binds == super::facts::Binding::Glob {
+            if import.binds == crate::indexer::facts::Binding::Glob {
                 globs += 1;
             }
         }
@@ -1453,7 +1375,7 @@ fn every_import_is_classified_as_ours_or_a_librarys() {
 #[test]
 #[ignore]
 fn every_type_owned_declaration_says_which_type_owns_it() {
-    let corpus = read_the_corpus();
+    let corpus = corpus::read_the_corpus();
     let mut members: BTreeMap<&str, usize> = BTreeMap::new();
     let mut owns: BTreeMap<&str, usize> = BTreeMap::new();
 
@@ -1467,14 +1389,14 @@ fn every_type_owned_declaration_says_which_type_owns_it() {
             .facts
             .symbols
             .iter()
-            .filter(|s| super::fqn::parse(s.fqn.as_str()).is_ok_and(|p| p.tail.len() > 1))
+            .filter(|s| crate::indexer::fqn::parse(s.fqn.as_str()).is_ok_and(|p| p.tail.len() > 1))
             .count();
         *owns.entry(language).or_default() +=
             read.facts.relations.iter().filter(|r| r.kind == RelationKind::Owns).count();
     }
 
     println!("\n## Owns, per language\n");
-    for language in super::facts::Language::all() {
+    for language in crate::indexer::facts::Language::all() {
         let l = language.as_str();
         println!(
             "  {l:<12} members {:>7} | owns {:>7}",
@@ -1483,7 +1405,7 @@ fn every_type_owned_declaration_says_which_type_owns_it() {
         );
     }
 
-    for language in super::facts::Language::all() {
+    for language in crate::indexer::facts::Language::all() {
         let l = language.as_str();
         let declared = members.get(l).copied().unwrap_or(0);
         if declared == 0 {
@@ -1500,22 +1422,22 @@ fn every_type_owned_declaration_says_which_type_owns_it() {
 /// **Two barriers, and every miss has to be explainable** — over THIS
 /// repository's Rust and TypeScript.
 ///
-/// The measurement itself lives in [`super::barrier`], because Java runs the
+/// The measurement itself lives in [`super::reachability`], because Java runs the
 /// same two barriers over a corpus nobody here wrote and a second copy of a
 /// measurement is not a second measurement. What stays here is the corpus: this
 /// repository's own source, read and placed by [`read_the_corpus`].
 #[test]
 #[ignore]
 fn every_source_node_is_reached_by_a_test_and_then_by_other_source() {
-    let corpus = read_the_corpus();
-    let units: Vec<barrier::Unit<'_>> = corpus
+    let corpus = corpus::read_the_corpus();
+    let units: Vec<reachability::Unit<'_>> = corpus
         .iter()
-        .map(|read| barrier::Unit {
+        .map(|read| reachability::Unit {
             path: read.path.as_str(),
             text: read.text.as_str(),
             facts: &read.facts,
         })
         .collect();
-    let per = barrier::two_barriers(&units);
+    let per = reachability::two_barriers(&units);
     assert!(per.values().map(|t| t.nodes).sum::<usize>() > 0, "no source nodes at all");
 }
