@@ -1,6 +1,9 @@
 <script lang="ts">
     import { Notice, StateView } from '@sensei/ui';
-    import { PageHeader, Screen, StatusDot } from '$lib/components';
+    import { StatusDot } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
+    import type { ShellStat } from '@rokkit/app';
+    import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
     import { DriftScan, driftDotStatus } from '$lib/traceability.svelte.js';
@@ -17,31 +20,43 @@
     // Expandable-row state — only one row shows its expected-vs-actual diff
     // at a time so the list stays readable.
     let openedItemId = $state<string | null>(null);
+
+    // The header's tracked/drifted/broken counts, as the shell's stats band —
+    // absent on a failed read (the band hides with them).
+    const cards = $derived<ShellStat[] | undefined>(
+        data.error
+            ? undefined
+            : [
+                  { id: 'tracked', title: 'Tracked', value: data.total, tone: 'ink' as const },
+                  { id: 'drifted', title: 'Drifted', value: data.drifted, tone: 'warning' as const },
+                  { id: 'broken', title: 'Broken', value: data.broken, tone: 'danger' as const },
+              ],
+    );
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader title="Traceability">
-        {#snippet right()}
-            <div class="text-sm text-ink-soft flex items-center gap-3">
-                {#if !data.error}
-                    <span>{data.total} tracked</span>
-                    <span> · </span>
-                    <span class="text-warning">{data.drifted} drifted</span>
-                    <span> · </span>
-                    <span class="text-danger">{data.broken} broken</span>
-                {/if}
-                <button
-                    type="button"
-                    class="px-3 py-1 rounded-md text-xs border border-paper-edge bg-transparent text-ink cursor-pointer"
-                    disabled={drift.scanning}
-                    data-testid="drift-scan-button"
-                    onclick={() => drift.run(workspaceId)}
-                >{drift.buttonLabel}</button>
-            </div>
-        {/snippet}
-    </PageHeader>
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the title is the shell's (mark from the
+     rail's Traceability entry — the old header had none); the counts are its
+     stats band, the scan action its toolbar (hook and disabled state kept);
+     the rows move in unchanged. -->
+<ShellScreen
+    viewId="workspace.traceability"
+    mark={{ kanji: '跡', icon: KANJI_ICONS['跡'] }}
+    title="Traceability"
+    search={false}
+    stats={cards}
+    toolbar={{
+        add: [
+            {
+                id: 'drift-scan',
+                label: drift.buttonLabel,
+                icon: 'i-solar-refresh-circle-bold-duotone',
+                onclick: () => drift.run(workspaceId),
+                disabled: drift.scanning,
+                attrs: { 'data-testid': 'drift-scan-button' },
+            },
+        ],
+    }}
+>
     <div class="px-6 py-6">
         {#if drift.notice}
             <div class="mb-4"><Notice size="inline" expanded {...drift.notice} data-testid="drift-scan-error" /></div>
@@ -107,7 +122,7 @@
         {/if}
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .drift-row:last-child {

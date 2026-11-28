@@ -3,7 +3,7 @@
   // The Delivery Metrics screen (docs/spec/daemon/tracker-delivery-metrics.md D2).
   // PRESENTATIONAL: the numbers, words and requests are delivery-state's; this
   // renders them and reports clicks.
-  import { PageHeader, Screen } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import type { SdlcFigure } from '$lib/sdlc-figures.js';
   import type { DeliveryState } from './delivery-state.svelte.js';
 
@@ -29,16 +29,16 @@
   </div>
 {/snippet}
 
-<Screen>
-  {#snippet header()}
-    <PageHeader
-      kanji="納"
-      icon="i-solar-delivery-bold-duotone"
-      eyebrow="Delivery Metrics"
-      title="Delivery Metrics"
-      description="How each sprint went: commitment kept, scope that moved, carry-over and velocity, read from your tracker, with the AI work in your sessions behind it. Team figures are in the dōjō."
-    />
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow/description are
+     the shell's; the boards move in unchanged. -->
+<ShellScreen
+  viewId="workspace.delivery"
+  mark={{ kanji: '納', icon: 'i-solar-delivery-bold-duotone' }}
+  title="Delivery Metrics"
+  context="Delivery Metrics"
+  description="How each sprint went: commitment kept, scope that moved, carry-over and velocity, read from your tracker, with the AI work in your sessions behind it. Team figures are in the dōjō."
+  search={false}
+>
   <section data-screen="delivery" class="flex flex-col">
     <div class="px-6 py-6">
       {#if screen.view === 'loading'}
@@ -160,4 +160,4 @@
       {/if}
     </div>
   </section>
-</Screen>
+</ShellScreen>

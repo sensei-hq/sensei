@@ -1,6 +1,8 @@
 <script lang="ts">
     import { Notice } from '@sensei/ui';
-    import { PageHeader, Screen, Kanji } from '$lib/components';
+    import { Kanji } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
+    import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { Button, Select } from '@rokkit/ui';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
@@ -106,10 +108,16 @@
     </div>
 {/snippet}
 
-<Screen>
-    {#snippet header()}
-    <PageHeader title={p?.name ?? "—"} description={p?.goal ?? p?.vision ?? undefined} />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the workspace name/goal are the shell's
+     title/description; the mark is new (the rail's own About entry — the old
+     header had none and the shell needs one); the form moves in unchanged. -->
+<ShellScreen
+    viewId="workspace.about"
+    mark={{ kanji: '情', icon: KANJI_ICONS['情'] }}
+    title={p?.name ?? '—'}
+    description={p?.goal ?? p?.vision ?? undefined}
+    search={false}
+>
     <div class="px-6 py-6 max-w-[600px]">
         <section
             class="px-7 py-7 bg-paper-mute border border-paper-edge rounded-lg"
@@ -268,7 +276,7 @@
             </section>
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .repo-row:last-child {
