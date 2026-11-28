@@ -6,7 +6,8 @@
   import { railIcon } from '../settings-nav';
   import { Toggle } from '@rokkit/ui';
   import { Notice } from '@sensei/ui';
-  import { PageHeader, Screen, SignInPending } from '$lib/components';
+  import { SignInPending } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import { personaList } from '$lib/personas.svelte.js';
   import { TRAVELS, type RepoFilter } from './dojo-connection.js';
   import { DojoConnectionScreen } from './dojo-connection-state.svelte.js';
@@ -46,16 +47,16 @@
   const filterOptions = $derived(screen.filters.map((f) => ({ value: f.key, label: f.label, count: f.count })));
 </script>
 
-<Screen>
-  {#snippet header()}
-    <PageHeader
-      eyebrow="Settings"
-      kanji="結"
-      icon={railIcon('/settings/dojo')}
-      title="Dōjō connection"
-      description="Connect each of your GitHub identities to its dōjōs. Once connected, you'll see which repositories sync and why."
-    />
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow/description are
+     the shell's; the identities move in unchanged. -->
+<ShellScreen
+  viewId="settings.dojo"
+  mark={{ kanji: '結', icon: railIcon('/settings/dojo') }}
+  title="Dōjō connection"
+  context="Settings"
+  description="Connect each of your GitHub identities to its dōjōs. Once connected, you'll see which repositories sync and why."
+  search={false}
+>
 
   <div class="max-w-[1100px] mx-auto px-6 md:px-12 pt-8 pb-16 flex flex-col gap-6" data-screen="settings-dojo">
     <TravelsPanel travels={TRAVELS} />
@@ -140,4 +141,4 @@
       </div>
     {/if}
   </div>
-</Screen>
+</ShellScreen>

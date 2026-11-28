@@ -7,7 +7,8 @@
     import { detectAgain, detectedLabel } from "../settings-reads";
     import { railIcon } from "../settings-nav";
     import { invalidateAll } from "$app/navigation";
-    import { PageHeader, Screen, StatusDot } from "$lib/components";
+    import { StatusDot } from "$lib/components";
+    import { ShellScreen } from '@sensei/ui';
     import TranscriptConsentCard from "$lib/components/settings/TranscriptConsentCard.svelte";
 
     // This machine's installs as detection stored them, or why they could not
@@ -28,10 +29,15 @@
     }
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader kanji="連" icon={railIcon("/settings/assistants")} eyebrow="Settings" title="Assistants" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow are the
+     shell's; the install cards move in unchanged. -->
+<ShellScreen
+    viewId="settings.assistants"
+    mark={{ kanji: '連', icon: railIcon('/settings/assistants') }}
+    title="Assistants"
+    context="Settings"
+    search={false}
+>
     <div class="max-w-[720px] mx-auto px-12 pt-8 pb-16" data-testid="settings-assistants">
         {#if loadError}
             <StateView status="error" error={loadError} onretry={() => void invalidateAll()} />
@@ -88,7 +94,7 @@
             <TranscriptConsentCard />
         </div>
     </div>
-</Screen>
+</ShellScreen>
 <style>
     .assistant-row:last-child {
         border-bottom: none;

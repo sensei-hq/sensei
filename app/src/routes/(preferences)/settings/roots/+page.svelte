@@ -1,7 +1,7 @@
 <script lang="ts">
     import { railIcon } from "../settings-nav";
   import { onMount } from 'svelte';
-  import { PageHeader, Screen } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import RootsSection from '$lib/components/settings/RootsSection.svelte';
   import { senseiApi } from '$lib/api.js';
   import { appState } from '$lib/appstate.svelte.js';
@@ -15,14 +15,19 @@
   });
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader kanji="庵" icon={railIcon("/settings/roots")} eyebrow="Settings" title="Roots" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow are the
+     shell's; the roots section moves in unchanged. -->
+<ShellScreen
+    viewId="settings.roots"
+    mark={{ kanji: '庵', icon: railIcon('/settings/roots') }}
+    title="Roots"
+    context="Settings"
+    search={false}
+>
     <div class="max-w-[820px] mx-auto px-12 pt-8 pb-16">
       {#if failure}
         <p class="text-sm text-warning mb-4" data-testid="roots-load-error">{failure}</p>
       {/if}
       <RootsSection />
     </div>
-</Screen>
+</ShellScreen>

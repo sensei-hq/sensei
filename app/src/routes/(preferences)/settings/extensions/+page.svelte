@@ -4,7 +4,7 @@
     import { untrack } from "svelte";
     import { appState } from "$lib/appstate.svelte.js";
     import { senseiApi } from "$lib/api.js";
-    import { PageHeader, Screen } from "$lib/components";
+    import { ShellScreen } from '@sensei/ui';
     import type { ExtensionRow } from "../settings-reads";
     import { ExtensionsState } from "./extensions-state.svelte.js";
 
@@ -32,10 +32,15 @@
     }
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader kanji="拡" icon={railIcon("/settings/extensions")} eyebrow="Settings" title="Extensions" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow are the
+     shell's; the catalog moves in unchanged. -->
+<ShellScreen
+    viewId="settings.extensions"
+    mark={{ kanji: '拡', icon: railIcon('/settings/extensions') }}
+    title="Extensions"
+    context="Settings"
+    search={false}
+>
     <div class="max-w-[720px] mx-auto px-12 pt-8 pb-16" data-testid="settings-extensions">
         {#if ex.loadError}
             <StateView status="error" error={ex.loadError} onretry={() => void ex.load(api)} />
@@ -110,7 +115,7 @@
             </div>
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .extension-row:last-child {
