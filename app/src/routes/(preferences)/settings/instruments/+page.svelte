@@ -1,14 +1,19 @@
 <script lang="ts">
     import { railIcon } from "../settings-nav";
-  import { PageHeader, Screen } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import InstrumentsSection from '$lib/components/settings/InstrumentsSection.svelte';
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader kanji="器" icon={railIcon("/settings/instruments")} eyebrow="Settings" title="Instruments" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow are the
+     shell's; the section moves in unchanged. -->
+<ShellScreen
+    viewId="settings.instruments"
+    mark={{ kanji: '器', icon: railIcon('/settings/instruments') }}
+    title="Instruments"
+    context="Settings"
+    search={false}
+>
     <div class="max-w-[820px] mx-auto px-12 pt-8 pb-16">
       <InstrumentsSection />
     </div>
-</Screen>
+</ShellScreen>

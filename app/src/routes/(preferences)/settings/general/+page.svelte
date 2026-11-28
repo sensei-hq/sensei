@@ -3,7 +3,8 @@
     import { railIcon } from "../settings-nav";
     import { onMount, untrack } from "svelte";
     import { appState } from "$lib/appstate.svelte.js";
-    import { PageHeader, Screen, Switch } from "$lib/components";
+    import { Switch } from "$lib/components";
+    import { ShellScreen } from '@sensei/ui';
     import { Toggle } from "@rokkit/ui";
     import { invalidateAll } from "$app/navigation";
     import { PreferencesState, type SaveConfig } from "./general-state.svelte.js";
@@ -46,10 +47,15 @@
     });
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader kanji="名" icon={railIcon("/settings/general")} eyebrow="Settings" title="General" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow are the
+     shell's; the preference form moves in unchanged. -->
+<ShellScreen
+    viewId="settings.general"
+    mark={{ kanji: '名', icon: railIcon('/settings/general') }}
+    title="General"
+    context="Settings"
+    search={false}
+>
     <div class="max-w-[720px] mx-auto px-12 pt-8 pb-16">
         {#if st.loadError}
             <StateView status="error" error={st.loadError} onretry={() => void invalidateAll()} />
@@ -203,4 +209,4 @@
             </div>
         {/if}
     </div>
-</Screen>
+</ShellScreen>
