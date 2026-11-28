@@ -418,3 +418,38 @@ async fn a_query_whose_client_is_gone_is_aborted_by_the_server() {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
 }
+
+/// #545: a foreign key that cascades (or nulls) on delete runs one lookup on
+/// the referencing table per deleted parent row. Without an index whose leading
+/// columns are the key's, each lookup is a sequential scan, and removing one
+/// worktree's folder (tens of thousands of nodes) took 47 minutes on
+/// `call_sites.from_node_id`. Every such key in the daemon's schemas is indexed.
+#[tokio::test]
+async fn every_cascading_foreign_key_has_a_covering_index() {
+    let s = pg_store().await;
+    let unindexed: Vec<String> = sqlx_core::query_scalar::query_scalar(
+        "select format('%s(%s) -> %s', c.conrelid::regclass, cols.names, c.confrelid::regclass)
+           from pg_constraint c
+           join pg_namespace n on n.oid = c.connamespace
+           cross join lateral (
+             select string_agg(a.attname, ', ' order by k.ord) as names
+               from unnest(c.conkey) with ordinality k(attnum, ord)
+               join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum) cols
+          where c.contype = 'f'
+            and c.confdeltype in ('c', 'n', 'd')
+            and n.nspname in ('sensei', 'activity', 'inference', 'relay', 'relay_archive')
+            and not exists (
+              select 1 from pg_index i
+               where i.indrelid = c.conrelid
+                 and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey
+                 and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] <@ c.conkey)
+          order by 1",
+    )
+    .fetch_all(s.pool())
+    .await
+    .unwrap();
+    assert!(
+        unindexed.is_empty(),
+        "cascading foreign keys without a covering index: {unindexed:#?}"
+    );
+}
