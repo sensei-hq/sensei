@@ -1,7 +1,8 @@
 <script lang="ts">
     import { StateView } from '@sensei/ui';
     import { invalidateAll } from '$app/navigation';
-    import { PageHeader, Screen } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
+    import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { Toggle } from '@rokkit/ui';
     import type { ProxyItem } from '@rokkit/states';
     let { data } = $props();
@@ -38,25 +39,26 @@
     );
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader title="Libraries">
-        {#snippet right()}
-            <div class="text-sm text-ink-soft flex gap-3 items-center">
-                <span>{data.libraries.length} total</span>
-                <span class="text-success">{data.wrappedCount} wrapped</span>
-                {#if data.localCount > 0}<span class="text-primary">{data.localCount} local</span>{/if}
-                {#if data.conflicts.length > 0}
-                    <span class="text-warning" data-testid="library-conflicts-count">
-                        ⚠ {data.conflicts.length} version conflict{data.conflicts.length === 1 ? '' : 's'}
-                    </span>
-                {/if}
-            </div>
-        {/snippet}
-    </PageHeader>
-    {/snippet}
-
+<!-- On the ScreenShell (D87 §9): the title is the shell's (mark from the
+     rail's Libraries entry — the old header had none); the counts row moves
+     to the body top with its hook intact; the rest moves in unchanged. -->
+<ShellScreen
+    viewId="workspace.libraries"
+    mark={{ kanji: '蔵', icon: KANJI_ICONS['蔵'] }}
+    title="Libraries"
+    search={false}
+>
     <div class="px-6 py-6">
+        <div class="text-sm text-ink-soft flex gap-3 items-center mb-4">
+            <span>{data.libraries.length} total</span>
+            <span class="text-success">{data.wrappedCount} wrapped</span>
+            {#if data.localCount > 0}<span class="text-primary">{data.localCount} local</span>{/if}
+            {#if data.conflicts.length > 0}
+                <span class="text-warning" data-testid="library-conflicts-count">
+                    ⚠ {data.conflicts.length} version conflict{data.conflicts.length === 1 ? '' : 's'}
+                </span>
+            {/if}
+        </div>
         {#if data.error}
             <StateView status="error" error={data.error} onretry={invalidateAll} />
         {:else}
@@ -149,7 +151,7 @@
         {/if}
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .lib-row:last-child {

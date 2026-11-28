@@ -2,7 +2,8 @@
     import { StateView } from '@sensei/ui';
     import { deltaView } from '$lib/impact';
     import Kanji from '$lib/components/Kanji.svelte';
-    import { PageHeader, Screen } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
+    import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { invalidateAll } from '$app/navigation';
     import type { PatternEntry } from '$lib/types.js';
 
@@ -107,10 +108,15 @@
     </li>
 {/snippet}
 
-<Screen>
-    {#snippet header()}
-    <PageHeader title="Patterns" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the title is the shell's (mark from the
+     rail's Patterns entry — the old header had none); the body moves in
+     unchanged. -->
+<ShellScreen
+    viewId="workspace.patterns"
+    mark={{ kanji: '型', icon: KANJI_ICONS['型'] }}
+    title="Patterns"
+    search={false}
+>
     <div class="px-6 py-6">
         {#if data.error}
             <!-- A failed read is shown, never "no patterns" (#85). -->
@@ -145,7 +151,7 @@
         {/if}
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .pattern-row:last-child {

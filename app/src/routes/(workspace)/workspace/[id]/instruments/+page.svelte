@@ -3,7 +3,9 @@
     import { ftrBandView, ftrPctLabel } from '$lib/ftr';
     import { fmtCount, fmtMs } from '$lib/format';
     import { toolHealthView } from '$lib/state/mcp.svelte.js';
-    import { PageHeader, Screen } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
+    import type { ShellStat } from '@rokkit/app';
+    import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
     import { invalidateAll } from '$app/navigation';
@@ -32,6 +34,22 @@
 
     const totalCalls = $derived(stats.reduce((a, t) => a + (t.calls || 0), 0));
     const totalErrors = $derived(stats.reduce((a, t) => a + (t.errors || 0), 0));
+    // The header's tools/calls/errors readout, as the shell's stats band —
+    // absent on a failed read (the band hides with it).
+    const cards = $derived<ShellStat[] | undefined>(
+        data.error
+            ? undefined
+            : [
+                  { id: 'tools', title: 'Tools', value: stats.length, tone: 'ink' as const },
+                  { id: 'calls', title: 'Calls', value: fmtCount(totalCalls), tone: 'ink' as const },
+                  {
+                      id: 'errors',
+                      title: 'Errors',
+                      value: fmtCount(totalErrors),
+                      tone: totalErrors > 0 ? ('warning' as const) : ('muted' as const),
+                  },
+              ],
+    );
 
     // Per-service toggle: in flight while its write is out (the row disables,
     // so no double-flip), and a refusal is said on the row (#304).
@@ -41,18 +59,16 @@
 
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader title="Instruments">
-        {#snippet right()}
-            {#if !data.error}
-                <span class="text-sm text-ink-soft">
-                    {stats.length} tools · {fmtCount(totalCalls)} calls · {fmtCount(totalErrors)} errors
-                </span>
-            {/if}
-        {/snippet}
-    </PageHeader>
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the title is the shell's (mark from the
+     rail's Instruments entry — the old header had none); the tools/calls/errors
+     readout is its stats band; the services move in unchanged. -->
+<ShellScreen
+    viewId="workspace.instruments"
+    mark={{ kanji: '器', icon: KANJI_ICONS['器'] }}
+    title="Instruments"
+    search={false}
+    stats={cards}
+>
 
     <div class="px-6 py-6">
         {#if data.error}
@@ -185,7 +201,7 @@
         {/if}
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .tool-row:last-child {

@@ -2,7 +2,7 @@
   // The Integrations screen (docs/spec/screen/workspace-integrations.md).
   // PRESENTATIONAL: every decision, word and request is integrations-state's;
   // this renders it and reports clicks.
-  import { PageHeader, Screen } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import { Button } from '@rokkit/ui';
   import { Notice } from '@sensei/ui';
   import { TRACKER_NAME } from '$lib/tracker-errors.js';
@@ -63,16 +63,16 @@
   </div>
 {/snippet}
 
-<Screen>
-  {#snippet header()}
-    <PageHeader
-      kanji="繋"
-      icon="i-solar-link-bold-duotone"
-      eyebrow="Integrations"
-      title="Issue trackers"
-      description="Connect this workspace’s Jira, GitLab or GitHub boards, each at a level, so sensei can link AI sessions to tickets and report time, tokens and cost per ticket. On tickets assigned to you, sensei writes these numbers back to the tracker: as a comment, or on Jira in the fields you map. It never comments on a public or internal GitLab project or GitHub repository."
-    />
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow/description are
+     the shell's; the forms move in unchanged. -->
+<ShellScreen
+  viewId="workspace.integrations"
+  mark={{ kanji: '繋', icon: 'i-solar-link-bold-duotone' }}
+  title="Issue trackers"
+  context="Integrations"
+  description="Connect this workspace’s Jira, GitLab or GitHub boards, each at a level, so sensei can link AI sessions to tickets and report time, tokens and cost per ticket. On tickets assigned to you, sensei writes these numbers back to the tracker: as a comment, or on Jira in the fields you map. It never comments on a public or internal GitLab project or GitHub repository."
+  search={false}
+>
 <section data-screen="integrations" class="flex flex-col">
 
   <div class="flex max-w-[640px] flex-col gap-5 px-6 py-6">
@@ -487,7 +487,7 @@
     {/if}
   </div>
 </section>
-</Screen>
+</ShellScreen>
 
 <ModalShell
   open={screen.confirmingDisconnect !== null}

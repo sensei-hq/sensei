@@ -1,7 +1,9 @@
 <script lang="ts">
     import { Notice, EmptyState, StateView } from '@sensei/ui';
     import Kanji from '$lib/components/Kanji.svelte';
-    import { PageHeader, Screen, Eyebrow } from '$lib/components';
+    import { Eyebrow } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
+    import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
     import { invalidateAll } from '$app/navigation';
@@ -40,10 +42,15 @@
     const confirmWiden = (id: string) => memState.confirmWiden(api, id, invalidateAll);
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader title="Memories" />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the title is the shell's (mark from the
+     rail's Memories entry — the old header had none); the body moves in
+     unchanged. -->
+<ShellScreen
+    viewId="workspace.memories"
+    mark={{ kanji: '憶', icon: KANJI_ICONS['憶'] }}
+    title="Memories"
+    search={false}
+>
     <div class="px-6 py-6">
         {#if data.error}
             <StateView status="error" error={data.error} onretry={() => invalidateAll()} />
@@ -351,7 +358,7 @@
         {/if}
         {/if}
     </div>
-</Screen>
+</ShellScreen>
 
 <style>
     .memory-row:last-child {

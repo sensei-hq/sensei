@@ -4,7 +4,9 @@
   import { senseiApi } from '$lib/api.js';
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
-  import { Kanji, Eyebrow, Screen } from '$lib/components';
+  import { Kanji } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
+  import type { ShellStat } from '@rokkit/app';
   import { Button } from '@rokkit/ui';
   import { Notice, StateView } from '@sensei/ui';
   import WorkspacePill from '../../../../(observatory)/workspaces/WorkspacePill.svelte';
@@ -31,6 +33,20 @@
   const ftr = $derived(ftrDisplay(workspace));
   const eyebrow = $derived(workspaceEyebrow(workspace));
   const repoChip = $derived(repoChipLabel(workspace.folders));
+  // The header's FTR readout, as the shell's stats band — absent until the
+  // overview reads (all three derivations above are only read under data.overview).
+  const cards = $derived<ShellStat[] | undefined>(
+    data.overview
+      ? [
+          {
+            id: 'ftr-14d',
+            title: 'FTR · 14d',
+            value: ftr.pct === null ? '—' : `${ftr.pct}%`,
+            tone: ftr.toneClass === 'text-warning' ? ('warning' as const) : ('ink' as const),
+          },
+        ]
+      : undefined,
+  );
   const hero = $derived(heroContent(rec));
   const stats = $derived(statBlocks(data.overview!.stats));
   const rows = $derived(sessionRows(data.overview!.recentSessions));
@@ -58,38 +74,17 @@
   </div>
 {/snippet}
 
-<Screen>
-  {#snippet header()}
-    {#if data.overview}
-    <!-- Pane header — kanji · eyebrow (+ repo chip) · name · FTR·14d -->
-    <header class="flex items-end gap-4 pt-8 px-10 pb-6 max-w-[900px]">
-      <!-- The workspace's own mark: an identity, kanji in both modes (#133). -->
-      <Kanji char={workspace.kanji} icon={KIND_ICONS.workspace} size="4xl" tone="accent" />
-      <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2 mb-1">
-          <Eyebrow>{eyebrow}</Eyebrow>
-          {#if repoChip}
-            <WorkspacePill text={repoChip} />
-          {/if}
-        </div>
-        <h1 class="display text-2xl font-normal m-0 tracking-tight text-ink truncate">
-          {workspace.name}
-        </h1>
-      </div>
-      <div class="text-right shrink-0">
-        <div class="text-xs tracking-wide uppercase text-ink-soft">FTR · 14d</div>
-        <div class="flex items-baseline justify-end gap-1 mt-1">
-          {#if ftr.pct === null}
-            <span class="display text-2xl font-normal leading-none text-ink-soft">—</span>
-          {:else}
-            <span class="display text-2xl font-normal leading-none {ftr.toneClass}">{ftr.pct}</span>
-            <span class="text-xs text-ink-soft">%</span>
-          {/if}
-        </div>
-      </div>
-    </header>
-    {/if}
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the workspace mark/name/eyebrow are the
+     shell's (with the section kanji + a fallback title until the read lands),
+     the FTR readout is its stats band, the hero and sections move in unchanged. -->
+<ShellScreen
+  viewId="workspace.overview"
+  mark={{ kanji: data.overview?.workspace?.kanji ?? '見', icon: KIND_ICONS.workspace }}
+  title={data.overview?.workspace?.name ?? 'Workspace'}
+  context={data.overview ? (repoChip ? `${eyebrow} · ${repoChip}` : eyebrow) : ''}
+  search={false}
+  stats={cards}
+>
   <div class="px-10 pb-12 max-w-[900px]" class:pt-8={!data.overview}>
     {#if !data.overview}
       <StateView status="error" error={data.overviewError} onretry={() => invalidateAll()} />
@@ -236,4 +231,4 @@
     </div>
     {/if}
   </div>
-</Screen>
+</ShellScreen>
