@@ -226,102 +226,64 @@ mod tests {
         tasks.iter().filter(|t| t.kind == TaskKind::ScanRoot && t.path == root_path).collect()
     }
 
-    /// End-to-end D2 contract: a version change re-scans WITHOUT committing the
-    /// version; an aborted (never-committed) rescan re-triggers next boot; the
-    /// commit watcher records the version only once the queue drains; and once
-    /// committed the same version is a no-op. Each "boot" uses a fresh queue,
-    /// mirroring the in-memory queue being recreated on every daemon start.
+    /// #544: the version is recorded once every root's per-file gate is cleared
+    /// and its rescan queued, whatever else the queue holds. It used to wait for
+    /// the WHOLE queue to go idle, which a machine with file watchers and steady
+    /// background work never reaches, so every boot re-ran the full rescan of
+    /// every root. Crash safety comes from the cleared gate, not from waiting:
+    /// a file regains its `files` row only once it is re-indexed, so any later
+    /// scan of the root re-derives whatever an aborted rescan left undone.
     #[tokio::test]
-    async fn rescan_is_crash_safe_then_commits_and_is_idempotent() {
+    async fn the_version_is_recorded_once_every_root_is_queued_even_while_the_queue_is_busy() {
         // DATABASE-WIDE: this sweeps every watch root and deletes their `files`
         // rows. Excludes the tests that depend on their own scan state.
         let pg = PgStore::connect_test().await.unwrap();
-
-        // A watch root we can assert a ScanRoot targets. The shared test DB may
-        // hold other roots, so we always filter observations to this path.
         let tmp = tempfile::tempdir().unwrap();
         let root_path = tmp.path().to_string_lossy().to_string();
         let rid = pg
             .add_watch_root(&root_path, "version_rescan_root", &serde_json::json!([]))
             .await
             .unwrap();
-
-        // Simulate an old binary having scanned this DB, and a stale analyzer
-        // full-refresh watermark that a rebuild must clear.
         pg.set_config(LAST_VERSION_KEY, "0.0.0-old").await.unwrap();
         pg.set_config(ANALYZER_LAST_REFRESH_KEY, "1234567890").await.unwrap();
-
         let current = "9.9.9-new";
 
-        // ── Boot 1: version change triggers a rescan but does NOT record it ──
+        // Unrelated work that never finishes during this boot: the queue is
+        // never idle, as on a machine whose watchers keep feeding it.
         let q1 = Arc::new(TaskQueue::with_max_repos(4096));
+        q1.enqueue(Task::new(TaskKind::ScanRoot, "", "/busy-elsewhere")).await;
+
         assert!(
             maybe_rescan_on_version_change(&pg, &q1, current).await,
-            "version change must trigger a rebuild",
-        );
-        assert_eq!(
-            scanroots_for(&drain_all(&q1).await, &root_path).len(),
-            1,
-            "one ScanRoot for our root"
+            "a version change triggers a rebuild",
         );
         assert_eq!(
             pg.get_config(LAST_VERSION_KEY).await.unwrap().as_deref(),
-            Some("0.0.0-old"),
-            "version must NOT be recorded before the rescan completes (crash-safety)",
+            Some(current),
+            "the version is recorded once every root is cleared and queued, busy queue or not",
         );
         assert_eq!(
             pg.get_config(ANALYZER_LAST_REFRESH_KEY).await.unwrap(),
             None,
             "analyzer full-refresh watermark cleared to force re-analysis",
         );
+        assert_eq!(
+            scanroots_for(&drain_all(&q1).await, &root_path).len(),
+            1,
+            "one ScanRoot for our root"
+        );
 
-        // ── Boot 2: the daemon 'aborted' before commit (fresh queue) → version
-        //    still old → the rescan MUST re-trigger, not be silently skipped. ──
+        // The next boot on the same version does nothing.
         let q2 = Arc::new(TaskQueue::with_max_repos(4096));
         assert!(
-            maybe_rescan_on_version_change(&pg, &q2, current).await,
-            "an uncommitted (aborted) rescan must re-trigger next boot",
-        );
-        assert_eq!(
-            scanroots_for(&drain_all(&q2).await, &root_path).len(),
-            1,
-            "ScanRoot re-enqueued after abort"
-        );
-
-        // The commit watcher must hold off while work is in flight, then record
-        // the version once the queue drains. Drive it with a controlled task so
-        // the transition idle→busy→idle is deterministic.
-        let busy = q2.enqueue(Task::new(TaskKind::ScanRoot, "", "/probe")).await;
-        let _running = q2.next_task().await; // → `running`, queue not idle
-        let handle =
-            spawn_version_commit_watcher(Arc::new(pg.clone()), q2.clone(), current.to_string());
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(!handle.is_finished(), "watcher must block while the rescan is in-flight");
-        assert_eq!(
-            pg.get_config(LAST_VERSION_KEY).await.unwrap().as_deref(),
-            Some("0.0.0-old"),
-            "version must stay uncommitted while work is in-flight",
-        );
-        q2.complete(busy).await; // queue idle → watcher wakes, debounces, commits
-        handle.await.unwrap();
-        assert_eq!(
-            pg.get_config(LAST_VERSION_KEY).await.unwrap().as_deref(),
-            Some(current),
-            "version recorded once the rescan drained",
-        );
-
-        // ── Boot 3: same version, now committed → no-op (idempotent). ──
-        let q3 = Arc::new(TaskQueue::with_max_repos(4096));
-        assert!(
-            !maybe_rescan_on_version_change(&pg, &q3, current).await,
-            "same version must not re-trigger once committed",
+            !maybe_rescan_on_version_change(&pg, &q2, current).await,
+            "the same version must not re-trigger the rebuild",
         );
         assert!(
-            scanroots_for(&drain_all(&q3).await, &root_path).is_empty(),
-            "no rescan on a committed version"
+            scanroots_for(&drain_all(&q2).await, &root_path).is_empty(),
+            "no rescan on a recorded version"
         );
 
-        // Cleanup shared-DB state.
         pg.remove_watch_root(&rid).await.unwrap();
         pg.delete_config(LAST_VERSION_KEY).await.unwrap();
     }
@@ -412,6 +374,22 @@ mod tests {
             .add_watch_root(&root_path, "version_rescan_dedup_root", &serde_json::json!([]))
             .await
             .unwrap();
+        let fid = crate::tasks::test_support::seed_repo_folder(
+            &pg,
+            &rid,
+            "dedup-repo",
+            &format!("{root_path}/repo"),
+        )
+        .await
+        .unwrap();
+        pg.upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            folder_id: &fid,
+            file_path: "src/lib.rs",
+            mtime: 1,
+            content_hash: "hash-unchanged",
+        })
+        .await
+        .unwrap();
         pg.set_config(LAST_VERSION_KEY, "0.0.0-old").await.unwrap();
 
         let q = Arc::new(TaskQueue::with_max_repos(4096));
@@ -427,6 +405,17 @@ mod tests {
             scanroots_for(&drain_all(&q).await, &root_path).len(),
             1,
             "an in-flight ScanRoot is not stacked by the version rescan",
+        );
+        let gate: (i64,) =
+            sqlx_core::query_as::query_as("SELECT count(*) FROM sensei.files WHERE folder_id = $1")
+                .bind(fid)
+                .fetch_one(pg.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            gate.0, 0,
+            "a root already scanning still has its gate cleared, or the version is \
+             recorded over a graph the old binary built"
         );
 
         pg.remove_watch_root(&rid).await.unwrap();
