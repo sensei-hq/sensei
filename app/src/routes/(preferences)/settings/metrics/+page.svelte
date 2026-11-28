@@ -5,7 +5,8 @@
   import { invalidateAll } from '$app/navigation';
   import { appState } from '$lib/appstate.svelte.js';
   import { senseiApi } from '$lib/api.js';
-  import { PageHeader, Screen, Switch } from '$lib/components';
+  import { Switch } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import { personaList } from '$lib/personas.svelte.js';
   import { MetricSettings, reasonKindClass } from './metric-status-state.svelte.js';
 
@@ -37,15 +38,16 @@
 
 </script>
 
-<Screen>
-    {#snippet header()}
-    <PageHeader
-      eyebrow="Settings"
-      kanji="測" icon={railIcon("/settings/metrics")}
-      title="Metrics"
-      description="Which metrics compute for which repository, how far each has got, and when one is not current, why. Switching a metric off is a cost decision that applies to everyone sharing the repository, so it is recorded by the dōjō that owns it — not here."
-    />
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow/description are
+     the shell's; the matrix moves in unchanged. -->
+<ShellScreen
+    viewId="settings.metrics"
+    mark={{ kanji: '測', icon: railIcon('/settings/metrics') }}
+    title="Metrics"
+    context="Settings"
+    description="Which metrics compute for which repository, how far each has got, and when one is not current, why. Switching a metric off is a cost decision that applies to everyone sharing the repository, so it is recorded by the dōjō that owns it — not here."
+    search={false}
+>
 
     {#if data.error || !state}
       <div class="max-w-[1060px] mx-auto px-7 pb-10">
@@ -172,4 +174,4 @@
       {/if}
       </div>
     {/if}
-</Screen>
+</ShellScreen>
