@@ -17,6 +17,17 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **Removing a folder's index takes minutes, not most of an hour (#545).** `call_sites.from_node_id` cascades from
+  `nodes` but had no index, so each deleted node scanned all of `call_sites`: 47 minutes for one deleted worktree.
+  It and six smaller cascading keys are now indexed, and a test fails on any cascading key left without one.
+- **An upgrade rescans once, not on every boot (#544).** The daemon recorded its version only after the whole task
+  queue went idle, which a machine with file watchers never reaches. It now records it once every root's per-file
+  gate is cleared and its rescan queued.
+
+## [0.28.2] — 2026-11-27
+
+### Fixed
+
 - **Sensei installs for people outside the org (#538).** Release binaries, the DMG and the `.deb` were published
   only to the private `sensei` repo, so the website's download link, `brew install` and the cask all hit a 404.
   They now publish to the public `sensei-hq/sensei-releases`, and the tap is rendered only after an anonymous
