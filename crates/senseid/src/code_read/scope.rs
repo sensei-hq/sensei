@@ -70,8 +70,119 @@ pub async fn resolve_code_scope(
     checkout: &Path,
     named: bool,
 ) -> Result<CodeScope, String> {
-    let _ = (pg, workspace, checkout, named);
-    unimplemented!("resolve_code_scope")
+    let asked = checkout.to_string_lossy().into_owned();
+    let registered =
+        if asked.is_empty() { None } else { pg.checkout_folder_by_path(&asked).await? };
+
+    // No checkout, or a workspace the caller named: served as asked.
+    if asked.is_empty() || named {
+        let folder_ids = scope_ids(pg, workspace).await?;
+        let (checkout, branch) = match registered {
+            Some((id, branch)) if folder_ids.contains(&id) => (Some(asked.clone()), branch),
+            _ => (None, None),
+        };
+        return Ok(CodeScope {
+            asked,
+            served: workspace.to_string(),
+            kind: ScopeKind::Workspace,
+            checkout,
+            branch,
+            folder_ids,
+            matched: true,
+            reason: None,
+        });
+    }
+
+    // A registered linked worktree reads itself.
+    if let Some(worktree) = pg.linked_worktree_by_path(&asked).await? {
+        return Ok(CodeScope {
+            served: asked.clone(),
+            kind: ScopeKind::Worktree,
+            checkout: Some(asked.clone()),
+            branch: registered.and_then(|(_, branch)| branch),
+            folder_ids: pg.linked_worktree_folder_ids(&worktree).await?,
+            matched: true,
+            reason: None,
+            asked,
+        });
+    }
+
+    // Any other registered checkout reads the workspace that holds it.
+    if let Some((id, branch)) = registered {
+        let (served, folder_ids) = workspace_holding(pg, workspace, &id).await?;
+        let matched = folder_ids.contains(&id);
+        return Ok(CodeScope {
+            served,
+            kind: ScopeKind::Workspace,
+            checkout: matched.then(|| asked.clone()),
+            branch: if matched { branch } else { None },
+            folder_ids,
+            matched,
+            reason: None,
+            asked,
+        });
+    }
+
+    // Not registered: serve the main checkout of its repository store, labelled.
+    let reason = if pg.enclosing_watch_root(&asked).await?.is_some() {
+        ScopeReason::CheckoutNotDiscovered
+    } else {
+        ScopeReason::OutsideWatchRoots
+    };
+    let main = match crate::tasks::handlers::scan_logic::parse_gitlink(checkout)? {
+        Some(link) => pg.main_checkout_of_store(&link.common_dir().to_string_lossy()).await?,
+        None => None,
+    };
+    let Some((main_id, main_abs, main_branch)) = main else {
+        return Ok(CodeScope {
+            served: workspace.to_string(),
+            kind: ScopeKind::Workspace,
+            checkout: None,
+            branch: None,
+            folder_ids: scope_ids(pg, workspace).await?,
+            matched: false,
+            reason: Some(reason),
+            asked,
+        });
+    };
+    let (served, folder_ids) = workspace_holding(pg, workspace, &main_id).await?;
+    let in_scope = folder_ids.contains(&main_id);
+    Ok(CodeScope {
+        served,
+        kind: ScopeKind::Workspace,
+        checkout: in_scope.then_some(main_abs),
+        branch: if in_scope { main_branch } else { None },
+        folder_ids,
+        matched: false,
+        reason: Some(reason),
+        asked,
+    })
+}
+
+/// The folders of scope `ident`; none for an empty identifier.
+async fn scope_ids(pg: &PgStore, ident: &str) -> Result<Vec<uuid::Uuid>, String> {
+    if ident.is_empty() { Ok(vec![]) } else { pg.scope_folder_ids(ident).await }
+}
+
+/// `workspace` when it holds `folder`; otherwise the workspace `folder` belongs
+/// to, when it has one; otherwise `workspace` unchanged.
+async fn workspace_holding(
+    pg: &PgStore,
+    workspace: &str,
+    folder: &uuid::Uuid,
+) -> Result<(String, Vec<uuid::Uuid>), String> {
+    let ids = scope_ids(pg, workspace).await?;
+    if ids.contains(folder) {
+        return Ok((workspace.to_string(), ids));
+    }
+    match pg.folder_workspace_id(folder).await? {
+        Some(own) => {
+            let own = own.to_string();
+            let own_ids = pg.scope_folder_ids(&own).await?;
+            Ok((own, own_ids))
+        }
+        None => Ok((workspace.to_string(), ids)),
+    }
 }
 
 #[cfg(test)]

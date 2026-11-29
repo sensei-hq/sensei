@@ -109,8 +109,9 @@ pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
 /// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
 /// `start` itself cannot be resolved.
 pub fn checkout_root(start: &Path) -> Result<Option<PathBuf>, String> {
-    let _ = start;
-    Ok(None)
+    let start = std::fs::canonicalize(start)
+        .map_err(|e| format!("checkout_root: resolve {}: {e}", start.display()))?;
+    Ok(start.ancestors().find(|dir| dir.join(".git").exists()).map(Path::to_path_buf))
 }
 
 /// The branch checked out in `checkout`, read from the `HEAD` its gitlink names

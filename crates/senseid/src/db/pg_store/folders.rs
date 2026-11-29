@@ -2413,6 +2413,39 @@ impl PgStore {
         Ok(workspace.to_string())
     }
 
+    /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.
+    pub async fn checkout_folder_by_path(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<(uuid::Uuid, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, branch FROM sensei.folders
+              WHERE abs_path = $1 AND kind <> 'folder'::sensei.folder_kind
+              ORDER BY modified_at DESC LIMIT 1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_folder_by_path: {e}"))
+    }
+
+    /// The main checkout of the repository store at `common_dir`: its id,
+    /// abs_path and branch. `None` when that checkout is not registered.
+    pub async fn main_checkout_of_store(
+        &self,
+        common_dir: &str,
+    ) -> Result<Option<(uuid::Uuid, String, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, abs_path, branch FROM sensei.folders
+              WHERE git_common_dir = $1 AND git_common_dir = abs_path || '/.git'
+              ORDER BY modified_at DESC LIMIT 1",
+        )
+        .bind(common_dir)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("main_checkout_of_store: {e}"))
+    }
+
     /// The root folder of the linked worktree at `abs_path`, when it is one
     /// whose main checkout is indexed (`sensei.linked_worktree_folders`).
     pub async fn linked_worktree_by_path(
