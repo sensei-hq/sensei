@@ -107,6 +107,11 @@ pub const WORKSPACES_FOR_RESOLUTION: &str = "/api/workspaces?folders=roots";
 /// The tools that name their workspace in the daemon path. With none resolved
 /// they are not sent (an empty path segment read as a workspace with nothing in
 /// it); the binary answers that no workspace was resolved.
+/// Tools that read the code graph, whose scope follows the checkout the cwd
+/// sits in (a linked worktree reads itself; see `add-worktree-overlay-index`).
+pub const CODE_GRAPH_TOOLS: &[&str] =
+    &["search", "context_pack", "get_symbol", "get_callers", "get_callees", "get_impact"];
+
 pub const NEEDS_WORKSPACE: &[&str] = &[
     "update_phase",
     "get_workflow_state",
@@ -182,6 +187,16 @@ pub fn daemon_request_for_cwd(
         // ── Everything else → the daemon mcp proxy ──────────────────────────
         _ => {
             let mut params = build_daemon_params(args, repo_id);
+            // A code-graph read from inside a linked worktree reads that
+            // worktree, not the main checkout: send the repo root the cwd sits
+            // in. An explicit `workspace=` is the caller's choice and wins.
+            if CODE_GRAPH_TOOLS.contains(&tool)
+                && !named
+                && !cwd_folder.is_empty()
+                && let Some(obj) = params.as_object_mut()
+            {
+                obj.insert("checkout".into(), json!(cwd_folder));
+            }
             // `get_lib_docs` matches docs to the version the ASKING folder
             // pins (02b S9), so it needs to know which folder is asking. The
             // model rarely thinks to say, and cwd is the answer it would give
