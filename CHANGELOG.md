@@ -15,6 +15,26 @@ are marked **BREAKING**.
 
 ## [Unreleased]
 
+### Added
+
+- **A code read says which checkout answered it, and what the index has not seen yet.** `search`, `context_pack`,
+  `get_symbol`, `get_callers`, `get_callees` and `get_impact` each return an `index` block:
+  - `scope`: the checkout asked for, the one served, and its branch. When they differ, `match` is false, with the
+    reason and the fix.
+  - `state`: `complete`, `indexing`, `stale` or `unindexed`.
+  - `pending`: the files not indexed yet, from the task queue, the watcher, and files awaiting a parse.
+  - `stale`: returned files changed on disk since indexing.
+
+  Every row names its `checkout` and `branch`. An empty answer while files are pending sets `absent_is_unproven`.
+
+  Before this, a worktree the daemon had not registered silently read the main checkout. A checkout still indexing
+  (309 of 3,149 files parsed, live) answered "not found" for code it had not reached.
+- **A read waits briefly for a file just saved.** When 50 or fewer files are pending, a read waits up to 1.5 s for
+  them to be indexed. `wait_ms` sets the wait (up to 10 s; `0` turns it off), and `index.waited_ms` reports it.
+- **The MCP server puts a `NOTE:` line on top** when a read is incomplete, stale, or served from another checkout.
+  It sends the session's cwd, so the daemon finds the real checkout, even one it has not registered. An
+  undiscovered checkout under a watch root gets a scan queued. `openspec/changes/add-code-read-provenance`.
+
 ### Fixed
 
 - **Removing a folder's index takes minutes, not most of an hour (#545).** `call_sites.from_node_id` cascades from
