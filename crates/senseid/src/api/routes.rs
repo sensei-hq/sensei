@@ -793,6 +793,103 @@ mod tests {
         pg.delete_workspace(&wid).await.ok();
     }
 
+    /// `add-code-read-provenance`: every code-graph tool says which checkout and
+    /// branch answered, what the index has not processed, and tags each row.
+    ///
+    /// Mutation that must break this test: drop the `index` block from any one
+    /// tool arm, or skip `annotate` — that tool's rows go back to a bare path.
+    #[tokio::test]
+    async fn every_code_read_names_its_checkout_branch_and_pending_files() {
+        use crate::tasks::test_support::{seed_file, seed_node, seed_repo_folder};
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+        let workspace = format!("_test:prov:{uid}");
+        let wid = pg.create_workspace(&workspace, None, None).await.unwrap();
+        let base = format!("/_test/prov_{uid}");
+        let watch =
+            pg.add_watch_root(&base, &format!("prov_{uid}"), &serde_json::json!([])).await.unwrap();
+        let store = format!("{base}/main/.git");
+        let main = seed_repo_folder(pg, &watch, &format!("pvmain_{uid}"), &format!("{base}/main"))
+            .await
+            .unwrap();
+        pg.set_folder_workspace(&main, &wid, "main", None).await.unwrap();
+        pg.set_folder_git_common_dir(&main, &store).await.unwrap();
+        let repository = pg.repository_id_for_folder(&main).await.unwrap().unwrap();
+        let lane_abs = format!("{base}/lanes/lane");
+        let lane = pg.upsert_repo(&watch, &format!("pvlane_{uid}"), &lane_abs).await.unwrap();
+        pg.link_folder_to_repository(&lane, &repository).await.unwrap();
+        pg.set_folder_git_common_dir(&lane, &store).await.unwrap();
+        pg.set_folder_branch(&lane, "fix/x").await.unwrap();
+
+        let symbol = format!("provprobe_{uid}");
+        seed_node(pg, &lane, "function", &symbol, "src/lane.rs", None, None, Some(1), Some(2))
+            .await
+            .unwrap();
+        pg.mark_file_parsed(&lane, "src/lane.rs").await.unwrap();
+        seed_file(pg, &lane, "src/waiting.rs").await.unwrap();
+
+        let call = |tool: &str, query: &str, checkout: &str| {
+            serde_json::json!({"tool": tool, "params": {
+                "repoId": workspace, "query": query, "q": query, "name": query, "checkout": checkout,
+            }})
+        };
+        for tool in sensei_bootstrap::tools::CODE_GRAPH_TOOLS {
+            let (st, body) =
+                req(app.clone(), "POST", "/api/mcp/call", Some(call(tool, &symbol, &lane_abs)))
+                    .await;
+            assert_eq!(st, StatusCode::OK, "{tool}: {body}");
+            let index = &body["index"];
+            assert_eq!(index["scope"]["checkout"], lane_abs.as_str(), "{tool}: {body}");
+            assert_eq!(index["scope"]["branch"], "fix/x", "{tool}");
+            assert_eq!(index["scope"]["match"], true, "{tool}");
+            assert_eq!(index["state"], "indexing", "{tool}: one file awaits a parse");
+            assert_eq!(index["pending"]["files"], serde_json::json!(["src/waiting.rs"]), "{tool}");
+        }
+
+        let (_, search) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call("search", &symbol, &lane_abs)))
+                .await;
+        assert_eq!(search["found"], true);
+        assert_eq!(search["functions"][0]["checkout"], lane_abs.as_str(), "{search}");
+        assert_eq!(search["functions"][0]["branch"], "fix/x");
+        let (_, impact) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call("get_impact", &symbol, &lane_abs)))
+                .await;
+        assert_eq!(impact["symbol"]["defined_at"][0]["branch"], "fix/x", "{impact}");
+
+        let (_, missing) = req(
+            app.clone(),
+            "POST",
+            "/api/mcp/call",
+            Some(call("search", &format!("nothing_{uid}"), &lane_abs)),
+        )
+        .await;
+        assert_eq!(missing["found"], false);
+        assert_eq!(missing["index"]["absent_is_unproven"], true, "{missing}");
+
+        // A checkout under the watch root that no scan registered yet: labelled,
+        // and a scan of it is queued.
+        let fresh = format!("{base}/lanes/fresh");
+        let (st, body) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call("search", &symbol, &fresh))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["index"]["scope"]["match"], false, "{body}");
+        assert_eq!(body["index"]["scope"]["reason"], "checkout_not_discovered");
+        assert!(
+            state.task_queue.has_pending_kind_path(crate::tasks::TaskKind::ScanRoot, &fresh).await,
+            "a scan of the undiscovered checkout is queued"
+        );
+
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
+            .bind(watch)
+            .execute(pg.pool())
+            .await
+            .ok();
+        pg.remove_watch_root(&watch).await.ok();
+        pg.delete_workspace(&wid).await.ok();
+    }
+
     /// #188: the watchdog's abandonments are readable as a class — per day and
     /// kind, with the worst offenders named — and a window that is not a
     /// positive number of days is refused, not quietly read as some default.
