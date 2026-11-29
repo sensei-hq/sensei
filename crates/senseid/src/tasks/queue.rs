@@ -648,8 +648,44 @@ impl TaskQueue {
         &self,
         prefixes: &[String],
     ) -> std::collections::BTreeSet<String> {
-        let _ = prefixes;
-        std::collections::BTreeSet::new()
+        let mut out = std::collections::BTreeSet::new();
+        let mut note = |path: &str, tree: bool| {
+            for prefix in prefixes {
+                let under = path == prefix.as_str() || is_under(path, prefix);
+                if under {
+                    out.insert(if tree { format!("{path}/**") } else { path.to_string() });
+                } else if tree && is_under(prefix, path) {
+                    // A folder-wide task above the checkout covers all of it.
+                    out.insert(format!("{prefix}/**"));
+                }
+            }
+        };
+        {
+            let state = self.inner.lock().await;
+            let tasks =
+                state.pending.iter().chain(state.blocked.iter()).chain(state.running.values());
+            for task in tasks {
+                match (&task.kind, &task.scope) {
+                    (super::TaskKind::ScanRoot, super::Scope::Events { changed, deleted }) => {
+                        for p in changed.iter().chain(deleted.iter()) {
+                            note(&p.to_string_lossy(), false);
+                        }
+                    }
+                    (kind, _) => {
+                        if let Some(tree) = index_work_shape(kind) {
+                            note(&task.path, tree);
+                        }
+                    }
+                }
+            }
+        }
+        for entry in self.backoffs.lock().await.values() {
+            let shape = INDEX_KINDS.iter().find(|k| k.to_string() == entry.kind);
+            if let Some(tree) = shape.and_then(|k| index_work_shape(k)) {
+                note(&entry.path, tree);
+            }
+        }
+        out
     }
 
     /// Drop a backoff record once its retry re-enqueues (or is abandoned).
@@ -836,6 +872,36 @@ pub struct QueueListing {
     pub totals: QueueTotals,
     pub by_kind: std::collections::HashMap<String, KindDepth>,
     pub truncated: bool,
+}
+
+/// The task kinds that change what a code-graph read returns.
+const INDEX_KINDS: &[super::TaskKind] = &[
+    super::TaskKind::ScanRoot,
+    super::TaskKind::ProcessGitFolder,
+    super::TaskKind::ProcessFolder,
+    super::TaskKind::ProcessManifest,
+    super::TaskKind::ProcessRepoFiles,
+    super::TaskKind::CompileProjects,
+    super::TaskKind::ProcessFile,
+    super::TaskKind::DeleteFile,
+    super::TaskKind::DeleteFolder,
+    super::TaskKind::BranchSwitch,
+];
+
+/// For an index kind, whether its `path` names a folder it covers whole
+/// (`Some(true)`) or one file (`Some(false)`); `None` for any other kind.
+fn index_work_shape(kind: &super::TaskKind) -> Option<bool> {
+    use super::TaskKind as K;
+    match kind {
+        K::ProcessFile | K::DeleteFile | K::ProcessManifest => Some(false),
+        k if INDEX_KINDS.contains(k) => Some(true),
+        _ => None,
+    }
+}
+
+/// `path` lies strictly below `dir`.
+fn is_under(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
 }
 
 struct BackoffEntry {
