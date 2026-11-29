@@ -721,13 +721,6 @@ mod tests {
         (router, state)
     }
 
-    /// The daemon honours `checkout` for exactly the tools the MCP server sends
-    /// it on; a tool in one list and not the other silently ignores a worktree.
-    #[test]
-    fn the_daemon_and_the_mcp_server_agree_on_the_code_graph_tools() {
-        assert_eq!(crate::api::handlers::mcp::CODE_GRAPH_TOOLS, sensei_mcp::CODE_GRAPH_TOOLS);
-    }
-
     /// Worktree overlay phase 2, end to end through `/api/mcp/call`: a symbol
     /// in the main checkout and in a linked worktree comes back ONCE — from the
     /// main checkout by default, from the worktree when the request's checkout

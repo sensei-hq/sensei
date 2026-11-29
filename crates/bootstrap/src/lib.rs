@@ -23,6 +23,7 @@ pub mod pg_container;
 pub mod schema;
 pub mod service;
 pub mod startup_error;
+pub mod tools;
 pub mod tracing_init;
 pub mod upgrade;
 pub mod util;
