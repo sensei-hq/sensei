@@ -883,6 +883,18 @@ mod tests {
             "a scan of the undiscovered checkout is queued"
         );
 
+        // A cwd that is gone (a worktree removed mid-session) still reads,
+        // labelled — never a 400 that takes every code read down with it.
+        let gone = serde_json::json!({"tool": "search", "params": {
+            "repoId": workspace, "query": symbol, "q": symbol, "wait_ms": 0,
+            "cwd": format!("{base}/lanes/removed/src"),
+        }});
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(gone)).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["index"]["scope"]["match"], false, "{body}");
+        assert_eq!(body["index"]["scope"]["reason"], "cwd_unreadable");
+        assert_eq!(body["index"]["scope"]["asked"], format!("{base}/lanes/removed/src"));
+
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
             .bind(watch)
             .execute(pg.pool())
