@@ -9,11 +9,11 @@ Breaks a blueprint into ordered, implementable features. Each feature has accept
 
 ## Modes
 
-- **Automated-run mode** — when the goal is for an autonomous run you'll hand to `/sensei:build`
+- **Automated-run mode** — when the goal is for an autonomous run you'll hand to `/sensei-build`
   (a plan **graph** with per-task agent/model/spec-ref, registered to Dōjō): invoke the **`planner`**
   skill and follow it instead of the GitHub-issue flow below. It produces a machine-executable graph
   under `docs/plan/<plan-id>/` and registers it via `register_plan`. Planning needs analysis first —
-  if there's no analysis/design doc for the objective, run `/sensei:analyze` first.
+  if there's no analysis/design doc for the objective, run `/sensei-analyze` first.
 - **Human-tracked mode** (the procedure below) — decompose a blueprint into features + GitHub issues
   for a person to pick up.
 
@@ -69,7 +69,7 @@ Which features block which (mermaid or list).
 
 ## Nudges
 
-- After plan is approved: "Ready to `/sensei:build` — pick the first feature?"
+- After plan is approved: "Ready to `/sensei-build` — pick the first feature?"
 - If a feature seems too large: "This feature touches 5+ files — should we break it down further?"
 
 ## Important

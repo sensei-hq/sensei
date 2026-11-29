@@ -52,9 +52,9 @@ What exists today — what works, what's broken or missing.
 
 ## Nudges
 
-- If the conversation goes deep into feasibility or tradeoffs: "This is getting into analysis territory — should we move to `/sensei:analyze`?"
-- If the user starts describing architecture: "That sounds like a blueprint — want to switch to `/sensei:blueprint`?"
-- If the user isn't sure what they want: "Sounds like this needs an experiment — consider `/sensei:experiment`?"
+- If the conversation goes deep into feasibility or tradeoffs: "This is getting into analysis territory — should we move to `/sensei-analyze`?"
+- If the user starts describing architecture: "That sounds like a blueprint — want to switch to `/sensei-blueprint`?"
+- If the user isn't sure what they want: "Sounds like this needs an experiment — consider `/sensei-experiment`?"
 
 ## Important
 

@@ -21,14 +21,14 @@ If $ARGUMENTS is empty or the first word is not one of the three valid modes, pr
 
 ```
 Usage:
-  /sensei:spec product [root-path]    — Reverse-engineer the full product
-  /sensei:spec feature <name>         — Deep-dive a specific feature
-  /sensei:spec audit [capability]     — OWASP, NFR, and quality audit
+  /sensei-spec product [root-path]    — Reverse-engineer the full product
+  /sensei-spec feature <name>         — Deep-dive a specific feature
+  /sensei-spec audit [capability]     — OWASP, NFR, and quality audit
 
 Examples:
-  /sensei:spec product
-  /sensei:spec feature auth
-  /sensei:spec audit payments
+  /sensei-spec product
+  /sensei-spec feature auth
+  /sensei-spec audit payments
 ```
 
 ### Step 2 — Dispatch to mode
@@ -53,7 +53,7 @@ mode=feature capability=<remaining args>
 
 If no capability name was provided (remaining args are empty):
 - Run interactive feature selection. This requires `openspec/product/features.md` to exist.
-- If `openspec/product/features.md` does not exist, stop and instruct the user to run `/sensei:spec product` first to generate the product baseline.
+- If `openspec/product/features.md` does not exist, stop and instruct the user to run `/sensei-spec product` first to generate the product baseline.
 
 This generates the `openspec/specs/<capability>/` document set: proposal, spec, flow diagram, design, API, and NFR docs, plus `backlog/<capability>.md`.
 

@@ -7,8 +7,14 @@ native contract, and what the platform cannot express.
 
 - 24/24 skills validate verbatim. 26/26 commands port with `$ARGUMENTS`
   intact (Muse interpolates it in plugin commands).
-- Plugin id stays `sensei`, so MCP tool names
-  (`mcp__plugin_sensei_sensei__*`) carry over unchanged.
+- Plugin id is `sensei-muse` (the marketplace index name must equal the
+  manifest id, and `sensei` is taken by the Claude plugin). Skill bodies
+  use short MCP tool names, so nothing references the Claude plugin's
+  `mcp__plugin_sensei_sensei__*` prefix — the rename costs nothing.
+- Distribution rides the existing marketplace-push: the index lists
+  `sensei-muse` → `./plugins/sensei-muse`, and Muse ingests the native
+  manifest there (proven: add → update → install from a git
+  marketplace).
 - `nudge.sh` is behavior-identical (PreToolUse additionalContext).
   `session-start.sh` / `pre-compact.sh` differ only in repo-root
   discovery (payload `cwd` — Muse names no project-root env var) and
@@ -29,8 +35,10 @@ native contract, and what the platform cannot express.
 - `routing.sh` ports model routing as SubagentStart additionalContext:
   advisory, not enforced — hooks cannot override a spawn's model.
 - `usage.sh` captures TurnComplete from PostLLMCall's usage block.
-- Command invocation namespacing (`/sensei:<cmd>` vs bare) is
-  unverified — confirm at install e2e (slice 3) and rename if needed.
+- Commands invoke flat as `/<command-id>` (proven by install e2e) —
+  no `/plugin:cmd` namespacing, and `:` is outside the id grammar — so
+  every command id is `sensei-*` and every `/sensei:X` body reference
+  reads `/sensei-X`.
 
 ## Dropped (platform limits)
 

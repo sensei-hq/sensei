@@ -44,10 +44,10 @@ if [ -f "$RULES_FILE" ]; then
 
 $(cat "$RULES_FILE" | sed '/^---$/,/^---$/d' | head -80)
 
-Run /sensei:rules to view, add, or reload rules."
+Run /sensei-rules to view, add, or reload rules."
 else
   RULES_SECTION="## Repository Guardrails
-No rules file found. Run /sensei:rules to create one."
+No rules file found. Run /sensei-rules to create one."
 fi
 
 # ── Global rules (governance plane, materialized by the daemon) ──────────────
@@ -83,7 +83,7 @@ fi
 # question set — the detail lives in each agent and loads on demand.
 MINDSETS_SECTION="## Mindsets
 
-Apply the core three in sequence: Analyst → Developer → Acceptance Tester. Add specialists (DevOps/SRE, Performance, Security, UX) when the domain applies. Each mindset is a command — run \`/sensei:agent-<name>\` (e.g. \`/sensei:agent-analyst\`) to do focused work wearing that hat."
+Apply the core three in sequence: Analyst → Developer → Acceptance Tester. Add specialists (DevOps/SRE, Performance, Security, UX) when the domain applies. Each mindset is a command — run \`/sensei-agent-<name>\` (e.g. \`/sensei-agent-analyst\`) to do focused work wearing that hat."
 
 # ── Read personas ────────────────────────────────────────────────────────────
 PERSONAS_DIR="${REPO_ROOT}/.sensei/personas"
@@ -117,7 +117,7 @@ STATE_BODY=$(curl -s --connect-timeout 1 --max-time 3 \
 if [ -n "$STATE_BODY" ] && [ "${STATE_BODY:0:1}" != "{" ]; then
   STATE_SECTION="## Workflow State
 ${STATE_BODY}
-Run /sensei:session status for full orientation. Run /sensei:session refocus to re-anchor."
+Run /sensei-session status for full orientation. Run /sensei-session refocus to re-anchor."
 fi
 
 # ── Build context ────────────────────────────────────────────────────────────
@@ -179,11 +179,11 @@ You MUST use sensei MCP tools instead of grep/glob for code navigation — they 
 
 ## Workflow Commands
 
-**Front door (start here):** /sensei:intake — clarify intent → recommend-and-confirm a playbook before work. Run it at the start of any new chunk.
-**Phase:** /sensei:idea, /sensei:analyze, /sensei:blueprint, /sensei:experiment, /sensei:plan, /sensei:build, /sensei:validate
-**Cross-cutting:** /sensei:brainstorm, /sensei:review, /sensei:persona, /sensei:agent
-**Context:** /sensei:session, /sensei:rules, /sensei:patterns
-**Utility:** /sensei:spec, /sensei:checkpoint, /sensei:commit, /sensei:mockup, /sensei:docs, /sensei:help
+**Front door (start here):** /sensei-intake — clarify intent → recommend-and-confirm a playbook before work. Run it at the start of any new chunk.
+**Phase:** /sensei-idea, /sensei-analyze, /sensei-blueprint, /sensei-experiment, /sensei-plan, /sensei-build, /sensei-validate
+**Cross-cutting:** /sensei-brainstorm, /sensei-review, /sensei-persona, /sensei-agent
+**Context:** /sensei-session, /sensei-rules, /sensei-patterns
+**Utility:** /sensei-spec, /sensei-checkpoint, /sensei-commit, /sensei-mockup, /sensei-docs, /sensei-help
 </sensei-session>
 
 <package-manager-rule>

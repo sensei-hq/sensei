@@ -3,6 +3,7 @@ mod claude_code;
 pub(crate) mod health;
 mod helpers;
 mod mcp_file;
+mod muse;
 mod trait_def;
 pub(crate) mod watchdog;
 pub use catalogue::{
@@ -19,6 +20,7 @@ use crate::api::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
 use claude_code::ClaudeCodeAssistant;
 use helpers::find_mcp_binary;
 use mcp_file::{McpEntryFormat, McpFileAssistant};
+use muse::MuseAssistant;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tokio::sync::broadcast;
@@ -105,19 +107,10 @@ fn all_assistants() -> Vec<Box<dyn Assistant>> {
             bin_names: &["code"],
             home_paths: &[],
         }),
-        // Slice 1 (#534): MCP-file registration. Slice 3 graduates this to
-        // a rich MuseAssistant (plugin install + verify + health), mirroring
-        // ClaudeCodeAssistant, once the native plugin port lands.
-        Box::new(McpFileAssistant {
-            id: "muse",
-            family_id: None,
-            mcp_key: "mcpServers",
-            config_rel: ".config/muse/settings.json",
-            entry_format: McpEntryFormat::Muse,
-            app_names: &[],
-            bin_names: &["muse"],
-            home_paths: &[".config/muse/settings.json"],
-        }),
+        // Slice 3 (#534): the rich adapter — plugin install + verify +
+        // health, mirroring ClaudeCodeAssistant. Graduated from the slice-1
+        // MCP-file literal once the native plugin port landed.
+        Box::new(MuseAssistant),
     ]
 }
 
@@ -955,26 +948,6 @@ mod tests {
         assert_eq!(cmd[0], "sensei-mcp");
     }
 
-    #[test]
-    fn muse_assistant_writes_stdio_entry_with_optional_mode() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-
-        let entry = serde_json::json!({
-            "type": "stdio",
-            "command": "sensei-mcp",
-            "args": [],
-            "mode": "optional",
-        });
-        upsert_sensei_in_json(&path, "mcpServers", entry).unwrap();
-
-        let content: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(content["mcpServers"][MCP_REGISTRY_KEY]["type"], "stdio");
-        assert_eq!(content["mcpServers"][MCP_REGISTRY_KEY]["command"], "sensei-mcp");
-        assert_eq!(content["mcpServers"][MCP_REGISTRY_KEY]["mode"], "optional");
-    }
-
     // ── The catalogue owns the supported tools (#455) ─────────────────
 
     /// Every registry id has a catalogue seed row (as its id or an alias), so a
@@ -1012,6 +985,18 @@ mod tests {
         assert!(
             all_assistants().iter().any(|a| a.id() == "muse"),
             "Muse must be a registered assistant (#534)"
+        );
+    }
+
+    #[test]
+    fn muse_assistant_is_the_rich_plugin_adapter() {
+        // Slice 3 graduates the slice-1 MCP-file literal to the rich
+        // adapter: six capability parts, reminders among them.
+        let muse = all_assistants().into_iter().find(|a| a.id() == "muse").unwrap();
+        let parts: Vec<String> = muse.parts().into_iter().map(|p| p.id).collect();
+        assert!(
+            parts.contains(&"reminders".to_string()),
+            "muse parts {parts:?} lack reminders — still the MCP-file literal?"
         );
     }
 

@@ -112,7 +112,7 @@ exit code, not the command's). If you cannot run the suite, say so and lower con
 
 ## Output contract
 
-**When the caller asks for `NO FINDINGS` on an empty result** (the `/sensei:review` swarm does),
+**When the caller asks for `NO FINDINGS` on an empty result** (the `/sensei-review` swarm does),
 that contract wins over the report below: output exactly `NO FINDINGS` and nothing else, or only
 the findings, most severe first, each in this shape:
 

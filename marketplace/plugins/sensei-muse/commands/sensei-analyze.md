@@ -73,8 +73,8 @@ Which option and why; what was traded off.
 
 ## Nudges
 
-- If the user picks an approach: "Ready for `/sensei:blueprint` to design the architecture?"
-- If none of the options feel right: "Should we `/sensei:experiment` to test an assumption?"
+- If the user picks an approach: "Ready for `/sensei-blueprint` to design the architecture?"
+- If none of the options feel right: "Should we `/sensei-experiment` to test an assumption?"
 
 ## Important
 

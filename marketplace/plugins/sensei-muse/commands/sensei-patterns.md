@@ -42,4 +42,4 @@ Pattern introspection — shows all detected patterns, naming conventions, direc
 
 - All MCP calls are MANDATORY
 - Show instance count and reference files for each pattern
-- If no patterns detected: suggest running `/sensei:analyze` to index the codebase first
+- If no patterns detected: suggest running `/sensei-analyze` to index the codebase first

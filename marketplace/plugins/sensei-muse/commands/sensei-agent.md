@@ -37,13 +37,13 @@ Display this table:
 Usage:
 
 ```
-/sensei:agent use <agent-name> [task description]
+/sensei-agent use <agent-name> [task description]
 ```
 
 Example:
 
 ```
-/sensei:agent use sensei-security-reviewer review the new auth endpoint
+/sensei-agent use sensei-security-reviewer review the new auth endpoint
 ```
 
 ---
@@ -62,7 +62,7 @@ Example:
    - `sensei-devops-sre`
    - `sensei-persona-reviewer`
 4. If the name is not in the list, report:
-   > Unknown agent: `<name>`. Run `/sensei:agent list` to see available agents.
+   > Unknown agent: `<name>`. Run `/sensei-agent list` to see available agents.
    Then stop.
 5. Dispatch the agent using the Agent tool:
    - `subagent_type`: `sensei:<agent-name>` (e.g. `sensei:sensei-security-reviewer`)
@@ -77,14 +77,14 @@ If an unrecognized action was given, show:
 
 ```
 Usage:
-  /sensei:agent list                              — show all available agents
-  /sensei:agent use <agent-name> [description]   — invoke a named agent
+  /sensei-agent list                              — show all available agents
+  /sensei-agent use <agent-name> [description]   — invoke a named agent
 
 Examples:
-  /sensei:agent list
-  /sensei:agent use sensei-analyst clarify requirements for the export feature
-  /sensei:agent use sensei-security-reviewer
-  /sensei:agent use sensei-acceptance-tester verify issue #42
+  /sensei-agent list
+  /sensei-agent use sensei-analyst clarify requirements for the export feature
+  /sensei-agent use sensei-security-reviewer
+  /sensei-agent use sensei-acceptance-tester verify issue #42
 ```
 
 ## Important

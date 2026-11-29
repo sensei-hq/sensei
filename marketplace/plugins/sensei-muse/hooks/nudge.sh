@@ -15,7 +15,7 @@
 #
 # Unlike the relay gate, this response is INFORMATIONAL ONLY — it never carries a
 # permissionDecision and can never block a tool call. It exists to surface a
-# one-line suggestion to run `/sensei:intake` when the current session has no
+# one-line suggestion to run `/sensei-intake` when the current session has no
 # confirmed playbook run yet (the daemon nudges at most once per session —
 # see hook_nudge's once-per-session guard).
 #

@@ -9,8 +9,8 @@ Environment drift is a silent tax: it surfaces as a confusing test failure an ho
 never as an honest error at the start. This command pays that tax up front, in parallel, and
 returns a single **GO / NO-GO**.
 
-Run it before `/sensei:build` on anything touching a database, a browser, or a large native build.
-`/sensei:build` invokes it automatically for those tasks.
+Run it before `/sensei-build` on anything touching a database, a browser, or a large native build.
+`/sensei-build` invokes it automatically for those tasks.
 
 **A NO-GO is the product, not a failure of the command.** Refuse to proceed on a hard fail.
 

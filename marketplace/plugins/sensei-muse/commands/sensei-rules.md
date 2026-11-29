@@ -30,7 +30,7 @@ Manages the repository's rules file (`.sensei/rules.md`) — enforceable rules a
 
 ## Important
 
-- Mindsets ship with the plugin as subagents (`/sensei:agent`) — they are universal and not edited here
+- Mindsets ship with the plugin as subagents (`/sensei-agent`) — they are universal and not edited here
 - DO modify .sensei/rules.md — that's repository-specific and meant to grow
 - When adding a rule, always ask at least one clarifying question — don't assume
 - Keep rules concise — one line per rule, actionable, testable

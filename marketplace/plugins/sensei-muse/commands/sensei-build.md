@@ -7,7 +7,7 @@ argument-hint: A plan id/folder to drive, an issue number (e.g. "#42"), or a tas
 
 The core build command — two modes, picked from the argument:
 
-- **Plan-drive** — given a registered plan graph (from `/sensei:plan`) or a plan id/folder, run it
+- **Plan-drive** — given a registered plan graph (from `/sensei-plan`) or a plan id/folder, run it
   to completion via the `builder` skill: dispatch parallelizable tasks as subagents, flip each
   task's state, and report progress + nudges to the daemon + Dōjō.
 - **Single task** — given an issue or description, implement one feature: locate code via MCP,
@@ -23,7 +23,7 @@ told to build actually correct?" and "what did the whole slice get wrong that ea
 ### Step 0: Preflight — environment gate
 
 If the task touches a database, a browser/E2E harness, or a large native build, run
-**`/sensei:preflight`** first and read its verdict.
+**`/sensei-preflight`** first and read its verdict.
 
 - **NO-GO → stop.** Report the blocking items and their remediation. Do not start the build and do
   not work around the failure. An hour of confusing test failures is the cost of skipping this.
@@ -34,7 +34,7 @@ cannot trip it.
 
 ### Step 0.5: Re-verify the spec's claims — MANDATORY when a spec exists
 
-Open the spec's **`## Claims`** ledger (written by `/sensei:design`) and re-run every check.
+Open the spec's **`## Claims`** ledger (written by `/sensei-design`) and re-run every check.
 
 This is cheap — a handful of `rg`/`psql` commands — and it closes the failure that costs the most
 here: **the spec asserts something about existing code, it is wrong, and nobody finds out until
@@ -55,7 +55,7 @@ verified three weeks ago is a claim about three weeks ago.
 
 - **Any claim now `FALSE` → stop.** The spec is standing on something untrue. Fix the spec (and
   whatever depended on the claim) before writing code against it.
-- **No `## Claims` section →** the spec did not go through `/sensei:design`. Say so. Either run
+- **No `## Claims` section →** the spec did not go through `/sensei-design`. Say so. Either run
   that gate now or proceed explicitly at the user's direction — but never proceed silently, and
   never invent the ledger yourself mid-build.
 
@@ -81,7 +81,7 @@ unsupervised past a decision that was genuinely theirs.
 tests, as Steps 4 and 5 describe.
 
 **Unattended** — enter this when *either* holds:
-- the plan passed `/sensei:plan-depth-review` (every feature has observable acceptance criteria,
+- the plan passed `/sensei-plan-depth-review` (every feature has observable acceptance criteria,
   defined inputs/outputs/deps, no TBDs, pre-answered ambiguities), **or**
 - the user said to run it without check-ins ("walk away", "don't ask", "run it").
 
@@ -130,7 +130,7 @@ In unattended mode each phase is a closed loop that needs no human at its bounda
    different, a dependency that was missing, an assumption the swarm disproved. Amend the next
    phase's spec, record the amendment and its reason in `slice-state.json`, and continue. A plan
    that cannot absorb what execution taught it is a plan that will stop and ask.
-6. **Checkpoint** — rewrite `slice-state.json`, run `/sensei:checkpoint`, then start phase N+1.
+6. **Checkpoint** — rewrite `slice-state.json`, run `/sensei-checkpoint`, then start phase N+1.
 
 Escalate only when a gate fails **three times on the same finding** — that is genuine new
 information (stop condition 1), not a difficulty. Report what you tried and what you recommend.
@@ -147,7 +147,7 @@ Invoke the **`builder`** skill and follow it end to end:
   `get_pending_nudges(run_id)` each iteration → `report_run_outcome` when done/failed.
 - **Nudges:** a task that can't pass its gate → mark it `needs_review` and escalate to the human on
   the phone; never silently skip a failed gate. A shallow task (no observable acceptance criteria)
-  → stop and re-plan it with `/sensei:plan` before driving it.
+  → stop and re-plan it with `/sensei-plan` before driving it.
 - Claude Code is the **sole MCP caller**; subagents report back to it. The daemon's own drive stays
   OFF. Keep-alive rides `update_phase` / `update_task_status` (the progress clock) — never the
   heartbeat. Zero-knowledge: only labels + status cross to Dōjō, never code, diffs, or spec bodies.
@@ -270,13 +270,13 @@ An agent returning `NO FINDINGS` contributes nothing; do not paraphrase it. An a
 
 ### Step 7: Post-implementation swarm + commit
 
-1. Run `/sensei:review` (auto-trigger after implementation). At **review** or **approve** depth it
+1. Run `/sensei-review` (auto-trigger after implementation). At **review** or **approve** depth it
    dispatches the whole-slice adversarial swarm — the counterpart to Step 4.5, now reviewing what
    was actually built rather than what was specified. Review the **whole slice**, not each task's
    own diff: the defects that escape are the ones no single hunk contains.
 2. Or: check pattern conformance, duplicates, test coverage manually
 3. Call `log_event(type="issue_completed", data="{\"issue\":N,\"files_modified\":[...]}")` — MANDATORY
-4. Suggest `/sensei:commit` to run the zero-errors check and commit with the issue reference.
+4. Suggest `/sensei-commit` to run the zero-errors check and commit with the issue reference.
 
 ## Important
 

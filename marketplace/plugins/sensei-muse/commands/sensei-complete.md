@@ -3,7 +3,7 @@ description: Stage 4 of 4 — verify the slice against reality, close the loop o
 argument-hint: Optional slice name or issue number; defaults to the active phase
 ---
 
-# /sensei:complete — stage 4 of 4
+# /sensei-complete — stage 4 of 4
 
 `analysis → design → build → **complete**`
 
@@ -15,7 +15,7 @@ leaving the next session able to pick it up.
 
 ## Step 0 — Resume
 
-Run `/sensei:session`. Establish what the slice claimed to deliver, so "complete" is measured
+Run `/sensei-session`. Establish what the slice claimed to deliver, so "complete" is measured
 against the spec's done gate rather than against what happened to get built.
 
 ## Step 1 — Run the done gate, for real
@@ -49,19 +49,19 @@ step that catches a build that silently packaged the wrong thing.
 
 ## Step 4 — Close the loop
 
-- **Docs** — `/sensei:docs`. Anything the slice made untrue in a README, skill, or spec is now
+- **Docs** — `/sensei-docs`. Anything the slice made untrue in a README, skill, or spec is now
   drift, and drift compounds.
 - **Spec** — mark the done gates that now pass. Record decisions taken during build that the spec
   did not anticipate, especially deviations and why.
 - **Claims ledger** — update it. Claims that changed during build should show their new verdict; a
   ledger nobody maintains is worse than none, because it looks authoritative.
-- **Issue** — `/sensei:commit` for the zero-errors check and the issue reference.
+- **Issue** — `/sensei-commit` for the zero-errors check and the issue reference.
 - **Backlog** — anything found and deliberately not fixed goes to `docs/backlog.md` with the
   reasoning. A known gap in the backlog is a decision; the same gap in nobody's head is a bug.
 
 ## Step 5 — Record what was learned
 
-`/sensei:checkpoint`, mirrored into `docs/CHECKPOINT.md`: the slice, what is done, what remains,
+`/sensei-checkpoint`, mirrored into `docs/CHECKPOINT.md`: the slice, what is done, what remains,
 the exact next command, open questions, anything known-broken.
 
 Then, and this is the part that pays forward: **capture what surprised you.** Invoke

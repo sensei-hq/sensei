@@ -63,4 +63,4 @@ A conflict left unrecorded resurfaces mid-run when no human is around to resolve
 ## 6. Handoff
 
 When the objective is fully specified, no TBDs remain, and conflicts are resolved + recorded,
-hand to the `planner` skill (`/sensei:plan`) to decompose it into the executable graph.
+hand to the `planner` skill (`/sensei-plan`) to decompose it into the executable graph.

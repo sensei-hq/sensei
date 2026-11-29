@@ -57,7 +57,7 @@ What worked, what didn't, and any surprises.
 
 ## Nudges
 
-- If the experiment succeeds: "Viable — ready for `/sensei:analyze` to design the full solution?"
+- If the experiment succeeds: "Viable — ready for `/sensei-analyze` to design the full solution?"
 - If it fails: "Not viable. The findings doc is preserved for future reference."
 - If it's unclear: "Needs more testing — should we extend this experiment?"
 

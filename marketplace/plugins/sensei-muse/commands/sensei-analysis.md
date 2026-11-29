@@ -3,7 +3,7 @@ description: Stage 1 of 4 — turn a vague ask into a grounded, scoped problem s
 argument-hint: An idea, an issue number (e.g. "#42"), or a one-line problem statement
 ---
 
-# /sensei:analysis — stage 1 of 4
+# /sensei-analysis — stage 1 of 4
 
 `**analysis** → design → build → complete`
 
@@ -18,7 +18,7 @@ hardened into prose; by build it has hardened into code.
 
 ## Step 0 — Resume
 
-Run `/sensei:session`. If this continues existing work, pick up the thread rather than restarting
+Run `/sensei-session`. If this continues existing work, pick up the thread rather than restarting
 it. If it is genuinely new, say so.
 
 ## Step 1 — Ground before you scope
@@ -45,7 +45,7 @@ They are the most valuable output of this step and they belong in the analysis.
 
 ## Step 2 — Diverge
 
-Now brainstorm. `/sensei:brainstorm` and `/sensei:idea` for options, `/sensei:persona` when the
+Now brainstorm. `/sensei-brainstorm` and `/sensei-idea` for options, `/sensei-persona` when the
 question is who this serves and what they would call success.
 
 Grounding first, deliberately: brainstorming against an imagined codebase generates options that
@@ -53,7 +53,7 @@ cannot be built, and they are the ones that sound best.
 
 ## Step 3 — Elicit the requirement
 
-What is the actual need under the ask? `/sensei:intake` and `/sensei:analyze` where the ask is an
+What is the actual need under the ask? `/sensei-intake` and `/sensei-analyze` where the ask is an
 issue or an external report.
 
 Pin down:
@@ -79,12 +79,12 @@ Independence rules apply: separate agents, blind to each other, `NOT RUN` is nev
 ## Step 5 — Fix and record
 
 Close the gaps the depth check found — that is work, not a note for later. Then record the analysis
-under `docs/analysis/`, and `/sensei:checkpoint` with the slice, what was grounded, and the next
+under `docs/analysis/`, and `/sensei-checkpoint` with the slice, what was grounded, and the next
 command.
 
 ## The gate
 
-`/sensei:design` should not start while:
+`/sensei-design` should not start while:
 
 - "Done" is not observable.
 - A load-bearing ambiguity is unresolved and would change the design either way.

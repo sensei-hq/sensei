@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "sensei",
+  "name": "sensei-muse",
   "displayName": "Sensei",
   "version": "0.28.2",
   "description": "Structured development workflow: slash commands, auto-applied skills, lifecycle hooks, and the sensei daemon MCP server.",
@@ -109,164 +109,164 @@
     ],
     "commands": [
       {
-        "id": "agent-acceptance-tester",
-        "path": "commands/agent-acceptance-tester.md"
+        "id": "sensei-agent-acceptance-tester",
+        "path": "commands/sensei-agent-acceptance-tester.md"
       },
       {
-        "id": "agent-analyst",
-        "path": "commands/agent-analyst.md"
+        "id": "sensei-agent-analyst",
+        "path": "commands/sensei-agent-analyst.md"
       },
       {
-        "id": "agent-claims-verifier",
-        "path": "commands/agent-claims-verifier.md"
+        "id": "sensei-agent-claims-verifier",
+        "path": "commands/sensei-agent-claims-verifier.md"
       },
       {
-        "id": "agent-data-correctness-reviewer",
-        "path": "commands/agent-data-correctness-reviewer.md"
+        "id": "sensei-agent-data-correctness-reviewer",
+        "path": "commands/sensei-agent-data-correctness-reviewer.md"
       },
       {
-        "id": "agent-developer",
-        "path": "commands/agent-developer.md"
+        "id": "sensei-agent-developer",
+        "path": "commands/sensei-agent-developer.md"
       },
       {
-        "id": "agent-devops-sre",
-        "path": "commands/agent-devops-sre.md"
+        "id": "sensei-agent-devops-sre",
+        "path": "commands/sensei-agent-devops-sre.md"
       },
       {
-        "id": "agent-failure-mode-reviewer",
-        "path": "commands/agent-failure-mode-reviewer.md"
+        "id": "sensei-agent-failure-mode-reviewer",
+        "path": "commands/sensei-agent-failure-mode-reviewer.md"
       },
       {
-        "id": "agent-performance-engineer",
-        "path": "commands/agent-performance-engineer.md"
+        "id": "sensei-agent-performance-engineer",
+        "path": "commands/sensei-agent-performance-engineer.md"
       },
       {
-        "id": "agent-persona-reviewer",
-        "path": "commands/agent-persona-reviewer.md"
+        "id": "sensei-agent-persona-reviewer",
+        "path": "commands/sensei-agent-persona-reviewer.md"
       },
       {
-        "id": "agent-plan-depth-reviewer",
-        "path": "commands/agent-plan-depth-reviewer.md"
+        "id": "sensei-agent-plan-depth-reviewer",
+        "path": "commands/sensei-agent-plan-depth-reviewer.md"
       },
       {
-        "id": "agent-security-reviewer",
-        "path": "commands/agent-security-reviewer.md"
+        "id": "sensei-agent-security-reviewer",
+        "path": "commands/sensei-agent-security-reviewer.md"
       },
       {
-        "id": "agent-spec-conformance-auditor",
-        "path": "commands/agent-spec-conformance-auditor.md"
+        "id": "sensei-agent-spec-conformance-auditor",
+        "path": "commands/sensei-agent-spec-conformance-auditor.md"
       },
       {
-        "id": "agent-test-reviewer",
-        "path": "commands/agent-test-reviewer.md"
+        "id": "sensei-agent-test-reviewer",
+        "path": "commands/sensei-agent-test-reviewer.md"
       },
       {
-        "id": "agent-ux-designer",
-        "path": "commands/agent-ux-designer.md"
+        "id": "sensei-agent-ux-designer",
+        "path": "commands/sensei-agent-ux-designer.md"
       },
       {
-        "id": "agent",
-        "path": "commands/agent.md"
+        "id": "sensei-agent",
+        "path": "commands/sensei-agent.md"
       },
       {
-        "id": "analysis",
-        "path": "commands/analysis.md"
+        "id": "sensei-analysis",
+        "path": "commands/sensei-analysis.md"
       },
       {
-        "id": "analyze",
-        "path": "commands/analyze.md"
+        "id": "sensei-analyze",
+        "path": "commands/sensei-analyze.md"
       },
       {
-        "id": "blueprint",
-        "path": "commands/blueprint.md"
+        "id": "sensei-blueprint",
+        "path": "commands/sensei-blueprint.md"
       },
       {
-        "id": "brainstorm",
-        "path": "commands/brainstorm.md"
+        "id": "sensei-brainstorm",
+        "path": "commands/sensei-brainstorm.md"
       },
       {
-        "id": "build",
-        "path": "commands/build.md"
+        "id": "sensei-build",
+        "path": "commands/sensei-build.md"
       },
       {
-        "id": "checkpoint",
-        "path": "commands/checkpoint.md"
+        "id": "sensei-checkpoint",
+        "path": "commands/sensei-checkpoint.md"
       },
       {
-        "id": "commit",
-        "path": "commands/commit.md"
+        "id": "sensei-commit",
+        "path": "commands/sensei-commit.md"
       },
       {
-        "id": "complete",
-        "path": "commands/complete.md"
+        "id": "sensei-complete",
+        "path": "commands/sensei-complete.md"
       },
       {
-        "id": "design",
-        "path": "commands/design.md"
+        "id": "sensei-design",
+        "path": "commands/sensei-design.md"
       },
       {
-        "id": "docs",
-        "path": "commands/docs.md"
+        "id": "sensei-docs",
+        "path": "commands/sensei-docs.md"
       },
       {
-        "id": "experiment",
-        "path": "commands/experiment.md"
+        "id": "sensei-experiment",
+        "path": "commands/sensei-experiment.md"
       },
       {
-        "id": "help",
-        "path": "commands/help.md"
+        "id": "sensei-help",
+        "path": "commands/sensei-help.md"
       },
       {
-        "id": "idea",
-        "path": "commands/idea.md"
+        "id": "sensei-idea",
+        "path": "commands/sensei-idea.md"
       },
       {
-        "id": "intake",
-        "path": "commands/intake.md"
+        "id": "sensei-intake",
+        "path": "commands/sensei-intake.md"
       },
       {
-        "id": "mockup",
-        "path": "commands/mockup.md"
+        "id": "sensei-mockup",
+        "path": "commands/sensei-mockup.md"
       },
       {
-        "id": "patterns",
-        "path": "commands/patterns.md"
+        "id": "sensei-patterns",
+        "path": "commands/sensei-patterns.md"
       },
       {
-        "id": "persona",
-        "path": "commands/persona.md"
+        "id": "sensei-persona",
+        "path": "commands/sensei-persona.md"
       },
       {
-        "id": "plan",
-        "path": "commands/plan.md"
+        "id": "sensei-plan",
+        "path": "commands/sensei-plan.md"
       },
       {
-        "id": "preflight",
-        "path": "commands/preflight.md"
+        "id": "sensei-preflight",
+        "path": "commands/sensei-preflight.md"
       },
       {
-        "id": "register",
-        "path": "commands/register.md"
+        "id": "sensei-register",
+        "path": "commands/sensei-register.md"
       },
       {
-        "id": "review",
-        "path": "commands/review.md"
+        "id": "sensei-review",
+        "path": "commands/sensei-review.md"
       },
       {
-        "id": "rules",
-        "path": "commands/rules.md"
+        "id": "sensei-rules",
+        "path": "commands/sensei-rules.md"
       },
       {
-        "id": "session",
-        "path": "commands/session.md"
+        "id": "sensei-session",
+        "path": "commands/sensei-session.md"
       },
       {
-        "id": "spec",
-        "path": "commands/spec.md"
+        "id": "sensei-spec",
+        "path": "commands/sensei-spec.md"
       },
       {
-        "id": "validate",
-        "path": "commands/validate.md"
+        "id": "sensei-validate",
+        "path": "commands/sensei-validate.md"
       }
     ],
     "hooks": [

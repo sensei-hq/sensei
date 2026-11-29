@@ -30,7 +30,7 @@ else
 fi
 
 # ── Mindsets (shipped as commands) ───────────────────────────────────────────
-MINDSETS_SUMMARY="Core three in sequence: Analyst → Developer → Acceptance Tester; specialists by domain. Each is a command — invoke via /sensei:agent-<name>."
+MINDSETS_SUMMARY="Core three in sequence: Analyst → Developer → Acceptance Tester; specialists by domain. Each is a command — invoke via /sensei-agent-<name>."
 
 # ── Read workflow state (from the daemon — the DB, not a local mirror) ───────
 # Same pushed-from-daemon pattern as the rules above; no .sensei/state.yaml
@@ -48,7 +48,7 @@ CONTEXT="<sensei-refocus>
 ${STATE:-No active workflow state.}
 
 ## Guardrails
-${RULES:-No repository rules found. Run /sensei:rules to create.}
+${RULES:-No repository rules found. Run /sensei-rules to create.}
 
 ## Mindsets
 ${MINDSETS_SUMMARY:-Mindsets not loaded.}
@@ -59,7 +59,7 @@ Prefer sensei MCP tools over grep/sed:
 - get_callers()/get_callees() for dependencies
 - get_lib_docs() for library documentation
 
-Run /sensei:session refocus for full orientation after compaction.
+Run /sensei-session refocus for full orientation after compaction.
 </sensei-refocus>"
 
 ESCAPED=$(escape_for_json "$CONTEXT")

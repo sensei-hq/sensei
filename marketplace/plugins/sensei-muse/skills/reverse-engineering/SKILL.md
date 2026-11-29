@@ -1,11 +1,11 @@
 ---
 name: reverse-engineering
-description: Use when reverse-engineering an existing codebase into documentation — generating openspec/ product docs, per-feature specs, or a security/NFR audit with OWASP Top 10 coverage, DB schema analysis, and structured backlogs. Invoked by /sensei:spec with mode=product|feature|audit.
+description: Use when reverse-engineering an existing codebase into documentation — generating openspec/ product docs, per-feature specs, or a security/NFR audit with OWASP Top 10 coverage, DB schema analysis, and structured backlogs. Invoked by /sensei-spec with mode=product|feature|audit.
 ---
 
 # INVOCATION CONTRACT
 
-This skill is invoked by `/sensei:spec`, which maps its sub-actions to a `mode`. The invocation passes these parameters:
+This skill is invoked by `/sensei-spec`, which maps its sub-actions to a `mode`. The invocation passes these parameters:
 
 ```
 mode=<mode> [capability=<n>] [scope_paths=<path1,path2>] [root=<path>]
@@ -17,7 +17,7 @@ mode=<mode> [capability=<n>] [scope_paths=<path1,path2>] [root=<path>]
 - `scope_paths` — Optional. Comma-separated paths. If omitted, resolved from `features.md` or per-stack fallback rules.
 - `root` — Optional. Root directory. Defaults to `.`
 
-**Examples** (parameters as passed by `/sensei:spec`):
+**Examples** (parameters as passed by `/sensei-spec`):
 ```
 mode=product
 mode=product root=./apps/backend
@@ -716,7 +716,7 @@ Select feature(s) to reverse engineer (e.g. 1 or 1,3 or all):
 If no incomplete features → print:
 ```
 ✅ All features already have specs.
-Use /sensei:spec audit to check for drift.
+Use /sensei-spec audit to check for drift.
 ```
 Then STOP.
 

@@ -7,7 +7,7 @@ argument-hint: "[git rev-range | --staged | --worktree | scope]  (default: stage
 
 Checks quality across multiple dimensions, then asks the question a per-file check cannot:
 **what did the whole slice get wrong that each part got right?** Auto-triggered after
-`/sensei:build`; also available on demand.
+`/sensei-build`; also available on demand.
 
 **Do not summarize the plan back to the user before starting. Run it.**
 
@@ -101,7 +101,7 @@ Green tests that assert a fallback or a mock prove nothing — audit the tests a
 
 Checks 1–6 read the diff. This one asks the question a diff cannot answer: **what did the whole
 slice get wrong that each part got right?** It is the post-implementation counterpart to the
-spec audit `/sensei:build` runs at Step 4.5.
+spec audit `/sensei-build` runs at Step 4.5.
 
 Dispatch **in parallel — one message, multiple Agent calls**, each blind to the others.
 Independence is the point; a shared draft collapses five perspectives into one:

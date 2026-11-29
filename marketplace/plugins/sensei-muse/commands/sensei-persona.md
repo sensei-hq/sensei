@@ -12,7 +12,7 @@ Manages repository-specific personas in `.sensei/personas/`. Each persona is a m
 ### Step 1: Load personas
 
 1. Read all `.sensei/personas/*.md` files — if directory is empty or missing, report "No personas defined yet" and offer to create one
-2. Specialist mindsets ship as subagents (`/sensei:agent`) — reference them when a domain (UX, security, performance, DevOps) applies
+2. Specialist mindsets ship as subagents (`/sensei-agent`) — reference them when a domain (UX, security, performance, DevOps) applies
 
 ### Step 2: Handle action
 
@@ -27,7 +27,7 @@ Manages repository-specific personas in `.sensei/personas/`. Each persona is a m
   2. "What are their top 3 goals when using this system?"
   3. "What frustrates them? What should we watch for?"
 - Create `.sensei/personas/<name>.md` with frontmatter + freeform sections
-- Confirm: "Added [name] persona. Use `/sensei:persona switch [name]` to activate."
+- Confirm: "Added [name] persona. Use `/sensei-persona switch [name]` to activate."
 
 **If $ARGUMENTS starts with "switch":**
 - Extract the persona name

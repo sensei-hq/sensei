@@ -6,7 +6,7 @@ description: >-
   assigned agent, model, spec reference, verification, and typed dependencies, then register it
   to the daemon + Dōjō via the `register_plan` MCP tool so the whole plan is watchable before
   execution and an builder can drive it. Runs AFTER analysis. Distinct from the human-pipeline
-  `/sensei:plan` (blueprint → features → GitHub issues).
+  `/sensei-plan` (blueprint → features → GitHub issues).
 ---
 
 # Planner — the automated-run plan graph
@@ -17,16 +17,16 @@ the phase-1 (Claude-CLI-driven) planner of `docs/design/automated-run.md`.
 
 ## When to use vs the plan command's human mode
 
-- **This skill** — the goal is an *autonomous run* you'll hand to `/sensei:build`. Output is
+- **This skill** — the goal is an *autonomous run* you'll hand to `/sensei-build`. Output is
   the machine-executable graph + its registration to Dōjō.
 - The plain human pipeline (blueprint → features → GitHub issues) is a different mode of
-  `/sensei:plan`; don't produce GitHub issues here.
+  `/sensei-plan`; don't produce GitHub issues here.
 
 ## Prerequisite: analysis first
 
 A plan is only as good as its analysis. **Do not plan a goal that hasn't been analyzed.** If
 there's no analysis/design doc for this objective (in `docs/design/` or `docs/analysis/`),
-run the `analyzer` skill (`/sensei:analyze`) first, resolve conflicts, and record decisions —
+run the `analyzer` skill (`/sensei-analyze`) first, resolve conflicts, and record decisions —
 then plan. A shallow plan is the most expensive failure in an autonomous run.
 
 ## The output — two artifacts
@@ -125,4 +125,4 @@ Report the `run_id`, the plan folder, and the **Dōjō plan URL** so the human c
 > auth-gated Dōjō view of active plans/runs (sign in to open it). If `track_url` is null (no Dōjō
 > connected), say the plan is local-only and skip the link — never fabricate a URL.
 
-Then hand to `/sensei:build` to drive the graph.
+Then hand to `/sensei-build` to drive the graph.

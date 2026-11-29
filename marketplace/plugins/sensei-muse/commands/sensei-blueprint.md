@@ -71,8 +71,8 @@ What this blueprint does NOT cover, and where it's tracked instead.
 
 ## Nudges
 
-- When the blueprint is complete: "Ready to `/sensei:plan` — decompose into implementable features?"
-- If assumptions need testing: "This part is uncertain — consider `/sensei:experiment` first?"
+- When the blueprint is complete: "Ready to `/sensei-plan` — decompose into implementable features?"
+- If assumptions need testing: "This part is uncertain — consider `/sensei-experiment` first?"
 
 ## Important
 

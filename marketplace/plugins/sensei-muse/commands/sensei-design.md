@@ -1,9 +1,9 @@
 ---
 description: Stage 2 of 4 — turn an understood problem into a spec and a plan, with every claim about existing code verified before build can start
-argument-hint: A spec path, an issue number, or the slice name from /sensei:analysis
+argument-hint: A spec path, an issue number, or the slice name from /sensei-analysis
 ---
 
-# /sensei:design — stage 2 of 4
+# /sensei-design — stage 2 of 4
 
 `analysis → **design** → build → complete`
 
@@ -28,16 +28,16 @@ this stage has a verification step and not just a review step.
 
 ## Step 0 — Resume the thread
 
-Run `/sensei:session` and read the checkpoint. Do not ask the user to re-explain what
-`/sensei:analysis` already established; if the analysis output is not in context, read it from
+Run `/sensei-session` and read the checkpoint. Do not ask the user to re-explain what
+`/sensei-analysis` already established; if the analysis output is not in context, read it from
 `docs/` rather than reconstructing it from the argument.
 
-If there is no analysis for this work, say so and run `/sensei:analysis` first. Designing from a
+If there is no analysis for this work, say so and run `/sensei-analysis` first. Designing from a
 one-line ask is how an assumed scope becomes a spec.
 
 ## Step 1 — Write the spec
 
-Use `/sensei:spec` (and `/sensei:blueprint` or `/sensei:mockup` where the slice is a screen). The
+Use `/sensei-spec` (and `/sensei-blueprint` or `/sensei-mockup` where the slice is a screen). The
 existing commands do the work; this stage sequences them and adds the gate.
 
 Whatever else it contains, the spec must have:
@@ -94,7 +94,7 @@ keeping in the table with its history — it tells the next reader that this gro
 ## Step 4 — Faceted review
 
 Whether the facts hold (step 3) and whether the design is good are different questions. This is the
-second one, run with the same rigor `/sensei:review` applies to code.
+second one, run with the same rigor `/sensei-review` applies to code.
 
 ### 4a. Build the evidence bundle once
 
@@ -155,7 +155,7 @@ a test suite around it, and a spec is copied into a task list unexamined.
 
 ### 4d. The honest difference from code review
 
-`/sensei:review` fixes red-first — a failing test, then the fix. **Prose has no red state**, and
+`/sensei-review` fixes red-first — a failing test, then the fix. **Prose has no red state**, and
 pretending otherwise would be ceremony. The nearest real equivalent, and what to do instead:
 
 - A finding about a **claim** → it belongs in the ledger. Add it, run the check, let the verdict
@@ -171,14 +171,14 @@ code sends you back to step 2** to ledger it, and step 3 to verify it. That loop
 ## Step 5 — Fix, then plan
 
 Fix everything the verification and review turned up — the spec is prose, so the fix is a rewrite,
-not a test. Then run `/sensei:plan` to register the plan graph.
+not a test. Then run `/sensei-plan` to register the plan graph.
 
 Plan against the CORRECTED spec. Planning against the draft is how a false claim survives into a
 task list, where it stops looking like a claim and starts looking like work.
 
 ## Step 6 — Checkpoint and hand off
 
-Run `/sensei:checkpoint` with: the slice, the spec path, which claims were found false and what
+Run `/sensei-checkpoint` with: the slice, the spec path, which claims were found false and what
 changed as a result, and the exact next command. Mirror it into `docs/CHECKPOINT.md`.
 
 Then report:
@@ -191,7 +191,7 @@ Then report:
 
 ## The gate
 
-`/sensei:build` should not start while any of these is true. Check each, show the evidence, and
+`/sensei-build` should not start while any of these is true. Check each, show the evidence, and
 name the one that blocks you.
 
 1. A claim is `FALSE` and the spec still depends on it.

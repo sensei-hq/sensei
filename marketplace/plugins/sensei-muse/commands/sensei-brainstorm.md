@@ -18,11 +18,11 @@ The primary creative command. One conversation can produce artifacts at multiple
 
    | Depth signal | Target folder | Doc structure |
    |-------------|---------------|---------------|
-   | Problem statement, concept, "what if" | `docs/ideas/` | as defined by `/sensei:idea` |
-   | Feasibility, tradeoffs, options with pros/cons | `docs/analysis/` | as defined by `/sensei:analyze` |
-   | Architecture, components, interfaces, data flow | `docs/blueprints/` | as defined by `/sensei:blueprint` |
-   | Findings from trying something | `docs/experiments/` | as defined by `/sensei:experiment` |
-   | Task breakdown, acceptance criteria | `docs/plans/` | as defined by `/sensei:plan` |
+   | Problem statement, concept, "what if" | `docs/ideas/` | as defined by `/sensei-idea` |
+   | Feasibility, tradeoffs, options with pros/cons | `docs/analysis/` | as defined by `/sensei-analyze` |
+   | Architecture, components, interfaces, data flow | `docs/blueprints/` | as defined by `/sensei-blueprint` |
+   | Findings from trying something | `docs/experiments/` | as defined by `/sensei-experiment` |
+   | Task breakdown, acceptance criteria | `docs/plans/` | as defined by `/sensei-plan` |
 
 7. Before writing to a folder, ask: "This is getting into [analysis/blueprint/plan] territory — should I write it to `docs/[folder]/`?"
 8. Use frontmatter `depends_on:` to trace lineage between docs created in the same brainstorm
@@ -30,7 +30,7 @@ The primary creative command. One conversation can produce artifacts at multiple
 
 ## Nudges
 
-- When enough ideas have been explored: "We've covered the problem space well — ready for `/sensei:analyze`?"
+- When enough ideas have been explored: "We've covered the problem space well — ready for `/sensei-analyze`?"
 - When the user wants to go deeper: use the appropriate phase command instead of continuing in brainstorm
 - When the conversation stalls: "What aspect should we explore next?"
 
