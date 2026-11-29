@@ -2413,13 +2413,17 @@ impl PgStore {
         Ok(workspace.to_string())
     }
 
-    /// Files in `folder_ids` discovered but with no parse outcome yet (not
-    /// skipped): how many, and the first `limit` absolute paths, sorted.
-    pub async fn unparsed_files_in_scope(
+    /// The pending set of a scope: files in `folder_ids` discovered but with no
+    /// parse outcome yet (not skipped), united with `extra` (paths the queue and
+    /// the watcher hold). How many, each counted once, and the first `limit`
+    /// paths, sorted.
+    pub async fn pending_files_in_scope(
         &self,
         folder_ids: &[uuid::Uuid],
+        extra: &[String],
         limit: i64,
     ) -> Result<(i64, Vec<String>), String> {
+        let _ = extra;
         let rows: Vec<(i64, String)> = sqlx_core::query_as::query_as(
             "SELECT count(*) OVER (), f.abs_path || '/' || fi.file_path AS path
                FROM sensei.files fi
@@ -2436,6 +2440,29 @@ impl PgStore {
         .map_err(|e| format!("unparsed_files_in_scope: {e}"))?;
         let count = rows.first().map_or(0, |(n, _)| *n);
         Ok((count, rows.into_iter().map(|(_, p)| p).collect()))
+    }
+
+    /// Files with a parse outcome in `folder_ids`, and when the latest file was
+    /// examined.
+    pub async fn scope_index_summary(
+        &self,
+        folder_ids: &[uuid::Uuid],
+    ) -> Result<(i64, Option<chrono::DateTime<chrono::Utc>>), String> {
+        let _ = folder_ids;
+        Ok((0, None))
+    }
+
+    /// Where each of `node_ids` lives: its checkout root, branch, absolute file
+    /// and indexed mtime. Ids with no file are absent.
+    pub async fn node_provenance(
+        &self,
+        node_ids: &[uuid::Uuid],
+    ) -> Result<
+        std::collections::HashMap<uuid::Uuid, crate::code_read::provenance::Provenance>,
+        String,
+    > {
+        let _ = node_ids;
+        Ok(std::collections::HashMap::new())
     }
 
     /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.

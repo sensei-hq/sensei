@@ -20,7 +20,7 @@ async fn folder(s: &PgStore, tag: &str) -> (uuid::Uuid, uuid::Uuid, String) {
 /// Breaking mutation: drop `skip_reason IS NULL` — a vendored or unsupported
 /// file would be reported as waiting for ever.
 #[tokio::test]
-async fn unparsed_files_in_scope_count_only_what_awaits_a_parse() {
+async fn pending_files_in_scope_count_only_what_awaits_a_parse() {
     let s = pg_store().await;
     let (watch, id, abs) = folder(&s, "a").await;
     let (watch_b, other, _) = folder(&s, "b").await;
@@ -41,13 +41,90 @@ async fn unparsed_files_in_scope_count_only_what_awaits_a_parse() {
     .unwrap();
     crate::tasks::test_support::seed_file(&s, &other, "src/elsewhere.rs").await.unwrap();
 
-    let (count, sample) = s.unparsed_files_in_scope(&[id], 1).await.unwrap();
+    let (count, sample) = s.pending_files_in_scope(&[id], &[], 1).await.unwrap();
     assert_eq!(count, 2, "a.rs and b.rs");
     assert_eq!(sample, vec![format!("{abs}/src/a.rs")], "sorted, limited");
 
-    let (none, empty) = s.unparsed_files_in_scope(&[], 20).await.unwrap();
+    let (none, empty) = s.pending_files_in_scope(&[], &[], 20).await.unwrap();
     assert_eq!((none, empty.len()), (0, 0));
 
     s.remove_watch_root(&watch).await.ok();
     s.remove_watch_root(&watch_b).await.ok();
+}
+
+/// The queue's paths and the database's unparsed files are one pending set:
+/// a file in both is counted once.
+///
+/// Breaking mutation: add the two counts — a file queued for its first parse
+/// would be reported twice.
+#[tokio::test]
+async fn pending_files_in_scope_union_the_queue_with_the_database() {
+    let s = pg_store().await;
+    let (watch, id, abs) = folder(&s, "u").await;
+    crate::tasks::test_support::seed_file(&s, &id, "src/a.rs").await.unwrap();
+    let extra =
+        vec![format!("{abs}/src/a.rs"), format!("{abs}/src/new.rs"), format!("{abs}/sub/**")];
+    let (count, sample) = s.pending_files_in_scope(&[id], &extra, 20).await.unwrap();
+    assert_eq!(count, 3, "a.rs once, new.rs, sub/**");
+    assert_eq!(sample, extra);
+    let (only_queue, _) = s.pending_files_in_scope(&[], &extra[1..2], 20).await.unwrap();
+    assert_eq!(only_queue, 1, "no folders: the queue alone");
+    s.remove_watch_root(&watch).await.ok();
+}
+
+/// Breaking mutation: report the node's own folder — a node in a subfolder
+/// would name `repo/crates/x` as its checkout, with no branch.
+#[tokio::test]
+async fn node_provenance_names_the_checkout_root_its_branch_and_the_indexed_mtime() {
+    let s = pg_store().await;
+    let (watch, id, abs) = folder(&s, "p").await;
+    s.set_folder_branch(&id, "fix/x").await.unwrap();
+    let sub_abs = format!("{abs}/crates/x");
+    let sub = s
+        .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            root_id: &watch,
+            kind: "folder",
+            name: "x",
+            path: "crates/x",
+            abs_path: &sub_abs,
+            parent_id: Some(&id),
+        })
+        .await
+        .unwrap();
+    let node = crate::tasks::test_support::seed_node(
+        &s,
+        &sub,
+        "function",
+        "f",
+        "src/lib.rs",
+        None,
+        None,
+        Some(1),
+        Some(2),
+    )
+    .await
+    .unwrap();
+    let got = s.node_provenance(&[node, uuid::Uuid::new_v4()]).await.unwrap();
+    assert_eq!(got.len(), 1, "an unknown id is absent, not invented");
+    let p = &got[&node];
+    assert_eq!(p.checkout, abs);
+    assert_eq!(p.branch.as_deref(), Some("fix/x"));
+    assert_eq!(p.file, format!("{sub_abs}/src/lib.rs"));
+    assert_eq!(p.indexed_mtime, 1, "seed_file's mtime");
+    s.remove_watch_root(&watch).await.ok();
+}
+
+#[tokio::test]
+async fn scope_index_summary_counts_parsed_files_and_the_latest_index_time() {
+    let s = pg_store().await;
+    let (watch, id, _) = folder(&s, "s").await;
+    crate::tasks::test_support::seed_file(&s, &id, "a.rs").await.unwrap();
+    crate::tasks::test_support::seed_file(&s, &id, "b.rs").await.unwrap();
+    s.mark_file_parsed(&id, "a.rs").await.unwrap();
+    let (parsed, as_of) = s.scope_index_summary(&[id]).await.unwrap();
+    assert_eq!(parsed, 1);
+    assert!(as_of.is_some());
+    let (none, never) = s.scope_index_summary(&[]).await.unwrap();
+    assert_eq!((none, never), (0, None));
+    s.remove_watch_root(&watch).await.ok();
 }

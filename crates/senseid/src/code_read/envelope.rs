@@ -1,0 +1,191 @@
+//! The `index` block every code-graph read carries (`add-code-read-provenance`
+//! D1, D3, D4, D6): which checkout answered, and what the index has not seen.
+
+use crate::code_read::scope::CodeScope;
+use crate::watcher::root_watcher::WatchState;
+
+/// How far a read can be trusted, worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IndexState {
+    /// The scope served has no parsed file at all.
+    Unindexed,
+    /// Files in the scope await indexing.
+    Indexing,
+    /// A returned file changed on disk after it was indexed.
+    Stale,
+    Complete,
+}
+
+/// A returned file whose disk copy is not the one indexed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaleFile {
+    /// Absolute path.
+    pub file: String,
+    pub indexed_mtime: i64,
+    /// `None` when the file is gone from disk.
+    pub disk_mtime: Option<i64>,
+    /// Set when the file could not be checked; never dropped silently.
+    pub error: Option<String>,
+}
+
+/// What the envelope is built from.
+#[derive(Debug, Clone)]
+pub struct IndexFacts<'a> {
+    pub scope: &'a CodeScope,
+    /// Pending files (absolute paths, `<dir>/**` for a whole folder), counted
+    /// once each, and a sorted sample.
+    pub pending_count: i64,
+    pub pending_sample: Vec<String>,
+    pub stale: Vec<StaleFile>,
+    pub watch: Option<WatchState>,
+    pub as_of: Option<chrono::DateTime<chrono::Utc>>,
+    /// Files in the scope with a parse outcome.
+    pub parsed_files: i64,
+    /// Whether the read found anything.
+    pub found: bool,
+}
+
+/// Files already returned whose disk mtime differs from their indexed one.
+pub fn stale_files(files: &[(String, i64)]) -> Vec<StaleFile> {
+    let _ = files;
+    vec![]
+}
+
+pub fn index_state(facts: &IndexFacts<'_>) -> IndexState {
+    let _ = facts;
+    IndexState::Complete
+}
+
+/// The `index` block.
+pub fn build(facts: &IndexFacts<'_>) -> serde_json::Value {
+    let _ = facts;
+    serde_json::json!({})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::code_read::scope::{ScopeKind, ScopeReason};
+
+    fn scope(matched: bool) -> CodeScope {
+        CodeScope {
+            asked: "/r/lane".into(),
+            served: if matched { "/r/lane".into() } else { "ws".into() },
+            kind: if matched { ScopeKind::Worktree } else { ScopeKind::Workspace },
+            checkout: Some(if matched { "/r/lane".into() } else { "/r/main".into() }),
+            branch: Some(if matched { "fix/x".into() } else { "main".into() }),
+            folder_ids: vec![uuid::Uuid::new_v4()],
+            matched,
+            reason: (!matched).then_some(ScopeReason::CheckoutNotDiscovered),
+        }
+    }
+
+    fn facts(s: &CodeScope) -> IndexFacts<'_> {
+        IndexFacts {
+            scope: s,
+            pending_count: 0,
+            pending_sample: vec![],
+            stale: vec![],
+            watch: Some(WatchState::Watching),
+            as_of: None,
+            parsed_files: 10,
+            found: true,
+        }
+    }
+
+    /// Breaking mutation: rank `stale` above `indexing` — a read during an
+    /// initial index would say only that one file changed.
+    #[test]
+    fn the_state_is_the_worst_that_applies() {
+        let s = scope(true);
+        let mut f = facts(&s);
+        assert_eq!(index_state(&f), IndexState::Complete);
+        f.stale = vec![StaleFile {
+            file: "/r/lane/a.rs".into(),
+            indexed_mtime: 1,
+            disk_mtime: Some(2),
+            error: None,
+        }];
+        assert_eq!(index_state(&f), IndexState::Stale);
+        f.pending_count = 3;
+        assert_eq!(index_state(&f), IndexState::Indexing);
+        f.parsed_files = 0;
+        assert_eq!(index_state(&f), IndexState::Unindexed);
+        let mut empty = scope(true);
+        empty.folder_ids.clear();
+        let mut g = facts(&empty);
+        g.parsed_files = 0;
+        assert_eq!(index_state(&g), IndexState::Unindexed, "no folder at all");
+    }
+
+    #[test]
+    fn the_block_names_the_scope_and_what_is_pending() {
+        let s = scope(true);
+        let mut f = facts(&s);
+        f.pending_count = 2840;
+        f.pending_sample = vec!["/r/lane/src/a.rs".into(), "/r/lane/sub/**".into()];
+        f.found = false;
+        let v = build(&f);
+        assert_eq!(v["scope"]["asked"], "/r/lane");
+        assert_eq!(v["scope"]["served"], "/r/lane");
+        assert_eq!(v["scope"]["checkout"], "/r/lane");
+        assert_eq!(v["scope"]["branch"], "fix/x");
+        assert_eq!(v["scope"]["kind"], "worktree");
+        assert_eq!(v["scope"]["match"], true);
+        assert!(v["scope"]["reason"].is_null());
+        assert_eq!(v["state"], "indexing");
+        assert_eq!(v["pending"]["count"], 2840);
+        assert_eq!(
+            v["pending"]["files"],
+            serde_json::json!(["src/a.rs", "sub/**"]),
+            "checkout-relative"
+        );
+        assert_eq!(v["pending"]["truncated"], true);
+        assert_eq!(v["watcher"], "watching");
+        assert_eq!(v["absent_is_unproven"], true, "nothing found while files await indexing");
+        assert!(v["hint"].as_str().unwrap().contains("2840"), "{v}");
+    }
+
+    /// Breaking mutation: emit `match: true` for the fallback — the silent
+    /// main-for-your-worktree answer this change exists to label.
+    #[test]
+    fn a_mismatch_says_whose_code_it_is_and_how_to_fix_it() {
+        let s = scope(false);
+        let v = build(&facts(&s));
+        assert_eq!(v["scope"]["match"], false);
+        assert_eq!(v["scope"]["checkout"], "/r/main");
+        assert_eq!(v["scope"]["branch"], "main");
+        assert_eq!(v["scope"]["reason"], "checkout_not_discovered");
+        assert!(v["scope"]["fix"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(v["absent_is_unproven"], false, "found, and nothing pending");
+    }
+
+    /// Breaking mutation: compare seconds, or drop a vanished file — an edited
+    /// file serves its old lines with no warning.
+    #[test]
+    fn a_returned_file_edited_or_deleted_since_indexing_is_stale() {
+        let tmp = tempfile::tempdir().unwrap();
+        let kept = tmp.path().join("kept.rs");
+        let edited = tmp.path().join("edited.rs");
+        std::fs::write(&kept, "a").unwrap();
+        std::fs::write(&edited, "b").unwrap();
+        let ms = |p: &std::path::Path| crate::tasks::handlers::helpers::file_mtime_ms(p).unwrap();
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let gone = tmp.path().join("gone.rs");
+        let got =
+            stale_files(&[(s(&kept), ms(&kept)), (s(&edited), ms(&edited) - 1), (s(&gone), 5)]);
+        assert_eq!(
+            got,
+            vec![
+                StaleFile {
+                    file: s(&edited),
+                    indexed_mtime: ms(&edited) - 1,
+                    disk_mtime: Some(ms(&edited)),
+                    error: None
+                },
+                StaleFile { file: s(&gone), indexed_mtime: 5, disk_mtime: None, error: None },
+            ]
+        );
+    }
+}
