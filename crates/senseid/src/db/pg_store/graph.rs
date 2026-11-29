@@ -130,6 +130,8 @@ type NodeOutline = (uuid::Uuid, String, String, Option<uuid::Uuid>, Option<i32>)
 /// The fields of one callee row, whichever query supplied them — see
 /// [`PgStore::callee_row`].
 pub(super) struct Callee<'a> {
+    /// The callee's node, when the graph placed it.
+    pub id: Option<uuid::Uuid>,
     pub name: &'a str,
     pub kind: Option<&'a str>,
     pub file: Option<&'a str>,
@@ -2121,8 +2123,8 @@ impl PgStore {
         folder_ids: &[uuid::Uuid],
         name: &str,
     ) -> Result<Vec<serde_json::Value>, String> {
-        let rows: Vec<(String, String, Option<i32>)> = sqlx_core::query_as::query_as(
-            "SELECT n.kind::text, np.file_path, n.line_start
+        let rows: Vec<(uuid::Uuid, String, String, Option<i32>)> = sqlx_core::query_as::query_as(
+            "SELECT n.id, n.kind::text, np.file_path, n.line_start
                FROM sensei.nodes n
                JOIN sensei.node_paths np ON np.node_id = n.id
               WHERE n.folder_id = ANY($1) AND n.name = $2
@@ -2135,8 +2137,8 @@ impl PgStore {
         .map_err(|e| e.to_string())?;
         Ok(rows
             .into_iter()
-            .map(|(kind, file, line)| {
-                serde_json::json!({ "kind": kind, "file_path": file, "line_start": line })
+            .map(|(id, kind, file, line)| {
+                serde_json::json!({ "node_id": id, "kind": kind, "file_path": file, "line_start": line })
             })
             .collect())
     }
@@ -2243,7 +2245,7 @@ impl PgStore {
         let depth = depth.clamp(1, 10);
         /// One symbol in the radius: name, kind, where, how far out, and
         /// whether anything beyond it reaches in.
-        type RadiusRow = (String, String, Option<String>, Option<i32>, i32, bool);
+        type RadiusRow = (uuid::Uuid, String, String, Option<String>, Option<i32>, i32, bool);
         let rows: Vec<RadiusRow> = sqlx_core::query_as::query_as(
             "WITH RECURSIVE seed AS (
                      SELECT n.id FROM sensei.nodes n
@@ -2261,7 +2263,7 @@ impl PgStore {
                  ), nearest AS (
                      SELECT node_id, min(depth) AS depth FROM radius GROUP BY node_id
                  )
-                 SELECT n.name, n.kind::text, f.file_path, n.line_start, x.depth
+                 SELECT n.id, n.name, n.kind::text, f.file_path, n.line_start, x.depth
                       -- A caller ALREADY IN the radius cannot extend it. Without
                       -- the two NOT INs a cycle back to the seed makes every
                       -- limit-depth symbol look like it has more beyond it, and
@@ -2285,12 +2287,13 @@ impl PgStore {
         .await
         .map_err(|e| e.to_string())?;
 
-        let truncated = rows.iter().any(|(_, _, _, _, d, has_unseen)| *d == depth && *has_unseen);
+        let truncated =
+            rows.iter().any(|(_, _, _, _, _, d, has_unseen)| *d == depth && *has_unseen);
         let reached: Vec<serde_json::Value> = rows
             .into_iter()
-            .map(|(name, kind, file, line, depth, _)| {
+            .map(|(id, name, kind, file, line, depth, _)| {
                 serde_json::json!({
-                    "name": name, "kind": kind, "file_path": file,
+                    "node_id": id, "name": name, "kind": kind, "file_path": file,
                     "line_start": line, "depth": depth,
                 })
             })
@@ -2410,8 +2413,17 @@ impl PgStore {
         if folder_ids.is_empty() {
             return Ok(vec![]);
         }
-        type CallerRow =
-            (String, String, String, Option<i32>, bool, Option<String>, Option<String>, String);
+        type CallerRow = (
+            Option<uuid::Uuid>,
+            String,
+            String,
+            String,
+            Option<i32>,
+            bool,
+            Option<String>,
+            Option<String>,
+            String,
+        );
         // `resolved_via` and `unresolved_reason` are the view's own reductions
         // over the per-use verdicts — see the column comments on
         // `sensei.call_graph`. Selected rather than re-derived here: the
@@ -2425,7 +2437,7 @@ impl PgStore {
         // on the live graph those are 77,462 and 36,832 edges that a reader
         // should not trust equally.
         let rows: Vec<CallerRow> = sqlx_core::query_as::query_as(
-            "SELECT source_name, source_kind::text, source_file, source_line,
+            "SELECT source_id, source_name, source_kind::text, source_file, source_line,
                     target_id IS NOT NULL, resolved_via, unresolved_reason, edge_kind::text
                FROM sensei.call_graph
               WHERE folder_id = ANY($1) AND target_symbol = $2 AND edge_kind = 'calls'
@@ -2438,9 +2450,9 @@ impl PgStore {
         .map_err(|e| e.to_string())?;
         Ok(rows
             .into_iter()
-            .map(|(name, kind, file, line, resolved, via, reason, edge_kind)| {
+            .map(|(id, name, kind, file, line, resolved, via, reason, edge_kind)| {
                 serde_json::json!({
-                    "name": name, "kind": kind, "file_path": file, "line_start": line,
+                    "node_id": id, "name": name, "kind": kind, "file_path": file, "line_start": line,
                     "resolved": resolved, "resolved_via": via, "unresolved_reason": reason,
                     "edge_kind": edge_kind,
                 })
@@ -2460,7 +2472,7 @@ impl PgStore {
     /// supplied the fields, and a test that has to go through Postgres to check
     /// that is testing the query instead.
     pub(super) fn callee_row(callee: Callee<'_>, placement: &Placement) -> serde_json::Value {
-        let Callee { name, kind, file, line, locality, edge_kind } = callee;
+        let Callee { id, name, kind, file, line, locality, edge_kind } = callee;
         let (resolved, via, reason, placed_by) = match placement {
             Placement::Indexed { resolved_via, unresolved_reason } => {
                 (resolved_via.is_some(), resolved_via.clone(), unresolved_reason.clone(), "indexer")
@@ -2468,7 +2480,7 @@ impl PgStore {
             Placement::ReceiverChain => (true, None, None, "receiver_chain"),
         };
         serde_json::json!({
-            "name": name, "kind": kind, "file_path": file, "line_start": line,
+            "node_id": id, "name": name, "kind": kind, "file_path": file, "line_start": line,
             "locality": locality, "edge_kind": edge_kind,
             "resolved": resolved, "resolved_via": via, "unresolved_reason": reason,
             "placed_by": placed_by,
@@ -2532,11 +2544,12 @@ impl PgStore {
             Option<String>,
             Option<String>,
             String,
+            Option<uuid::Uuid>,
         );
         let rows: Vec<CalleeRow> = sqlx_core::query_as::query_as(
             "SELECT cg.target_symbol, cg.target_kind::text, cg.target_file, cg.target_line,
                         coalesce(gn.locality, 'unknown'), cg.props,
-                        cg.resolved_via, cg.unresolved_reason, cg.edge_kind::text
+                        cg.resolved_via, cg.unresolved_reason, cg.edge_kind::text, cg.target_id
                    FROM sensei.call_graph        cg
                    LEFT JOIN sensei.graph_nodes  gn ON gn.id = cg.target_id
                   WHERE cg.folder_id = ANY($1) AND cg.source_name = $2
@@ -2564,12 +2577,13 @@ impl PgStore {
         Ok(rows
             .into_iter()
             .enumerate()
-            .map(|(i, (name, kind, file, line, locality, _, via, reason, edge_kind))| {
-                match healed.get(&i).and_then(|id| found.get(id)) {
+            .map(|(i, (name, kind, file, line, locality, _, via, reason, edge_kind, target))| {
+                match healed.get(&i).and_then(|id| found.get(id).map(|row| (id, row))) {
                     // The chase found a definition, so the row describes THAT
                     // node — not the unresolved target the edge recorded.
-                    Some((n, k, f, l, loc)) => Self::callee_row(
+                    Some((id, (n, k, f, l, loc))) => Self::callee_row(
                         Callee {
+                            id: Some(*id),
                             name: n,
                             kind: Some(k),
                             file: f.as_deref(),
@@ -2581,6 +2595,7 @@ impl PgStore {
                     ),
                     None => Self::callee_row(
                         Callee {
+                            id: target,
                             name: &name,
                             kind: kind.as_deref(),
                             file: file.as_deref(),

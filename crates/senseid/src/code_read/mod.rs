@@ -3,4 +3,5 @@
 
 pub mod envelope;
 pub mod provenance;
+pub mod report;
 pub mod scope;

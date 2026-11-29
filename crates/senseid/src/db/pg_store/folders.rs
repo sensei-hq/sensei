@@ -2398,21 +2398,6 @@ impl PgStore {
         Ok(row.and_then(|(pid,)| pid))
     }
 
-    /// The scope a code-graph read (search, callers, callees, impact) should use
-    /// for a request whose cwd sits in `checkout` (a repo-root abs_path, "" when
-    /// the cwd matched none): the checkout itself when it is a linked worktree
-    /// whose main checkout is indexed, else `workspace`.
-    pub async fn code_scope_for_checkout(
-        &self,
-        workspace: &str,
-        checkout: &str,
-    ) -> Result<String, String> {
-        if !checkout.is_empty() && self.linked_worktree_by_path(checkout).await?.is_some() {
-            return Ok(checkout.to_string());
-        }
-        Ok(workspace.to_string())
-    }
-
     /// The pending set of a scope: files in `folder_ids` discovered but with no
     /// parse outcome yet (not skipped), united with `extra` (paths the queue and
     /// the watcher hold). How many, each counted once, and the first `limit`
@@ -2443,6 +2428,21 @@ impl PgStore {
         .map_err(|e| format!("unparsed_files_in_scope: {e}"))?;
         let count = rows.first().map_or(0, |(n, _)| *n);
         Ok((count, rows.into_iter().map(|(_, p)| p).collect()))
+    }
+
+    /// The checkout roots (git or standalone folders) among `folder_ids`.
+    pub async fn checkout_roots(&self, folder_ids: &[uuid::Uuid]) -> Result<Vec<String>, String> {
+        let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
+            "SELECT abs_path FROM sensei.folders
+              WHERE id = ANY($1)
+                AND kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+              ORDER BY abs_path",
+        )
+        .bind(folder_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_roots: {e}"))?;
+        Ok(rows.into_iter().map(|(p,)| p).collect())
     }
 
     /// Files with a parse outcome in `folder_ids`, and when the latest file was
