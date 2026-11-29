@@ -212,6 +212,13 @@ pub fn daemon_request_for_cwd(
     }
 }
 
+/// The line to put above a code-graph response whose `index` block says it
+/// is incomplete, stale, or served from another checkout; `None` otherwise.
+pub fn index_notice(data: &Value) -> Option<String> {
+    let _ = data;
+    None
+}
+
 /// Workspace discovery, who is working, the stance and the workflow state.
 /// `None` when `tool` is not one of them; the inner `None` is a tool the binary answers.
 fn workspace_request(
@@ -3260,10 +3267,8 @@ mod tests {
     /// Mutation that must break this test: drop the `checkout` param — a
     /// session in a worktree reads the main checkout's code.
     #[test]
-    fn code_reads_send_the_cwd_checkout() {
-        for tool in
-            ["search", "context_pack", "get_symbol", "get_callers", "get_callees", "get_impact"]
-        {
+    fn code_reads_send_the_cwd_and_whether_the_workspace_was_named() {
+        for tool in sensei_bootstrap::tools::CODE_GRAPH_TOOLS {
             let req = daemon_request_for_cwd(
                 tool,
                 &json!({ "query": "foo" }),
@@ -3272,22 +3277,24 @@ mod tests {
                 "/dev/lanes/wt",
             )
             .unwrap();
-            let body = req.body.as_ref().unwrap();
-            assert_eq!(body["params"]["checkout"], "/dev/lanes/wt", "{tool} carries the checkout");
+            let params = &req.body.as_ref().unwrap()["params"];
+            assert_eq!(params["cwd"], "/dev/lanes/wt/src", "{tool}: the daemon finds the checkout");
+            assert_eq!(params["named"], false, "{tool}");
         }
 
+        // The checkout is still reported when a workspace is named: the daemon
+        // serves the named workspace and says which checkout asked.
         let named = daemon_request_for_cwd(
             "search",
             &json!({ "query": "foo", "workspace": "torii" }),
             "/dev/lanes/wt/src",
             Some("torii"),
-            "/dev/lanes/wt",
+            "",
         )
         .unwrap();
-        assert!(
-            named.body.as_ref().unwrap()["params"].get("checkout").is_none(),
-            "explicit workspace wins"
-        );
+        let params = &named.body.as_ref().unwrap()["params"];
+        assert_eq!(params["cwd"], "/dev/lanes/wt/src");
+        assert_eq!(params["named"], true);
 
         let other = daemon_request_for_cwd(
             "get_communities",
@@ -3297,10 +3304,45 @@ mod tests {
             "/dev/lanes/wt",
         )
         .unwrap();
+        assert!(other.body.as_ref().unwrap()["params"].get("cwd").is_none(), "not a code read");
+    }
+
+    /// A model reads the first line. Breaking mutation: return `None` for a
+    /// mismatch — main's answer reads as the worktree's again.
+    #[test]
+    fn an_incomplete_or_mismatched_read_gets_a_note_line() {
+        let complete = json!({ "index": { "state": "complete", "scope": { "match": true } } });
+        assert_eq!(index_notice(&complete), None);
+        assert_eq!(index_notice(&json!({ "functions": [] })), None, "no index block");
+
+        let indexing = json!({ "index": {
+            "state": "indexing",
+            "scope": { "match": true, "checkout": "/r/lane", "branch": "fix/x" },
+            "pending": { "count": 2840 },
+        }});
+        let note = index_notice(&indexing).unwrap();
         assert!(
-            other.body.as_ref().unwrap()["params"].get("checkout").is_none(),
-            "not a code read"
+            note.starts_with("NOTE:") && note.contains("/r/lane (fix/x)") && note.contains("2840"),
+            "{note}"
         );
+
+        let mismatch = json!({ "index": {
+            "state": "complete",
+            "scope": {
+                "match": false, "asked": "/r/fresh", "checkout": "/r/main", "branch": "main",
+                "reason": "outside_watch_roots", "fix": "sensei watch /r/fresh",
+            },
+        }});
+        let note = index_notice(&mismatch).unwrap();
+        assert!(note.contains("/r/fresh") && note.contains("/r/main (main)"), "{note}");
+        assert!(note.contains("sensei watch /r/fresh"), "{note}");
+
+        let stale = json!({ "index": {
+            "state": "stale",
+            "scope": { "match": true, "checkout": "/r/lane", "branch": "fix/x" },
+            "stale": [{ "file": "src/a.rs" }],
+        }});
+        assert!(index_notice(&stale).unwrap().contains("src/a.rs"));
     }
 
     #[test]
