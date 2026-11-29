@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "name": "sensei",
+  "displayName": "Sensei",
+  "version": "0.28.2",
+  "description": "Structured development workflow: slash commands, auto-applied skills, lifecycle hooks, and the sensei daemon MCP server.",
+  "compat": {
+    "source": "native",
+    "manifestDir": ".muse-plugin"
+  },
+  "capabilities": {
+    "skills": [
+      {
+        "id": "analyzer",
+        "path": "skills/analyzer/SKILL.md"
+      },
+      {
+        "id": "blast-radius",
+        "path": "skills/blast-radius/SKILL.md"
+      },
+      {
+        "id": "builder",
+        "path": "skills/builder/SKILL.md"
+      },
+      {
+        "id": "building-app-mockups",
+        "path": "skills/building-app-mockups/SKILL.md"
+      },
+      {
+        "id": "codebase-indexing",
+        "path": "skills/codebase-indexing/SKILL.md"
+      },
+      {
+        "id": "data-reality-check",
+        "path": "skills/data-reality-check/SKILL.md"
+      },
+      {
+        "id": "dry-check",
+        "path": "skills/dry-check/SKILL.md"
+      },
+      {
+        "id": "extract-docs",
+        "path": "skills/extract-docs/SKILL.md"
+      },
+      {
+        "id": "ground-before-scope",
+        "path": "skills/ground-before-scope/SKILL.md"
+      },
+      {
+        "id": "identify-unknown-libs",
+        "path": "skills/identify-unknown-libs/SKILL.md"
+      },
+      {
+        "id": "knowledge-capture",
+        "path": "skills/knowledge-capture/SKILL.md"
+      },
+      {
+        "id": "plan-depth-review",
+        "path": "skills/plan-depth-review/SKILL.md"
+      },
+      {
+        "id": "planner",
+        "path": "skills/planner/SKILL.md"
+      },
+      {
+        "id": "recall-canon",
+        "path": "skills/recall-canon/SKILL.md"
+      },
+      {
+        "id": "refactor",
+        "path": "skills/refactor/SKILL.md"
+      },
+      {
+        "id": "reverse-engineering",
+        "path": "skills/reverse-engineering/SKILL.md"
+      },
+      {
+        "id": "semantic-styles",
+        "path": "skills/semantic-styles/SKILL.md"
+      },
+      {
+        "id": "semantic-styles-rokkit",
+        "path": "skills/semantic-styles-rokkit/SKILL.md"
+      },
+      {
+        "id": "tauri-playwright-testing",
+        "path": "skills/tauri-playwright-testing/SKILL.md"
+      },
+      {
+        "id": "tauri-screen-dev",
+        "path": "skills/tauri-screen-dev/SKILL.md"
+      },
+      {
+        "id": "test-gen",
+        "path": "skills/test-gen/SKILL.md"
+      },
+      {
+        "id": "ui-state-pattern",
+        "path": "skills/ui-state-pattern/SKILL.md"
+      },
+      {
+        "id": "verify-deploy",
+        "path": "skills/verify-deploy/SKILL.md"
+      },
+      {
+        "id": "verify-outcome",
+        "path": "skills/verify-outcome/SKILL.md"
+      }
+    ],
+    "commands": [
+      {
+        "id": "agent-acceptance-tester",
+        "path": "commands/agent-acceptance-tester.md"
+      },
+      {
+        "id": "agent-analyst",
+        "path": "commands/agent-analyst.md"
+      },
+      {
+        "id": "agent-claims-verifier",
+        "path": "commands/agent-claims-verifier.md"
+      },
+      {
+        "id": "agent-data-correctness-reviewer",
+        "path": "commands/agent-data-correctness-reviewer.md"
+      },
+      {
+        "id": "agent-developer",
+        "path": "commands/agent-developer.md"
+      },
+      {
+        "id": "agent-devops-sre",
+        "path": "commands/agent-devops-sre.md"
+      },
+      {
+        "id": "agent-failure-mode-reviewer",
+        "path": "commands/agent-failure-mode-reviewer.md"
+      },
+      {
+        "id": "agent-performance-engineer",
+        "path": "commands/agent-performance-engineer.md"
+      },
+      {
+        "id": "agent-persona-reviewer",
+        "path": "commands/agent-persona-reviewer.md"
+      },
+      {
+        "id": "agent-plan-depth-reviewer",
+        "path": "commands/agent-plan-depth-reviewer.md"
+      },
+      {
+        "id": "agent-security-reviewer",
+        "path": "commands/agent-security-reviewer.md"
+      },
+      {
+        "id": "agent-spec-conformance-auditor",
+        "path": "commands/agent-spec-conformance-auditor.md"
+      },
+      {
+        "id": "agent-test-reviewer",
+        "path": "commands/agent-test-reviewer.md"
+      },
+      {
+        "id": "agent-ux-designer",
+        "path": "commands/agent-ux-designer.md"
+      },
+      {
+        "id": "agent",
+        "path": "commands/agent.md"
+      },
+      {
+        "id": "analysis",
+        "path": "commands/analysis.md"
+      },
+      {
+        "id": "analyze",
+        "path": "commands/analyze.md"
+      },
+      {
+        "id": "blueprint",
+        "path": "commands/blueprint.md"
+      },
+      {
+        "id": "brainstorm",
+        "path": "commands/brainstorm.md"
+      },
+      {
+        "id": "build",
+        "path": "commands/build.md"
+      },
+      {
+        "id": "checkpoint",
+        "path": "commands/checkpoint.md"
+      },
+      {
+        "id": "commit",
+        "path": "commands/commit.md"
+      },
+      {
+        "id": "complete",
+        "path": "commands/complete.md"
+      },
+      {
+        "id": "design",
+        "path": "commands/design.md"
+      },
+      {
+        "id": "docs",
+        "path": "commands/docs.md"
+      },
+      {
+        "id": "experiment",
+        "path": "commands/experiment.md"
+      },
+      {
+        "id": "help",
+        "path": "commands/help.md"
+      },
+      {
+        "id": "idea",
+        "path": "commands/idea.md"
+      },
+      {
+        "id": "intake",
+        "path": "commands/intake.md"
+      },
+      {
+        "id": "mockup",
+        "path": "commands/mockup.md"
+      },
+      {
+        "id": "patterns",
+        "path": "commands/patterns.md"
+      },
+      {
+        "id": "persona",
+        "path": "commands/persona.md"
+      },
+      {
+        "id": "plan",
+        "path": "commands/plan.md"
+      },
+      {
+        "id": "preflight",
+        "path": "commands/preflight.md"
+      },
+      {
+        "id": "register",
+        "path": "commands/register.md"
+      },
+      {
+        "id": "review",
+        "path": "commands/review.md"
+      },
+      {
+        "id": "rules",
+        "path": "commands/rules.md"
+      },
+      {
+        "id": "session",
+        "path": "commands/session.md"
+      },
+      {
+        "id": "spec",
+        "path": "commands/spec.md"
+      },
+      {
+        "id": "validate",
+        "path": "commands/validate.md"
+      }
+    ],
+    "hooks": [],
+    "mcpServers": [
+      {
+        "id": "sensei",
+        "transport": "stdio",
+        "command": [
+          "sh",
+          "bin/sensei-mcp.sh"
+        ]
+      }
+    ],
+    "reminders": []
+  }
+}
