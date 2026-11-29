@@ -63,11 +63,38 @@ impl Gitlink {
     }
 }
 
-/// Read `checkout/.git` and classify it. `None` when there is no `.git`, or a
-/// `.git` file that names no readable gitdir. Paths are canonical.
-pub fn parse_gitlink(checkout: &Path) -> Option<Gitlink> {
-    let _ = checkout;
-    unimplemented!("parse_gitlink")
+/// Read `checkout/.git` and classify it. Paths are canonical.
+///
+/// `Ok(None)` only when there is no `.git` at all. A `.git` file that names no
+/// gitdir, or a gitdir/commondir that cannot be resolved, is an `Err`: a broken
+/// gitlink is not the same thing as "not a checkout".
+pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
+    let dot_git = checkout.join(".git");
+    let canonical = |p: PathBuf| {
+        std::fs::canonicalize(&p).map_err(|e| format!("gitlink: resolve {}: {e}", p.display()))
+    };
+    if dot_git.is_dir() {
+        return Ok(Some(Gitlink::Main { common_dir: canonical(dot_git)? }));
+    }
+    if !dot_git.exists() {
+        return Ok(None);
+    }
+    let content = std::fs::read_to_string(&dot_git)
+        .map_err(|e| format!("gitlink: read {}: {e}", dot_git.display()))?;
+    let named = content
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .ok_or_else(|| format!("gitlink: {} has no `gitdir:` line", dot_git.display()))?
+        .trim();
+    let gitdir = canonical(checkout.join(named))?;
+    let commondir = gitdir.join("commondir");
+    if !commondir.exists() {
+        return Ok(Some(Gitlink::Submodule { gitdir }));
+    }
+    let common = std::fs::read_to_string(&commondir)
+        .map_err(|e| format!("gitlink: read {}: {e}", commondir.display()))?;
+    let common_dir = canonical(gitdir.join(common.trim()))?;
+    Ok(Some(Gitlink::Worktree { gitdir, common_dir }))
 }
 
 /// True if `path` is at or under any exclusion. THE one owner of that rule —
@@ -728,11 +755,11 @@ mod tests {
     #[test]
     fn a_linked_worktree_shares_its_main_checkouts_store() {
         let (_tmp, repo, wt) = repo_with_worktree();
-        let main = parse_gitlink(&repo).expect("main checkout");
+        let main = parse_gitlink(&repo).unwrap().expect("main checkout");
         assert_eq!(main, Gitlink::Main { common_dir: repo.join(".git") });
         assert_eq!(main.head_file(), repo.join(".git/HEAD"));
 
-        let linked = parse_gitlink(&wt).expect("worktree");
+        let linked = parse_gitlink(&wt).unwrap().expect("worktree");
         assert_eq!(
             linked,
             Gitlink::Worktree {
@@ -759,7 +786,10 @@ mod tests {
 
         assert_eq!(
             parse_gitlink(&wt),
-            Some(Gitlink::Worktree { gitdir: gitdir.clone(), common_dir: base.join("repo/.git") })
+            Ok(Some(Gitlink::Worktree {
+                gitdir: gitdir.clone(),
+                common_dir: base.join("repo/.git")
+            }))
         );
     }
 
@@ -774,27 +804,27 @@ mod tests {
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(sub.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
 
-        let link = parse_gitlink(&sub).expect("submodule");
+        let link = parse_gitlink(&sub).unwrap().expect("submodule");
         assert_eq!(link, Gitlink::Submodule { gitdir: gitdir.clone() });
         assert_eq!(link.head_file(), gitdir.join("HEAD"));
     }
 
     #[test]
-    fn no_git_or_an_unreadable_gitlink_is_none() {
+    fn no_git_is_none_and_a_broken_gitlink_is_an_error() {
         let tmp = tempfile::tempdir().unwrap();
         let plain = tmp.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
-        assert_eq!(parse_gitlink(&plain), None, "no .git");
+        assert_eq!(parse_gitlink(&plain), Ok(None), "no .git");
 
         let garbage = tmp.path().join("garbage");
         std::fs::create_dir_all(&garbage).unwrap();
         std::fs::write(garbage.join(".git"), "not a gitlink\n").unwrap();
-        assert_eq!(parse_gitlink(&garbage), None, "no gitdir: line");
+        assert!(parse_gitlink(&garbage).is_err(), "no gitdir: line");
 
         let dangling = tmp.path().join("dangling");
         std::fs::create_dir_all(&dangling).unwrap();
         std::fs::write(dangling.join(".git"), "gitdir: /nowhere/at/all\n").unwrap();
-        assert_eq!(parse_gitlink(&dangling), None, "gitdir does not exist");
+        assert!(parse_gitlink(&dangling).is_err(), "gitdir does not exist");
     }
 
     /// A SYMLINKED checkout adopts the repository of the directory it points at.
