@@ -110,7 +110,19 @@ pub(crate) async fn mcp_call_tool(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let tool = body["tool"].as_str().unwrap_or("");
     let params = &body["params"];
-    let repo_id = params["repoId"].as_str().unwrap_or("");
+    let workspace = params["repoId"].as_str().unwrap_or("");
+    // A code-graph read from inside a linked worktree reads that worktree: the
+    // MCP server sends the repo root its cwd sits in as `checkout`.
+    let checkout = params["checkout"].as_str().unwrap_or("");
+    let code_scope = if sensei_mcp::CODE_GRAPH_TOOLS.contains(&tool) && !checkout.is_empty() {
+        Some(state.pg.code_scope_for_checkout(workspace, checkout).await.map_err(|e| {
+            tracing::warn!(error = %e, tool, checkout, "mcp: code_scope_for_checkout failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?)
+    } else {
+        None
+    };
+    let repo_id = code_scope.as_deref().unwrap_or(workspace);
     let query =
         params["query"].as_str().or(params["q"].as_str()).or(params["name"].as_str()).unwrap_or("");
 
