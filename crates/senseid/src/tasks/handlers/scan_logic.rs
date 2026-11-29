@@ -29,6 +29,47 @@ pub fn is_checkout(path: &Path) -> bool {
     g.is_dir() || g.is_file()
 }
 
+/// What a checkout's `.git` says about where its git data lives.
+///
+/// - `Main`: `.git` is a directory — the repository store itself.
+/// - `Worktree`: `.git` is a file naming a gitdir that holds a `commondir`, so
+///   the checkout is a linked worktree sharing `common_dir` with its main
+///   checkout and every other worktree of it.
+/// - `Submodule`: `.git` is a file naming a gitdir with no `commondir` — a
+///   submodule (or any other bare gitlink); it shares no store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gitlink {
+    Main { common_dir: PathBuf },
+    Worktree { gitdir: PathBuf, common_dir: PathBuf },
+    Submodule { gitdir: PathBuf },
+}
+
+impl Gitlink {
+    /// The repository store this checkout belongs to: the common dir for a main
+    /// checkout or a worktree, the gitdir for a submodule.
+    pub fn common_dir(&self) -> &Path {
+        match self {
+            Gitlink::Main { common_dir } | Gitlink::Worktree { common_dir, .. } => common_dir,
+            Gitlink::Submodule { gitdir } => gitdir,
+        }
+    }
+
+    /// The `HEAD` file that names this checkout's branch.
+    pub fn head_file(&self) -> PathBuf {
+        match self {
+            Gitlink::Main { common_dir } => common_dir.join("HEAD"),
+            Gitlink::Worktree { gitdir, .. } | Gitlink::Submodule { gitdir } => gitdir.join("HEAD"),
+        }
+    }
+}
+
+/// Read `checkout/.git` and classify it. `None` when there is no `.git`, or a
+/// `.git` file that names no readable gitdir. Paths are canonical.
+pub fn parse_gitlink(checkout: &Path) -> Option<Gitlink> {
+    let _ = checkout;
+    unimplemented!("parse_gitlink")
+}
+
 /// True if `path` is at or under any exclusion. THE one owner of that rule —
 /// [`crate::watcher::root_watcher::RootWatcher::should_watch_path`] calls this
 /// rather than keeping its own copy.
@@ -647,6 +688,114 @@ pub fn classify_scan_target(
 
 #[cfg(test)]
 mod tests {
+
+    // ── Gitlink: main checkout, linked worktree, submodule ───────────────
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// A real repository with one commit, and a linked worktree of it made by
+    /// `git worktree add`.
+    fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let repo = base.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        );
+        let wt = base.join("lanes/wt");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+        (tmp, repo, wt)
+    }
+
+    /// Breaking mutation: treat every `.git` file as a submodule — the worktree
+    /// loses its store and can never share a core with its main checkout.
+    #[test]
+    fn a_linked_worktree_shares_its_main_checkouts_store() {
+        let (_tmp, repo, wt) = repo_with_worktree();
+        let main = parse_gitlink(&repo).expect("main checkout");
+        assert_eq!(main, Gitlink::Main { common_dir: repo.join(".git") });
+        assert_eq!(main.head_file(), repo.join(".git/HEAD"));
+
+        let linked = parse_gitlink(&wt).expect("worktree");
+        assert_eq!(
+            linked,
+            Gitlink::Worktree {
+                gitdir: repo.join(".git/worktrees/wt"),
+                common_dir: repo.join(".git"),
+            }
+        );
+        assert_eq!(linked.common_dir(), main.common_dir(), "one store for both");
+        assert_eq!(linked.head_file(), repo.join(".git/worktrees/wt/HEAD"));
+    }
+
+    /// A relative `gitdir:` (and a relative `commondir`) resolve against the
+    /// file that holds them, not the process cwd.
+    #[test]
+    fn relative_gitdir_and_commondir_resolve_against_their_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let gitdir = base.join("repo/.git/worktrees/rel");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        let wt = base.join("rel");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: ../repo/.git/worktrees/rel\n").unwrap();
+
+        assert_eq!(
+            parse_gitlink(&wt),
+            Some(Gitlink::Worktree { gitdir: gitdir.clone(), common_dir: base.join("repo/.git") })
+        );
+    }
+
+    /// A gitdir with no `commondir` is a submodule: it shares no store.
+    #[test]
+    fn a_gitlink_without_commondir_is_a_submodule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let gitdir = base.join("super/.git/modules/sub");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        let sub = base.join("super/sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+
+        let link = parse_gitlink(&sub).expect("submodule");
+        assert_eq!(link, Gitlink::Submodule { gitdir: gitdir.clone() });
+        assert_eq!(link.head_file(), gitdir.join("HEAD"));
+    }
+
+    #[test]
+    fn no_git_or_an_unreadable_gitlink_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plain = tmp.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(parse_gitlink(&plain), None, "no .git");
+
+        let garbage = tmp.path().join("garbage");
+        std::fs::create_dir_all(&garbage).unwrap();
+        std::fs::write(garbage.join(".git"), "not a gitlink\n").unwrap();
+        assert_eq!(parse_gitlink(&garbage), None, "no gitdir: line");
+
+        let dangling = tmp.path().join("dangling");
+        std::fs::create_dir_all(&dangling).unwrap();
+        std::fs::write(dangling.join(".git"), "gitdir: /nowhere/at/all\n").unwrap();
+        assert_eq!(parse_gitlink(&dangling), None, "gitdir does not exist");
+    }
 
     /// A SYMLINKED checkout adopts the repository of the directory it points at.
     ///
