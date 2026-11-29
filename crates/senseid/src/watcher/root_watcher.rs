@@ -162,6 +162,34 @@ impl WatcherHealth {
     pub fn set_healthy(&self, v: bool) {
         self.healthy.store(v, Ordering::Relaxed);
     }
+
+    /// The watch thread saw a change to `path`; no task exists for it yet.
+    fn note_unflushed(&self, path: &Path) {
+        let _ = path;
+    }
+
+    /// These paths were handed to the queue.
+    fn forget_unflushed<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) {
+        let _ = paths.count();
+    }
+
+    /// Changes under `dir` still in the debounce window, sorted.
+    pub fn unflushed_under(&self, dir: &Path) -> Vec<String> {
+        let _ = dir;
+        vec![]
+    }
+}
+
+/// Whether the watcher keeps a checkout's index current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchState {
+    /// A code root covers it and the watch thread is healthy.
+    Watching,
+    /// A code root covers it, but the watch thread is not running or unhealthy.
+    Stopped,
+    /// No code root covers it.
+    Unwatched,
 }
 
 /// Flips `thread_alive` false whenever the watch thread unwinds — break, return,
@@ -463,6 +491,12 @@ impl RootWatcher {
 
     pub fn roots(&self) -> &HashMap<PathBuf, WatchedRoot> {
         &self.roots
+    }
+
+    /// Whether edits under `path` reach the index.
+    pub fn watch_state_of(&self, path: &Path) -> WatchState {
+        let _ = path;
+        WatchState::Unwatched
     }
 
     pub fn start(&mut self) -> Result<(), String> {
@@ -1821,6 +1855,70 @@ mod tests {
         watcher.start().unwrap();
         assert_eq!(*watcher.status(), WatcherStatus::Watching);
         watcher.stop();
+    }
+
+    // ── what a code read can learn from the watcher ─────────────────────────
+
+    /// An edit sits in the debounce window before any task exists for it; a
+    /// read must still see it as pending, and stop seeing it once handed on.
+    ///
+    /// Breaking mutation: forget every path on flush rather than the batch's —
+    /// an edit landing during a flush would vanish from both lists.
+    #[test]
+    fn unflushed_paths_show_under_their_checkout_until_their_batch_is_handed_on() {
+        let h = WatcherHealth::new();
+        h.note_unflushed(Path::new("/w/lane/src/a.rs"));
+        h.note_unflushed(Path::new("/w/lane/src/b.rs"));
+        h.note_unflushed(Path::new("/w/other/c.rs"));
+        assert_eq!(
+            h.unflushed_under(Path::new("/w/lane")),
+            ["/w/lane/src/a.rs", "/w/lane/src/b.rs"]
+        );
+        h.forget_unflushed([PathBuf::from("/w/lane/src/a.rs")].iter());
+        assert_eq!(h.unflushed_under(Path::new("/w/lane")), ["/w/lane/src/b.rs"]);
+        assert!(h.unflushed_under(Path::new("/w/lan")).is_empty(), "a sibling prefix is not under");
+    }
+
+    #[test]
+    fn watch_state_of_a_checkout() {
+        let mut w = make_watcher();
+        w.register(PathBuf::from("/w"), vec![]);
+        w.register_transcript(PathBuf::from("/t"), "claude", TranscriptGranularity::PerFile);
+        assert_eq!(w.watch_state_of(Path::new("/w/lane")), WatchState::Stopped, "not started");
+        assert_eq!(w.watch_state_of(Path::new("/t/x")), WatchState::Unwatched, "transcripts only");
+        assert_eq!(w.watch_state_of(Path::new("/elsewhere")), WatchState::Unwatched);
+        w.status = WatcherStatus::Watching;
+        w.health.on_thread_start(1, 1);
+        assert_eq!(w.watch_state_of(Path::new("/w/lane")), WatchState::Watching);
+        w.health.on_thread_exit();
+        assert_eq!(w.watch_state_of(Path::new("/w/lane")), WatchState::Stopped, "thread died");
+    }
+
+    /// The live thread records an edit as unflushed and hands it to the queue.
+    #[tokio::test]
+    async fn a_live_edit_reaches_the_queue_and_leaves_the_unflushed_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let q = Arc::new(TaskQueue::new());
+        let mut watcher = RootWatcher::new(q.clone());
+        watcher.register(root.clone(), vec![]);
+        watcher.start().unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let file = root.join("lib.rs");
+        std::fs::write(&file, "fn a() {}").unwrap();
+        let want = file.to_string_lossy().into_owned();
+        let prefix = vec![root.to_string_lossy().into_owned()];
+        let mut queued = false;
+        for _ in 0..50 {
+            if q.pending_index_paths(&prefix).await.contains(&want) {
+                queued = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        watcher.stop();
+        assert!(queued, "the edit reached the queue");
+        assert!(watcher.health.unflushed_under(&root).is_empty(), "and left the unflushed set");
     }
 
     // ── overflow cooldown ───────────────────────────────────────────────────
