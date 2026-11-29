@@ -681,7 +681,7 @@ impl TaskQueue {
         }
         for entry in self.backoffs.lock().await.values() {
             let shape = INDEX_KINDS.iter().find(|k| k.to_string() == entry.kind);
-            if let Some(tree) = shape.and_then(|k| index_work_shape(k)) {
+            if let Some(tree) = shape.and_then(index_work_shape) {
                 note(&entry.path, tree);
             }
         }
