@@ -1232,6 +1232,19 @@ impl PgStore {
         // this robust if list_folders_by_workspace ever grows a join.
         ids.sort_unstable();
         ids.dedup();
+        // One checkout per repository store: a linked worktree (and its
+        // subfolders) leaves the workspace scope when its main checkout is
+        // indexed. Asked for by path or name, it is read on its own.
+        let worktree: Vec<(uuid::Uuid,)> = sqlx_core::query_as::query_as(
+            "SELECT folder_id FROM sensei.linked_worktree_folders WHERE folder_id = ANY($1)",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("folder_ids_for_workspace: linked worktrees: {e}"))?;
+        let worktree: std::collections::HashSet<uuid::Uuid> =
+            worktree.into_iter().map(|(id,)| id).collect();
+        ids.retain(|id| !worktree.contains(id));
         Ok(ids)
     }
 }

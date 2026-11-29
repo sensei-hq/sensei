@@ -2407,8 +2407,45 @@ impl PgStore {
         workspace: &str,
         checkout: &str,
     ) -> Result<String, String> {
-        let _ = checkout;
+        if !checkout.is_empty() && self.linked_worktree_by_path(checkout).await?.is_some() {
+            return Ok(checkout.to_string());
+        }
         Ok(workspace.to_string())
+    }
+
+    /// The root folder of the linked worktree at `abs_path`, when it is one
+    /// whose main checkout is indexed (`sensei.linked_worktree_folders`).
+    pub async fn linked_worktree_by_path(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<uuid::Uuid>, String> {
+        let row: Option<(uuid::Uuid,)> = sqlx_core::query_as::query_as(
+            "SELECT DISTINCT l.worktree_id
+               FROM sensei.linked_worktree_folders l
+               JOIN sensei.folders w ON w.id = l.worktree_id
+              WHERE w.abs_path = $1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("linked_worktree_by_path: {e}"))?;
+        Ok(row.map(|(id,)| id))
+    }
+
+    /// Every folder of the linked worktree rooted at `worktree_id`, root included.
+    /// Empty when `worktree_id` is not a linked worktree root.
+    pub async fn linked_worktree_folder_ids(
+        &self,
+        worktree_id: &uuid::Uuid,
+    ) -> Result<Vec<uuid::Uuid>, String> {
+        let rows: Vec<(uuid::Uuid,)> = sqlx_core::query_as::query_as(
+            "SELECT folder_id FROM sensei.linked_worktree_folders WHERE worktree_id = $1",
+        )
+        .bind(worktree_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("linked_worktree_folder_ids: {e}"))?;
+        Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
     /// Resolve a scope identifier (workspace name, workspace UUID, or folder name)
@@ -2418,6 +2455,7 @@ impl PgStore {
     /// itself.  Returns an empty Vec if nothing matches.
     ///
     /// Resolution order:
+    ///   0. `ident` is the abs_path of a linked worktree → that worktree's folders.
     ///   1. `ident` matches a workspace by name → all that workspace's folder ids.
     ///   2. `ident` is a valid UUID + workspace with that id exists → its folders.
     ///   3. `ident` matches a repo/folder by name → if folder has a workspace_id,
@@ -2428,6 +2466,13 @@ impl PgStore {
     /// `get_repo_by_name` only matches git/subtree/standalone roots — so it falls
     /// through to the empty Vec. Callers pass a workspace name/UUID or a repo name.
     pub async fn scope_folder_ids(&self, ident: &str) -> Result<Vec<uuid::Uuid>, String> {
+        // (0) A linked worktree, named by its path: that worktree alone.
+        if ident.starts_with('/')
+            && let Some(wt) = self.linked_worktree_by_path(ident).await?
+        {
+            return self.linked_worktree_folder_ids(&wt).await;
+        }
+
         // (1) Try workspace name lookup first.
         if let Some(proj) = self.get_workspace_by_name(ident).await? {
             let pid = crate::api::util::json_uuid(&proj["id"]).ok_or_else(|| {
@@ -2448,6 +2493,11 @@ impl PgStore {
             let fid = crate::api::util::json_uuid(&folder["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: folder row missing id for '{}'", ident)
             })?;
+            // A linked worktree named by its folder name: that worktree alone.
+            let worktree = self.linked_worktree_folder_ids(&fid).await?;
+            if !worktree.is_empty() {
+                return Ok(worktree);
+            }
             if let Some(pid) = crate::api::util::json_uuid(&folder["workspace_id"]) {
                 return self.folder_ids_for_workspace(&pid).await;
             }
