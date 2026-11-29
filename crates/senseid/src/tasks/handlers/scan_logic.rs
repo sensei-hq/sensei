@@ -54,6 +54,14 @@ impl Gitlink {
         }
     }
 
+    /// The branch this checkout has checked out; `None` when HEAD is detached.
+    pub fn branch(&self) -> Result<Option<String>, String> {
+        let head = self.head_file();
+        let content = std::fs::read_to_string(&head)
+            .map_err(|e| format!("gitlink: read {}: {e}", head.display()))?;
+        Ok(branch_from_head(&content))
+    }
+
     /// The `HEAD` file that names this checkout's branch.
     pub fn head_file(&self) -> PathBuf {
         match self {
@@ -101,13 +109,10 @@ pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
 /// (`<gitdir>/HEAD` for a linked worktree, `.git/HEAD` otherwise). `Ok(None)`
 /// for no `.git` or a detached HEAD.
 pub fn checkout_branch(checkout: &Path) -> Result<Option<String>, String> {
-    let Some(link) = parse_gitlink(checkout)? else {
-        return Ok(None);
-    };
-    let head = link.head_file();
-    let content = std::fs::read_to_string(&head)
-        .map_err(|e| format!("gitlink: read {}: {e}", head.display()))?;
-    Ok(branch_from_head(&content))
+    match parse_gitlink(checkout)? {
+        Some(link) => link.branch(),
+        None => Ok(None),
+    }
 }
 
 /// The branch a `HEAD` file's content names: `ref: refs/heads/<branch>`.

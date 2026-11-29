@@ -272,6 +272,25 @@ impl PgStore {
         }))
     }
 
+    /// Record the git common dir a checkout reads from (`scan_logic::Gitlink`).
+    /// Guarded so a re-scan of the same checkout changes 0 rows.
+    pub async fn set_folder_git_common_dir(
+        &self,
+        folder_id: &uuid::Uuid,
+        common_dir: &str,
+    ) -> Result<u64, String> {
+        let res = sqlx_core::query::query(
+            "UPDATE sensei.folders SET git_common_dir = $2, modified_at = now()
+              WHERE id = $1 AND git_common_dir IS DISTINCT FROM $2",
+        )
+        .bind(folder_id)
+        .bind(common_dir)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("set_folder_git_common_dir: {e}"))?;
+        Ok(res.rows_affected())
+    }
+
     /// Record the checked-out branch in the TYPED column.
     ///
     /// `folders.branch` was declared and never written — NULL in all 7,772 rows —

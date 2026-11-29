@@ -887,15 +887,34 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // HEAD its gitlink names (`<gitdir>/HEAD` for a linked worktree, whose
     // `.git` is a file). `folders.branch` is a real partition key — one folder
     // per checkout — not a label.
-    let branch = match task.branch.clone() {
-        Some(b) => Some(b),
-        None => match super::scan_logic::checkout_branch(Path::new(&task.folder_path)) {
+    //
+    // The same gitlink names the checkout's repository store
+    // (`folders.git_common_dir`): a main checkout and its worktrees share one.
+    let gitlink = match super::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
+        Ok(g) => g,
+        Err(e) => {
+            tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: gitlink unreadable");
+            None
+        }
+    };
+    if let Some(link) = &gitlink
+        && let Err(e) = ctx
+            .pg()
+            .set_folder_git_common_dir(&folder_id, &link.common_dir().to_string_lossy())
+            .await
+    {
+        tracing::warn!(folder_id = %folder_id, error = %e, "process_git_folder: set_folder_git_common_dir failed");
+    }
+    let branch = match (task.branch.clone(), &gitlink) {
+        (Some(b), _) => Some(b),
+        (None, Some(link)) => match link.branch() {
             Ok(b) => b,
             Err(e) => {
                 tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: branch unreadable");
                 None
             }
         },
+        (None, None) => None,
     };
     if let Some(br) = branch
         && let Err(e) = ctx.pg().set_folder_branch(&folder_id, &br).await
