@@ -52,10 +52,23 @@ fn parse_daemon_url_flag(args: &[String]) -> Option<String> {
 
 /// Convert a daemon HTTP result to an MCP content response.
 fn daemon_result(result: reqwest::Result<reqwest::blocking::Response>) -> Value {
+    daemon_result_noted(result, |_| None)
+}
+
+/// [`daemon_result`], with a line `note` derives from the daemon's data put
+/// above it (a code read's index notice).
+fn daemon_result_noted(
+    result: reqwest::Result<reqwest::blocking::Response>,
+    note: impl Fn(&Value) -> Option<String>,
+) -> Value {
     match result {
         Ok(resp) if resp.status().is_success() => match resp.json::<Value>() {
             Ok(data) => {
-                json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(&data).unwrap_or_default()}]})
+                let mut out = json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(&data).unwrap_or_default()}]});
+                if let Some(line) = note(&data) {
+                    prepend_note(&mut out, &line);
+                }
+                out
             }
             // A 2xx with an unreadable body is a real failure — surface it, don't
             // hand the LLM a fabricated empty `{}` that reads as a genuine result.
@@ -298,7 +311,10 @@ fn handle_call_tool(
     // standard response conversion — prepending a stale-pin note so a mis-resolution
     // is visible to the caller instead of silently returning the wrong workspace's state.
     if let Some(req) = daemon_request_for_cwd(tool_name, &args, cwd, resolved, &cwd_folder) {
-        let mut result = daemon_result(send_daemon_request(client, &req, base));
+        let code_read = sensei_bootstrap::tools::CODE_GRAPH_TOOLS.contains(&tool_name);
+        let mut result = daemon_result_noted(send_daemon_request(client, &req, base), |data| {
+            code_read.then(|| sensei_mcp::index_notice(data)).flatten()
+        });
         if let Some(note) = resolution_note {
             prepend_note(&mut result, &format!("⟦workspace: {repo_id} — {note}⟧"));
         }

@@ -182,15 +182,16 @@ pub fn daemon_request_for_cwd(
         // ── Everything else → the daemon mcp proxy ──────────────────────────
         _ => {
             let mut params = build_daemon_params(args, repo_id);
-            // A code-graph read from inside a linked worktree reads that
-            // worktree, not the main checkout: send the repo root the cwd sits
-            // in. An explicit `workspace=` is the caller's choice and wins.
+            // A code-graph read is served from the checkout the caller works
+            // in: the daemon finds it from the cwd (it may be one no workspace
+            // knows yet) and says when it serves another. `named` marks an
+            // explicit `workspace=`, which the daemon honours as asked.
             if sensei_bootstrap::tools::CODE_GRAPH_TOOLS.contains(&tool)
-                && !named
-                && !cwd_folder.is_empty()
+                && !cwd.is_empty()
                 && let Some(obj) = params.as_object_mut()
             {
-                obj.insert("checkout".into(), json!(cwd_folder));
+                obj.insert("cwd".into(), json!(cwd));
+                obj.insert("named".into(), json!(named));
             }
             // `get_lib_docs` matches docs to the version the ASKING folder
             // pins (02b S9), so it needs to know which folder is asking. The
@@ -215,8 +216,47 @@ pub fn daemon_request_for_cwd(
 /// The line to put above a code-graph response whose `index` block says it
 /// is incomplete, stale, or served from another checkout; `None` otherwise.
 pub fn index_notice(data: &Value) -> Option<String> {
-    let _ = data;
-    None
+    let index = data.get("index")?;
+    let scope = &index["scope"];
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let label = |checkout: &Value, branch: &Value| match branch.as_str() {
+        Some(b) => format!("{} ({b})", text(checkout)),
+        None => text(checkout),
+    };
+    let here = label(&scope["checkout"], &scope["branch"]);
+    let mut lines = Vec::new();
+    if scope["match"] == false {
+        let from =
+            if scope["checkout"].is_string() { here.clone() } else { text(&scope["served"]) };
+        lines.push(format!(
+            "NOTE: your checkout {} is not indexed ({}); this answer is from {from}. Fix: {}",
+            text(&scope["asked"]),
+            text(&scope["reason"]),
+            text(&scope["fix"]),
+        ));
+    }
+    match index["state"].as_str() {
+        Some("indexing") => lines.push(format!(
+            "NOTE: read {here}; index incomplete: {} files not indexed yet; results may be missing.",
+            index["pending"]["count"]
+        )),
+        Some("unindexed") => lines.push(format!(
+            "NOTE: {} has no indexed files yet; search the files directly.",
+            if here.is_empty() { text(&scope["served"]) } else { here }
+        )),
+        Some("stale") => {
+            let files: Vec<String> = index["stale"]
+                .as_array()
+                .map(|a| a.iter().map(|f| text(&f["file"])).collect())
+                .unwrap_or_default();
+            lines.push(format!(
+                "NOTE: changed on disk since indexing: {}; re-read them before trusting line numbers.",
+                files.join(", ")
+            ));
+        }
+        _ => {}
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// Workspace discovery, who is working, the stance and the workflow state.
