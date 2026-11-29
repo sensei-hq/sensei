@@ -1239,34 +1239,49 @@ pub fn missing_required(tool_name: &str, args: &Value) -> Vec<String> {
         .collect()
 }
 
+/// What every code-graph read's description adds: the answer carries an
+/// `index` block, and `wait_ms` waits for edits just saved.
+const CODE_READ_NOTE: &str = "Every answer carries an `index` block: the checkout and branch it read (`scope.match` is false when that is not your checkout), files not indexed yet (`pending`), and returned files changed since indexing (`stale`). When `absent_is_unproven` is true, search the files directly before concluding something does not exist.";
+const WAIT_PARAM: (&str, &str, &str) = (
+    "wait_ms",
+    "number",
+    "How long to wait for files you just saved to be indexed (default: up to 1500 ms when only a few are pending; max 10000; 0 = do not wait)",
+);
+
 pub fn handle_list_tools() -> Value {
+    let code = |d: &str| format!("{d} {CODE_READ_NOTE}");
     json!({
         "tools": [
-            tool("search", "Search functions, types, and symbols in the current workspace or a named library/workspace. Use this when you need to find where something is defined.", &[
+            tool("search", &code("Search functions, types, and symbols in the current workspace or a named library/workspace. Use this when you need to find where something is defined."), &[
                 ("query", "string", "What to search for (function name, type name, etc)"),
             ], &[
                 ("workspace", "string", "Workspace or library name to search in (e.g. 'rokkit', 'kavach'). Defaults to current workspace."),
+                WAIT_PARAM,
             ]),
-            tool("context_pack", "Assemble a ready-to-use context bundle for a task or concept: the most relevant symbols (ranked by keyword AND meaning) with their actual code snippets, in one call. Prefer this over `search` when you want the code, not just where it lives.", &[
+            tool("context_pack", &code("Assemble a ready-to-use context bundle for a task or concept: the most relevant symbols (ranked by keyword AND meaning) with their actual code snippets, in one call. Prefer this over `search` when you want the code, not just where it lives."), &[
                 ("query", "string", "The task or concept to gather context for (natural language works — it's matched semantically)"),
             ], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
+                WAIT_PARAM,
             ]),
-            tool("get_callers", "Find all functions that call a given function. Use this to understand who depends on a function.", &[
+            tool("get_callers", &code("Find all functions that call a given function. Use this to understand who depends on a function."), &[
                 ("name", "string", "Function name to find callers of"),
             ], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
+                WAIT_PARAM,
             ]),
-            tool("get_callees", "Find all functions called by a given function. Use this to understand what a function depends on.", &[
+            tool("get_callees", &code("Find all functions called by a given function. Use this to understand what a function depends on."), &[
                 ("name", "string", "Function name to find callees of"),
             ], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
+                WAIT_PARAM,
             ]),
-            tool("get_impact", "Blast radius: everything that reaches a symbol within N hops, plus where the graph stops and WHY. Use before changing or renaming anything — `get_callers` answers one hop, this answers the transitive set. The `boundary` field lists use sites that name the symbol and could not be resolved, each with a reason, so you know how much the radius may be understating rather than trusting it as exact.", &[
+            tool("get_impact", &code("Blast radius: everything that reaches a symbol within N hops, plus where the graph stops and WHY. Use before changing or renaming anything — `get_callers` answers one hop, this answers the transitive set. The `boundary` field lists use sites that name the symbol and could not be resolved, each with a reason, so you know how much the radius may be understating rather than trusting it as exact."), &[
                 ("name", "string", "Symbol to find the blast radius of"),
             ], &[
                 ("depth", "number", "How many hops of callers to walk (default 2, max 10)"),
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
+                WAIT_PARAM,
             ]),
             tool("get_workspace_summary", "Get overview of a workspace — function count, types, libraries used, tech stack.", &[], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
