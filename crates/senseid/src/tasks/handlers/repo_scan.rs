@@ -1169,6 +1169,53 @@ mod scan_tests {
         );
     }
 
+    /// A linked worktree's branch reaches `folders.branch`.
+    ///
+    /// Mutation that must break this test: read `<folder>/.git/HEAD` — a
+    /// worktree's `.git` is a FILE, so the branch stays NULL (live, before the
+    /// fix: all 9 `lanes/` worktrees had branch NULL).
+    #[tokio::test]
+    async fn a_worktree_folder_records_its_own_branch() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let repo = base.join("main");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out =
+                std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        let wt = base.join("lane");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&base.to_string_lossy(), "wt-branch", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "lane", &wt.to_string_lossy())
+            .await
+            .unwrap();
+
+        let task = Task::new(TaskKind::ProcessGitFolder, &wt.to_string_lossy(), "");
+        super::process_git_folder(&ctx, &task).await.unwrap();
+
+        let (branch,): (Option<String>,) =
+            sqlx_core::query_as::query_as("SELECT branch FROM sensei.folders WHERE id = $1")
+                .bind(fid)
+                .fetch_one(ctx.pg().pool())
+                .await
+                .unwrap();
+        assert_eq!(branch.as_deref(), Some("fix/x"));
+    }
+
     /// D31: a README still on `project: X` is rewritten to `workspace: X` by the
     /// scan, BEFORE it reads — so the repository stays grouped under X, and the
     /// reader never has to understand the old key. A README already on
