@@ -68,8 +68,12 @@ pub const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long to wait for `pending` paths given the caller's `wait_ms`.
 pub fn wait_budget(pending: usize, wait_ms: Option<u64>) -> std::time::Duration {
-    let _ = (pending, wait_ms);
-    std::time::Duration::ZERO
+    match wait_ms {
+        _ if pending == 0 => std::time::Duration::ZERO,
+        Some(ms) => std::time::Duration::from_millis(ms).min(MAX_WAIT),
+        None if pending <= SMALL_PENDING => DEFAULT_WAIT,
+        None => std::time::Duration::ZERO,
+    }
 }
 
 /// Wait, up to the budget, for the index work under `roots` to drain. Returns
@@ -80,8 +84,35 @@ pub async fn await_pending(
     roots: &[String],
     wait_ms: Option<u64>,
 ) -> std::time::Duration {
-    let _ = (queue, roots, wait_ms);
-    std::time::Duration::ZERO
+    let started = std::time::Instant::now();
+    // A poisoned lock still guards sound data: the watcher's roots and health
+    // handle, never a half-written invariant.
+    let health = RootWatcher::instance(queue.clone())
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .health();
+    let pending = || async {
+        let mut n = queue.pending_index_paths(roots).await.len();
+        for root in roots {
+            n += health.unflushed_under(Path::new(root)).len();
+        }
+        n
+    };
+    let budget = wait_budget(pending().await, wait_ms);
+    if budget.is_zero() {
+        return std::time::Duration::ZERO;
+    }
+    // Rechecked on every queue event and at least every 100 ms: an edit moving
+    // from the watcher's window into the queue sends no event.
+    let mut events = queue.sender().subscribe();
+    while started.elapsed() < budget && pending().await > 0 {
+        let left = budget.saturating_sub(started.elapsed());
+        let tick = left.min(std::time::Duration::from_millis(100));
+        // Either outcome means "look again": an event, a lagged receiver, or
+        // the tick running out.
+        tokio::time::timeout(tick, events.recv()).await.ok();
+    }
+    started.elapsed()
 }
 
 #[cfg(test)]
