@@ -1151,6 +1151,22 @@ mod tests {
         assert!(RootWatcher::is_branch_switch(&PathBuf::from("/workspace/.git/HEAD")));
     }
 
+    /// A linked worktree's HEAD lives in the main repository's store. Its
+    /// reflog (`logs/HEAD`) and `ORIG_HEAD` are not switches.
+    #[test]
+    fn a_worktree_head_is_a_branch_switch() {
+        assert!(RootWatcher::is_branch_switch(&PathBuf::from(
+            "/dev/sensei/.git/worktrees/wt/HEAD"
+        )));
+        assert!(!RootWatcher::is_branch_switch(&PathBuf::from(
+            "/dev/sensei/.git/worktrees/wt/logs/HEAD"
+        )));
+        assert!(!RootWatcher::is_branch_switch(&PathBuf::from(
+            "/dev/sensei/.git/worktrees/wt/ORIG_HEAD"
+        )));
+        assert!(!RootWatcher::is_branch_switch(&PathBuf::from("/dev/sensei/.git/logs/HEAD")));
+    }
+
     #[test]
     fn non_git_file_is_not_branch_switch() {
         assert!(!RootWatcher::is_branch_switch(&PathBuf::from("/workspace/src/main.rs")));
@@ -1292,6 +1308,30 @@ mod tests {
     fn resolve_event_path_returns_none_outside_every_root() {
         let roots = vec![(PathBuf::from("/_test/watch/r"), WatchKind::Code)];
         assert_eq!(resolve_event_path(&PathBuf::from("/elsewhere/x.rs"), &roots), None);
+    }
+
+    /// A worktree's HEAD write reconciles the WORKTREE, found through the
+    /// `gitdir` file git keeps beside that HEAD — not the main checkout whose
+    /// store holds it.
+    ///
+    /// Mutation that must break this test: drop the worktree shape — the
+    /// switch is never seen and the worktree keeps the old branch's graph.
+    #[test]
+    fn a_worktree_head_reconciles_the_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let store = base.join("sensei/.git/worktrees/wt");
+        std::fs::create_dir_all(&store).unwrap();
+        let wt = base.join("lanes/wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(store.join("gitdir"), format!("{}\n", wt.join(".git").display())).unwrap();
+
+        let roots = vec![base.clone()];
+        assert_eq!(branch_switch_reconcile_target(&store.join("HEAD"), &roots), Some(wt.clone()));
+
+        // A worktree outside every watch root pulls no scan in.
+        let only_main = vec![base.join("sensei")];
+        assert_eq!(branch_switch_reconcile_target(&store.join("HEAD"), &only_main), None);
     }
 
     #[test]
