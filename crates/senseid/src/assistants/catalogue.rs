@@ -54,7 +54,7 @@ impl CatalogueNames {
 }
 
 /// A word made readable: separators to spaces, the first letter capitalised
-/// ("gemini-cli" → "Gemini cli", "muse" → "Muse"). Names without classifying.
+/// ("gemini-cli" → "Gemini cli", "daydream" → "Daydream"). Names without classifying.
 pub fn readable(word: &str) -> String {
     let words = word.split(['-', '_']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
     let mut chars = words.chars();
@@ -218,10 +218,11 @@ mod tests {
 
     #[test]
     fn an_unknown_word_is_named_from_its_words_and_never_classified() {
+        // "muse" used to be the example; the catalogue learned it (#534).
         let n = names();
-        assert_eq!(n.name("muse"), "Muse");
-        assert_eq!(n.kind("muse"), UNKNOWN_KIND);
-        assert!(n.entry("muse").is_none());
+        assert_eq!(n.name("daydream"), "Daydream");
+        assert_eq!(n.kind("daydream"), UNKNOWN_KIND);
+        assert!(n.entry("daydream").is_none());
         assert_eq!(n.name("some-new_tool"), "Some new tool");
         assert_eq!(n.name("cowork"), "Cowork");
     }

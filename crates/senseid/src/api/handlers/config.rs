@@ -652,7 +652,7 @@ mod assistant_route_tests {
                 .unwrap();
         assert_eq!(body.as_array().map(|a| a.len() as i64), Some(stored), "{body}");
         // One row per registry tool, each a catalogue row.
-        assert_eq!(stored, 8, "{body}");
+        assert_eq!(stored, 9, "{body}");
     }
 
     #[tokio::test]
@@ -697,7 +697,7 @@ mod assistant_route_tests {
         .fetch_one(state.pg.pool())
         .await
         .unwrap();
-        fresh && rows == 8
+        fresh && rows == 9
     }
 
     async fn break_installs(state: &crate::api::state::AppState) {

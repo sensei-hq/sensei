@@ -55,7 +55,9 @@ async fn sync_installs_stores_one_row_per_catalogue_tool_and_updates_in_place() 
     let probe = vec![
         status("claude-code", true, true),
         status("cursor", true, false),
-        status("muse", true, false),
+        // Unknown ids are not stored; "muse" used to be the example until
+        // the catalogue learned it (#534).
+        status("fictional-assistant", true, false),
     ];
     let rows = sync_installs_with(&pg, &probe, &[]).await.unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
@@ -67,7 +69,7 @@ async fn sync_installs_stores_one_row_per_catalogue_tool_and_updates_in_place() 
             .fetch_one(pg.pool())
             .await
             .unwrap();
-    assert_eq!(n, 2, "muse has no catalogue row and is not stored");
+    assert_eq!(n, 2, "fictional-assistant has no catalogue row and is not stored");
     let (installed, configured, path, version, first) = install_row(&pg, "claude").await.unwrap();
     assert!(installed && configured);
     assert_eq!(path.as_deref(), Some("/home/x/claude-code.json"));
