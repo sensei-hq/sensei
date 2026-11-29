@@ -128,13 +128,14 @@
 <!-- `sidebar`, `info`, `stats`, `filters`, `footer`, `toolbar` and the rest pass
      through untouched; the body is this screen's children, with the one Notice
      a refused save needs. The probe locates the body scroller for the
-     keyboard-reachability effect above; it draws nothing. -->
+     keyboard-reachability effect above; it draws nothing and sits last so the
+     body's first child stays the screen's own content. -->
 <ScreenShell {...rest} {viewId} class={shellClass} bandAttrs={shellBandAttrs} glyphs={shellGlyphs} panels={shownPanels} onpanels={keep} bind:filter>
   {#if failure}
     <div class="px-4 pt-4" data-screen-views-notice>
       <Notice tone="fault" size="inline" title={failure} />
     </div>
   {/if}
-  <span bind:this={probe} data-shell-body-probe aria-hidden="true" style="display: contents;"></span>
   {@render children()}
+  <span bind:this={probe} data-shell-body-probe aria-hidden="true" style="display: contents;"></span>
 </ScreenShell>
