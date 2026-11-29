@@ -54,11 +54,7 @@ fn verify_plugin_installed(manifest_path: &Path) -> bool {
     let Some(value) = serde_json::from_str::<serde_json::Value>(&content).ok() else {
         return false;
     };
-    value
-        .get("plugins")
-        .and_then(|p| p.get(PLUGIN_ID))
-        .and_then(|p| p.as_object())
-        .is_some()
+    value.get("plugins").and_then(|p| p.get(PLUGIN_ID)).and_then(|p| p.as_object()).is_some()
 }
 
 /// Read the recorded `cache_path` for `sensei-muse` from installed.json.
@@ -81,7 +77,10 @@ pub(super) fn check_marketplace(marketplaces_dir: &Path) -> AdapterCheck {
             id,
             label,
             CheckStatus::Fail,
-            Some(format!("{MARKETPLACE_NAME} has no snapshot under {}", marketplaces_dir.display())),
+            Some(format!(
+                "{MARKETPLACE_NAME} has no snapshot under {}",
+                marketplaces_dir.display()
+            )),
         )
     }
 }
@@ -185,10 +184,7 @@ pub(super) fn check_hooks(cache_path: Option<&Path>) -> AdapterCheck {
             Some("plugin.json unparseable".into()),
         );
     };
-    let hooks = v
-        .get("capabilities")
-        .and_then(|c| c.get("hooks"))
-        .and_then(|h| h.as_array());
+    let hooks = v.get("capabilities").and_then(|c| c.get("hooks")).and_then(|h| h.as_array());
     match hooks {
         Some(h) if !h.is_empty() => AdapterCheck::new(id, label, CheckStatus::Ok, None),
         _ => AdapterCheck::new(
@@ -407,9 +403,8 @@ impl Assistant for MuseAssistant {
             }
         };
 
-        let uninstall = std::process::Command::new(&muse_bin)
-            .args(["plugins", "remove", PLUGIN_ID])
-            .output();
+        let uninstall =
+            std::process::Command::new(&muse_bin).args(["plugins", "remove", PLUGIN_ID]).output();
         let plugin_removed = match &uninstall {
             Ok(out) => {
                 log_subprocess("muse plugins remove sensei-muse", out);
@@ -493,20 +488,14 @@ mod tests {
         let markets = tmp.path().join("marketplaces");
         std::fs::create_dir_all(markets.join(MARKETPLACE_NAME)).unwrap();
         assert_eq!(check_marketplace(&markets).status, CheckStatus::Ok);
-        assert_eq!(
-            check_marketplace(&tmp.path().join("elsewhere")).status,
-            CheckStatus::Fail
-        );
+        assert_eq!(check_marketplace(&tmp.path().join("elsewhere")).status, CheckStatus::Fail);
     }
 
     #[test]
     fn enabled_check_needs_record_and_approval() {
         let tmp = tempfile::tempdir().unwrap();
-        let m = write_tmp(
-            &tmp,
-            "installed.json",
-            r#"{"plugins":{"sensei-muse":{"enabled":true}}}"#,
-        );
+        let m =
+            write_tmp(&tmp, "installed.json", r#"{"plugins":{"sensei-muse":{"enabled":true}}}"#);
         let s = write_tmp(
             &tmp,
             "settings.json",
@@ -517,11 +506,8 @@ mod tests {
         let unapproved = write_tmp(&tmp, "bare.json", r#"{"schema_version":1}"#);
         assert_eq!(check_enabled(&m, &unapproved).status, CheckStatus::Fail);
 
-        let disabled = write_tmp(
-            &tmp,
-            "disabled.json",
-            r#"{"plugins":{"sensei-muse":{"enabled":false}}}"#,
-        );
+        let disabled =
+            write_tmp(&tmp, "disabled.json", r#"{"plugins":{"sensei-muse":{"enabled":false}}}"#);
         assert_eq!(check_enabled(&disabled, &s).status, CheckStatus::Fail);
     }
 
@@ -537,16 +523,12 @@ mod tests {
         .unwrap();
         assert_eq!(check_hooks(Some(&pkg)).status, CheckStatus::Ok);
         assert_eq!(check_hooks(None).status, CheckStatus::Fail);
-        assert_eq!(
-            check_hooks(Some(&tmp.path().join("missing"))).status,
-            CheckStatus::Fail
-        );
+        assert_eq!(check_hooks(Some(&tmp.path().join("missing"))).status, CheckStatus::Fail);
     }
 
     #[test]
     fn muse_parts_cover_six_areas_without_agents() {
-        let parts: Vec<String> =
-            MuseAssistant.parts().into_iter().map(|p| p.id).collect();
+        let parts: Vec<String> = MuseAssistant.parts().into_iter().map(|p| p.id).collect();
         assert_eq!(parts, vec!["plugins", "skills", "commands", "hooks", "reminders", "mcp"]);
     }
 }

@@ -88,13 +88,12 @@ impl PgStore {
     /// publish path fetches it on demand. `None` when the run is gone or
     /// was created without a plan that names an agent.
     pub async fn run_assistant(&self, run_id: &uuid::Uuid) -> Result<Option<String>, String> {
-        let row: Option<(Option<String>,)> = sqlx_core::query_as::query_as(
-            "SELECT assistant FROM activity.runs WHERE id = $1",
-        )
-        .bind(run_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
+        let row: Option<(Option<String>,)> =
+            sqlx_core::query_as::query_as("SELECT assistant FROM activity.runs WHERE id = $1")
+                .bind(run_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| e.to_string())?;
         Ok(row.and_then(|(a,)| a))
     }
 
