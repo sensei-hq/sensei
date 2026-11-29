@@ -1933,13 +1933,16 @@ mod tests {
         let mut watcher = RootWatcher::new(q.clone());
         watcher.register(root.clone(), vec![]);
         watcher.start().unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
         let file = root.join("lib.rs");
-        std::fs::write(&file, "fn a() {}").unwrap();
         let want = file.to_string_lossy().into_owned();
         let prefix = vec![root.to_string_lossy().into_owned()];
         let mut queued = false;
-        for _ in 0..50 {
+        // Re-touched each second: under a loaded suite the watch can arm after
+        // a single early write, and that edit is then never observed.
+        for i in 0..100 {
+            if i % 10 == 0 {
+                std::fs::write(&file, format!("fn a() {{}} // {i}")).unwrap();
+            }
             if q.pending_index_paths(&prefix).await.contains(&want) {
                 queued = true;
                 break;
