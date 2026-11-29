@@ -721,6 +721,78 @@ mod tests {
         (router, state)
     }
 
+    /// Worktree overlay phase 2, end to end through `/api/mcp/call`: a symbol
+    /// in the main checkout and in a linked worktree comes back ONCE — from the
+    /// main checkout by default, from the worktree when the request's checkout
+    /// is that worktree.
+    ///
+    /// Mutation that must break this test: ignore `params.checkout` in
+    /// `mcp_call_tool` — the worktree session reads the main checkout's copy.
+    #[tokio::test]
+    async fn a_code_search_reads_one_checkout_and_follows_a_worktree_cwd() {
+        use crate::tasks::test_support::{seed_node, seed_repo_folder};
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+        let workspace = format!("_test:wtsearch:{uid}");
+        let wid = pg.create_workspace(&workspace, None, None).await.unwrap();
+        let base = format!("/_test/wtsearch_{uid}");
+        let watch = pg
+            .add_watch_root(&base, &format!("wtsearch_{uid}"), &serde_json::json!([]))
+            .await
+            .unwrap();
+        let store = format!("{base}/main/.git");
+        let main = seed_repo_folder(pg, &watch, &format!("wsmain_{uid}"), &format!("{base}/main"))
+            .await
+            .unwrap();
+        pg.set_folder_workspace(&main, &wid, "main", None).await.unwrap();
+        pg.set_folder_git_common_dir(&main, &store).await.unwrap();
+        let repository = pg.repository_id_for_folder(&main).await.unwrap().unwrap();
+        let lane_abs = format!("{base}/lanes/lane");
+        let lane = pg.upsert_repo(&watch, &format!("wslane_{uid}"), &lane_abs).await.unwrap();
+        pg.link_folder_to_repository(&lane, &repository).await.unwrap();
+        pg.set_folder_git_common_dir(&lane, &store).await.unwrap();
+
+        let symbol = format!("wtprobe_{uid}");
+        seed_node(pg, &main, "function", &symbol, "src/main_side.rs", None, None, Some(1), Some(2))
+            .await
+            .unwrap();
+        seed_node(pg, &lane, "function", &symbol, "src/lane_side.rs", None, None, Some(1), Some(2))
+            .await
+            .unwrap();
+
+        let call = |checkout: Option<&str>| {
+            let mut params = serde_json::json!({"repoId": workspace, "query": symbol, "q": symbol});
+            if let Some(c) = checkout {
+                params["checkout"] = serde_json::json!(c);
+            }
+            serde_json::json!({"tool": "search", "params": params})
+        };
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(call(None))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let text = body.to_string();
+        assert!(
+            text.contains("main_side.rs") && !text.contains("lane_side.rs"),
+            "default reads the main checkout: {text}"
+        );
+
+        let (st, body) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call(Some(&lane_abs)))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let text = body.to_string();
+        assert!(
+            text.contains("lane_side.rs") && !text.contains("main_side.rs"),
+            "worktree cwd reads the worktree: {text}"
+        );
+
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
+            .bind(watch)
+            .execute(pg.pool())
+            .await
+            .ok();
+        pg.delete_workspace(&wid).await.ok();
+    }
+
     /// #188: the watchdog's abandonments are readable as a class — per day and
     /// kind, with the worst offenders named — and a window that is not a
     /// positive number of days is refused, not quietly read as some default.
