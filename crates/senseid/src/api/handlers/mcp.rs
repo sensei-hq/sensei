@@ -104,6 +104,12 @@ async fn symbol_relation_envelope(
     }))
 }
 
+/// The tools whose scope follows the request's checkout. The MCP server sends
+/// `checkout` for exactly these (`sensei_mcp::CODE_GRAPH_TOOLS`); a test holds
+/// the two lists equal, since `sensei-mcp` is only a dev-dependency here.
+pub(crate) const CODE_GRAPH_TOOLS: &[&str] =
+    &["search", "context_pack", "get_symbol", "get_callers", "get_callees", "get_impact"];
+
 pub(crate) async fn mcp_call_tool(
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
@@ -114,7 +120,7 @@ pub(crate) async fn mcp_call_tool(
     // A code-graph read from inside a linked worktree reads that worktree: the
     // MCP server sends the repo root its cwd sits in as `checkout`.
     let checkout = params["checkout"].as_str().unwrap_or("");
-    let code_scope = if sensei_mcp::CODE_GRAPH_TOOLS.contains(&tool) && !checkout.is_empty() {
+    let code_scope = if CODE_GRAPH_TOOLS.contains(&tool) && !checkout.is_empty() {
         Some(state.pg.code_scope_for_checkout(workspace, checkout).await.map_err(|e| {
             tracing::warn!(error = %e, tool, checkout, "mcp: code_scope_for_checkout failed");
             StatusCode::INTERNAL_SERVER_ERROR

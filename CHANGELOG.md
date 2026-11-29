@@ -25,6 +25,10 @@ are marked **BREAKING**.
   here showed none) and its HEAD writes were never seen. The scan now follows the gitlink, records which repository
   store each checkout shares (`folders.git_common_dir`), and the watcher reconciles a worktree when its HEAD moves.
   First step of `openspec/changes/add-worktree-overlay-index`.
+- **A code search returns each symbol once, not once per worktree.** Every linked worktree shares its repository,
+  so `search`, `get_callers`, `get_callees` and `get_impact` read the main checkout and every worktree (one function
+  came back 9 times). A workspace now reads the main checkout; a session whose cwd is inside a worktree reads that
+  worktree, and naming a worktree by path or folder name reads it.
 - **An upgrade rescans once, not on every boot (#544).** The daemon recorded its version only after the whole task
   queue went idle, which a machine with file watchers never reaches. It now records it once every root's per-file
   gate is cleared and its rescan queued.
