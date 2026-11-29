@@ -105,6 +105,14 @@ pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
     Ok(Some(Gitlink::Worktree { gitdir, common_dir }))
 }
 
+/// The checkout `start` sits in: the nearest ancestor (itself included) holding
+/// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
+/// `start` itself cannot be resolved.
+pub fn checkout_root(start: &Path) -> Result<Option<PathBuf>, String> {
+    let _ = start;
+    Ok(None)
+}
+
 /// The branch checked out in `checkout`, read from the `HEAD` its gitlink names
 /// (`<gitdir>/HEAD` for a linked worktree, `.git/HEAD` otherwise). `Ok(None)`
 /// for no `.git` or a detached HEAD.
@@ -843,6 +851,19 @@ mod tests {
         let plain = repo.parent().unwrap().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         assert_eq!(checkout_branch(&plain), Ok(None));
+    }
+
+    /// Breaking mutation: return `start` itself — a cwd in `src/` would be
+    /// reported as a checkout of its own and never match a registered folder.
+    #[test]
+    fn checkout_root_is_the_nearest_ancestor_with_a_git_entry() {
+        let (tmp, repo, wt) = repo_with_worktree();
+        std::fs::create_dir_all(wt.join("src/deep")).unwrap();
+        assert_eq!(checkout_root(&wt.join("src/deep")), Ok(Some(wt.clone())), "worktree .git file");
+        assert_eq!(checkout_root(&repo), Ok(Some(repo.clone())), ".git directory");
+        let outside = tempfile::tempdir().unwrap();
+        assert_eq!(checkout_root(outside.path()), Ok(None), "no ancestor has .git");
+        assert!(checkout_root(&tmp.path().join("missing")).is_err(), "an unresolvable cwd");
     }
 
     #[test]

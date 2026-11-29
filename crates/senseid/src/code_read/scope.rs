@@ -1,0 +1,260 @@
+//! Which checkout a code-graph read is served from, and whether that is the
+//! one the caller is working in (`add-code-read-provenance` D2).
+//!
+//! Before this, a worktree the daemon had not registered silently read the main
+//! checkout: the answer came back under a bare `file_path`, and an agent had no
+//! way to tell it was looking at another branch's code.
+
+use std::path::Path;
+
+use crate::db::pg_store::PgStore;
+
+/// The shape of the scope served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeKind {
+    /// One linked worktree.
+    Worktree,
+    /// A workspace: one checkout per repository store it holds.
+    Workspace,
+}
+
+/// Why the scope served is not the checkout asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeReason {
+    /// The checkout sits under a watch root, but no scan has registered it yet.
+    CheckoutNotDiscovered,
+    /// The checkout sits under no watch root, so it is never indexed.
+    OutsideWatchRoots,
+}
+
+impl ScopeReason {
+    /// What the caller can do about it.
+    pub fn fix(self, checkout: &str) -> String {
+        match self {
+            Self::CheckoutNotDiscovered => {
+                "a scan of this checkout is queued; ask again once it is indexed".to_string()
+            }
+            Self::OutsideWatchRoots => format!("sensei watch {checkout}"),
+        }
+    }
+}
+
+/// The scope a code-graph read is served from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeScope {
+    /// The checkout the caller is working in; "" when it sits in none.
+    pub asked: String,
+    /// The scope identifier the read uses (a worktree path, workspace name or id).
+    pub served: String,
+    pub kind: ScopeKind,
+    /// The checkout in the served scope whose code answers for `asked`: the
+    /// worktree itself, the checkout itself, or the main checkout of its store.
+    pub checkout: Option<String>,
+    /// That checkout's branch.
+    pub branch: Option<String>,
+    /// The folders the read covers.
+    pub folder_ids: Vec<uuid::Uuid>,
+    /// Whether `checkout` is `asked`, or the caller named the scope itself.
+    pub matched: bool,
+    pub reason: Option<ScopeReason>,
+}
+
+/// Resolve the scope for a read in `workspace` from a caller whose checkout is
+/// `checkout` ("" for none). `named` means the caller chose the workspace
+/// explicitly, which is honoured as asked.
+pub async fn resolve_code_scope(
+    pg: &PgStore,
+    workspace: &str,
+    checkout: &Path,
+    named: bool,
+) -> Result<CodeScope, String> {
+    let _ = (pg, workspace, checkout, named);
+    unimplemented!("resolve_code_scope")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git").current_dir(dir).args(args).status().unwrap();
+        assert!(ok.success(), "git {args:?}");
+    }
+
+    /// A real repository with one linked worktree on disk, the repository's
+    /// main checkout registered and placed in a workspace, under a watch root.
+    struct Fixture {
+        _tmp: tempfile::TempDir,
+        repo: PathBuf,
+        wt: PathBuf,
+        main: uuid::Uuid,
+        workspace: String,
+        workspace_id: uuid::Uuid,
+        watch: uuid::Uuid,
+    }
+
+    async fn fixture(pg: &PgStore) -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let repo = base.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "i",
+            ],
+        );
+        let wt = base.join("lanes/wt");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+        let workspace = format!("_test:codescope:{uid}");
+        let workspace_id = pg.create_workspace(&workspace, None, None).await.unwrap();
+        let watch = pg
+            .add_watch_root(
+                base.to_str().unwrap(),
+                &format!("codescope_{uid}"),
+                &serde_json::json!([]),
+            )
+            .await
+            .unwrap();
+        let main = crate::tasks::test_support::seed_repo_folder(
+            pg,
+            &watch,
+            &format!("csmain_{uid}"),
+            repo.to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        pg.set_folder_workspace(&main, &workspace_id, "main", None).await.unwrap();
+        pg.set_folder_git_common_dir(&main, repo.join(".git").to_str().unwrap()).await.unwrap();
+        pg.set_folder_branch(&main, "main").await.unwrap();
+        Fixture { _tmp: tmp, repo, wt, main, workspace, workspace_id, watch }
+    }
+
+    /// Register the worktree the way a scan does.
+    async fn register_worktree(pg: &PgStore, f: &Fixture) -> uuid::Uuid {
+        let name = format!("cswt_{}", &f.workspace[f.workspace.len() - 8..]);
+        let id = pg.upsert_repo(&f.watch, &name, f.wt.to_str().unwrap()).await.unwrap();
+        let repository = pg.repository_id_for_folder(&f.main).await.unwrap().unwrap();
+        pg.link_folder_to_repository(&id, &repository).await.unwrap();
+        pg.set_folder_git_common_dir(&id, f.repo.join(".git").to_str().unwrap()).await.unwrap();
+        pg.set_folder_branch(&id, "fix/x").await.unwrap();
+        id
+    }
+
+    async fn cleanup(pg: &PgStore, f: &Fixture) {
+        pg.remove_watch_root(&f.watch).await.ok();
+        pg.delete_workspace(&f.workspace_id).await.ok();
+    }
+
+    fn s(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    async fn pg() -> PgStore {
+        PgStore::connect_test().await.unwrap()
+    }
+
+    /// Breaking mutation: drop the worktree branch of the resolution — the read
+    /// serves main's code while the caller works on `fix/x`.
+    #[tokio::test]
+    async fn a_registered_worktree_is_served_itself() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        let wt_id = register_worktree(&pg, &f).await;
+        let scope = resolve_code_scope(&pg, &f.workspace, &f.wt, false).await.unwrap();
+        assert_eq!(scope.served, s(&f.wt));
+        assert_eq!(scope.kind, ScopeKind::Worktree);
+        assert_eq!(scope.checkout.as_deref(), Some(s(&f.wt).as_str()));
+        assert_eq!(scope.branch.as_deref(), Some("fix/x"));
+        assert!(scope.matched && scope.reason.is_none(), "{scope:?}");
+        assert_eq!(scope.folder_ids, vec![wt_id]);
+        cleanup(&pg, &f).await;
+    }
+
+    #[tokio::test]
+    async fn the_main_checkout_is_served_through_its_workspace() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        let scope = resolve_code_scope(&pg, &f.workspace, &f.repo, false).await.unwrap();
+        assert_eq!(scope.served, f.workspace);
+        assert_eq!(scope.kind, ScopeKind::Workspace);
+        assert_eq!(scope.checkout.as_deref(), Some(s(&f.repo).as_str()));
+        assert_eq!(scope.branch.as_deref(), Some("main"));
+        assert!(scope.matched && scope.folder_ids.contains(&f.main), "{scope:?}");
+        cleanup(&pg, &f).await;
+    }
+
+    /// Breaking mutation: report `matched: true` for the fallback — exactly the
+    /// silent "main's code under your worktree's name" this change removes.
+    #[tokio::test]
+    async fn an_unregistered_worktree_is_served_main_and_says_so() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        let scope = resolve_code_scope(&pg, &f.workspace, &f.wt, false).await.unwrap();
+        assert_eq!(scope.asked, s(&f.wt));
+        assert!(!scope.matched, "{scope:?}");
+        assert_eq!(scope.reason, Some(ScopeReason::CheckoutNotDiscovered));
+        assert_eq!(scope.checkout.as_deref(), Some(s(&f.repo).as_str()), "whose code it is");
+        assert_eq!(scope.branch.as_deref(), Some("main"));
+        assert!(scope.folder_ids.contains(&f.main));
+        cleanup(&pg, &f).await;
+    }
+
+    /// The cwd matched no workspace (the worktree is not registered, so nothing
+    /// claims its path): the main checkout's workspace serves, labelled.
+    #[tokio::test]
+    async fn an_unregistered_worktree_with_no_workspace_reads_its_stores_workspace() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        let scope = resolve_code_scope(&pg, "", &f.wt, false).await.unwrap();
+        assert!(!scope.matched);
+        assert!(scope.folder_ids.contains(&f.main), "{scope:?}");
+        cleanup(&pg, &f).await;
+    }
+
+    #[tokio::test]
+    async fn a_checkout_outside_every_watch_root_says_how_to_fix_it() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        let other = tempfile::tempdir().unwrap();
+        let other = std::fs::canonicalize(other.path()).unwrap();
+        git(&other, &["init", "-q"]);
+        let scope = resolve_code_scope(&pg, &f.workspace, &other, false).await.unwrap();
+        assert!(!scope.matched);
+        assert_eq!(scope.reason, Some(ScopeReason::OutsideWatchRoots));
+        assert_eq!(
+            ScopeReason::OutsideWatchRoots.fix(&scope.asked),
+            format!("sensei watch {}", s(&other))
+        );
+        cleanup(&pg, &f).await;
+    }
+
+    #[tokio::test]
+    async fn no_checkout_and_a_named_workspace_are_served_as_asked() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        let none = resolve_code_scope(&pg, &f.workspace, Path::new(""), false).await.unwrap();
+        assert!(none.matched && none.checkout.is_none() && none.asked.is_empty(), "{none:?}");
+        assert_eq!(none.served, f.workspace);
+
+        let named = resolve_code_scope(&pg, &f.workspace, &f.wt, true).await.unwrap();
+        assert!(named.matched && named.reason.is_none(), "{named:?}");
+        assert_eq!(named.served, f.workspace);
+        assert_eq!(named.asked, s(&f.wt), "the checkout is still reported");
+        cleanup(&pg, &f).await;
+    }
+}
