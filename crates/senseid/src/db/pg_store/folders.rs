@@ -2420,8 +2420,22 @@ impl PgStore {
         folder_ids: &[uuid::Uuid],
         limit: i64,
     ) -> Result<(i64, Vec<String>), String> {
-        let _ = (folder_ids, limit);
-        Ok((0, vec![]))
+        let rows: Vec<(i64, String)> = sqlx_core::query_as::query_as(
+            "SELECT count(*) OVER (), f.abs_path || '/' || fi.file_path AS path
+               FROM sensei.files fi
+               JOIN sensei.folders f ON f.id = fi.folder_id
+              WHERE fi.folder_id = ANY($1)
+                AND fi.parsed_at IS NULL AND fi.skip_reason IS NULL
+              ORDER BY path
+              LIMIT $2",
+        )
+        .bind(folder_ids)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("unparsed_files_in_scope: {e}"))?;
+        let count = rows.first().map_or(0, |(n, _)| *n);
+        Ok((count, rows.into_iter().map(|(_, p)| p).collect()))
     }
 
     /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.
