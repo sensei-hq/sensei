@@ -1224,6 +1224,58 @@ mod scan_tests {
         assert_eq!(branch.as_deref(), Some("fix/x"));
     }
 
+    /// A main checkout and its linked worktree record ONE repository store, so
+    /// later phases can give them one core. A separate clone of the same remote
+    /// records its own.
+    ///
+    /// Mutation that must break this test: store the checkout's own `.git` path
+    /// — the worktree's is a file, so the two would never match.
+    #[tokio::test]
+    async fn a_checkout_and_its_worktree_record_one_repository_store() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let repo = base.join("main");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out =
+                std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        let wt = base.join("lane");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&base.to_string_lossy(), "wt-store", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let mut stores = Vec::new();
+        for (name, path) in [("main", &repo), ("lane", &wt)] {
+            let fid = ctx
+                .pg()
+                .upsert_repo_kind(&root_id, "git", name, &path.to_string_lossy())
+                .await
+                .unwrap();
+            let task = Task::new(TaskKind::ProcessGitFolder, &path.to_string_lossy(), "");
+            super::process_git_folder(&ctx, &task).await.unwrap();
+            let (store,): (Option<String>,) = sqlx_core::query_as::query_as(
+                "SELECT git_common_dir FROM sensei.folders WHERE id = $1",
+            )
+            .bind(fid)
+            .fetch_one(ctx.pg().pool())
+            .await
+            .unwrap();
+            stores.push(store);
+        }
+        let expected = repo.join(".git").to_string_lossy().into_owned();
+        assert_eq!(stores, vec![Some(expected.clone()), Some(expected)]);
+    }
+
     /// D31: a README still on `project: X` is rewritten to `workspace: X` by the
     /// scan, BEFORE it reads — so the repository stays grouped under X, and the
     /// reader never has to understand the old key. A README already on
