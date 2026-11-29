@@ -232,6 +232,9 @@ pub(crate) fn branch_switch_reconcile_target(
         return None;
     }
     let git_dir = head_path.parent()?;
+    if is_worktree_head(head_path) {
+        return worktree_of_gitdir(git_dir).filter(|wt| watch_root_for_path(wt, roots).is_some());
+    }
     if git_dir.file_name()? != ".git" {
         return None;
     }
@@ -239,6 +242,30 @@ pub(crate) fn branch_switch_reconcile_target(
     // Must be inside a watch root — the repo itself being the root is fine, and
     // is then the narrowest scope available.
     watch_root_for_path(repo, roots).map(|_| repo.to_path_buf())
+}
+
+/// `<store>/worktrees/<name>/HEAD`: a linked worktree's HEAD, kept in the main
+/// repository's store rather than in the worktree.
+fn is_worktree_head(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n == "HEAD")
+        && path
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|n| n == "worktrees")
+}
+
+/// The worktree a `<store>/worktrees/<name>` gitdir belongs to, from the
+/// `gitdir` file git keeps there (the absolute path of the worktree's `.git`).
+fn worktree_of_gitdir(gitdir: &Path) -> Option<PathBuf> {
+    let file = gitdir.join("gitdir");
+    match std::fs::read_to_string(&file) {
+        Ok(content) => Path::new(content.trim()).parent().map(Path::to_path_buf),
+        Err(e) => {
+            tracing::warn!(file = %file.display(), error = %e, "worktree HEAD: gitdir file unreadable — not reconciling");
+            None
+        }
+    }
 }
 
 /// Given an FSEvents rescan/overflow event's paths and the watch roots, return
@@ -737,7 +764,7 @@ impl RootWatcher {
 
     pub(crate) fn is_branch_switch(path: &Path) -> bool {
         let s = path.to_string_lossy();
-        s.ends_with(".git/HEAD") || s.ends_with(".git\\HEAD")
+        s.ends_with(".git/HEAD") || s.ends_with(".git\\HEAD") || is_worktree_head(path)
     }
 
     /// Turn a debounced batch of filesystem events into ONE scoped `ScanRoot`
