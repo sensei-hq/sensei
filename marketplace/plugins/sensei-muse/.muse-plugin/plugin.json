@@ -269,7 +269,121 @@
         "path": "commands/validate.md"
       }
     ],
-    "hooks": [],
+    "hooks": [
+      {
+        "id": "session-start",
+        "event": "SessionStart",
+        "command": [
+          "sh",
+          "hooks/session-start.sh"
+        ]
+      },
+      {
+        "id": "forward-user-prompt",
+        "event": "UserPromptSubmit",
+        "command": [
+          "sh",
+          "hooks/forward-user-prompt.sh"
+        ]
+      },
+      {
+        "id": "forward-pre-tool",
+        "event": "PreToolUse",
+        "command": [
+          "sh",
+          "hooks/forward-pre-tool.sh"
+        ]
+      },
+      {
+        "id": "nudge",
+        "event": "PreToolUse",
+        "command": [
+          "sh",
+          "hooks/nudge.sh"
+        ]
+      },
+      {
+        "id": "gate",
+        "event": "PreToolUse",
+        "command": [
+          "sh",
+          "hooks/gate.sh"
+        ],
+        "statusMessage": "Checking the relay gate"
+      },
+      {
+        "id": "forward-post-tool",
+        "event": "PostToolUse",
+        "command": [
+          "sh",
+          "hooks/forward-post-tool.sh"
+        ]
+      },
+      {
+        "id": "forward-notification",
+        "event": "Notification",
+        "command": [
+          "sh",
+          "hooks/forward-notification.sh"
+        ]
+      },
+      {
+        "id": "forward-stop",
+        "event": "Stop",
+        "command": [
+          "sh",
+          "hooks/forward-stop.sh"
+        ]
+      },
+      {
+        "id": "forward-subagent-stop",
+        "event": "SubagentStop",
+        "command": [
+          "sh",
+          "hooks/forward-subagent-stop.sh"
+        ]
+      },
+      {
+        "id": "forward-session-end",
+        "event": "SessionEnd",
+        "command": [
+          "sh",
+          "hooks/forward-session-end.sh"
+        ]
+      },
+      {
+        "id": "forward-post-tool-failure",
+        "event": "PostToolUseFailure",
+        "command": [
+          "sh",
+          "hooks/forward-post-tool-failure.sh"
+        ]
+      },
+      {
+        "id": "pre-compact",
+        "event": "PreCompact",
+        "command": [
+          "sh",
+          "hooks/pre-compact.sh"
+        ]
+      },
+      {
+        "id": "routing",
+        "event": "SubagentStart",
+        "command": [
+          "sh",
+          "hooks/routing.sh"
+        ]
+      },
+      {
+        "id": "usage",
+        "event": "PostLLMCall",
+        "command": [
+          "sh",
+          "hooks/usage.sh"
+        ]
+      }
+    ],
     "mcpServers": [
       {
         "id": "sensei",
@@ -280,6 +394,236 @@
         ]
       }
     ],
-    "reminders": []
+    "reminders": [
+      {
+        "id": "intake-nudge",
+        "path": "reminders/intake-nudge.md",
+        "blocking": false,
+        "decision": {
+          "version": 1,
+          "envelope": {
+            "version": 1,
+            "template": "<system-reminder>\n{text}\n</system-reminder>"
+          },
+          "deliveryRole": "developer",
+          "fields": [
+            {
+              "name": "text",
+              "description": "Reminder body text.",
+              "requirement": "remind",
+              "shape": {
+                "type": "string",
+                "minBytes": 1,
+                "maxBytes": 2000
+              }
+            }
+          ],
+          "bodyTemplate": {
+            "text": "{text}",
+            "slots": [
+              {
+                "name": "text",
+                "source": {
+                  "field": "text"
+                },
+                "escape": "xml",
+                "fallback": ""
+              }
+            ],
+            "maxBytes": 65536
+          },
+          "validators": [],
+          "proposal": {
+            "remind": {
+              "body": {
+                "renderedBody": true
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "reminder_requested"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": null
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "none": {
+              "body": {
+                "literal": ""
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "none"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "no_reminder"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "invalidPayload": {
+              "body": {
+                "inputError": true
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "invalid_payload"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "invalid_payload"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "roundEnded": {
+              "body": {
+                "literal": ""
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "round_ended"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "round_ended"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "syntheticFailure": {
+              "body": {
+                "literal": ""
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "synthetic_failure"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "invalid_payload"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "validatorRejections": {}
+          },
+          "lifecycle": {
+            "seenKey": "ordinary",
+            "eotProgressGate": "notApplicable",
+            "failureFallback": "none",
+            "installBudget": "roster"
+          },
+          "limits": {
+            "declarationBytes": 65536,
+            "customFields": 64,
+            "fieldNameBytes": 64,
+            "descriptionBytes": 1024,
+            "objectDepth": 4,
+            "objectFields": 32,
+            "arrayItems": 64,
+            "submittedJsonBytes": 262144,
+            "scalarStringBytes": 65536,
+            "templateBytes": 16384,
+            "slots": 64,
+            "renderedBodyBytes": 65536,
+            "memoryAdmissionReads": 64,
+            "memoryAdmissionLinesPerRead": 2000,
+            "memoryAdmissionExaminedBytesPerRead": 100000,
+            "memoryAdmissionReturnedBytesPerRead": 100000,
+            "memoryAdmissionExaminedBytesPerDecision": 6400000,
+            "memoryAdmissionReturnedBytesPerDecision": 6400000
+          }
+        }
+      }
+    ]
   }
 }
