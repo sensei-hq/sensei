@@ -42,6 +42,7 @@ mod turn_intent_tests;
 mod turn_usage_tests;
 mod typed_rows_tests;
 mod workspaces_tests;
+mod worktree_scope_tests;
 
 // Fixtures one group defines and others reuse.
 use dojo_tests::{seed_sync_fixture, seed_sync_fixture_at};

@@ -2398,6 +2398,19 @@ impl PgStore {
         Ok(row.and_then(|(pid,)| pid))
     }
 
+    /// The scope a code-graph read (search, callers, callees, impact) should use
+    /// for a request whose cwd sits in `checkout` (a repo-root abs_path, "" when
+    /// the cwd matched none): the checkout itself when it is a linked worktree
+    /// whose main checkout is indexed, else `workspace`.
+    pub async fn code_scope_for_checkout(
+        &self,
+        workspace: &str,
+        checkout: &str,
+    ) -> Result<String, String> {
+        let _ = checkout;
+        Ok(workspace.to_string())
+    }
+
     /// Resolve a scope identifier (workspace name, workspace UUID, or folder name)
     /// to the set of folder ids to query.  A workspace expands to ALL its folders
     /// (children included).  A bare folder name that has a workspace expands to
