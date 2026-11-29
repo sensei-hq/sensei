@@ -97,6 +97,9 @@ pub struct WatcherHealth {
     /// Watchdog verdict — the single "is the watcher OK?" flag the status API
     /// exposes. Also gates warn-once-per-episode so a stall doesn't spam logs.
     healthy: AtomicBool,
+    /// Changes the watch thread has seen and not yet handed to the queue (the
+    /// debounce window). A code read reports them as pending.
+    unflushed: Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 impl WatcherHealth {
@@ -108,6 +111,7 @@ impl WatcherHealth {
             stream_healthy: AtomicBool::new(true),
             thread_alive: AtomicBool::new(false),
             healthy: AtomicBool::new(false),
+            unflushed: Mutex::new(std::collections::BTreeSet::new()),
         }
     }
 
@@ -165,18 +169,30 @@ impl WatcherHealth {
 
     /// The watch thread saw a change to `path`; no task exists for it yet.
     fn note_unflushed(&self, path: &Path) {
-        let _ = path;
+        self.unflushed_set().insert(path.to_path_buf());
     }
 
     /// These paths were handed to the queue.
     fn forget_unflushed<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) {
-        let _ = paths.count();
+        let mut set = self.unflushed_set();
+        for p in paths {
+            set.remove(p);
+        }
     }
 
     /// Changes under `dir` still in the debounce window, sorted.
     pub fn unflushed_under(&self, dir: &Path) -> Vec<String> {
-        let _ = dir;
-        vec![]
+        self.unflushed_set()
+            .iter()
+            .filter(|p| p.starts_with(dir) && p.as_path() != dir)
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// The set survives a panic elsewhere: it holds paths, never a half-made
+    /// invariant, so a poisoned lock's data is still the truth.
+    fn unflushed_set(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<PathBuf>> {
+        self.unflushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -495,8 +511,18 @@ impl RootWatcher {
 
     /// Whether edits under `path` reach the index.
     pub fn watch_state_of(&self, path: &Path) -> WatchState {
-        let _ = path;
-        WatchState::Unwatched
+        let covered =
+            self.roots.iter().any(|(root, r)| r.kind == WatchKind::Code && path.starts_with(root));
+        if !covered {
+            WatchState::Unwatched
+        } else if self.status == WatcherStatus::Watching
+            && self.health.thread_alive()
+            && self.health.healthy()
+        {
+            WatchState::Watching
+        } else {
+            WatchState::Stopped
+        }
     }
 
     pub fn start(&mut self) -> Result<(), String> {
@@ -687,6 +713,7 @@ impl RootWatcher {
                                 continue;
                             }
 
+                            health.note_unflushed(&event_path);
                             pending.insert(event_path, change_kind);
                             last_event = std::time::Instant::now();
                         }
@@ -699,8 +726,11 @@ impl RootWatcher {
                             let q = queue.clone();
                             // The thread's OWN roots — the ones it is watching.
                             let r = roots.clone();
+                            let h = health.clone();
                             rt.spawn(async move {
+                                let handed: Vec<PathBuf> = batch.keys().cloned().collect();
                                 RootWatcher::process_batch(batch, &q, &r).await;
+                                h.forget_unflushed(handed.iter());
                             });
                         }
                     }
