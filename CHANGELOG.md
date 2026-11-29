@@ -20,6 +20,11 @@ are marked **BREAKING**.
 - **Removing a folder's index takes minutes, not most of an hour (#545).** `call_sites.from_node_id` cascades from
   `nodes` but had no index, so each deleted node scanned all of `call_sites`: 47 minutes for one deleted worktree.
   It and six smaller cascading keys are now indexed, and a test fails on any cascading key left without one.
+- **A git worktree reports its branch, and a branch switch inside it is noticed.** A linked worktree's `.git` is a
+  file pointing into the main repository, so its branch was read from a path that does not exist (all 9 worktrees
+  here showed none) and its HEAD writes were never seen. The scan now follows the gitlink, records which repository
+  store each checkout shares (`folders.git_common_dir`), and the watcher reconciles a worktree when its HEAD moves.
+  First step of `openspec/changes/add-worktree-overlay-index`.
 - **An upgrade rescans once, not on every boot (#544).** The daemon recorded its version only after the whole task
   queue went idle, which a machine with file watchers never reaches. It now records it once every root's per-file
   gate is cleared and its rescan queued.

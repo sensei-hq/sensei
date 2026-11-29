@@ -833,7 +833,6 @@ mod tests {
         assert_eq!(link.head_file(), gitdir.join("HEAD"));
     }
 
-    #[test]
     /// Breaking mutation: read `<checkout>/.git/HEAD` — a worktree's `.git` is a
     /// file, so its branch reads as None (live: all 9 lanes had branch NULL).
     #[test]
