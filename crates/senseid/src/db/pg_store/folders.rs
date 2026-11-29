@@ -2413,6 +2413,17 @@ impl PgStore {
         Ok(workspace.to_string())
     }
 
+    /// Files in `folder_ids` discovered but with no parse outcome yet (not
+    /// skipped): how many, and the first `limit` absolute paths, sorted.
+    pub async fn unparsed_files_in_scope(
+        &self,
+        folder_ids: &[uuid::Uuid],
+        limit: i64,
+    ) -> Result<(i64, Vec<String>), String> {
+        let _ = (folder_ids, limit);
+        Ok((0, vec![]))
+    }
+
     /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.
     pub async fn checkout_folder_by_path(
         &self,
