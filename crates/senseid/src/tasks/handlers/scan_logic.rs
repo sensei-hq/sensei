@@ -101,8 +101,19 @@ pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
 /// (`<gitdir>/HEAD` for a linked worktree, `.git/HEAD` otherwise). `Ok(None)`
 /// for no `.git` or a detached HEAD.
 pub fn checkout_branch(checkout: &Path) -> Result<Option<String>, String> {
-    let _ = checkout;
-    Ok(None)
+    let Some(link) = parse_gitlink(checkout)? else {
+        return Ok(None);
+    };
+    let head = link.head_file();
+    let content = std::fs::read_to_string(&head)
+        .map_err(|e| format!("gitlink: read {}: {e}", head.display()))?;
+    Ok(branch_from_head(&content))
+}
+
+/// The branch a `HEAD` file's content names: `ref: refs/heads/<branch>`.
+/// `None` for a detached HEAD (a bare commit id).
+pub fn branch_from_head(content: &str) -> Option<String> {
+    content.trim().strip_prefix("ref: refs/heads/").map(str::to_string)
 }
 
 /// True if `path` is at or under any exclusion. THE one owner of that rule —

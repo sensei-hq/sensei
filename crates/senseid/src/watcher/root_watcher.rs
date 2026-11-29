@@ -905,12 +905,7 @@ fn canonical_root(root: &Path) -> PathBuf {
 /// Read current branch from .git/HEAD file.
 pub(crate) fn read_git_head(head_path: &str) -> Option<String> {
     let content = std::fs::read_to_string(head_path).ok()?;
-    let trimmed = content.trim();
-    if trimmed.starts_with("ref: refs/heads/") {
-        Some(trimmed.strip_prefix("ref: refs/heads/")?.to_string())
-    } else {
-        None
-    }
+    crate::tasks::handlers::scan_logic::branch_from_head(&content)
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────
