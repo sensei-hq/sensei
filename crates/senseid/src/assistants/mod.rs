@@ -942,6 +942,26 @@ mod tests {
         assert_eq!(cmd[0], "sensei-mcp");
     }
 
+    #[test]
+    fn muse_assistant_writes_stdio_entry_with_optional_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        let entry = serde_json::json!({
+            "type": "stdio",
+            "command": "sensei-mcp",
+            "args": [],
+            "mode": "optional",
+        });
+        upsert_sensei_in_json(&path, "mcpServers", entry).unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(content["mcpServers"][MCP_REGISTRY_KEY]["type"], "stdio");
+        assert_eq!(content["mcpServers"][MCP_REGISTRY_KEY]["command"], "sensei-mcp");
+        assert_eq!(content["mcpServers"][MCP_REGISTRY_KEY]["mode"], "optional");
+    }
+
     // ── The catalogue owns the supported tools (#455) ─────────────────
 
     /// Every registry id has a catalogue seed row (as its id or an alias), so a
@@ -973,6 +993,14 @@ mod tests {
     }
 
     // ── Registry consistency ───────────────────────────────────────────
+
+    #[test]
+    fn muse_is_registered() {
+        assert!(
+            all_assistants().iter().any(|a| a.id() == "muse"),
+            "Muse must be a registered assistant (#534)"
+        );
+    }
 
     #[test]
     fn all_assistants_have_unique_ids() {
@@ -1185,10 +1213,11 @@ mod tests {
             "kiro",
             "opencode",
             "vscode",
+            "muse",
         ] {
             assert!(ids.contains(&expected), "missing assistant: {}", expected);
         }
-        assert_eq!(ids.len(), 8, "unexpected number of assistants");
+        assert_eq!(ids.len(), 9, "unexpected number of assistants");
     }
 
     // ── upgrade() fan-out ──────────────────────────────────────────────
