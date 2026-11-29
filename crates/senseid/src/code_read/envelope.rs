@@ -48,19 +48,105 @@ pub struct IndexFacts<'a> {
 
 /// Files already returned whose disk mtime differs from their indexed one.
 pub fn stale_files(files: &[(String, i64)]) -> Vec<StaleFile> {
-    let _ = files;
-    vec![]
+    use crate::tasks::handlers::helpers::modified_ms;
+    files
+        .iter()
+        .filter_map(|(file, indexed_mtime)| {
+            let stale = |disk_mtime, error| StaleFile {
+                file: file.clone(),
+                indexed_mtime: *indexed_mtime,
+                disk_mtime,
+                error,
+            };
+            match std::fs::metadata(file).and_then(|m| modified_ms(&m)) {
+                Ok(disk) if disk == *indexed_mtime => None,
+                Ok(disk) => Some(stale(Some(disk), None)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(stale(None, None)),
+                Err(e) => {
+                    tracing::warn!(file = %file, error = %e, "code read: cannot check a returned file");
+                    Some(stale(None, Some(e.to_string())))
+                }
+            }
+        })
+        .collect()
 }
 
 pub fn index_state(facts: &IndexFacts<'_>) -> IndexState {
-    let _ = facts;
-    IndexState::Complete
+    if facts.scope.folder_ids.is_empty() || facts.parsed_files == 0 {
+        IndexState::Unindexed
+    } else if facts.pending_count > 0 {
+        IndexState::Indexing
+    } else if !facts.stale.is_empty() {
+        IndexState::Stale
+    } else {
+        IndexState::Complete
+    }
 }
 
 /// The `index` block.
 pub fn build(facts: &IndexFacts<'_>) -> serde_json::Value {
-    let _ = facts;
-    serde_json::json!({})
+    let scope = facts.scope;
+    let state = index_state(facts);
+    let rel = |p: &str| relative_to(scope.checkout.as_deref(), p);
+    let absent_is_unproven = !facts.found
+        && (!scope.matched || matches!(state, IndexState::Indexing | IndexState::Unindexed));
+    let mut block = serde_json::json!({
+        "scope": {
+            "asked":    scope.asked,
+            "served":   scope.served,
+            "checkout": scope.checkout,
+            "branch":   scope.branch,
+            "kind":     scope.kind,
+            "match":    scope.matched,
+            "reason":   scope.reason,
+            "fix":      scope.reason.map(|r| r.fix(&scope.asked)),
+        },
+        "state": state,
+        "pending": {
+            "count":     facts.pending_count,
+            "files":     facts.pending_sample.iter().map(|p| rel(p)).collect::<Vec<_>>(),
+            "truncated": facts.pending_count > facts.pending_sample.len() as i64,
+        },
+        "stale": facts.stale.iter().map(|s| serde_json::json!({
+            "file":          rel(&s.file),
+            "indexed_mtime": s.indexed_mtime,
+            "disk_mtime":    s.disk_mtime,
+            "error":         s.error,
+        })).collect::<Vec<_>>(),
+        "watcher": facts.watch,
+        "as_of": facts.as_of.map(|t| t.to_rfc3339()),
+        "absent_is_unproven": absent_is_unproven,
+    });
+    if absent_is_unproven {
+        block["hint"] = serde_json::json!(absent_hint(facts, state));
+    }
+    block
+}
+
+/// Why "not found" does not mean "does not exist" here.
+fn absent_hint(facts: &IndexFacts<'_>, state: IndexState) -> String {
+    let scope = facts.scope;
+    let whose = scope.checkout.as_deref().unwrap_or(&scope.served);
+    let check = "search the files directly before concluding it does not exist";
+    if !scope.matched {
+        let branch = scope.branch.as_deref().unwrap_or("unknown branch");
+        format!("not found in {whose} ({branch}), which is not your checkout; {check}")
+    } else if state == IndexState::Unindexed {
+        format!("{whose} has no indexed files yet; {check}")
+    } else {
+        format!(
+            "not in the indexed files of {whose}; {} files there are not indexed yet; {check}",
+            facts.pending_count
+        )
+    }
+}
+
+/// `path` relative to `checkout` when it lies under it; otherwise unchanged.
+fn relative_to(checkout: Option<&str>, path: &str) -> String {
+    checkout
+        .and_then(|c| path.strip_prefix(c))
+        .and_then(|rest| rest.strip_prefix('/'))
+        .map_or_else(|| path.to_string(), str::to_string)
 }
 
 #[cfg(test)]

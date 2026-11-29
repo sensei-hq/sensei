@@ -2423,17 +2423,20 @@ impl PgStore {
         extra: &[String],
         limit: i64,
     ) -> Result<(i64, Vec<String>), String> {
-        let _ = extra;
         let rows: Vec<(i64, String)> = sqlx_core::query_as::query_as(
-            "SELECT count(*) OVER (), f.abs_path || '/' || fi.file_path AS path
-               FROM sensei.files fi
-               JOIN sensei.folders f ON f.id = fi.folder_id
-              WHERE fi.folder_id = ANY($1)
-                AND fi.parsed_at IS NULL AND fi.skip_reason IS NULL
-              ORDER BY path
-              LIMIT $2",
+            "WITH pending AS (
+                 SELECT f.abs_path || '/' || fi.file_path AS path
+                   FROM sensei.files fi
+                   JOIN sensei.folders f ON f.id = fi.folder_id
+                  WHERE fi.folder_id = ANY($1)
+                    AND fi.parsed_at IS NULL AND fi.skip_reason IS NULL
+                 UNION
+                 SELECT unnest($2::text[])
+             )
+             SELECT count(*) OVER (), path FROM pending ORDER BY path LIMIT $3",
         )
         .bind(folder_ids)
+        .bind(extra)
         .bind(limit)
         .fetch_all(&self.pool)
         .await
@@ -2448,8 +2451,14 @@ impl PgStore {
         &self,
         folder_ids: &[uuid::Uuid],
     ) -> Result<(i64, Option<chrono::DateTime<chrono::Utc>>), String> {
-        let _ = folder_ids;
-        Ok((0, None))
+        sqlx_core::query_as::query_as(
+            "SELECT count(*) FILTER (WHERE parsed_at IS NOT NULL), max(indexed_at)
+               FROM sensei.files WHERE folder_id = ANY($1)",
+        )
+        .bind(folder_ids)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| format!("scope_index_summary: {e}"))
     }
 
     /// Where each of `node_ids` lives: its checkout root, branch, absolute file
@@ -2461,8 +2470,40 @@ impl PgStore {
         std::collections::HashMap<uuid::Uuid, crate::code_read::provenance::Provenance>,
         String,
     > {
-        let _ = node_ids;
-        Ok(std::collections::HashMap::new())
+        type Row = (uuid::Uuid, String, Option<String>, String, i64);
+        // The checkout is the deepest git (or standalone) folder at or above the
+        // file's folder — the one that carries the branch.
+        let rows: Vec<Row> = sqlx_core::query_as::query_as(
+            "SELECT n.id, r.abs_path, r.branch, f.abs_path || '/' || fi.file_path, fi.mtime
+               FROM sensei.nodes n
+               JOIN sensei.files fi ON fi.id = n.file_id
+               JOIN sensei.folders f ON f.id = fi.folder_id
+               JOIN LATERAL (
+                    SELECT abs_path, branch FROM sensei.folders r
+                     WHERE r.kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+                       AND (f.abs_path = r.abs_path OR starts_with(f.abs_path, r.abs_path || '/'))
+                     ORDER BY length(r.abs_path) DESC LIMIT 1
+               ) r ON true
+              WHERE n.id = ANY($1)",
+        )
+        .bind(node_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("node_provenance: {e}"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, checkout, branch, file, indexed_mtime)| {
+                (
+                    id,
+                    crate::code_read::provenance::Provenance {
+                        checkout,
+                        branch,
+                        file,
+                        indexed_mtime,
+                    },
+                )
+            })
+            .collect())
     }
 
     /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.

@@ -21,14 +21,61 @@ pub struct Provenance {
 
 /// Every node id named by an object in `value` (under `id` or `node_id`).
 pub fn node_ids(value: &serde_json::Value) -> Vec<uuid::Uuid> {
-    let _ = value;
-    vec![]
+    let mut out = Vec::new();
+    walk(value, &mut |obj| {
+        if let Some(id) = own_id(obj) {
+            out.push(id);
+        }
+    });
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Tag every object in `value` whose node id is in `known` with its
 /// `checkout` and `branch`.
 pub fn annotate(value: &mut serde_json::Value, known: &HashMap<uuid::Uuid, Provenance>) {
-    let _ = (value, known);
+    walk_mut(value, &mut |obj| {
+        if let Some(p) = own_id(obj).and_then(|id| known.get(&id)) {
+            obj.insert("checkout".into(), serde_json::json!(p.checkout));
+            obj.insert("branch".into(), serde_json::json!(p.branch));
+        }
+    });
+}
+
+/// The node id an object names, under `id` or `node_id`.
+fn own_id(obj: &serde_json::Map<String, serde_json::Value>) -> Option<uuid::Uuid> {
+    ["id", "node_id"]
+        .iter()
+        .find_map(|k| obj.get(*k).and_then(|v| v.as_str()).and_then(|s| s.parse().ok()))
+}
+
+fn walk(
+    value: &serde_json::Value,
+    f: &mut impl FnMut(&serde_json::Map<String, serde_json::Value>),
+) {
+    match value {
+        serde_json::Value::Object(obj) => {
+            f(obj);
+            obj.values().for_each(|v| walk(v, f));
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, f)),
+        _ => {}
+    }
+}
+
+fn walk_mut(
+    value: &mut serde_json::Value,
+    f: &mut impl FnMut(&mut serde_json::Map<String, serde_json::Value>),
+) {
+    match value {
+        serde_json::Value::Object(obj) => {
+            f(obj);
+            obj.values_mut().for_each(|v| walk_mut(v, f));
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| walk_mut(v, f)),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
