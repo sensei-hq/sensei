@@ -113,12 +113,25 @@ pub(crate) async fn mcp_call_tool(
     let workspace = params["repoId"].as_str().unwrap_or("");
     // A code-graph read is served from the caller's checkout when the index
     // has it, and says so when it does not (`add-code-read-provenance`).
+    // The scope, its checkout roots, and how long the read waited for a small
+    // pending set (an edit just saved) to be indexed first.
     let code_scope = if sensei_bootstrap::tools::CODE_GRAPH_TOOLS.contains(&tool) {
-        Some(code_scope_for_call(&state, tool, workspace, params).await?)
+        let scope = code_scope_for_call(&state, tool, workspace, params).await?;
+        let roots = state.pg.checkout_roots(&scope.folder_ids).await.map_err(|e| {
+            tracing::warn!(error = %e, tool, "mcp: checkout_roots failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+        let waited = crate::code_read::report::await_pending(
+            &state.task_queue,
+            &roots,
+            params["wait_ms"].as_u64(),
+        )
+        .await;
+        Some((scope, roots, waited))
     } else {
         None
     };
-    let repo_id = code_scope.as_ref().map_or(workspace, |s| s.served.as_str());
+    let repo_id = code_scope.as_ref().map_or(workspace, |(s, _, _)| s.served.as_str());
     let query =
         params["query"].as_str().or(params["q"].as_str()).or(params["name"].as_str()).unwrap_or("");
 
@@ -542,7 +555,7 @@ pub(crate) async fn mcp_call_tool(
     };
 
     let mut result = result;
-    if let Some(scope) = &code_scope {
+    if let Some((scope, roots, waited)) = &code_scope {
         let found = read_found(tool, &result);
         if matches!(tool, "search" | "context_pack" | "get_symbol") {
             result["found"] = serde_json::json!(found);
@@ -551,6 +564,7 @@ pub(crate) async fn mcp_call_tool(
             &state.pg,
             &state.task_queue,
             scope,
+            roots,
             &mut result,
             found,
         )
@@ -560,6 +574,7 @@ pub(crate) async fn mcp_call_tool(
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
         result["index"] = index;
+        result["index"]["waited_ms"] = serde_json::json!(waited.as_millis() as u64);
     }
     Ok(Json(result))
 }

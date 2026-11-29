@@ -19,6 +19,7 @@ pub async fn index_report(
     pg: &PgStore,
     queue: &std::sync::Arc<TaskQueue>,
     scope: &CodeScope,
+    roots: &[String],
     response: &mut serde_json::Value,
     found: bool,
 ) -> Result<serde_json::Value, String> {
@@ -30,7 +31,6 @@ pub async fn index_report(
     returned.dedup();
     let stale = envelope::stale_files(&returned);
 
-    let roots = pg.checkout_roots(&scope.folder_ids).await?;
     let (watch, health) = {
         let watcher = RootWatcher::instance(queue.clone())
             .lock()
@@ -38,8 +38,8 @@ pub async fn index_report(
         let at = scope.checkout.as_deref().filter(|c| !c.is_empty());
         (at.map(|c| watcher.watch_state_of(Path::new(c))), watcher.health())
     };
-    let mut extra: Vec<String> = queue.pending_index_paths(&roots).await.into_iter().collect();
-    for root in &roots {
+    let mut extra: Vec<String> = queue.pending_index_paths(roots).await.into_iter().collect();
+    for root in roots {
         extra.extend(health.unflushed_under(Path::new(root)));
     }
     let (pending_count, pending_sample) =
