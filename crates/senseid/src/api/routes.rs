@@ -832,6 +832,7 @@ mod tests {
         let call = |tool: &str, query: &str, checkout: &str| {
             serde_json::json!({"tool": tool, "params": {
                 "repoId": workspace, "query": query, "q": query, "name": query, "checkout": checkout,
+                "wait_ms": 0,
             }})
         };
         for tool in sensei_bootstrap::tools::CODE_GRAPH_TOOLS {
@@ -845,6 +846,7 @@ mod tests {
             assert_eq!(index["scope"]["match"], true, "{tool}");
             assert_eq!(index["state"], "indexing", "{tool}: one file awaits a parse");
             assert_eq!(index["pending"]["files"], serde_json::json!(["src/waiting.rs"]), "{tool}");
+            assert!(index["waited_ms"].is_u64(), "{tool}: how long it waited is reported");
         }
 
         let (_, search) =
