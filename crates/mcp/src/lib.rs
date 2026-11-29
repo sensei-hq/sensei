@@ -3242,6 +3242,57 @@ mod tests {
         assert_eq!(pinned_put.path, "/api/state/torii", "update_phase honours explicit workspace");
     }
 
+    /// Code-graph reads carry the repo root the cwd sits in, so the daemon can
+    /// read a linked worktree instead of the main checkout (worktree overlay
+    /// phase 2). An explicit `workspace=` wins and sends no checkout; a tool
+    /// that does not read the code graph sends none either.
+    ///
+    /// Mutation that must break this test: drop the `checkout` param — a
+    /// session in a worktree reads the main checkout's code.
+    #[test]
+    fn code_reads_send_the_cwd_checkout() {
+        for tool in
+            ["search", "context_pack", "get_symbol", "get_callers", "get_callees", "get_impact"]
+        {
+            let req = daemon_request_for_cwd(
+                tool,
+                &json!({ "query": "foo" }),
+                "/dev/lanes/wt/src",
+                Some("sensei"),
+                "/dev/lanes/wt",
+            )
+            .unwrap();
+            let body = req.body.as_ref().unwrap();
+            assert_eq!(body["params"]["checkout"], "/dev/lanes/wt", "{tool} carries the checkout");
+        }
+
+        let named = daemon_request_for_cwd(
+            "search",
+            &json!({ "query": "foo", "workspace": "torii" }),
+            "/dev/lanes/wt/src",
+            Some("torii"),
+            "/dev/lanes/wt",
+        )
+        .unwrap();
+        assert!(
+            named.body.as_ref().unwrap()["params"].get("checkout").is_none(),
+            "explicit workspace wins"
+        );
+
+        let other = daemon_request_for_cwd(
+            "get_communities",
+            &json!({}),
+            "/dev/lanes/wt/src",
+            Some("sensei"),
+            "/dev/lanes/wt",
+        )
+        .unwrap();
+        assert!(
+            other.body.as_ref().unwrap()["params"].get("checkout").is_none(),
+            "not a code read"
+        );
+    }
+
     #[test]
     fn search_falls_through_to_the_mcp_proxy() {
         let req = daemon_request_for("search", &json!({ "query": "foo" }), "/cwd", Some("sensei"))
