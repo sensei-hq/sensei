@@ -883,12 +883,20 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     }
 
     // The indexed git branch, in the TYPED column. Preferred from the
-    // `BranchSwitch` task that triggered this re-index, else read from
-    // `.git/HEAD`. `folders.branch` is a real partition key — one folder per
-    // checkout — not a label.
-    let branch = task.branch.clone().or_else(|| {
-        crate::watcher::root_watcher::read_git_head(&format!("{}/.git/HEAD", task.folder_path))
-    });
+    // `BranchSwitch` task that triggered this re-index, else read from the
+    // HEAD its gitlink names (`<gitdir>/HEAD` for a linked worktree, whose
+    // `.git` is a file). `folders.branch` is a real partition key — one folder
+    // per checkout — not a label.
+    let branch = match task.branch.clone() {
+        Some(b) => Some(b),
+        None => match super::scan_logic::checkout_branch(Path::new(&task.folder_path)) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: branch unreadable");
+                None
+            }
+        },
+    };
     if let Some(br) = branch
         && let Err(e) = ctx.pg().set_folder_branch(&folder_id, &br).await
     {
