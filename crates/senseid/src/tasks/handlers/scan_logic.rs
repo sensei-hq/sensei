@@ -97,6 +97,14 @@ pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
     Ok(Some(Gitlink::Worktree { gitdir, common_dir }))
 }
 
+/// The branch checked out in `checkout`, read from the `HEAD` its gitlink names
+/// (`<gitdir>/HEAD` for a linked worktree, `.git/HEAD` otherwise). `Ok(None)`
+/// for no `.git` or a detached HEAD.
+pub fn checkout_branch(checkout: &Path) -> Result<Option<String>, String> {
+    let _ = checkout;
+    Ok(None)
+}
+
 /// True if `path` is at or under any exclusion. THE one owner of that rule —
 /// [`crate::watcher::root_watcher::RootWatcher::should_watch_path`] calls this
 /// rather than keeping its own copy.
@@ -807,6 +815,19 @@ mod tests {
         let link = parse_gitlink(&sub).unwrap().expect("submodule");
         assert_eq!(link, Gitlink::Submodule { gitdir: gitdir.clone() });
         assert_eq!(link.head_file(), gitdir.join("HEAD"));
+    }
+
+    #[test]
+    /// Breaking mutation: read `<checkout>/.git/HEAD` — a worktree's `.git` is a
+    /// file, so its branch reads as None (live: all 9 lanes had branch NULL).
+    #[test]
+    fn a_worktree_reports_its_own_branch() {
+        let (_tmp, repo, wt) = repo_with_worktree();
+        assert_eq!(checkout_branch(&repo), Ok(Some("main".to_string())));
+        assert_eq!(checkout_branch(&wt), Ok(Some("fix/x".to_string())));
+        let plain = repo.parent().unwrap().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(checkout_branch(&plain), Ok(None));
     }
 
     #[test]
