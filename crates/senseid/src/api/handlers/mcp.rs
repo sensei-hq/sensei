@@ -588,25 +588,33 @@ async fn code_scope_for_call(
     workspace: &str,
     params: &serde_json::Value,
 ) -> Result<crate::code_read::scope::CodeScope, StatusCode> {
+    use crate::code_read::scope::{ScopeReason, resolve_code_scope};
     let cwd = params["cwd"].as_str().unwrap_or("");
-    let checkout = if cwd.is_empty() {
-        std::path::PathBuf::from(params["checkout"].as_str().unwrap_or(""))
+    // A cwd that cannot be resolved is reported, not refused: the read is
+    // served from the workspace and labelled with the reason.
+    let (checkout, unreadable) = if cwd.is_empty() {
+        (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false)
     } else {
-        crate::tasks::handlers::scan_logic::checkout_root(std::path::Path::new(cwd))
-            .map_err(|e| {
+        match crate::tasks::handlers::scan_logic::checkout_root(std::path::Path::new(cwd)) {
+            Ok(root) => (root.unwrap_or_default(), false),
+            Err(e) => {
                 tracing::warn!(error = %e, tool, cwd, "mcp: the caller's cwd cannot be resolved");
-                StatusCode::BAD_REQUEST
-            })?
-            .unwrap_or_default()
+                (std::path::PathBuf::new(), true)
+            }
+        }
     };
     let named = params["named"].as_bool().unwrap_or(false);
-    let scope = crate::code_read::scope::resolve_code_scope(&state.pg, workspace, &checkout, named)
-        .await
-        .map_err(|e| {
+    let mut scope =
+        resolve_code_scope(&state.pg, workspace, &checkout, named).await.map_err(|e| {
             tracing::warn!(error = %e, tool, "mcp: resolve_code_scope failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    if scope.reason == Some(crate::code_read::scope::ScopeReason::CheckoutNotDiscovered) {
+    if unreadable {
+        scope.asked = cwd.to_string();
+        scope.matched = false;
+        scope.reason = Some(ScopeReason::CwdUnreadable);
+    }
+    if scope.reason == Some(ScopeReason::CheckoutNotDiscovered) {
         let q = &state.task_queue;
         if !q.has_pending_kind_path(crate::tasks::TaskKind::ScanRoot, &scope.asked).await {
             q.enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::ScanRoot, "", &scope.asked))

@@ -27,6 +27,9 @@ pub enum ScopeReason {
     CheckoutNotDiscovered,
     /// The checkout sits under no watch root, so it is never indexed.
     OutsideWatchRoots,
+    /// The caller's cwd could not be resolved on disk (it was removed, or is
+    /// unreadable), so its checkout is unknown.
+    CwdUnreadable,
 }
 
 impl ScopeReason {
@@ -37,6 +40,9 @@ impl ScopeReason {
                 "a scan of this checkout is queued; ask again once it is indexed".to_string()
             }
             Self::OutsideWatchRoots => format!("sensei watch {checkout}"),
+            Self::CwdUnreadable => {
+                format!("{checkout} cannot be read; work from an existing checkout")
+            }
         }
     }
 }
