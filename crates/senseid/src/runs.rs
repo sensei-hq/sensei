@@ -186,6 +186,9 @@ pub struct NewRun {
     /// state) for a run seeded via `register_plan`; `None` for ad-hoc runs. Stored
     /// as jsonb; fetched on demand (off the 16-column `RUN_SELECT`).
     pub plan_graph: Option<serde_json::Value>,
+    /// The run's primary agent ([`crate::plan_graph::primary_agent`]); `None`
+    /// leaves the column NULL (ad-hoc runs).
+    pub assistant: Option<String>,
 }
 
 /// One append-only cadence event on a run — a row of `activity.run_events`.

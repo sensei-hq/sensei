@@ -158,6 +158,8 @@ pub(crate) async fn create_run(
         // start_run creates a graph-less run; register_plan is the verb that seeds
         // an authored plan graph.
         plan_graph: None,
+        // No plan, so no primary agent; ad-hoc runs stay NULL.
+        assistant: None,
     };
     let id = match state.pg.create_run(&new).await {
         Ok(id) => id,
@@ -300,6 +302,7 @@ pub(crate) async fn register_plan(
         author_name,
         author_email,
         plan_graph: Some(normalized),
+        assistant: crate::plan_graph::primary_agent(&graph),
     };
     let id = match state.pg.create_run(&new).await {
         Ok(id) => id,
@@ -708,6 +711,11 @@ mod tests {
         let g = state.pg.run_plan_graph(&id).await.unwrap().expect("graph stored");
         assert_eq!(g["phases"][1]["tasks"][0]["id"], serde_json::json!("t2"));
         assert_eq!(g["phases"][0]["tasks"][0]["state"], serde_json::json!("pending"));
+        // The primary agent is stamped for the run header (first task agent).
+        assert_eq!(
+            state.pg.run_assistant(&id).await.unwrap().as_deref(),
+            Some("general-purpose")
+        );
         del(&state, &id).await;
     }
 

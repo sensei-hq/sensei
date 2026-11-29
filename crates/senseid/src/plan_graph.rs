@@ -171,6 +171,22 @@ pub fn set_task_state(graph: &mut PlanGraph, task_id: &str, state: SegmentState)
 /// task counts done in a terminal state (`Done`/`Skipped`). Phase-1 uses this for
 /// the run's `progress_done`/`progress_total` so the phone shows task-level
 /// completion, not phase count.
+/// The run's primary agent: the first task agent in phase/task order.
+/// Stored on `activity.runs.assistant` at `register_plan` and published to
+/// the run header. `None` when no task names one (ad-hoc runs stay NULL,
+/// never a default).
+pub fn primary_agent(graph: &PlanGraph) -> Option<String> {
+    graph
+        .phases
+        .iter()
+        .flat_map(|p| p.tasks.iter())
+        .filter_map(|t| t.agent.as_deref())
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(str::to_string)
+        .next()
+}
+
 pub fn task_progress(graph: &PlanGraph) -> (i32, i32) {
     let mut done = 0i32;
     let mut total = 0i32;
@@ -252,6 +268,32 @@ pub fn validate(graph: &PlanGraph) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn primary_agent_is_first_task_agent_in_phase_order() {
+        let graph: PlanGraph = serde_json::from_value(json!({
+            "phases": [
+                { "title": "P1", "tasks": [
+                    { "id": "t1", "title": "no agent" },
+                    { "id": "t2", "title": "has agent", "agent": "general-purpose" },
+                ]},
+                { "title": "P2", "tasks": [
+                    { "id": "t3", "title": "later", "agent": "other" },
+                ]},
+            ]
+        }))
+        .unwrap();
+        assert_eq!(primary_agent(&graph).as_deref(), Some("general-purpose"));
+    }
+
+    #[test]
+    fn primary_agent_is_none_when_no_task_names_one() {
+        let graph: PlanGraph = serde_json::from_value(json!({
+            "phases": [{ "title": "P1", "tasks": [{ "id": "t1", "title": "bare" }] }]
+        }))
+        .unwrap();
+        assert_eq!(primary_agent(&graph), None);
+    }
 
     fn sample() -> PlanGraph {
         serde_json::from_value(json!({
