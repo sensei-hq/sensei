@@ -8,6 +8,9 @@ pub(crate) enum McpEntryFormat {
     Standard,
     /// `{"type": "local", "command": [mcp_cmd, ""], "enabled": true}` — OpenCode
     OpenCode,
+    /// `{"type": "stdio", "command": mcp_cmd, "args": [], "mode": "optional"}`
+    /// — Muse (`~/.config/muse/settings.json` `mcpServers`, #534)
+    Muse,
 }
 
 /// Generic Assistant that reads/writes a JSON MCP config file.
@@ -69,6 +72,9 @@ impl Assistant for McpFileAssistant {
             }
             McpEntryFormat::OpenCode => {
                 serde_json::json!({"type": "local", "command": [mcp_cmd, ""], "enabled": true})
+            }
+            McpEntryFormat::Muse => {
+                serde_json::json!({"type": "stdio", "command": mcp_cmd, "args": [], "mode": "optional"})
             }
         };
         upsert_sensei_in_json(&self.config_path(), self.mcp_key, entry)?;

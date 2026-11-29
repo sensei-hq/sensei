@@ -105,6 +105,19 @@ fn all_assistants() -> Vec<Box<dyn Assistant>> {
             bin_names: &["code"],
             home_paths: &[],
         }),
+        // Slice 1 (#534): MCP-file registration. Slice 3 graduates this to
+        // a rich MuseAssistant (plugin install + verify + health), mirroring
+        // ClaudeCodeAssistant, once the native plugin port lands.
+        Box::new(McpFileAssistant {
+            id: "muse",
+            family_id: None,
+            mcp_key: "mcpServers",
+            config_rel: ".config/muse/settings.json",
+            entry_format: McpEntryFormat::Muse,
+            app_names: &[],
+            bin_names: &["muse"],
+            home_paths: &[".config/muse/settings.json"],
+        }),
     ]
 }
 
