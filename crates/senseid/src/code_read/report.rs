@@ -57,3 +57,82 @@ pub async fn index_report(
         found,
     }))
 }
+
+/// The default wait applies only to a pending set this small: an edit or two,
+/// not an initial index.
+pub const SMALL_PENDING: usize = 50;
+/// How long a read waits by default for a small pending set to drain.
+pub const DEFAULT_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+/// The most a caller may ask a read to wait.
+pub const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long to wait for `pending` paths given the caller's `wait_ms`.
+pub fn wait_budget(pending: usize, wait_ms: Option<u64>) -> std::time::Duration {
+    let _ = (pending, wait_ms);
+    std::time::Duration::ZERO
+}
+
+/// Wait, up to the budget, for the index work under `roots` to drain. Returns
+/// how long it waited. A wait that runs out is not an error: the read goes
+/// ahead and its `index` block reports what is still pending.
+pub async fn await_pending(
+    queue: &std::sync::Arc<TaskQueue>,
+    roots: &[String],
+    wait_ms: Option<u64>,
+) -> std::time::Duration {
+    let _ = (queue, roots, wait_ms);
+    std::time::Duration::ZERO
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tasks::{Task, TaskKind};
+    use std::time::Duration;
+
+    /// Breaking mutation: wait by default on any pending set — a read during
+    /// an initial index stalls 1.5 s for nothing.
+    #[test]
+    fn the_default_wait_covers_a_small_pending_set_only() {
+        assert_eq!(wait_budget(0, None), Duration::ZERO, "nothing pending");
+        assert_eq!(wait_budget(3, None), DEFAULT_WAIT);
+        assert_eq!(wait_budget(SMALL_PENDING + 1, None), Duration::ZERO, "an initial index");
+        assert_eq!(wait_budget(SMALL_PENDING + 1, Some(4000)), Duration::from_millis(4000));
+        assert_eq!(wait_budget(3, Some(0)), Duration::ZERO, "0 turns it off");
+        assert_eq!(wait_budget(3, Some(60_000)), MAX_WAIT, "capped");
+    }
+
+    /// An edit queued under the checkout: the read waits for its parse, and
+    /// no longer.
+    #[tokio::test]
+    async fn a_read_waits_for_an_edit_to_be_indexed() {
+        let q = std::sync::Arc::new(TaskQueue::new());
+        let roots = vec!["/w/lane".to_string()];
+        q.enqueue(Task::new(TaskKind::ProcessFile, "/w/lane", "/w/lane/src/a.rs")).await;
+        let worker = {
+            let q = q.clone();
+            tokio::spawn(async move {
+                let t = q.next_task().await;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                q.complete(t.id).await;
+            })
+        };
+        let waited = await_pending(&q, &roots, None).await;
+        worker.await.unwrap();
+        assert!(waited >= Duration::from_millis(150), "it waited for the parse: {waited:?}");
+        assert!(waited < DEFAULT_WAIT, "and stopped once it was done: {waited:?}");
+        assert!(q.pending_index_paths(&roots).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_wait_that_runs_out_still_returns() {
+        let q = std::sync::Arc::new(TaskQueue::new());
+        let roots = vec!["/w/lane".to_string()];
+        q.enqueue(Task::new(TaskKind::ProcessFile, "/w/lane", "/w/lane/src/a.rs")).await;
+        let waited = await_pending(&q, &roots, Some(300)).await;
+        assert!(
+            waited >= Duration::from_millis(300) && waited < Duration::from_millis(1000),
+            "{waited:?}"
+        );
+    }
+}
