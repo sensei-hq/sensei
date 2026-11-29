@@ -7772,7 +7772,7 @@ mod tests {
         assert_eq!(coord["host_kind"], "editor");
         let m = lanes.iter().find(|l| l["id"] == muse).unwrap();
         assert_eq!(m["family_name"], "Muse", "{m}");
-        assert_eq!(m["family_kind"], "unknown");
+        assert_eq!(m["family_kind"], "assistant");
         assert_eq!(m["host_name"], Value::Null);
         assert_eq!(m["host_kind"], Value::Null);
 

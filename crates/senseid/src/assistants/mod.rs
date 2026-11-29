@@ -3,6 +3,7 @@ mod claude_code;
 pub(crate) mod health;
 mod helpers;
 mod mcp_file;
+mod muse;
 mod trait_def;
 pub(crate) mod watchdog;
 pub use catalogue::{
@@ -19,6 +20,7 @@ use crate::api::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
 use claude_code::ClaudeCodeAssistant;
 use helpers::find_mcp_binary;
 use mcp_file::{McpEntryFormat, McpFileAssistant};
+use muse::MuseAssistant;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tokio::sync::broadcast;
@@ -105,6 +107,10 @@ fn all_assistants() -> Vec<Box<dyn Assistant>> {
             bin_names: &["code"],
             home_paths: &[],
         }),
+        // Slice 3 (#534): the rich adapter — plugin install + verify +
+        // health, mirroring ClaudeCodeAssistant. Graduated from the slice-1
+        // MCP-file literal once the native plugin port landed.
+        Box::new(MuseAssistant),
     ]
 }
 
@@ -975,6 +981,26 @@ mod tests {
     // ── Registry consistency ───────────────────────────────────────────
 
     #[test]
+    fn muse_is_registered() {
+        assert!(
+            all_assistants().iter().any(|a| a.id() == "muse"),
+            "Muse must be a registered assistant (#534)"
+        );
+    }
+
+    #[test]
+    fn muse_assistant_is_the_rich_plugin_adapter() {
+        // Slice 3 graduates the slice-1 MCP-file literal to the rich
+        // adapter: six capability parts, reminders among them.
+        let muse = all_assistants().into_iter().find(|a| a.id() == "muse").unwrap();
+        let parts: Vec<String> = muse.parts().into_iter().map(|p| p.id).collect();
+        assert!(
+            parts.contains(&"reminders".to_string()),
+            "muse parts {parts:?} lack reminders — still the MCP-file literal?"
+        );
+    }
+
+    #[test]
     fn all_assistants_have_unique_ids() {
         let assistants = all_assistants();
         let mut ids: Vec<&str> = assistants.iter().map(|a| a.id()).collect();
@@ -1185,10 +1211,11 @@ mod tests {
             "kiro",
             "opencode",
             "vscode",
+            "muse",
         ] {
             assert!(ids.contains(&expected), "missing assistant: {}", expected);
         }
-        assert_eq!(ids.len(), 8, "unexpected number of assistants");
+        assert_eq!(ids.len(), 9, "unexpected number of assistants");
     }
 
     // ── upgrade() fan-out ──────────────────────────────────────────────

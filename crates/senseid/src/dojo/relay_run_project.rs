@@ -87,6 +87,10 @@ pub fn run_to_session_update(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|g| bounded_label(g, 200)),
+        // Set by the impure federation path (publish_run) from
+        // run_assistant(); the pure projection has no DB (same reason as
+        // workspace_slug/workspace below).
+        assistant: None,
         progress_done,
         progress_total,
         current_phase: run

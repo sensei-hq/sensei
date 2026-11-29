@@ -14,6 +14,7 @@ pub mod consent;
 pub mod copilot_cli;
 pub mod cursor;
 pub mod export;
+pub mod muse;
 pub mod opencode;
 pub mod vscode;
 pub mod zed;
@@ -566,6 +567,19 @@ fn copilot_home() -> PathBuf {
         .unwrap_or_else(|_| crate::paths::home().join(".copilot"))
 }
 
+/// Muse session logs: `$XDG_DATA_HOME/muse/sessions` (the CLI honors
+/// `XDG_DATA_HOME`, default `~/.local/share`). Test mode wins, like every
+/// other root: fixtures land at the same relative path.
+fn muse_sessions_root() -> PathBuf {
+    if let Some(t) = transcript_test_root() {
+        return t.join(".local/share/muse/sessions");
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::paths::home().join(".local/share"))
+        .join("muse/sessions")
+}
+
 /// Transcript watch targets for the consented sources: (path, source,
 /// granularity), existing paths only. Unconsented sources are never even
 /// listed; missing adapter dirs are not watched. Roots resolve under the
@@ -582,6 +596,7 @@ pub(crate) fn transcript_watch_targets(
     consider("claude_code", claude_root(), TranscriptGranularity::PerFile);
     consider("cursor", cursor_transcript_root(), TranscriptGranularity::PerFile);
     consider("copilot_cli", copilot_home(), TranscriptGranularity::PerFile);
+    consider("muse", muse_sessions_root(), TranscriptGranularity::PerFile);
     consider("zed", zed_db_path(), TranscriptGranularity::WholeDb);
     consider("opencode", opencode_db_path(), TranscriptGranularity::WholeDb);
     for user in vscode::VARIANTS.iter().filter_map(|v| vscode_user_root(v)) {
@@ -668,6 +683,7 @@ fn adapters() -> Vec<Box<dyn TranscriptAdapter>> {
         Box::new(cursor::CursorAdapter::new(cursor_transcript_root())),
         Box::new(vscode::VscodeAdapter::installed()),
         Box::new(copilot_cli::CopilotCliAdapter::new(copilot_home())),
+        Box::new(muse::MuseAdapter::new(muse_sessions_root())),
     ]
 }
 
@@ -689,6 +705,7 @@ fn adapter_for_source(source: &str) -> Option<Box<dyn TranscriptAdapter>> {
         "cursor" => Some(Box::new(cursor::CursorAdapter::new(cursor_transcript_root()))),
         "vscode" => Some(Box::new(vscode::VscodeAdapter::installed())),
         "copilot_cli" => Some(Box::new(copilot_cli::CopilotCliAdapter::new(copilot_home()))),
+        "muse" => Some(Box::new(muse::MuseAdapter::new(muse_sessions_root()))),
         _ => None,
     }
 }
@@ -2091,7 +2108,8 @@ mod tests {
         assert!(sources.contains(&"cursor"), "cursor in adapters(): {sources:?}");
         assert!(sources.contains(&"vscode"), "vscode in adapters(): {sources:?}");
         assert!(sources.contains(&"copilot_cli"), "copilot_cli in adapters(): {sources:?}");
-        assert_eq!(ads.len(), 6, "all 6 adapters registered");
+        assert!(sources.contains(&"muse"), "muse in adapters(): {sources:?}");
+        assert_eq!(ads.len(), 7, "all 7 adapters registered");
     }
 
     /// Every adapter's `family()` must be a value `sensei.assistant_family` can

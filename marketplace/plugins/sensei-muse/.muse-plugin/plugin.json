@@ -1,0 +1,629 @@
+{
+  "schemaVersion": 1,
+  "name": "sensei-muse",
+  "displayName": "Sensei",
+  "version": "0.28.2",
+  "description": "Structured development workflow: slash commands, auto-applied skills, lifecycle hooks, and the sensei daemon MCP server.",
+  "compat": {
+    "source": "native",
+    "manifestDir": ".muse-plugin"
+  },
+  "capabilities": {
+    "skills": [
+      {
+        "id": "analyzer",
+        "path": "skills/analyzer/SKILL.md"
+      },
+      {
+        "id": "blast-radius",
+        "path": "skills/blast-radius/SKILL.md"
+      },
+      {
+        "id": "builder",
+        "path": "skills/builder/SKILL.md"
+      },
+      {
+        "id": "building-app-mockups",
+        "path": "skills/building-app-mockups/SKILL.md"
+      },
+      {
+        "id": "codebase-indexing",
+        "path": "skills/codebase-indexing/SKILL.md"
+      },
+      {
+        "id": "data-reality-check",
+        "path": "skills/data-reality-check/SKILL.md"
+      },
+      {
+        "id": "dry-check",
+        "path": "skills/dry-check/SKILL.md"
+      },
+      {
+        "id": "extract-docs",
+        "path": "skills/extract-docs/SKILL.md"
+      },
+      {
+        "id": "ground-before-scope",
+        "path": "skills/ground-before-scope/SKILL.md"
+      },
+      {
+        "id": "identify-unknown-libs",
+        "path": "skills/identify-unknown-libs/SKILL.md"
+      },
+      {
+        "id": "knowledge-capture",
+        "path": "skills/knowledge-capture/SKILL.md"
+      },
+      {
+        "id": "plan-depth-review",
+        "path": "skills/plan-depth-review/SKILL.md"
+      },
+      {
+        "id": "planner",
+        "path": "skills/planner/SKILL.md"
+      },
+      {
+        "id": "recall-canon",
+        "path": "skills/recall-canon/SKILL.md"
+      },
+      {
+        "id": "refactor",
+        "path": "skills/refactor/SKILL.md"
+      },
+      {
+        "id": "reverse-engineering",
+        "path": "skills/reverse-engineering/SKILL.md"
+      },
+      {
+        "id": "semantic-styles",
+        "path": "skills/semantic-styles/SKILL.md"
+      },
+      {
+        "id": "semantic-styles-rokkit",
+        "path": "skills/semantic-styles-rokkit/SKILL.md"
+      },
+      {
+        "id": "tauri-playwright-testing",
+        "path": "skills/tauri-playwright-testing/SKILL.md"
+      },
+      {
+        "id": "tauri-screen-dev",
+        "path": "skills/tauri-screen-dev/SKILL.md"
+      },
+      {
+        "id": "test-gen",
+        "path": "skills/test-gen/SKILL.md"
+      },
+      {
+        "id": "ui-state-pattern",
+        "path": "skills/ui-state-pattern/SKILL.md"
+      },
+      {
+        "id": "verify-deploy",
+        "path": "skills/verify-deploy/SKILL.md"
+      },
+      {
+        "id": "verify-outcome",
+        "path": "skills/verify-outcome/SKILL.md"
+      }
+    ],
+    "commands": [
+      {
+        "id": "sensei-agent-acceptance-tester",
+        "path": "commands/sensei-agent-acceptance-tester.md"
+      },
+      {
+        "id": "sensei-agent-analyst",
+        "path": "commands/sensei-agent-analyst.md"
+      },
+      {
+        "id": "sensei-agent-claims-verifier",
+        "path": "commands/sensei-agent-claims-verifier.md"
+      },
+      {
+        "id": "sensei-agent-data-correctness-reviewer",
+        "path": "commands/sensei-agent-data-correctness-reviewer.md"
+      },
+      {
+        "id": "sensei-agent-developer",
+        "path": "commands/sensei-agent-developer.md"
+      },
+      {
+        "id": "sensei-agent-devops-sre",
+        "path": "commands/sensei-agent-devops-sre.md"
+      },
+      {
+        "id": "sensei-agent-failure-mode-reviewer",
+        "path": "commands/sensei-agent-failure-mode-reviewer.md"
+      },
+      {
+        "id": "sensei-agent-performance-engineer",
+        "path": "commands/sensei-agent-performance-engineer.md"
+      },
+      {
+        "id": "sensei-agent-persona-reviewer",
+        "path": "commands/sensei-agent-persona-reviewer.md"
+      },
+      {
+        "id": "sensei-agent-plan-depth-reviewer",
+        "path": "commands/sensei-agent-plan-depth-reviewer.md"
+      },
+      {
+        "id": "sensei-agent-security-reviewer",
+        "path": "commands/sensei-agent-security-reviewer.md"
+      },
+      {
+        "id": "sensei-agent-spec-conformance-auditor",
+        "path": "commands/sensei-agent-spec-conformance-auditor.md"
+      },
+      {
+        "id": "sensei-agent-test-reviewer",
+        "path": "commands/sensei-agent-test-reviewer.md"
+      },
+      {
+        "id": "sensei-agent-ux-designer",
+        "path": "commands/sensei-agent-ux-designer.md"
+      },
+      {
+        "id": "sensei-agent",
+        "path": "commands/sensei-agent.md"
+      },
+      {
+        "id": "sensei-analysis",
+        "path": "commands/sensei-analysis.md"
+      },
+      {
+        "id": "sensei-analyze",
+        "path": "commands/sensei-analyze.md"
+      },
+      {
+        "id": "sensei-blueprint",
+        "path": "commands/sensei-blueprint.md"
+      },
+      {
+        "id": "sensei-brainstorm",
+        "path": "commands/sensei-brainstorm.md"
+      },
+      {
+        "id": "sensei-build",
+        "path": "commands/sensei-build.md"
+      },
+      {
+        "id": "sensei-checkpoint",
+        "path": "commands/sensei-checkpoint.md"
+      },
+      {
+        "id": "sensei-commit",
+        "path": "commands/sensei-commit.md"
+      },
+      {
+        "id": "sensei-complete",
+        "path": "commands/sensei-complete.md"
+      },
+      {
+        "id": "sensei-design",
+        "path": "commands/sensei-design.md"
+      },
+      {
+        "id": "sensei-docs",
+        "path": "commands/sensei-docs.md"
+      },
+      {
+        "id": "sensei-experiment",
+        "path": "commands/sensei-experiment.md"
+      },
+      {
+        "id": "sensei-help",
+        "path": "commands/sensei-help.md"
+      },
+      {
+        "id": "sensei-idea",
+        "path": "commands/sensei-idea.md"
+      },
+      {
+        "id": "sensei-intake",
+        "path": "commands/sensei-intake.md"
+      },
+      {
+        "id": "sensei-mockup",
+        "path": "commands/sensei-mockup.md"
+      },
+      {
+        "id": "sensei-patterns",
+        "path": "commands/sensei-patterns.md"
+      },
+      {
+        "id": "sensei-persona",
+        "path": "commands/sensei-persona.md"
+      },
+      {
+        "id": "sensei-plan",
+        "path": "commands/sensei-plan.md"
+      },
+      {
+        "id": "sensei-preflight",
+        "path": "commands/sensei-preflight.md"
+      },
+      {
+        "id": "sensei-register",
+        "path": "commands/sensei-register.md"
+      },
+      {
+        "id": "sensei-review",
+        "path": "commands/sensei-review.md"
+      },
+      {
+        "id": "sensei-rules",
+        "path": "commands/sensei-rules.md"
+      },
+      {
+        "id": "sensei-session",
+        "path": "commands/sensei-session.md"
+      },
+      {
+        "id": "sensei-spec",
+        "path": "commands/sensei-spec.md"
+      },
+      {
+        "id": "sensei-validate",
+        "path": "commands/sensei-validate.md"
+      }
+    ],
+    "hooks": [
+      {
+        "id": "session-start",
+        "event": "SessionStart",
+        "command": [
+          "sh",
+          "hooks/session-start.sh"
+        ]
+      },
+      {
+        "id": "forward-user-prompt",
+        "event": "UserPromptSubmit",
+        "command": [
+          "sh",
+          "hooks/forward-user-prompt.sh"
+        ]
+      },
+      {
+        "id": "forward-pre-tool",
+        "event": "PreToolUse",
+        "command": [
+          "sh",
+          "hooks/forward-pre-tool.sh"
+        ]
+      },
+      {
+        "id": "nudge",
+        "event": "PreToolUse",
+        "command": [
+          "sh",
+          "hooks/nudge.sh"
+        ]
+      },
+      {
+        "id": "gate",
+        "event": "PreToolUse",
+        "command": [
+          "sh",
+          "hooks/gate.sh"
+        ],
+        "statusMessage": "Checking the relay gate"
+      },
+      {
+        "id": "forward-post-tool",
+        "event": "PostToolUse",
+        "command": [
+          "sh",
+          "hooks/forward-post-tool.sh"
+        ]
+      },
+      {
+        "id": "forward-notification",
+        "event": "Notification",
+        "command": [
+          "sh",
+          "hooks/forward-notification.sh"
+        ]
+      },
+      {
+        "id": "forward-stop",
+        "event": "Stop",
+        "command": [
+          "sh",
+          "hooks/forward-stop.sh"
+        ]
+      },
+      {
+        "id": "forward-subagent-stop",
+        "event": "SubagentStop",
+        "command": [
+          "sh",
+          "hooks/forward-subagent-stop.sh"
+        ]
+      },
+      {
+        "id": "forward-session-end",
+        "event": "SessionEnd",
+        "command": [
+          "sh",
+          "hooks/forward-session-end.sh"
+        ]
+      },
+      {
+        "id": "forward-post-tool-failure",
+        "event": "PostToolUseFailure",
+        "command": [
+          "sh",
+          "hooks/forward-post-tool-failure.sh"
+        ]
+      },
+      {
+        "id": "pre-compact",
+        "event": "PreCompact",
+        "command": [
+          "sh",
+          "hooks/pre-compact.sh"
+        ]
+      },
+      {
+        "id": "routing",
+        "event": "SubagentStart",
+        "command": [
+          "sh",
+          "hooks/routing.sh"
+        ]
+      },
+      {
+        "id": "usage",
+        "event": "PostLLMCall",
+        "command": [
+          "sh",
+          "hooks/usage.sh"
+        ]
+      }
+    ],
+    "mcpServers": [
+      {
+        "id": "sensei",
+        "transport": "stdio",
+        "command": [
+          "sh",
+          "bin/sensei-mcp.sh"
+        ]
+      }
+    ],
+    "reminders": [
+      {
+        "id": "intake-nudge",
+        "path": "reminders/intake-nudge.md",
+        "blocking": false,
+        "decision": {
+          "version": 1,
+          "envelope": {
+            "version": 1,
+            "template": "<system-reminder>\n{text}\n</system-reminder>"
+          },
+          "deliveryRole": "developer",
+          "fields": [
+            {
+              "name": "text",
+              "description": "Reminder body text.",
+              "requirement": "remind",
+              "shape": {
+                "type": "string",
+                "minBytes": 1,
+                "maxBytes": 2000
+              }
+            }
+          ],
+          "bodyTemplate": {
+            "text": "{text}",
+            "slots": [
+              {
+                "name": "text",
+                "source": {
+                  "field": "text"
+                },
+                "escape": "xml",
+                "fallback": ""
+              }
+            ],
+            "maxBytes": 65536
+          },
+          "validators": [],
+          "proposal": {
+            "remind": {
+              "body": {
+                "renderedBody": true
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "reminder_requested"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": null
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "none": {
+              "body": {
+                "literal": ""
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "none"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "no_reminder"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "invalidPayload": {
+              "body": {
+                "inputError": true
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "invalid_payload"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "invalid_payload"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "roundEnded": {
+              "body": {
+                "literal": ""
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "round_ended"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "round_ended"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "syntheticFailure": {
+              "body": {
+                "literal": ""
+              },
+              "kind": {
+                "literal": "general"
+              },
+              "subject": {
+                "literal": "general"
+              },
+              "reason": {
+                "literal": "synthetic_failure"
+              },
+              "requestedPriority": {
+                "effective": "defaultPriority"
+              },
+              "effectivePriority": {
+                "effective": "clampedPriority"
+              },
+              "visibleForSteps": {
+                "literal": 1
+              },
+              "rejection": {
+                "literal": "invalid_payload"
+              },
+              "memoryEvidence": {
+                "literal": []
+              },
+              "skillEvidence": {
+                "literal": null
+              }
+            },
+            "validatorRejections": {}
+          },
+          "lifecycle": {
+            "seenKey": "ordinary",
+            "eotProgressGate": "notApplicable",
+            "failureFallback": "none",
+            "installBudget": "roster"
+          },
+          "limits": {
+            "declarationBytes": 65536,
+            "customFields": 64,
+            "fieldNameBytes": 64,
+            "descriptionBytes": 1024,
+            "objectDepth": 4,
+            "objectFields": 32,
+            "arrayItems": 64,
+            "submittedJsonBytes": 262144,
+            "scalarStringBytes": 65536,
+            "templateBytes": 16384,
+            "slots": 64,
+            "renderedBodyBytes": 65536,
+            "memoryAdmissionReads": 64,
+            "memoryAdmissionLinesPerRead": 2000,
+            "memoryAdmissionExaminedBytesPerRead": 100000,
+            "memoryAdmissionReturnedBytesPerRead": 100000,
+            "memoryAdmissionExaminedBytesPerDecision": 6400000,
+            "memoryAdmissionReturnedBytesPerDecision": 6400000
+          }
+        }
+      }
+    ]
+  }
+}

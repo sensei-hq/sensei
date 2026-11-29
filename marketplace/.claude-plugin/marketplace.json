@@ -14,6 +14,16 @@
       },
       "source": "./plugins/sensei",
       "category": "development"
+    },
+    {
+      "name": "sensei-muse",
+      "description": "AI development intelligence for Muse — native skills, commands, hooks, reminders, MCP",
+      "version": "0.28.2",
+      "author": {
+        "name": "sensei-hq"
+      },
+      "source": "./plugins/sensei-muse",
+      "category": "development"
     }
   ]
 }
