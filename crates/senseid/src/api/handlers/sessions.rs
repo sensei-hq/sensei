@@ -1085,6 +1085,7 @@ mod hook_gate_tests {
             author_name: None,
             author_email: None,
             plan_graph: None,
+            assistant: None,
         };
         let id = ctx.app_state.pg.create_run(&new).await.expect("a run");
         (ctx, id)

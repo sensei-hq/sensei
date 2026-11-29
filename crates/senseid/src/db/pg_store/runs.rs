@@ -9,8 +9,8 @@ impl PgStore {
         let (id,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
             "INSERT INTO activity.runs
                 (workspace_id, plan_ref, goal, dojo_session_id, max_concurrency,
-                 author_name, author_email, plan_graph)
-             VALUES($1, COALESCE($2, ''), $3, $4, COALESCE($5, 1), $6, $7, $8) RETURNING id",
+                 author_name, author_email, plan_graph, assistant)
+             VALUES($1, COALESCE($2, ''), $3, $4, COALESCE($5, 1), $6, $7, $8, $9) RETURNING id",
         )
         .bind(new.workspace_id)
         .bind(new.plan_ref.as_deref())
@@ -20,6 +20,7 @@ impl PgStore {
         .bind(new.author_name.as_deref())
         .bind(new.author_email.as_deref())
         .bind(new.plan_graph.as_ref())
+        .bind(new.assistant.as_deref())
         .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
@@ -80,6 +81,21 @@ impl PgStore {
         .await
         .map_err(|e| e.to_string())?;
         Ok(row.unwrap_or((None, None)))
+    }
+
+    /// Read a run's stamped primary agent. Kept off the wide `RUN_SELECT`
+    /// tuple for the same 16-column reason as [`Self::run_author`]; the
+    /// publish path fetches it on demand. `None` when the run is gone or
+    /// was created without a plan that names an agent.
+    pub async fn run_assistant(&self, run_id: &uuid::Uuid) -> Result<Option<String>, String> {
+        let row: Option<(Option<String>,)> = sqlx_core::query_as::query_as(
+            "SELECT assistant FROM activity.runs WHERE id = $1",
+        )
+        .bind(run_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(row.and_then(|(a,)| a))
     }
 
     /// Fetch one run by id, or `None` if it does not exist.

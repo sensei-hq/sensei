@@ -30,6 +30,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cursor", "Cursor"),
     ("vscode", "VS Code"),
     ("copilot_cli", "Copilot CLI"),
+    ("muse", "Muse"),
 ];
 
 const ON: &str = "on";

@@ -101,11 +101,21 @@ pub fn session_update(run_id: &str, title: &str, segments: &[RelaySegment]) -> R
     let progress_done = segments.iter().filter(|s| s.state == SegmentState::Done).count() as i32;
     let current_feature =
         segments.iter().find(|s| s.state == SegmentState::Active).map(|s| s.title.clone());
+    // Primary agent from the outline itself (same first-agent semantics as
+    // the plan-graph stamp): segments carry per-task agent/model.
+    let assistant = segments
+        .iter()
+        .filter_map(|s| s.agent.as_deref())
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(str::to_string)
+        .next();
     RelaySessionUpdate {
         run_id: run_id.to_string(),
         status: RelayRunStatus::Running,
         title: title.to_string(),
         goal: None,
+        assistant,
         progress_done,
         progress_total,
         current_phase: None,

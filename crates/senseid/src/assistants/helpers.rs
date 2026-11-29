@@ -40,6 +40,16 @@ pub(crate) fn find_claude_binary() -> Option<PathBuf> {
     fallback.exists().then_some(fallback)
 }
 
+pub(crate) fn find_muse_binary() -> Option<PathBuf> {
+    if let Some(p) = sensei_bootstrap::util::which_binary("muse") {
+        return Some(PathBuf::from(p));
+    }
+    // Extra fallback: the launcher installs to ~/.local/bin/ which may not
+    // be on PATH.
+    let fallback = home().join(".local/bin/muse");
+    fallback.exists().then_some(fallback)
+}
+
 /// Capture the file prefix before the first `{` — leading whitespace,
 /// `//` line comments, and `/* */` block comments. Re-prepended on
 /// write so JSONC configs with a header (Zed's shipping

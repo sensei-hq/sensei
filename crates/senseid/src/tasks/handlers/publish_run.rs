@@ -114,6 +114,11 @@ pub async fn publish_run(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
     // namespace just means no seat is touched; never fail federation over it.
     update.workspace_slug = ctx.pg().run_workspace_slug(&run_id).await.ok().flatten();
 
+    // Run header attribution: the stamped primary agent, if the plan named
+    // one. Best-effort like the rest — a read failure leaves it absent and
+    // the header shows no assistant.
+    update.assistant = ctx.pg().run_assistant(&run_id).await.ok().flatten();
+
     // The workspace's resolved constitution → federated so the dōjō can DISPLAY the
     // "before you start" preview without re-resolving (F4). Composed ONCE from the
     // run's folder (identical for every recipient). Best-effort: a missing folder
@@ -388,6 +393,8 @@ mod tests {
             assert_eq!(u.progress_total, 2, "two plan phases projected");
             assert_eq!(u.progress_done, 1, "one phase done");
             assert!(u.heartbeat_at.is_some(), "heartbeat crossed the wire");
+            // Ad-hoc run (no plan graph): no assistant crosses, honestly None.
+            assert_eq!(u.assistant, None, "no plan names an agent");
             Json(serde_json::json!({ "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }))
         }
         let app = Router::new()
