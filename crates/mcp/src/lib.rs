@@ -3347,6 +3347,26 @@ mod tests {
         assert!(other.body.as_ref().unwrap()["params"].get("cwd").is_none(), "not a code read");
     }
 
+    /// A model only uses what a tool's description tells it about.
+    #[test]
+    fn every_listed_code_read_documents_its_index_block_and_wait() {
+        let tools = handle_list_tools();
+        let listed: Vec<&Value> = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| {
+                sensei_bootstrap::tools::CODE_GRAPH_TOOLS.contains(&t["name"].as_str().unwrap())
+            })
+            .collect();
+        assert!(listed.len() >= 5, "search, context_pack, callers, callees, impact");
+        for t in listed {
+            let name = &t["name"];
+            assert!(t["description"].as_str().unwrap().contains("`index`"), "{name}");
+            assert_eq!(t["inputSchema"]["properties"]["wait_ms"]["type"], "number", "{name}");
+        }
+    }
+
     /// A model reads the first line. Breaking mutation: return `None` for a
     /// mismatch — main's answer reads as the worktree's again.
     #[test]
