@@ -17,6 +17,16 @@ are marked **BREAKING**.
 
 ### Added
 
+- **The `karpathy-guidelines` rule pack, and design and review that apply it.** Andrej Karpathy's notes on agent
+  coding (2026-01-26) name the failures: wrong assumptions made silently and run with, no pushback, drive-by edits,
+  bloat, no checks. The pack holds nine rules for the gaps Ponytail and TDD discipline leave, in the library and
+  opt-in. Two are adapted to this codebase: stop-and-ask yields to an agreed plan, and real failures are never
+  replaced by a default.
+  - `/sensei:design` writes an assumptions ledger (each marked verified, asked or defaulted), the interpretations
+    considered, and the simpler alternative.
+  - The plan-depth reviewer has a seventh check: a feature with unmarked assumptions fails.
+  - A new `sensei-scope-discipline-reviewer` traces every hunk to the request (drive-by edits, orphans, dead code
+    deleted unasked, speculative surface) and joins the `/sensei:review` swarm.
 - **A code read says which checkout answered it, and what the index has not seen yet.** `search`, `context_pack`,
   `get_symbol`, `get_callers`, `get_callees` and `get_impact` each return an `index` block:
   - `scope`: the checkout asked for, the one served, and its branch. When they differ, `match` is false, with the
@@ -53,6 +63,11 @@ are marked **BREAKING**.
   since their last detection (22 of 71 live). Changed means a file parsed since then or a community member deleted;
   the member count reads a new partial index on `nodes(folder_id, community_id)`. Ordering index work ahead of
   derived work is #584.
+- **Files being edited are indexed first (#584).** The task queue now runs work in three bands: files changing now
+  (a watcher batch and every task it fans out to), then the rest of indexing, then everything else. Metrics moved
+  from the top band to the last: they held all 16 workers for 2–3 minutes a task while index work waited behind
+  derived work. A live edit to a file a bulk re-index already queued lifts that task instead of queuing a second.
+  `/api/tasks/kinds` reports `indexing` in place of `highPriority`.
 - **A restart re-queues only the tasks that restart interrupted.** The boot sweep for crash-orphaned tasks had no
   time bound, so every restart revived every orphan ever recorded: 7,019 rows live, back to September, 1,374 of
   them already retried to completion. An orphan is now re-queued once, by the boot that marked it.

@@ -214,7 +214,7 @@ pub struct RepoWorkspaceInput<'a> {
     pub name: &'a str,
 }
 
-fn endpoint(dojo_url: &str, path: &str) -> String {
+pub(crate) fn endpoint(dojo_url: &str, path: &str) -> String {
     format!("{dojo_url}/v1/you/{path}")
 }
 

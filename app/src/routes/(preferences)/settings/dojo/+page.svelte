@@ -9,8 +9,11 @@
   import { SignInPending } from '$lib/components';
   import { ShellScreen } from '@sensei/ui';
   import { personaList } from '$lib/personas.svelte.js';
-  import { TRAVELS, type RepoFilter } from './dojo-connection.js';
+  import { senseiApi } from '$lib/api.js';
+  import { appState } from '$lib/appstate.svelte.js';
+  import { isConnected, TRAVELS, type RepoFilter } from './dojo-connection.js';
   import { DojoConnectionScreen } from './dojo-connection-state.svelte.js';
+  import { RepoElections } from './repo-elections-state.svelte.js';
   import TravelsPanel from './TravelsPanel.svelte';
   import IdentityCards from './IdentityCards.svelte';
   import IdentityHeader from './IdentityHeader.svelte';
@@ -35,6 +38,7 @@
       membershipsError: data.membershipsError ?? null,
       sync: data.sync?.entities ?? null,
       syncError: data.error ?? null,
+      elections: elections.rows,
     }),
     {
       act: (id) => personaList.act(id),
@@ -43,6 +47,19 @@
       reload: () => personaList.load(),
     },
   );
+
+  // The dōjō's rulings for the selected, connected identity — who may change
+  // each repository's sync (WP8, D46).
+  // Read again whenever the slot changes — not on every tick of the identity clock.
+  const electionSlot: string | null = $derived.by((): string | null => {
+    const i = screen.selected;
+    return i && isConnected(i) ? i.sessionSlot : null;
+  });
+  const elections: RepoElections = new RepoElections(senseiApi(appState.port), () => electionSlot);
+  $effect(() => {
+    void electionSlot;
+    void elections.load();
+  });
 
   const filterOptions = $derived(screen.filters.map((f) => ({ value: f.key, label: f.label, count: f.count })));
 </script>
@@ -124,7 +141,16 @@
                   </Toggle>
                 </div>
               {/if}
-              {#if screen.dojos.length > 0}<DojoRepos dojos={screen.dojos} />{/if}
+              {#if screen.dojos.length > 0}
+                <DojoRepos
+                  dojos={screen.dojos}
+                  ontoggle={(key, elected) => void elections.toggle(key, elected)}
+                  electionNotice={elections.notice}
+                  electionsError={elections.error}
+                  busy={elections.busy}
+                  revision={elections.revision}
+                />
+              {/if}
             {/if}
             {#if screen.activity.length > 0}
               <details class="text-sm text-ink-mute" data-activity>

@@ -19,6 +19,7 @@ import {
   isConnected,
   type DojoGroup,
   type RepoFilter,
+  type Rulings,
 } from './dojo-connection.js';
 import { agreementLine, entityLabel, syncToneClass } from './dojo-status-state.svelte.js';
 
@@ -32,6 +33,8 @@ export interface ConnectionSource {
   membershipsError: string | null;
   sync: SyncStateRow[] | null;
   syncError: string | null;
+  /** The dōjō's rulings for the selected identity (RepoElections); `null` unread or failed. */
+  elections: Rulings;
 }
 
 export interface ConnectionActions {
@@ -216,7 +219,7 @@ export class DojoConnectionScreen {
     const i = this.selected;
     const { memberships, sync } = this.#src;
     if (!i || !isConnected(i) || memberships === null || sync === null) return [];
-    return dojoGroups(memberships, sync, i.sessionSlot, filter);
+    return dojoGroups(memberships, sync, i.sessionSlot, filter, this.#src.elections);
   }
 
   /** Both reads came back: only then are there counts to filter and sum. */

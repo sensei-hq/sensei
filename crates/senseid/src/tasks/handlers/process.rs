@@ -565,11 +565,14 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                         "its project changed since it was compiled — queued again behind a fresh compile");
                     let compile = ctx
                         .queue
-                        .enqueue_covered(crate::tasks::Task::new(
-                            crate::tasks::TaskKind::CompileProjects,
-                            &task.folder_path,
-                            "",
-                        ))
+                        .enqueue_covered(
+                            crate::tasks::Task::new(
+                                crate::tasks::TaskKind::CompileProjects,
+                                &task.folder_path,
+                                "",
+                            )
+                            .live(task.live),
+                        )
                         .await;
                     ctx.queue
                         .enqueue(
@@ -579,6 +582,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                                 &task.path,
                             )
                             .forced(task.force)
+                            .live(task.live)
                             .blocked_by(vec![compile]),
                         )
                         .await;

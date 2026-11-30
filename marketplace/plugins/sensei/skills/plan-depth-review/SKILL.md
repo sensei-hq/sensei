@@ -17,7 +17,7 @@ Run this whenever you're about to hand a plan to a daemon-owned run, a `/loop`,
 or any unattended multi-feature execution — and whenever you finish drafting a
 plan and want it run-ready.
 
-## The bar — every feature must clear all six
+## The bar — every feature must clear all seven
 
 1. **Observable acceptance criteria** — what someone *observes* when it's done
    (a value, a screen state, a command's output, a row). Never "tests pass" /
@@ -32,9 +32,12 @@ plan and want it run-ready.
 5. **Explicit scope** — states what it does AND what it deliberately does not.
 6. **Goal-aligned (D13)** — advances the run's stated objective; locally-fine
    but drifting = a failure, not a pass.
+7. **Assumptions marked** — every assumption about the request is written down
+   and marked verified, asked or defaulted (`karpathy-guidelines` #1).
 
 Plus, plan-level: the **goal is stated and singular**, **dependency ordering** is
-sane (no feature depends on a later one), and **irreversible/external steps**
+sane (no feature depends on a later one), **interpretations and the simpler
+alternative are stated**, and **irreversible/external steps**
 (deploy, publish, migration, delete) expect to halt for a human.
 
 ## Procedure
@@ -47,7 +50,7 @@ goal-alignment check depends on it.
 ### Step 2 — Delegate the grading to the reviewer agent
 Launch the **`sensei-plan-depth-reviewer`** agent on the plan (pass the goal if
 you have it). It reads the plan (and its linked docs, and the real codebase via
-sensei MCP where a claim needs checking), grades each feature against the six
+sensei MCP where a claim needs checking), grades each feature against the seven
 criteria, and returns a verdict + per-feature punch list.
 
 ```

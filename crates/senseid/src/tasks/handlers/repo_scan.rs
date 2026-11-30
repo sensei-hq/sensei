@@ -49,11 +49,15 @@ pub async fn enqueue_manifest_gate(
     repo_path: &str,
     manifests: &[String],
     force: bool,
+    live: bool,
 ) -> u64 {
     let mut manifest_ids = Vec::with_capacity(manifests.len());
     for rel in manifests {
-        manifest_ids
-            .push(ctx.queue.enqueue(Task::new(TaskKind::ProcessManifest, repo_path, rel)).await);
+        manifest_ids.push(
+            ctx.queue
+                .enqueue(Task::new(TaskKind::ProcessManifest, repo_path, rel).live(live))
+                .await,
+        );
     }
     ctx.queue
         .enqueue({
@@ -64,6 +68,7 @@ pub async fn enqueue_manifest_gate(
             let mut t =
                 Task::new(TaskKind::ProcessRepoFiles, repo_path, "").blocked_by(manifest_ids);
             t.force = force;
+            t.live = live;
             t
         })
         .await
@@ -273,7 +278,9 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
     } else {
         Some(
             ctx.queue
-                .enqueue_covered(Task::new(TaskKind::CompileProjects, &task.folder_path, ""))
+                .enqueue_covered(
+                    Task::new(TaskKind::CompileProjects, &task.folder_path, "").live(task.live),
+                )
                 .await,
         )
     };
@@ -296,6 +303,7 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
             .queue
             .enqueue_unique(
                 Task::for_file(TaskKind::ProcessFile, &task.folder_path, &abs.to_string_lossy())
+                    .live(task.live)
                     .blocked_by(compile.into_iter().collect()),
             )
             .await
@@ -402,7 +410,7 @@ mod tests {
         let ctx = make_ctx().await;
         let manifests = vec!["Cargo.toml".to_string(), "app/package.json".to_string()];
 
-        let gate = super::enqueue_manifest_gate(&ctx, "/repo", &manifests, false).await;
+        let gate = super::enqueue_manifest_gate(&ctx, "/repo", &manifests, false, false).await;
 
         let status = ctx.queue.status().await;
         assert_eq!(status.blocked, 1, "the gate must be BLOCKED on its manifests");
@@ -1091,7 +1099,8 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         }
     }
     emit(ActivityLevel::Info, msg::repo_manifests_processed_message(&name, manifests.len()));
-    let gate = enqueue_manifest_gate(ctx, &task.folder_path, &manifests, task.force).await;
+    let gate =
+        enqueue_manifest_gate(ctx, &task.folder_path, &manifests, task.force, task.live).await;
 
     // The terminal barrier, blocked on the GATE rather than on the file tasks:
     // the gate has not fanned them out yet, so their ids do not exist to depend
@@ -2427,6 +2436,70 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             "a rescan of an UNCHANGED repo reset the parse state — the index can never \
              converge, because this runs on every build: {unparsed:?}"
         );
+    }
+
+    /// `live` rides the index chain the way `force` does: a live repository
+    /// scan hands it to its manifests and gate, and the gate to every file and
+    /// compile it fans out. A hop that drops it sends an agent's edit to the
+    /// back of the bulk band.
+    ///
+    /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
+    /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    #[tokio::test]
+    async fn a_live_repository_scan_hands_live_to_every_task_it_fans_out() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("livechain");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"livechain\"\n").unwrap();
+        std::fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "lc", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "livechain", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "livechain")
+            .await
+            .unwrap();
+        let repo_path = repo.to_string_lossy().to_string();
+
+        super::process_git_folder(
+            &ctx,
+            &Task::new(TaskKind::ProcessGitFolder, &repo_path, "").live(true),
+        )
+        .await
+        .unwrap();
+        let queued = |kind: TaskKind| {
+            let ctx = &ctx;
+            let repo_path = repo_path.clone();
+            async move {
+                ctx.queue
+                    .snapshot_tasks()
+                    .await
+                    .into_iter()
+                    .filter(|t| t.kind == kind && t.folder_path == repo_path)
+                    .collect::<Vec<_>>()
+            }
+        };
+        let gate = queued(TaskKind::ProcessRepoFiles).await;
+        assert_eq!(gate.len(), 1);
+        assert!(gate[0].live, "the gate is live");
+        let manifests = queued(TaskKind::ProcessManifest).await;
+        assert!(!manifests.is_empty() && manifests.iter().all(|t| t.live), "manifests are live");
+
+        super::process_repo_files(&ctx, &gate[0]).await.unwrap();
+        let files = queued(TaskKind::ProcessFile).await;
+        assert!(!files.is_empty() && files.iter().all(|t| t.live), "file parses are live");
+        let compile = queued(TaskKind::CompileProjects).await;
+        assert!(compile.iter().all(|t| t.live), "the compile they wait on is live");
+
+        ctx.pg().remove_watch_root(&root_id).await.ok();
     }
 
     /// `--force` must reach `mark_folder_unparsed` THROUGH THE WHOLE CHAIN.

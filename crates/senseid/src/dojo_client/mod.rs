@@ -13,6 +13,7 @@ pub mod dojo_auth;
 pub mod forge_token;
 pub mod glyph_sync;
 pub mod pkce;
+pub mod repository_rulings;
 pub mod session;
 pub mod settings;
 pub mod user_plane;

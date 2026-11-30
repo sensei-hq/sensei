@@ -22,7 +22,7 @@ native contract, and what the platform cannot express.
 
 ## Adapted
 
-- Agents (14) have no Muse slot → `agent-*` command templates with the
+- Agents (15) have no Muse slot → `agent-*` command templates with the
   isolation framing rewritten for in-session runs.
 - Hooks are structured argv (`sh hooks/x.sh`); each hook id owns its
   source file, so the eight forwarders are one-line shims over

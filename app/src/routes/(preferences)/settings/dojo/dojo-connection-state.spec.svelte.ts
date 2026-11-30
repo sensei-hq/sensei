@@ -31,6 +31,7 @@ function screen(over: Partial<ConnectionSource> = {}) {
       repo({ entity_key: 'github.com/redacted/handbook', persona: 'jerry-seneca' }),
     ],
     syncError: null,
+    elections: null,
     ...over,
   });
   const actions = { act: vi.fn(), makeDefault: vi.fn(), signOut: vi.fn(), reload: vi.fn() };
@@ -132,6 +133,21 @@ describe('the dōjōs of the selected identity', () => {
     const d = screen().s.dojos;
     expect(d.map((g) => g.name)).toEqual(['jerrythomas', 'sensei-hq']);
     expect(d[1].repos.map((r) => r.name)).toEqual(['sensei-hq/web', 'sensei-hq/sensei']);
+  });
+
+  // WP8: the dōjō's rulings decide each row's switch; the screen passes them through.
+  it('a row carries its switch where the dōjō lets this person change it', () => {
+    const elections = new Map([
+      ['github.com/jerrythomas/burn-e', { repo_key: 'github.com/jerrythomas/burn-e', elected: false, sync_enabled: false, configurable_by_me: true }],
+      ['github.com/sensei-hq/sensei', { repo_key: 'github.com/sensei-hq/sensei', elected: true, sync_enabled: true, configurable_by_me: false }],
+    ]);
+    const d = screen({ elections }).s.dojos;
+    expect(d[0].repos.map((r) => [r.key, r.toggle])).toEqual([['github.com/jerrythomas/burn-e', { on: false }]]);
+    expect(d[1].repos.find((r) => r.key === 'github.com/sensei-hq/sensei')?.toggle).toBeNull();
+  });
+
+  it('with no rulings read, no row carries a switch', () => {
+    expect(screen({ elections: null }).s.dojos.flatMap((g) => g.repos).every((r) => r.toggle === null)).toBe(true);
   });
 
   it('a summary across them', () => {
