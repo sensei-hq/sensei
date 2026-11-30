@@ -53,6 +53,9 @@ are marked **BREAKING**.
   since their last detection (22 of 71 live). Changed means a file parsed since then or a community member deleted;
   the member count reads a new partial index on `nodes(folder_id, community_id)`. Ordering index work ahead of
   derived work is #584.
+- **A restart re-queues only the tasks that restart interrupted.** The boot sweep for crash-orphaned tasks had no
+  time bound, so every restart revived every orphan ever recorded: 7,019 rows live, back to September, 1,374 of
+  them already retried to completion. An orphan is now re-queued once, by the boot that marked it.
 - **A code read names a whole-checkout pending entry.** A queued folder-wide task on the checkout showed in
   `pending.files` as a bare `**`; it now reads "(the whole checkout: a folder-wide re-index is queued)".
 - **Removing a folder's index takes minutes, not most of an hour (#545).** `call_sites.from_node_id` cascades from
