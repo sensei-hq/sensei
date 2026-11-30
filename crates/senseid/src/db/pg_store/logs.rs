@@ -999,22 +999,30 @@ impl PgStore {
     /// reconcile marked (never legit failures — those already got bounded
     /// in-session retries), unparented (wave/folder children belong to their
     /// re-drive, not the sweep), and under the retry cap so poison
-    /// terminates across crashes. One row per task id: the latest attempt.
+    /// terminates across crashes. Only rows marked at or after `since`, the
+    /// current session's start: the boot reconcile stamps `completed_at` when
+    /// it marks a row, so an older orphan was already offered to the boot that
+    /// marked it. One row per task identity (kind, folder, path): the latest
+    /// attempt. Not per `task_id`, which restarts every session.
     pub async fn orphaned_task_rows(
         &self,
         max_retries: i32,
+        since: chrono::DateTime<chrono::Utc>,
     ) -> Result<Vec<serde_json::Value>, String> {
         let rows: Vec<(uuid::Uuid, i64, String, String, String, i32)> =
             sqlx_core::query_as::query_as(
-                "SELECT DISTINCT ON (task_id) id, task_id, task_kind::text, folder_path, path, retry_number
+                "SELECT DISTINCT ON (task_kind, folder_path, path)
+                        id, task_id, task_kind::text, folder_path, path, retry_number
                    FROM activity.task_executions
                   WHERE status = 'failed'
                     AND error_message = 'orphaned: daemon restarted while task was running'
                     AND parent_task_id IS NULL
                     AND retry_number < $1
-                  ORDER BY task_id, started_at DESC",
+                    AND completed_at >= $2
+                  ORDER BY task_kind, folder_path, path, started_at DESC",
             )
             .bind(max_retries)
+            .bind(since)
             .fetch_all(&self.pool)
             .await
             .map_err(|e| format!("orphaned_task_rows: {e}"))?;

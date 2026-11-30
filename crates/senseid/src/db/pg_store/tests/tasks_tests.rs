@@ -1165,7 +1165,8 @@ async fn orphaned_task_rows_lists_only_unparented_orphans_below_max() {
     seed(310002, Some(99), "process_file", 0, "orphaned: daemon restarted while task was running")
         .await;
     seed(310003, None, "process_file", 0, "parse blew up").await;
-    let rows = s.orphaned_task_rows(3).await.unwrap();
+    let rows =
+        s.orphaned_task_rows(3, chrono::Utc::now() - chrono::Duration::hours(1)).await.unwrap();
     let ours: Vec<_> =
         rows.into_iter().filter(|r| r["folderPath"] == format!("/_test/orphan/{tag}")).collect();
     assert_eq!(ours.len(), 1, "only the unparented orphan: {ours:?}");

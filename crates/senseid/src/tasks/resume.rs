@@ -79,7 +79,8 @@ fn sweep_skips_kind(kind: &TaskKind) -> bool {
 /// layer at boot, after wave re-drive and folder resume: whatever those
 /// fan-outs did not already cover — one-offs, retries, embeds — returns
 /// here, each with its retry number carried forward and lineage to the exact
-/// prior attempt row. Bounds: orphan marker only (legit failures already got
+/// prior attempt row. Bounds: orphans this boot marked only (an older one was
+/// offered to the boot that marked it), orphan marker only (legit failures already got
 /// bounded in-session retries), unparented only (wave/folder children belong
 /// to their re-drive), retryable kinds under MAX (poison terminates; this
 /// also excludes both dispatchers), never barriers (see
@@ -87,7 +88,8 @@ fn sweep_skips_kind(kind: &TaskKind) -> bool {
 /// nothing runs twice. Returns tasks admitted (covers don't count). Safe to
 /// call when nothing is orphaned — returns 0.
 pub async fn resume_orphaned_tasks(queue: &TaskQueue, pg: &PgStore) -> u32 {
-    let rows = match pg.orphaned_task_rows(crate::tasks::retry::MAX_RETRIES as i32).await {
+    let since = queue.session_start();
+    let rows = match pg.orphaned_task_rows(crate::tasks::retry::MAX_RETRIES as i32, since).await {
         Ok(rows) => rows,
         Err(e) => {
             tracing::warn!("resume_orphaned_tasks: orphaned_task_rows failed: {}", e);
