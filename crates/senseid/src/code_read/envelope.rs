@@ -1,7 +1,7 @@
 //! The `index` block every code-graph read carries (`add-code-read-provenance`
 //! D1, D3, D4, D6): which checkout answered, and what the index has not seen.
 
-use crate::code_read::scope::CodeScope;
+use crate::code_read::scope::{CodeScope, ScopeReason};
 use crate::watcher::root_watcher::WatchState;
 
 /// How far a read can be trusted, worst first.
@@ -128,7 +128,12 @@ fn absent_hint(facts: &IndexFacts<'_>, state: IndexState) -> String {
     let scope = facts.scope;
     let whose = scope.checkout.as_deref().unwrap_or(&scope.served);
     let check = "search the files directly before concluding it does not exist";
-    if !scope.matched {
+    if scope.reason == Some(ScopeReason::NoCheckout) {
+        format!(
+            "nothing was searched: {} is in no checkout and no workspace is named; {check}",
+            scope.asked
+        )
+    } else if !scope.matched {
         let branch = scope.branch.as_deref().unwrap_or("unknown branch");
         format!("not found in {whose} ({branch}), which is not your checkout; {check}")
     } else if state == IndexState::Unindexed {
@@ -152,7 +157,7 @@ fn relative_to(checkout: Option<&str>, path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::code_read::scope::{ScopeKind, ScopeReason};
+    use crate::code_read::scope::ScopeKind;
 
     fn scope(matched: bool) -> CodeScope {
         CodeScope {
