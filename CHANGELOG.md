@@ -17,6 +17,16 @@ are marked **BREAKING**.
 
 ### Added
 
+- **The `karpathy-guidelines` rule pack, and design and review that apply it.** Andrej Karpathy's notes on agent
+  coding (2026-01-26) name the failures: wrong assumptions made silently and run with, no pushback, drive-by edits,
+  bloat, no checks. The pack holds nine rules for the gaps Ponytail and TDD discipline leave, in the library and
+  opt-in. Two are adapted to this codebase: stop-and-ask yields to an agreed plan, and real failures are never
+  replaced by a default.
+  - `/sensei:design` writes an assumptions ledger (each marked verified, asked or defaulted), the interpretations
+    considered, and the simpler alternative.
+  - The plan-depth reviewer has a seventh check: a feature with unmarked assumptions fails.
+  - A new `sensei-scope-discipline-reviewer` traces every hunk to the request (drive-by edits, orphans, dead code
+    deleted unasked, speculative surface) and joins the `/sensei:review` swarm.
 - **A code read says which checkout answered it, and what the index has not seen yet.** `search`, `context_pack`,
   `get_symbol`, `get_callers`, `get_callees` and `get_impact` each return an `index` block:
   - `scope`: the checkout asked for, the one served, and its branch. When they differ, `match` is false, with the
