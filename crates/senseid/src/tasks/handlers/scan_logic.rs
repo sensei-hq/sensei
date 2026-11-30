@@ -123,8 +123,32 @@ pub fn pick_active_branches(
     refs: &[(String, String)],
     head: Option<(Option<String>, String)>,
 ) -> Vec<ActiveBranch> {
-    let _ = (refs, head);
-    Vec::new()
+    let commit_of = |refname: &str| refs.iter().find(|(r, _)| r == refname).map(|(_, c)| c);
+    let resolve = |name: &str| {
+        [format!("refs/remotes/origin/{name}"), format!("refs/heads/{name}")].into_iter().find_map(
+            |refname| {
+                commit_of(&refname).map(|commit| ActiveBranch {
+                    branch: name.to_string(),
+                    commit: commit.clone(),
+                    refname,
+                })
+            },
+        )
+    };
+    let picked: Vec<ActiveBranch> = [&["main", "master"][..], &["develop"][..]]
+        .iter()
+        .filter_map(|names| names.iter().find_map(|n| resolve(n)))
+        .collect();
+    if !picked.is_empty() {
+        return picked;
+    }
+    head.map(|(branch, commit)| ActiveBranch {
+        branch: branch.unwrap_or_else(|| "HEAD".to_string()),
+        refname: "HEAD".to_string(),
+        commit,
+    })
+    .into_iter()
+    .collect()
 }
 
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
