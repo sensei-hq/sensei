@@ -3420,6 +3420,23 @@ mod tests {
         assert!(index_notice(&stale).unwrap().contains("src/a.rs"));
     }
 
+    /// Breaking mutation: render `no_checkout` as an ordinary mismatch — the
+    /// line names an empty source and adds "  has no indexed files yet".
+    #[test]
+    fn a_read_from_no_checkout_says_nothing_was_searched() {
+        let none = json!({ "index": {
+            "state": "unindexed",
+            "scope": {
+                "match": false, "asked": "/r", "served": "", "checkout": null,
+                "reason": "no_checkout", "fix": "work from a checkout, or name a workspace",
+            },
+        }});
+        let note = index_notice(&none).unwrap();
+        assert_eq!(note.lines().count(), 1, "{note}");
+        assert!(note.contains("/r") && note.contains("nothing was searched"), "{note}");
+        assert!(note.contains("name a workspace"), "{note}");
+    }
+
     #[test]
     fn search_falls_through_to_the_mcp_proxy() {
         let req = daemon_request_for("search", &json!({ "query": "foo" }), "/cwd", Some("sensei"))

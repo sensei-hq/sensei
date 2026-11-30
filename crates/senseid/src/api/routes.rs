@@ -904,6 +904,30 @@ mod tests {
         pg.delete_workspace(&wid).await.ok();
     }
 
+    /// A session started in a folder that is no checkout (a parent of several
+    /// repositories) with no workspace named: nothing is searched, and the
+    /// answer says so and why, instead of calling a blank scope "unindexed".
+    ///
+    /// Mutation that must break this test: drop the `no_checkout` labelling —
+    /// the block goes back to `asked: ""`, `match: true`, `state: unindexed`.
+    #[tokio::test]
+    async fn a_cwd_in_no_checkout_with_no_workspace_says_nothing_was_searched() {
+        let (app, _state) = test_app().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let cwd = std::fs::canonicalize(tmp.path()).unwrap().to_string_lossy().into_owned();
+        let call = serde_json::json!({"tool": "search", "params": {
+            "query": "anything", "q": "anything", "wait_ms": 0, "cwd": cwd,
+        }});
+        let (st, body) = req(app, "POST", "/api/mcp/call", Some(call)).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let scope = &body["index"]["scope"];
+        assert_eq!(scope["asked"], cwd.as_str(), "{body}");
+        assert_eq!(scope["match"], false, "{body}");
+        assert_eq!(scope["reason"], "no_checkout", "{body}");
+        assert!(scope["fix"].as_str().unwrap().contains("workspace"), "{body}");
+        assert_eq!(body["index"]["absent_is_unproven"], true);
+    }
+
     /// #188: the watchdog's abandonments are readable as a class — per day and
     /// kind, with the worst offenders named — and a window that is not a
     /// positive number of days is refused, not quietly read as some default.
