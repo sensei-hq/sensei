@@ -647,9 +647,11 @@ pub fn index_file(input: FileInput<'_>) -> FileIndex {
                     Compile::Ran(c) => {
                         lang::compiler::place_with(engine, Some(c), references, text)
                     }
-                    Compile::Pending | Compile::NotRun => {
-                        lang::compiler::place_with(engine, None, references, text)
-                    }
+                    Compile::Pending => lang::compiler::unplaced(
+                        references,
+                        crate::indexer::facts::Reason::PlacementPending,
+                    ),
+                    Compile::NotRun => lang::compiler::place_with(engine, None, references, text),
                 };
             }
             let placed = super::resolve::resolve(facts, adapter.grammar(), world);

@@ -333,16 +333,22 @@ pub fn place_with(
             let targets = EngineTargets { engine, index: c.index, declarations: c.declarations };
             place_references(references, Some(&answers), &targets)
         }
-        None => {
-            struct NotRun;
-            impl Targets for NotRun {
-                fn target(&self, _: &str) -> Result<Fqn, Reason> {
-                    Err(Reason::EngineNotRun)
-                }
-            }
-            place_references(references, None, &NotRun)
+        None => unplaced(references, Reason::EngineNotRun),
+    }
+}
+
+/// Every reference left unplaced for `reason`: the compiler step's answer when
+/// there is no compile to place with — it did not run (`engine_not_run`), or
+/// the file was parsed ahead of it (`placement_pending`). The walk never
+/// places a compiled language's call in its stead.
+pub fn unplaced(references: Vec<Reference>, reason: Reason) -> Vec<Reference> {
+    struct Missing(Reason);
+    impl Targets for Missing {
+        fn target(&self, _: &str) -> Result<Fqn, Reason> {
+            Err(self.0)
         }
     }
+    place_or_say_why(references, None, &Missing(reason), reason)
 }
 
 /// How an adapter turns a compiler symbol into the identity this indexer mints.
@@ -405,6 +411,17 @@ pub fn place_references(
     answers: Option<&FileAnswers<'_>>,
     targets: &dyn Targets,
 ) -> Vec<Reference> {
+    place_or_say_why(references, answers, targets, Reason::EngineNotRun)
+}
+
+/// [`place_references`], with the reason every reference carries when there
+/// are no compiler answers for the file: `absent`.
+fn place_or_say_why(
+    references: Vec<Reference>,
+    answers: Option<&FileAnswers<'_>>,
+    targets: &dyn Targets,
+    absent: Reason,
+) -> Vec<Reference> {
     let spans: Vec<Span> =
         references.iter().filter(|r| placed_by_the_compiler(r)).map(|r| r.at).collect();
     references
@@ -458,16 +475,17 @@ pub fn place_references(
                     })
                     .collect();
             }
-            let target = match place_one(&reference.at, &nested, &evidence.name, answers, targets) {
-                Placement::Target(fqn) => {
-                    Resolution::Resolved { fqn, via: Rung::ResolvedByCompiler }
-                }
-                // A use of a local is no edge: locals get no nodes.
-                Placement::Local => return vec![],
-                // An element the compiler cannot name is a value's, not a declaration's.
-                Placement::Miss(Reason::CompilerNoSymbol) if element => return vec![],
-                Placement::Miss(reason) => Resolution::Unresolved { reason, evidence },
-            };
+            let target =
+                match place_one(&reference.at, &nested, &evidence.name, answers, targets, absent) {
+                    Placement::Target(fqn) => {
+                        Resolution::Resolved { fqn, via: Rung::ResolvedByCompiler }
+                    }
+                    // A use of a local is no edge: locals get no nodes.
+                    Placement::Local => return vec![],
+                    // An element the compiler cannot name is a value's, not a declaration's.
+                    Placement::Miss(Reason::CompilerNoSymbol) if element => return vec![],
+                    Placement::Miss(reason) => Resolution::Unresolved { reason, evidence },
+                };
             vec![Reference { target, ..reference }]
         })
         .collect()
@@ -538,9 +556,10 @@ fn place_one(
     name: &str,
     answers: Option<&FileAnswers<'_>>,
     targets: &dyn Targets,
+    absent: Reason,
 ) -> Placement {
     let Some(answers) = answers.filter(|a| a.index.covers(a.path)) else {
-        return Placement::Miss(Reason::EngineNotRun);
+        return Placement::Miss(absent);
     };
     match answers.index.answer_in(answers.path, at, spelled(name), &answers.lines, nested) {
         Answer::Symbol(symbol) => match targets.target(symbol) {
