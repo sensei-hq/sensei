@@ -105,6 +105,28 @@ pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
     Ok(Some(Gitlink::Worktree { gitdir, common_dir }))
 }
 
+/// A branch sensei keeps a core for (overlay design D2): its name, the ref it
+/// was read from, and that ref's commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveBranch {
+    pub branch: String,
+    pub refname: String,
+    pub commit: String,
+}
+
+/// The active branches among a store's `refs` (`(refname, commit)` pairs),
+/// bottom core first: `main` (else `master`), then `develop`. Each is read from
+/// `refs/remotes/origin/<name>` when present, else `refs/heads/<name>`: the
+/// remote-tracking ref is the shared trunk and only moves on a fetch. A store
+/// with neither falls back to `head`, the main checkout's `(branch, commit)`.
+pub fn pick_active_branches(
+    refs: &[(String, String)],
+    head: Option<(Option<String>, String)>,
+) -> Vec<ActiveBranch> {
+    let _ = (refs, head);
+    Vec::new()
+}
+
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
 /// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
 /// `start` itself cannot be resolved.
@@ -743,6 +765,83 @@ pub fn classify_scan_target(
     match enclosing_root.map(trim_path) {
         Some(root) => ScanTarget::Subtree { path: path.to_string(), root: root.to_string() },
         None => ScanTarget::NewRoot(path.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod active_branch_tests {
+    use super::*;
+
+    fn refs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(r, c)| (r.to_string(), c.to_string())).collect()
+    }
+
+    fn names(picked: &[ActiveBranch]) -> Vec<(&str, &str, &str)> {
+        picked.iter().map(|b| (b.branch.as_str(), b.refname.as_str(), b.commit.as_str())).collect()
+    }
+
+    /// Breaking mutation: prefer the local branch, which moves with every
+    /// commit made on it, over the shared trunk a fetch moves.
+    #[test]
+    fn the_remote_tracking_ref_wins_over_the_local_branch() {
+        let r = refs(&[("refs/heads/main", "l1"), ("refs/remotes/origin/main", "r1")]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [("main", "refs/remotes/origin/main", "r1")]
+        );
+    }
+
+    /// Breaking mutation: return develop first — the bottom core must be main.
+    #[test]
+    fn main_is_the_bottom_core_and_develop_sits_on_it() {
+        let r = refs(&[
+            ("refs/heads/develop", "d1"),
+            ("refs/heads/feat/x", "f1"),
+            ("refs/remotes/origin/main", "m1"),
+        ]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [("main", "refs/remotes/origin/main", "m1"), ("develop", "refs/heads/develop", "d1")],
+        );
+    }
+
+    #[test]
+    fn master_stands_in_for_a_missing_main() {
+        let r = refs(&[("refs/heads/master", "x1"), ("refs/remotes/origin/develop", "d1")]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [
+                ("master", "refs/heads/master", "x1"),
+                ("develop", "refs/remotes/origin/develop", "d1")
+            ],
+        );
+    }
+
+    #[test]
+    fn main_wins_over_master_when_a_store_has_both() {
+        let r = refs(&[("refs/remotes/origin/master", "x1"), ("refs/heads/main", "m1")]);
+        assert_eq!(names(&pick_active_branches(&r, None)), [("main", "refs/heads/main", "m1")]);
+    }
+
+    #[test]
+    fn a_develop_only_store_has_one_core() {
+        let r = refs(&[("refs/heads/develop", "d1")]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [("develop", "refs/heads/develop", "d1")]
+        );
+    }
+
+    /// Breaking mutation: return nothing for a store with neither branch — it
+    /// still needs a core, the main checkout's HEAD.
+    #[test]
+    fn a_store_with_neither_falls_back_to_head() {
+        let r = refs(&[("refs/heads/trunk", "t1")]);
+        let head = Some((Some("trunk".to_string()), "t1".to_string()));
+        assert_eq!(names(&pick_active_branches(&r, head)), [("trunk", "HEAD", "t1")]);
+        let detached = Some((None, "c1".to_string()));
+        assert_eq!(names(&pick_active_branches(&r, detached)), [("HEAD", "HEAD", "c1")]);
+        assert!(pick_active_branches(&r, None).is_empty(), "no refs and no HEAD: no core");
     }
 }
 
