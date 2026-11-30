@@ -175,6 +175,42 @@ mod tests {
         assert!(verify_manifest(&signed, &other).is_err());
     }
 
+    /// The checked-in v1 payload (`releases/v1.toggles.json`) is the source
+    /// the release pipeline signs. This pins its exact v1 states (spec
+    /// §Module map): 12 on, 4 off. A release change edits the file AND this
+    /// pin together — a silent default flip must fail loudly here.
+    const V1_SOURCE: &str = include_str!("../../../releases/v1.toggles.json");
+
+    #[test]
+    fn v1_source_carries_the_v1_module_states() {
+        let manifest: ToggleManifest =
+            serde_json::from_str(V1_SOURCE).expect("v1 source is valid manifest JSON");
+        assert_eq!(manifest.release, "v1");
+        let on = [
+            "setup-assistants",
+            "health-ops",
+            "observatory-home",
+            "relay-runs-autonomy",
+            "code-intelligence",
+            "diagrams-codemap",
+            "sessions-analysis",
+            "learnings-knowledge",
+            "inference-gateway",
+            "governance-scopes",
+            "dojo-collab",
+            "workflow-commands",
+        ];
+        let off =
+            ["metrics-impact", "delivery-trackers", "libraries-docs", "instruments-marketplace"];
+        assert_eq!(manifest.modules.len(), on.len() + off.len(), "v1 names exactly 16 modules");
+        for m in on {
+            assert!(module_on(&manifest, m), "{m} is on in v1");
+        }
+        for m in off {
+            assert!(!module_on(&manifest, m), "{m} is off in v1");
+        }
+    }
+
     fn test_keypair() -> (ed25519_dalek::SigningKey, ed25519_dalek::VerifyingKey) {
         static NEXT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
         // Deterministic distinct keys (no RNG): each call mints the next one.
