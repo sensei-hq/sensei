@@ -369,8 +369,11 @@ pub(crate) enum CompileStep {
 /// The step for a parse: `live` and `awaits_compile` from its task, `ready`
 /// whether a current compile is at hand.
 pub(crate) fn compile_step(live: bool, awaits_compile: bool, ready: bool) -> CompileStep {
-    let _ = (live, awaits_compile, ready);
-    CompileStep::Wait
+    match (live && !awaits_compile, ready) {
+        (true, true) => CompileStep::PlaceNow,
+        (true, false) => CompileStep::Provisional,
+        (false, _) => CompileStep::Wait,
+    }
 }
 
 pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
@@ -540,10 +543,32 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         )
         .and_then(|a| a.compiler());
         let sessions = crate::indexer::compiler_session::CompilerSessions::shared(fid, repo_root)?;
+        // A LIVE first pass never waits for its compile (add-two-phase-placement
+        // D1): with a current compile at hand it places now, without one it
+        // indexes the symbols and queues a placement pass for the calls.
+        let mut pending = false;
         let project = match engine {
             Some(engine) => {
                 match crate::indexer::pipeline::owning_manifest_on_disk(fpath, repo_root, language)
                 {
+                    Some((package_dir, _)) if task.live && !task.awaits_compile => {
+                        let ready = match sessions.ready_for(engine, &package_dir).await {
+                            Ok(ready) => ready,
+                            Err(e) => {
+                                tracing::warn!(file = %rel, error = %e,
+                                    "could not tell whether a current compile is at hand — placing after it");
+                                None
+                            }
+                        };
+                        match compile_step(task.live, task.awaits_compile, ready.is_some()) {
+                            CompileStep::PlaceNow => ready,
+                            CompileStep::Provisional => {
+                                pending = true;
+                                None
+                            }
+                            CompileStep::Wait => None,
+                        }
+                    }
                     Some((package_dir, _)) => {
                         let t0 = std::time::Instant::now();
                         let out = async {
@@ -603,6 +628,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                             )
                             .forced(task.force)
                             .live(task.live)
+                            .awaiting_compile(task.awaits_compile)
                             .blocked_by(vec![compile]),
                         )
                         .await;
@@ -637,7 +663,11 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 module: &placement.module,
                 text: &text,
                 world: &told.world(),
-                compiled: compiled.as_ref().into(),
+                compiled: if pending {
+                    crate::indexer::index::Compile::Pending
+                } else {
+                    compiled.as_ref().into()
+                },
             },
         )
         .await?;
@@ -667,6 +697,35 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         // reached.
         if let Err(e) = ctx.pg().mark_file_parsed(fid, &rel).await {
             return fail_folder(ctx, fid, &rel, format!("mark_file_parsed: {e}")).await;
+        }
+        // THE PLACEMENT PASS for a provisional parse: the same file, forced (its
+        // hash is already recorded), still live, and waiting for a fresh compile
+        // of its project (add-two-phase-placement D2).
+        if pending {
+            let compile = ctx
+                .queue
+                .enqueue_covered(
+                    crate::tasks::Task::new(
+                        crate::tasks::TaskKind::CompileProjects,
+                        &task.folder_path,
+                        "",
+                    )
+                    .live(task.live),
+                )
+                .await;
+            ctx.queue
+                .enqueue(
+                    crate::tasks::Task::for_file(
+                        crate::tasks::TaskKind::ProcessFile,
+                        &task.folder_path,
+                        &task.path,
+                    )
+                    .forced(true)
+                    .live(task.live)
+                    .awaiting_compile(true)
+                    .blocked_by(vec![compile]),
+                )
+                .await;
         }
         return Ok(count);
     }
@@ -2798,12 +2857,14 @@ mod tests {
     /// or in a placement pass (a loop while the compile stays stale).
     #[test]
     fn the_compile_step_follows_the_two_phase_table() {
-        use super::{CompileStep::*, compile_step};
-        assert_eq!(compile_step(true, false, true), PlaceNow, "live, current compile");
-        assert_eq!(compile_step(true, false, false), Provisional, "live, no current compile");
-        assert_eq!(compile_step(true, true, false), Wait, "a placement pass waits");
-        assert_eq!(compile_step(false, false, false), Wait, "a scan waits");
-        assert_eq!(compile_step(false, false, true), Wait, "a scan keeps today's path");
+        use super::{CompileStep, compile_step};
+        let (now, provisional, wait) =
+            (CompileStep::PlaceNow, CompileStep::Provisional, CompileStep::Wait);
+        assert_eq!(compile_step(true, false, true), now, "live, current compile");
+        assert_eq!(compile_step(true, false, false), provisional, "live, no current compile");
+        assert_eq!(compile_step(true, true, false), wait, "a placement pass waits");
+        assert_eq!(compile_step(false, false, false), wait, "a scan waits");
+        assert_eq!(compile_step(false, false, true), wait, "a scan keeps today's path");
     }
 
     /// A live edit to a Rust file with no compile: its symbols land now, every
