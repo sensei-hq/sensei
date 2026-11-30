@@ -503,11 +503,12 @@ impl PgStore {
         self.query_folders_by_workspace(workspace_id, true).await
     }
 
-    /// Return the absolute paths of a workspace's indexed folders — the input the
-    /// analyzer scheduler needs to enqueue `DetectCommunities` per folder. Only
-    /// `indexed` folders are worth running community detection on (others have
-    /// no code nodes yet).
-    pub async fn get_indexed_folder_paths_for_workspace(
+    /// The absolute paths of a workspace's indexed checkouts (`git` and
+    /// `standalone` folders): the input the analyzer scheduler needs to enqueue
+    /// `DetectCommunities` per checkout. Files and nodes hang off the checkout
+    /// row, so a subfolder row has nothing to detect. Only `indexed` checkouts
+    /// are listed (others have no code nodes yet).
+    pub async fn get_indexed_checkout_paths_for_workspace(
         &self,
         workspace_id: &uuid::Uuid,
     ) -> Result<Vec<String>, String> {
@@ -516,6 +517,7 @@ impl PgStore {
              FROM sensei.folders f
              JOIN sensei.folder_workspaces fp ON fp.folder_id = f.id
              WHERE fp.workspace_id = $1 AND f.status = 'indexed'::sensei.folder_status
+               AND f.kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
              ORDER BY f.abs_path",
         )
         .bind(workspace_id)

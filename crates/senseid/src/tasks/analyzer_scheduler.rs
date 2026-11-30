@@ -253,11 +253,11 @@ async fn analyzer_pass(
             tracing::warn!(error = %e, "analyzer_scheduler: persisting last_refresh watermark failed — restart may redo full refresh");
         }
         tracing::info!(workspaces = activity.len(), "analyzer_scheduler: daily full refresh");
-        // Enqueue community detection per indexed folder for every active
+        // Enqueue community detection per indexed checkout for every active
         // workspace. Log-and-skip on lookup errors — a bad row shouldn't
         // block the rest of the daily pass.
         for (pid, _) in &activity {
-            match pg.get_indexed_folder_paths_for_workspace(pid).await {
+            match pg.get_indexed_checkout_paths_for_workspace(pid).await {
                 Ok(paths) => {
                     for abs_path in paths {
                         queue.enqueue(Task::new(TaskKind::DetectCommunities, &abs_path, "")).await;

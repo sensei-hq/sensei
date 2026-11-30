@@ -1428,7 +1428,7 @@ async fn the_community_refresh_lists_checkouts_not_their_subfolders() {
         s.update_folder_status(f, "indexed").await.unwrap();
     }
 
-    let paths = s.get_indexed_folder_paths_for_workspace(&ws).await.unwrap();
+    let paths = s.get_indexed_checkout_paths_for_workspace(&ws).await.unwrap();
     assert_eq!(paths, vec![checkout_abs], "only the checkout is detected");
 
     for f in [&sub, &checkout] {
