@@ -156,6 +156,9 @@ fn absent_hint(facts: &IndexFacts<'_>, state: IndexState) -> String {
     }
 }
 
+/// How a pending entry covering the whole checkout is listed.
+pub const WHOLE_CHECKOUT: &str = "(the whole checkout: a folder-wide re-index is queued)";
+
 /// `path` relative to `checkout` when it lies under it; otherwise unchanged.
 fn relative_to(checkout: Option<&str>, path: &str) -> String {
     checkout
@@ -220,6 +223,26 @@ mod tests {
         let mut g = facts(&empty);
         g.parsed_files = 0;
         assert_eq!(index_state(&g), IndexState::Unindexed, "no folder at all");
+    }
+
+    /// A folder-wide task on the checkout itself is entered as `<checkout>/**`;
+    /// made relative it printed as a bare `**` (live 2026-11-30, the lane's
+    /// queued `process_repo_files`), which reads as noise rather than as "the
+    /// whole checkout is waiting for a re-index".
+    ///
+    /// Breaking mutation: relativize the root entry like any other — `**` again.
+    #[test]
+    fn a_whole_checkout_entry_says_so_in_words() {
+        let s = scope(true);
+        let mut f = facts(&s);
+        f.pending_count = 2;
+        f.pending_sample = vec!["/r/lane/**".into(), "/r/lane/sub/**".into()];
+        let v = build(&f);
+        assert_eq!(
+            v["pending"]["files"],
+            serde_json::json!([WHOLE_CHECKOUT, "sub/**"]),
+            "the root entry is named; a subfolder keeps its glob"
+        );
     }
 
     #[test]
