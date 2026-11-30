@@ -1465,59 +1465,61 @@ mod tests {
         assert_eq!(progress[&t.folder_path].running, 1);
     }
 
-    #[test]
-    fn kind_priority_ranks_metric_backfill_above_everything_else() {
-        // Lock the exact HIGH-priority set (the metric-backfill chain) so a
-        // future edit can't silently drop a member into the NORMAL band.
-        for k in [
-            TaskKind::AnalyzeWorkspace,
-            TaskKind::ComputeWorkspaceMetrics,
-            TaskKind::ComputeGroupMetrics,
-            TaskKind::ComputeHealth,
-        ] {
-            assert_eq!(kind_priority(&k), 0, "{k} is high priority (metric backfill)");
+    /// The bands, highest first: work for files changing now, then the rest
+    /// of indexing, then everything else, metrics included, first in first out.
+    /// Live 2026-11-30: a lane's manifests waited 52 minutes behind 14,568
+    /// community tasks, while the metric chain (then the top band) held all 16
+    /// workers for 2-3 minutes a task.
+    ///
+    /// Breaking mutations: rank metrics first again; drop the live band; put
+    /// derived index kinds (communities, embeddings) in the indexing band.
+    #[tokio::test]
+    async fn next_task_runs_live_edits_then_indexing_then_everything_else() {
+        let q = TaskQueue::new();
+        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "B", "group1")).await;
+        q.enqueue(Task::new(TaskKind::DetectCommunities, "C", "")).await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "A", "A/a.rs")).await;
+        q.enqueue(Task::new(TaskKind::ScanRoot, "D", "D")).await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "E", "E/e.rs").live(true)).await;
+        q.enqueue(Task::new(TaskKind::EmbedNodes, "F", "")).await;
+
+        let mut order = vec![];
+        for _ in 0..6 {
+            let t = q.next_task().await;
+            order.push(format!("{}:{}", t.kind, t.folder_path));
         }
-        // A representative spread of the bulk / barrier / global kinds are NORMAL.
-        for k in [
-            TaskKind::ScanRoot,
-            TaskKind::ProcessGitFolder,
-            TaskKind::ProcessFile,
-            TaskKind::DetectCommunities,
-            TaskKind::DetectCommunities,
-            TaskKind::EmbedNodes,
-            TaskKind::AggregateCorrections,
-        ] {
-            assert_eq!(kind_priority(&k), 1, "{k} is normal priority");
-        }
+        assert_eq!(
+            order,
+            [
+                "process_file:E",
+                "process_file:A",
+                "scan_root:D",
+                "compute_group_metrics:B",
+                "detect_communities:C",
+                "embed_nodes:F",
+            ],
+        );
     }
 
+    /// A live edit to a file already queued by a bulk re-index must not wait
+    /// in the bulk band: the waiting twin is marked live in place, not queued
+    /// twice and not left behind thousands of files.
+    ///
+    /// Breaking mutation: let a non-live queued twin cover a live request
+    /// unchanged.
     #[tokio::test]
-    async fn next_task_prioritizes_metric_backfill_over_bulk_indexing() {
-        // Root cause (live): a boot re-index (heavy per-file / graph tasks)
-        // saturates the small worker pool, so the light metric-backfill chain
-        // sits `pending` indefinitely under pure FIFO. `next_task` must let a
-        // high-priority metric compute PREEMPT a bulk index that was enqueued
-        // earlier — while preserving FIFO *within* a priority band.
+    async fn a_live_edit_lifts_its_waiting_twin() {
         let q = TaskQueue::new();
+        q.enqueue_unique(Task::new(TaskKind::ProcessFile, "A", "A/x.rs")).await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "B", "B/y.rs")).await;
+        let again =
+            q.enqueue_unique(Task::new(TaskKind::ProcessFile, "A", "A/x.rs").live(true)).await;
 
-        // A bulk re-index task lands FIRST (folder A) …
-        q.enqueue(Task::new(TaskKind::ScanRoot, "A", "A")).await;
-        // … then two metric computes for folder B (the backfill chain).
-        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "B", "group1")).await;
-        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "B", "group2")).await;
-
-        // Priority preempts FIFO: both ComputeGroupMetrics come out before the
-        // earlier-enqueued ScanRoot, and the two computes keep enqueue order
-        // (FIFO tie-break within the high-priority band).
-        let t1 = q.next_task().await;
-        assert_eq!(t1.kind, TaskKind::ComputeGroupMetrics);
-        assert_eq!(t1.path, "group1", "FIFO preserved within the high-priority band");
-        let t2 = q.next_task().await;
-        assert_eq!(t2.kind, TaskKind::ComputeGroupMetrics);
-        assert_eq!(t2.path, "group2", "second ComputeGroupMetrics keeps enqueue order");
-        // … and only then the bulk index.
-        let t3 = q.next_task().await;
-        assert_eq!(t3.kind, TaskKind::ScanRoot);
+        assert_eq!(again, None, "covered by the waiting twin, not queued twice");
+        assert_eq!(q.status().await.pending, 2);
+        let first = q.next_task().await;
+        assert_eq!(first.path, "A/x.rs", "the twin now runs in the live band");
+        assert!(first.live);
     }
 
     /// `is_shutting_down` is the observable half of the flag: false on a fresh

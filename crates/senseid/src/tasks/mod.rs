@@ -860,6 +860,10 @@ pub struct Task {
     /// `indexer::structure::scan_baseline`. Deleting `files` rows by hand was
     /// the only way before, and that takes the nodes and edges with it.
     pub force: bool,
+    /// Work for files changing now (a watcher batch, and every task it fans out
+    /// to): the queue runs it ahead of all other work. Carried down the index
+    /// chain like `force`.
+    pub live: bool,
     pub status: TaskStatus,
     pub depends_on: Vec<u64>, // won't run until these complete
     /// What this scan may look at, and whether that set is exhaustive.
@@ -889,6 +893,7 @@ impl Task {
             url: None,
             as_of: None,
             force: false,
+            live: false,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -1023,6 +1028,7 @@ impl Task {
             url: self.url.clone(),
             as_of: self.as_of,
             force: false,
+            live: self.live,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -1081,6 +1087,12 @@ impl Task {
     /// that does not care writes nothing.
     pub fn forced(mut self, force: bool) -> Self {
         self.force = force;
+        self
+    }
+
+    /// Mark this task as work for files changing now (see [`Task::live`]).
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
         self
     }
 
