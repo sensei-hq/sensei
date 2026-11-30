@@ -47,6 +47,14 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **The daily community refresh no longer floods the task queue.** It queued a `detect_communities` task for every
+  indexed folder, subfolders included: 14,569 tasks live, though only checkouts own files and nodes. Index work
+  queued behind them; one lane's manifests waited 52 minutes. It now queues checkouts only, and only those changed
+  since their last detection (22 of 71 live). Changed means a file parsed since then or a community member deleted;
+  the member count reads a new partial index on `nodes(folder_id, community_id)`. Ordering index work ahead of
+  derived work is #584.
+- **A code read names a whole-checkout pending entry.** A queued folder-wide task on the checkout showed in
+  `pending.files` as a bare `**`; it now reads "(the whole checkout: a folder-wide re-index is queued)".
 - **Removing a folder's index takes minutes, not most of an hour (#545).** `call_sites.from_node_id` cascades from
   `nodes` but had no index, so each deleted node scanned all of `call_sites`: 47 minutes for one deleted worktree.
   It and six smaller cascading keys are now indexed, and a test fails on any cascading key left without one.
