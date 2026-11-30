@@ -485,6 +485,12 @@ pub enum Reason {
     /// file belongs to — the engine is missing, or the project was never handed
     /// to it. Root cause to fix: run it (docs/history/plan/2026-10-13-indexer-full-call-placement.md).
     EngineNotRun,
+    /// The file was parsed ahead of its project's compile (an edit, while the
+    /// compile was stale) and its calls wait for the placement pass that runs
+    /// once the compile lands. Not a failure: the placement is coming
+    /// (add-two-phase-placement). Distinct from [`Reason::EngineNotRun`], which
+    /// says the compiler did not run at all.
+    PlacementPending,
     /// The compiler read this file and resolved nothing at this call site.
     CompilerNoSymbol,
     /// The compiler resolved a symbol whose identity this indexer cannot spell.
@@ -519,6 +525,7 @@ impl Reason {
             Self::ExternalBoundary => "external_boundary",
             Self::Unplaced => "unplaced",
             Self::EngineNotRun => "engine_not_run",
+            Self::PlacementPending => "placement_pending",
             Self::CompilerNoSymbol => "compiler_no_symbol",
             Self::SymbolUnnamed => "symbol_unnamed",
             Self::DeclarationNotFound => "declaration_not_found",
@@ -541,6 +548,7 @@ impl Reason {
             "external_boundary" => Self::ExternalBoundary,
             "unplaced" => Self::Unplaced,
             "engine_not_run" => Self::EngineNotRun,
+            "placement_pending" => Self::PlacementPending,
             "compiler_no_symbol" => Self::CompilerNoSymbol,
             "symbol_unnamed" => Self::SymbolUnnamed,
             "declaration_not_found" => Self::DeclarationNotFound,
@@ -586,6 +594,7 @@ impl Reason {
         Reason::ExternalBoundary,
         Reason::Unplaced,
         Reason::EngineNotRun,
+        Reason::PlacementPending,
         Reason::CompilerNoSymbol,
         Reason::SymbolUnnamed,
         Reason::DeclarationNotFound,
@@ -1351,6 +1360,7 @@ mod tests {
             Reason::ExternalBoundary,
             Reason::Unplaced,
             Reason::EngineNotRun,
+            Reason::PlacementPending,
             Reason::CompilerNoSymbol,
             Reason::SymbolUnnamed,
             Reason::DeclarationNotFound,
@@ -1571,13 +1581,14 @@ mod tests {
                 | Reason::ExternalBoundary
                 | Reason::Unplaced
                 | Reason::EngineNotRun
+                | Reason::PlacementPending
                 | Reason::CompilerNoSymbol
                 | Reason::SymbolUnnamed
                 | Reason::DeclarationNotFound
                 | Reason::UntypedReceiver => {}
             }
         }
-        assert_eq!(all_reasons().len(), 15);
+        assert_eq!(all_reasons().len(), 16);
 
         for o in all_observations() {
             match o {
