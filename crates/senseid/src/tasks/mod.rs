@@ -813,6 +813,10 @@ pub struct Task {
     /// to): the queue runs it ahead of all other work. Carried down the index
     /// chain like `force`.
     pub live: bool,
+    /// A placement pass: this parse waits for its project's compile rather than
+    /// indexing ahead of it (add-two-phase-placement D2). Carried by `retry()`,
+    /// so a retried placement pass still waits instead of going provisional.
+    pub awaits_compile: bool,
     pub status: TaskStatus,
     pub depends_on: Vec<u64>, // won't run until these complete
     /// What this scan may look at, and whether that set is exhaustive.
@@ -843,6 +847,7 @@ impl Task {
             as_of: None,
             force: false,
             live: false,
+            awaits_compile: false,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -978,6 +983,7 @@ impl Task {
             as_of: self.as_of,
             force: false,
             live: self.live,
+            awaits_compile: false,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -1042,6 +1048,12 @@ impl Task {
     /// Mark this task as work for files changing now (see [`Task::live`]).
     pub fn live(mut self, live: bool) -> Self {
         self.live = live;
+        self
+    }
+
+    /// Mark this parse as a placement pass (see [`Task::awaits_compile`]).
+    pub fn awaiting_compile(mut self, awaits: bool) -> Self {
+        self.awaits_compile = awaits;
         self
     }
 
@@ -1188,6 +1200,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A retried placement pass is still a placement pass: dropping the flag on
+    /// retry would turn it into a provisional parse, which queues another
+    /// placement pass — a loop for as long as the compile stays stale.
+    ///
+    /// Breaking mutation: reset `awaits_compile` in `retry()`.
+    #[test]
+    fn a_retried_placement_pass_still_awaits_the_compile() {
+        let t = Task::for_file(TaskKind::ProcessFile, "/repo", "/repo/a.rs")
+            .live(true)
+            .awaiting_compile(true);
+        let again = t.retry();
+        assert!(again.awaits_compile, "still a placement pass");
+        assert!(again.live, "still live");
+        assert!(!Task::for_file(TaskKind::ProcessFile, "/repo", "/repo/a.rs").awaits_compile);
     }
 
     #[test]
