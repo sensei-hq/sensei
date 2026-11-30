@@ -61,6 +61,7 @@
             ftrTrend={data.ftrMetrics?.ftrTrend ?? []}
             sessions7d={data.ftrMetrics?.sessions7d ?? null}
             ftrError={data.ftrError}
+            toggleStates={appState.toggleStates}
         />
 
         <main data-component="workspace-main" data-section={section} class="flex-1 min-w-0 min-h-0 overflow-hidden">

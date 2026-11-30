@@ -85,7 +85,10 @@ fn metric_settings_routes() -> Router<AppState> {
 }
 
 pub fn create_router(state: AppState) -> Router {
+    let toggles = state.toggles.clone();
     Router::new()
+        // Toggle states for nav gating (ungated itself — see toggles.rs).
+        .route("/api/toggles/effective", get(crate::toggles::effective))
         // Health
         .route("/health", get(health::health))
         .route("/api/watcher/status", get(health::watcher_status))
@@ -645,6 +648,16 @@ pub fn create_router(state: AppState) -> Router {
         .merge(metric_settings_routes())
         .with_state(state)
         .layer(axum::middleware::from_fn(crate::api::origin_guard::caller_guard))
+        // Outermost: the cheapest fail-closed check runs first (#549). The
+        // degraded router deliberately has no toggle layer — it serves only
+        // the health probes, which are ungated by design.
+        .layer(axum::middleware::from_fn({
+            let toggles = toggles.clone();
+            move |req, next| {
+                let toggles = toggles.clone();
+                crate::toggles::run_guard(toggles, req, next)
+            }
+        }))
 }
 
 /// Build the **degraded-mode** router used when the daemon can boot but
@@ -703,6 +716,13 @@ mod tests {
     use tower::ServiceExt;
 
     async fn test_app() -> (Router, AppState) {
+        test_app_with_toggles(std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()))
+            .await
+    }
+
+    async fn test_app_with_toggles(
+        toggles: std::sync::Arc<crate::toggles::ToggleState>,
+    ) -> (Router, AppState) {
         let gateway = crate::api::gateway_init::init_gateway_test().await;
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         let state = Arc::new(SharedState {
@@ -711,6 +731,7 @@ mod tests {
             gateway,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles,
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -720,6 +741,33 @@ mod tests {
         });
         let router = create_router(state.clone());
         (router, state)
+    }
+
+    /// Toggle enforcement end to end (#549): with delivery-trackers off in
+    /// a signed manifest, a tickets route 404s with the feature_disabled
+    /// code while an ungated route serves.
+    #[tokio::test]
+    async fn off_module_routes_404_with_code_through_the_router() {
+        use sensei_bootstrap::toggles::{ModuleState, ToggleManifest, sign_manifest};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("toggles.json");
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
+        let manifest = ToggleManifest {
+            release: "v1".to_string(),
+            modules: [("delivery-trackers".to_string(), ModuleState { state: "off".to_string() })]
+                .into_iter()
+                .collect(),
+        };
+        let signed = sign_manifest(&manifest, &sk, "k1");
+        std::fs::write(&path, serde_json::to_string(&signed).unwrap()).unwrap();
+        let toggles =
+            std::sync::Arc::new(crate::toggles::ToggleState::load(&path, &sk.verifying_key()));
+        let (app, _) = test_app_with_toggles(toggles).await;
+        let (status, body) = req(app.clone(), "GET", "/api/tickets/ABC-1/fetch", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["code"], "feature_disabled");
+        assert_eq!(body["module"], "delivery-trackers");
+        assert_eq!(body["upgrade"], "pro");
     }
 
     /// Worktree overlay phase 2, end to end through `/api/mcp/call`: a symbol
