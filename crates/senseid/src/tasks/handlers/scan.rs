@@ -836,6 +836,7 @@ mod tests {
             gateway,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -863,6 +864,7 @@ mod tests {
             gateway,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,

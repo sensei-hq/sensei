@@ -2,6 +2,7 @@
     import { Eyebrow, Rail, Wordmark } from '$lib/components';
     import ScanProgress from '$lib/components/indexer/ScanProgress.svelte';
     import { buildNavItems, resolveActiveHref } from './observatory-nav';
+    import { LOCAL_OVERRIDES_KEY } from '$lib/toggles';
     import type { GlyphMode } from '$lib/glyphs';
 
     interface Props {
@@ -17,10 +18,14 @@
         attention?: string | null;
         /** Where that is handled — Settings · Dōjō. */
         onAttention?: () => void;
+        /** Release-toggle states; omit until loaded ({} shows everything, #549). */
+        toggleStates?: Record<string, boolean>;
+        /** Locally overridden module ids; non-empty badges the footer (#549). */
+        localOverrides?: string[];
     }
-    let { port, pathname, workspaceCount, glyphs = 'kanji', attention = null, onAttention }: Props = $props();
+    let { port, pathname, workspaceCount, glyphs = 'kanji', attention = null, onAttention, toggleStates = {}, localOverrides = [] }: Props = $props();
 
-    const items = $derived(buildNavItems({ workspaceCount }));
+    const items = $derived(buildNavItems({ workspaceCount }, toggleStates));
     const activeHref = $derived(resolveActiveHref(pathname));
 </script>
 
@@ -49,6 +54,13 @@
         <div class="border-t border-paper-edge pt-2 text-xs leading-relaxed">
             <span class="font-mono text-ink-soft">daemon · running</span><br />
             <span class="font-mono text-ink-faint">port {port}</span>
+            {#if localOverrides.length > 0}
+                <br /><span
+                    data-toggles-modified
+                    class="font-mono text-warning"
+                    title={`local override active (${LOCAL_OVERRIDES_KEY}): ${localOverrides.join(', ')}`}
+                >modified toggles</span>
+            {/if}
         </div>
     {/snippet}
 </Rail>

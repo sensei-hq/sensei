@@ -9,10 +9,12 @@
         pathname: string;
         /** Kanji or icons (#133); the layout reads it from the preference. */
         glyphs?: GlyphMode;
+        /** Release-toggle states; omit until loaded ({} shows everything, #549). */
+        toggleStates?: Record<string, boolean>;
     }
-    let { pathname, glyphs = 'kanji' }: Props = $props();
+    let { pathname, glyphs = 'kanji', toggleStates = {} }: Props = $props();
 
-    const items = buildNavItems();
+    const items = $derived(buildNavItems(toggleStates));
     const activeHref = $derived(resolveActiveHref(pathname));
 </script>
 

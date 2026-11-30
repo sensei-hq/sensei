@@ -1353,7 +1353,137 @@ const BRANCH_PARAM: (&str, &str, &str) = (
     "Read the checkout that has this branch checked out, among the checkouts of the repository at `path` (or of the workspace).",
 );
 
+/// The module owning an MCP tool (#549), or `None` when the tool predates
+/// the map. `relay_*` matches by prefix (the family grows); everything
+/// else is enumerated — the `every_listed_tool_has_a_module` test pins it.
+pub fn tool_module(name: &str) -> Option<&'static str> {
+    if let Some(first) = name.split('_').next()
+        && first == "relay"
+    {
+        return Some("relay-runs-autonomy");
+    }
+    Some(match name {
+        "register_plan"
+        | "start_run"
+        | "pause_run"
+        | "run_status"
+        | "update_task_status"
+        | "report_run_outcome"
+        | "record_outcome"
+        | "get_pending_nudges"
+        | "accept_playbook_rule"
+        | "list_playbook_rule_proposals"
+        | "recommend_playbook"
+        | "plan"
+        | "resolve_risk_class" => "relay-runs-autonomy",
+        "search"
+        | "get_callers"
+        | "get_callees"
+        | "get_impact"
+        | "get_duplicates"
+        | "get_communities"
+        | "context_pack"
+        | "get_patterns"
+        | "get_pattern_for"
+        | "match_pattern"
+        | "get_workspace_conventions"
+        | "use_checkout" => "code-intelligence",
+        "get_rules" | "run_checkers" | "set_stance" => "governance-scopes",
+        "get_layered_context"
+        | "propose_memory"
+        | "save_memory"
+        | "promote_memory"
+        | "accept_proposal"
+        | "reject_proposal" => "learnings-knowledge",
+        "create_session" | "update_session" => "sessions-analysis",
+        "get_workflow_state" | "update_phase" | "log_event" | "get_commands"
+        | "get_intake_guide" => "workflow-commands",
+        "use_workspace"
+        | "find_workspaces"
+        | "list_workspaces"
+        | "get_workspace_summary"
+        | "get_user_for_workspace" => "observatory-home",
+        "get_ticket" => "delivery-trackers",
+        "add_library"
+        | "get_lib_docs"
+        | "get_library_skill"
+        | "list_library_agents"
+        | "list_library_skills"
+        | "search_lib_docs" => "libraries-docs",
+        "infer" | "embed" | "gateway_status" | "consensus" | "generate_image" => {
+            "inference-gateway"
+        }
+        _ => return None,
+    })
+}
+
+/// List tools with off-module tools hidden. A tool whose module is
+/// explicitly off is unlisted; unmapped tools stay visible (fail open —
+/// the map test forces new tools to get a mapping instead of vanishing).
+pub fn handle_list_tools_with(manifest: &sensei_bootstrap::toggles::ToggleManifest) -> Value {
+    let mut listed = full_catalog();
+    if let Some(tools) = listed.get_mut("tools").and_then(|t| t.as_array_mut()) {
+        tools.retain(|t| {
+            let name = t.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            match tool_module(name) {
+                Some(m) => manifest.modules.get(m).map(|s| s.state != "off").unwrap_or(true),
+                None => true,
+            }
+        });
+    }
+    listed
+}
+
+/// Manifest load outcome. Missing and corrupt differ deliberately: no
+/// file is the pre-toggles norm (list everything); a present-but-bad
+/// file is tamper or disk rot (list nothing, loudly).
+enum ManifestState {
+    Missing,
+    Verified(sensei_bootstrap::toggles::ToggleManifest),
+    Corrupt,
+}
+
+/// Load the manifest `handle_list_tools` filters by: the same signed file
+/// the daemon reads.
+fn active_manifest() -> ManifestState {
+    use sensei_bootstrap::toggles as tg;
+    let path = tg::manifest_path();
+    let text = match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ManifestState::Missing,
+        Err(_) => {
+            eprintln!("toggles: manifest unreadable — listing no tools");
+            return ManifestState::Corrupt;
+        }
+        Ok(text) => text,
+    };
+    if text.trim().is_empty() {
+        eprintln!("toggles: manifest empty — listing no tools");
+        return ManifestState::Corrupt;
+    }
+    let Ok(signed) = serde_json::from_str::<tg::SignedManifest>(&text) else {
+        eprintln!("toggles: manifest unparseable — listing no tools");
+        return ManifestState::Corrupt;
+    };
+    match tg::verify_manifest(&signed, &tg::release_pubkey()) {
+        Ok(m) => ManifestState::Verified(m.clone()),
+        Err(_) => {
+            eprintln!("toggles: manifest signature invalid — listing no tools");
+            ManifestState::Corrupt
+        }
+    }
+}
+
 pub fn handle_list_tools() -> Value {
+    match active_manifest() {
+        ManifestState::Missing => full_catalog(),
+        ManifestState::Verified(manifest) => handle_list_tools_with(&manifest),
+        ManifestState::Corrupt => json!({ "tools": [] }),
+    }
+}
+
+/// The unfiltered catalog. `handle_list_tools` is the only production
+/// caller; tests pin it via the filtered entry points.
+fn full_catalog() -> Value {
     let code = |d: &str| format!("{d} {CODE_READ_NOTE}");
     json!({
         "tools": [
@@ -2659,6 +2789,43 @@ mod tests {
 
     fn tools() -> Vec<Value> {
         handle_list_tools()["tools"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn tools_map_to_modules() {
+        assert_eq!(super::tool_module("relay_claim_task"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("search"), Some("code-intelligence"));
+        assert_eq!(super::tool_module("get_rules"), Some("governance-scopes"));
+        assert_eq!(super::tool_module("relay_bogus_tool"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("definitely_not_a_tool"), None);
+    }
+
+    #[test]
+    fn every_listed_tool_has_a_module() {
+        for t in tools() {
+            let name = t["name"].as_str().unwrap();
+            assert!(super::tool_module(name).is_some(), "unmapped tool: {name}");
+        }
+    }
+
+    #[test]
+    fn listing_hides_off_module_tools() {
+        use sensei_bootstrap::toggles::{ModuleState, ToggleManifest};
+        let manifest = ToggleManifest {
+            release: "v1".to_string(),
+            modules: [(
+                "relay-runs-autonomy".to_string(),
+                ModuleState { state: "off".to_string() },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let listed = super::handle_list_tools_with(&manifest);
+        let names: Vec<&str> =
+            listed["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(!names.contains(&"relay_claim_task"));
+        assert!(!names.contains(&"start_run"));
+        assert!(names.contains(&"search"));
     }
     fn tool_named<'a>(ts: &'a [Value], name: &str) -> &'a Value {
         ts.iter()

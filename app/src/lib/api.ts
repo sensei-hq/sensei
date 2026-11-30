@@ -54,6 +54,13 @@ import { failureFrom, failureReason, type ApiError, type ApiResult } from '@sens
 import { daemonBaseUrl } from './daemon-port.js';
 export { failureReason, type ApiError, type ApiResult };
 
+/** `GET /api/toggles/effective` (#549): nav states + the locally
+ *  overridden ids behind the "modified toggles" badge. */
+export interface ToggleStatesPayload {
+  states: Record<string, boolean>;
+  local_overrides: string[];
+}
+
 /** What accepting a recommendation would write (`…/recommendations/{id}/preview`). */
 export interface RecommendationPreview {
   materializable: boolean; kind?: string; action_type?: string; reason?: string;
@@ -266,6 +273,10 @@ export function senseiApi(port: number) {
     // One read of the list, typed as the wire carries it: the settings and
     // setup view (`DaemonWorkspace`) and the workspaces-index view (`WorkspaceListItem`).
     tryListWorkspaces: () => tryGet<Array<DaemonWorkspace & WorkspaceListItem>>('/api/workspaces'),
+    /** Effective release-toggle payload for nav gating (#549): the states
+     *  plus the locally overridden ids (for the "modified toggles" badge).
+     *  Fails loud like every try- read — callers fail open to full nav. */
+    tryGetToggleStates: () => tryGet<ToggleStatesPayload>('/api/toggles/effective'),
     /** One workspace exactly as the list gives it (folders and icon included). */
     tryGetWorkspace: (id: string) => tryGet<DaemonWorkspace & WorkspaceListItem>(`/api/workspaces/${enc(id)}`),
     /** The workspaces under a watched root — the ones whose code is current, so

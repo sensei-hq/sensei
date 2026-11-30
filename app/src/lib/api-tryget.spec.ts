@@ -45,6 +45,8 @@ const cases: Array<{ name: string; call: () => Promise<unknown>; body: unknown }
   { name: 'tryGetWorkspaceFtr', call: () => api().tryGetWorkspaceFtr('p1'), body: { ftr14d: 0.8 } },
   { name: 'tryGetWorkspaceQualitySignals', call: () => api().tryGetWorkspaceQualitySignals('p1'), body: { ftr_7d: 0.9 } },
   { name: 'tryListWorkspaces', call: () => api().tryListWorkspaces(), body: [] },
+  // #549 — release toggles for nav gating (+ the locally overridden ids for the badge).
+  { name: 'tryGetToggleStates', call: () => api().tryGetToggleStates(), body: { states: { 'relay-runs-autonomy': true }, local_overrides: [] } },
   // #288 — Impact and Traceability.
   { name: 'tryGetWorkspaceImpact', call: () => api().tryGetWorkspaceImpact('p1'), body: [] },
   { name: 'tryListImpactVerdicts', call: () => api().tryListImpactVerdicts('p1'), body: { verdicts: [] } },

@@ -4574,9 +4574,9 @@ mod tests {
         // this slice to earn a print for that reason.
         println!(
             "  dangling first-party references: {other} of {resolved} over {} identities \
-             (ceiling 1,194, headroom {})",
+             (ceiling 1,200, headroom {})",
             elsewhere.len(),
-            1_194_i64 - other as i64
+            1_200_i64 - other as i64
         );
         // Lowered from 1,300 on 2026-10-26: the store's row types moved to the
         // path their callers name (`pg_store::FolderRow`), so the re-exports the
@@ -4753,8 +4753,21 @@ mod tests {
         // slice (the `branch` lookup of sibling checkouts behind `path`,
         // `branch` and `use_checkout`). Same documented class, same backlog
         // cure (follow the alias), not a lower number.
+        // Raised 1,194 → 1,200 on 2026-11-30, measured 1,200 over 233
+        // identities: the toggles-lane merge lands slice 1's (#549) 6 over
+        // 5 new identities on develop's 1,194/228 — a disjoint union (the
+        // code-read slice spent only existing buckets). The 6: the bootstrap
+        // re-exports `toggles·manifest_path` (1), `toggles·release_pubkey`
+        // (2) and `toggles·using_dev_key` (1) that the walk cannot follow
+        // (the re-export cause), `AppState·toggles` (1) reached through the
+        // alias from the effective-states handler (the alias cause), and the
+        // derive-generated `ToggleManifest·clone` (1) (the derive cause).
+        // Slice 2 adds nothing: its second `release_pubkey` reach binds the
+        // key once instead. Same documented classes, same backlog cures
+        // (follow the re-export, the alias and the derive), not a lower
+        // number.
         assert!(
-            other <= 1_194,
+            other <= 1_200,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),

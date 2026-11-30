@@ -1,4 +1,5 @@
 import { resolveActiveHref as resolveRailHref } from "$lib/rail";
+import { filterNavByModule } from "$lib/toggles";
 /**
  * Settings rail data — pure, no runes.
  *
@@ -11,7 +12,9 @@ import { resolveActiveHref as resolveRailHref } from "$lib/rail";
  */
 
 /** A navigable rail entry. `value` mirrors `href` so List's value-match
- * (`proxy.value === value`) highlights the active route. */
+ * (`proxy.value === value`) highlights the active route. `module` names the
+ * release-toggle module that owns the entry (#549); untagged entries are
+ * core plumbing and always stay. */
 export interface NavLink {
   kanji: string;
   /** The Solar Bold Duotone class shown in icon mode (#133). */
@@ -20,6 +23,7 @@ export interface NavLink {
   href: string;
   value: string;
   badge?: string | number;
+  module?: string;
 }
 
 /** A static cluster label with its children (List `collapsible={false}`). */
@@ -35,12 +39,19 @@ export interface NavSeparator {
 
 export type NavEntry = NavLink | NavGroup | NavSeparator;
 
-const link = (kanji: string, icon: string, text: string, href: string): NavLink => ({
+const link = (
+  kanji: string,
+  icon: string,
+  text: string,
+  href: string,
+  module?: string,
+): NavLink => ({
   kanji,
   icon,
   text,
   href,
   value: href,
+  ...(module === undefined ? {} : { module }),
 });
 
 /**
@@ -48,23 +59,23 @@ const link = (kanji: string, icon: string, text: string, href: string): NavLink 
  * after a separator. No badges yet — hooks in the shape so counts can land
  * later without a rail restructure.
  */
-export function buildNavItems(): NavEntry[] {
-  return [
+export function buildNavItems(states: Record<string, boolean> = {}): NavEntry[] {
+  const entries: NavEntry[] = [
     // You — identity and the assistants sensei talks to.
     {
       text: "You",
       children: [
         link("名", "i-solar-user-id-bold-duotone", "General", "/settings/general"),
-        link("連", "i-solar-chat-round-dots-bold-duotone", "Assistants", "/settings/assistants"),
+        link("連", "i-solar-chat-round-dots-bold-duotone", "Assistants", "/settings/assistants", "setup-assistants"),
       ],
     },
     // Sources — where code + docs come from.
     {
       text: "Sources",
       children: [
-        link("庵", "i-solar-folder-2-bold-duotone", "Roots", "/settings/roots"),
-        link("組", "i-solar-folder-open-bold-duotone", "Workspaces", "/settings/workspaces"),
-        link("書", "i-solar-book-bookmark-bold-duotone", "Libraries", "/settings/libraries"),
+        link("庵", "i-solar-folder-2-bold-duotone", "Roots", "/settings/roots", "setup-assistants"),
+        link("組", "i-solar-folder-open-bold-duotone", "Workspaces", "/settings/workspaces", "setup-assistants"),
+        link("書", "i-solar-book-bookmark-bold-duotone", "Libraries", "/settings/libraries", "libraries-docs"),
       ],
     },
     // Reasoning — models, chains, providers, and role assignments. Inference
@@ -74,9 +85,9 @@ export function buildNavItems(): NavEntry[] {
     {
       text: "Reasoning",
       children: [
-        link("器", "i-solar-tuning-2-bold-duotone", "Instruments", "/settings/instruments"),
-        link("鍵", "i-solar-key-bold-duotone", "Providers", "/settings/providers"),
-        link("想", "i-solar-cpu-bolt-bold-duotone", "Inference", "/settings/inference"),
+        link("器", "i-solar-tuning-2-bold-duotone", "Instruments", "/settings/instruments", "instruments-marketplace"),
+        link("鍵", "i-solar-key-bold-duotone", "Providers", "/settings/providers", "inference-gateway"),
+        link("想", "i-solar-cpu-bolt-bold-duotone", "Inference", "/settings/inference", "inference-gateway"),
       ],
     },
     // Measurement — what sensei measures, and why a metric is not current.
@@ -86,7 +97,7 @@ export function buildNavItems(): NavEntry[] {
     // question and would be buried next to Inference.
     {
       text: "Measurement",
-      children: [link("測", "i-solar-chart-2-bold-duotone", "Metrics", "/settings/metrics")],
+      children: [link("測", "i-solar-chart-2-bold-duotone", "Metrics", "/settings/metrics", "metrics-impact")],
     },
     // Dōjō — the credential that reaches it, and what has been agreed. NOT the
     // connections editor: `/dojo/connections` already owns choosing WHICH dōjōs,
@@ -95,11 +106,12 @@ export function buildNavItems(): NavEntry[] {
     // it died (the sign-in overlay) or from a terminal.
     {
       text: "Dōjō",
-      children: [link("結", "i-solar-link-round-bold-duotone", "Connection", "/settings/dojo")],
+      children: [link("結", "i-solar-link-round-bold-duotone", "Connection", "/settings/dojo", "dojo-collab")],
     },
     { type: "separator" },
-    link("拡", "i-solar-widget-add-bold-duotone", "Extensions", "/settings/extensions"),
+    link("拡", "i-solar-widget-add-bold-duotone", "Extensions", "/settings/extensions", "instruments-marketplace"),
   ];
+  return filterNavByModule(entries, states) as NavEntry[];
 }
 
 /** Flatten every link from the rail. */
