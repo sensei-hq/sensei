@@ -224,6 +224,13 @@ pub fn index_notice(data: &Value) -> Option<String> {
         None => text(checkout),
     };
     let here = label(&scope["checkout"], &scope["branch"]);
+    if scope["reason"] == "no_checkout" {
+        return Some(format!(
+            "NOTE: {} is in no checkout and no workspace is named, so nothing was searched. Fix: {}",
+            text(&scope["asked"]),
+            text(&scope["fix"]),
+        ));
+    }
     let mut lines = Vec::new();
     if scope["match"] == false {
         let from =

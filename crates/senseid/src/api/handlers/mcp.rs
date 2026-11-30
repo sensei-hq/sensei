@@ -592,14 +592,15 @@ async fn code_scope_for_call(
     let cwd = params["cwd"].as_str().unwrap_or("");
     // A cwd that cannot be resolved is reported, not refused: the read is
     // served from the workspace and labelled with the reason.
-    let (checkout, unreadable) = if cwd.is_empty() {
-        (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false)
+    let (checkout, unreadable, in_no_checkout) = if cwd.is_empty() {
+        (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false, false)
     } else {
         match crate::tasks::handlers::scan_logic::checkout_root(std::path::Path::new(cwd)) {
-            Ok(root) => (root.unwrap_or_default(), false),
+            Ok(Some(root)) => (root, false, false),
+            Ok(None) => (std::path::PathBuf::new(), false, true),
             Err(e) => {
                 tracing::warn!(error = %e, tool, cwd, "mcp: the caller's cwd cannot be resolved");
-                (std::path::PathBuf::new(), true)
+                (std::path::PathBuf::new(), true, false)
             }
         }
     };
@@ -613,6 +614,13 @@ async fn code_scope_for_call(
         scope.asked = cwd.to_string();
         scope.matched = false;
         scope.reason = Some(ScopeReason::CwdUnreadable);
+    }
+    // No checkout and no workspace: nothing is served, and the label says why
+    // rather than calling a blank scope "unindexed".
+    if in_no_checkout && workspace.is_empty() {
+        scope.asked = cwd.to_string();
+        scope.matched = false;
+        scope.reason = Some(ScopeReason::NoCheckout);
     }
     if scope.reason == Some(ScopeReason::CheckoutNotDiscovered) {
         let q = &state.task_queue;

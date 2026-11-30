@@ -30,6 +30,9 @@ pub enum ScopeReason {
     /// The caller's cwd could not be resolved on disk (it was removed, or is
     /// unreadable), so its checkout is unknown.
     CwdUnreadable,
+    /// The caller's cwd is in no checkout (a folder holding several
+    /// repositories) and no workspace is named, so nothing is searched.
+    NoCheckout,
 }
 
 impl ScopeReason {
@@ -42,6 +45,9 @@ impl ScopeReason {
             Self::OutsideWatchRoots => format!("sensei watch {checkout}"),
             Self::CwdUnreadable => {
                 format!("{checkout} cannot be read; work from an existing checkout")
+            }
+            Self::NoCheckout => {
+                "work from a checkout, or name a workspace (the `workspace` parameter)".to_string()
             }
         }
     }
