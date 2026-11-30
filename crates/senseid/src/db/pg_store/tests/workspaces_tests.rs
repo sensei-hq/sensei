@@ -1402,3 +1402,37 @@ async fn heal_merged_workspaces_splits_one_per_repo_nested_follows() {
         s.delete_workspace(wid).await.ok();
     }
 }
+
+/// The daily community refresh runs once per checkout, not once per directory.
+/// Files and nodes hang off the checkout row only; a subfolder row owns none,
+/// so a task for it is a no-op that still costs a prune over `sensei.nodes`.
+/// Live 2026-11-30: 14,569 such tasks queued ahead of a lane's manifests, which
+/// waited 52 minutes (26,917 indexed subfolder rows, none owning a file).
+///
+/// Breaking mutation: drop the `kind` filter — every subfolder is queued again.
+#[tokio::test]
+async fn the_community_refresh_lists_checkouts_not_their_subfolders() {
+    let s = pg_store().await;
+    let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+    let (ws, checkout) = create_test_workspace_and_folder(&s, &format!("crf_{uid}")).await;
+    let checkout_abs = format!("/_test/crf_{uid}");
+    let (sub, _) = create_test_repo_folder(
+        &s,
+        &format!("crf_{uid}"),
+        &format!("{checkout_abs}/src"),
+        &format!("test/crf_{uid}"),
+        "folder",
+    )
+    .await;
+    for f in [&checkout, &sub] {
+        s.update_folder_status(f, "indexed").await.unwrap();
+    }
+
+    let paths = s.get_indexed_folder_paths_for_workspace(&ws).await.unwrap();
+    assert_eq!(paths, vec![checkout_abs], "only the checkout is detected");
+
+    for f in [&sub, &checkout] {
+        drop_folder(&s, f).await;
+    }
+    s.delete_workspace(&ws).await.ok();
+}
