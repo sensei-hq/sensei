@@ -359,10 +359,8 @@ mod tests {
         let scope = resolve_code_scope(&pg, &f.workspace, &other, false).await.unwrap();
         assert!(!scope.matched);
         assert_eq!(scope.reason, Some(ScopeReason::OutsideWatchRoots));
-        assert_eq!(
-            ScopeReason::OutsideWatchRoots.fix(&scope.asked),
-            format!("sensei watch {}", s(&other))
-        );
+        let fix = ScopeReason::OutsideWatchRoots.fix(&scope.asked, None);
+        assert!(fix.starts_with(&format!("sensei watch {}", s(&other))), "{fix}");
         cleanup(&pg, &f).await;
     }
 
@@ -378,6 +376,71 @@ mod tests {
         assert!(named.matched && named.reason.is_none(), "{named:?}");
         assert_eq!(named.served, f.workspace);
         assert_eq!(named.asked, s(&f.wt), "the checkout is still reported");
+        cleanup(&pg, &f).await;
+    }
+
+    /// Every way the checkout can be missed tells the agent how to say where
+    /// it works: on the call, or once for the session.
+    ///
+    /// Breaking mutation: drop the remedy from one reason — an agent in a
+    /// worktree the server cannot see keeps reading main with no way out.
+    #[test]
+    fn every_fix_names_the_parameters_and_the_call_that_say_where_to_read() {
+        use ScopeReason::*;
+        for r in [
+            CheckoutNotDiscovered,
+            OutsideWatchRoots,
+            CwdUnreadable,
+            NoCheckout,
+            BranchNotCheckedOut,
+            BranchAmbiguous,
+        ] {
+            let fix = r.fix("/r/x", Some("feat/y"));
+            assert!(fix.contains("`path`") && fix.contains("use_checkout"), "{r:?}: {fix}");
+        }
+        let none = NoCheckout.fix("/r", None);
+        assert!(none.contains("`workspace`") && none.contains("use_workspace"), "{none}");
+        assert!(BranchNotCheckedOut.fix("/r", Some("feat/y")).contains("feat/y"));
+        assert!(BranchAmbiguous.fix("/r", Some("feat/y")).contains("feat/y"));
+    }
+
+    /// A branch is read through the checkout that has it checked out, found
+    /// among the checkouts of the asking checkout's repository, or of the
+    /// workspace when the caller is in none.
+    ///
+    /// Breaking mutation: look only at the asking checkout itself — every
+    /// branch asked from main reads as "not checked out".
+    #[tokio::test]
+    async fn a_branch_resolves_to_the_checkout_that_has_it() {
+        let pg = pg().await;
+        let f = fixture(&pg).await;
+        register_worktree(&pg, &f).await;
+        let wt = s(&f.wt);
+        assert_eq!(
+            checkout_for_branch(&pg, &f.workspace, &f.repo, "fix/x").await.unwrap(),
+            BranchPick::One(wt.clone()),
+            "asked from the main checkout"
+        );
+        assert_eq!(
+            checkout_for_branch(&pg, &f.workspace, Path::new(""), "fix/x").await.unwrap(),
+            BranchPick::One(wt.clone()),
+            "asked from no checkout, among the workspace's repositories"
+        );
+        let mut all = vec![(s(&f.repo), Some("main".to_string())), (wt, Some("fix/x".to_string()))];
+        all.sort();
+        assert_eq!(
+            checkout_for_branch(&pg, &f.workspace, &f.repo, "nope").await.unwrap(),
+            BranchPick::NotCheckedOut(all)
+        );
+
+        let dup = f.wt.parent().unwrap().join("dup");
+        let tag = &f.workspace[f.workspace.len() - 8..];
+        let dup =
+            pg.upsert_repo(&f.watch, &format!("csdup_{tag}"), dup.to_str().unwrap()).await.unwrap();
+        pg.set_folder_git_common_dir(&dup, f.repo.join(".git").to_str().unwrap()).await.unwrap();
+        pg.set_folder_branch(&dup, "fix/x").await.unwrap();
+        let many = checkout_for_branch(&pg, &f.workspace, &f.repo, "fix/x").await.unwrap();
+        assert!(matches!(&many, BranchPick::Ambiguous(v) if v.len() == 2), "{many:?}");
         cleanup(&pg, &f).await;
     }
 }

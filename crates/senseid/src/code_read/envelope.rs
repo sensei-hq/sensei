@@ -252,6 +252,22 @@ mod tests {
         assert_eq!(v["absent_is_unproven"], false, "found, and nothing pending");
     }
 
+    /// Breaking mutation: leave `checkouts` out of the block — "no checkout has
+    /// that branch" with nothing to pick from instead.
+    #[test]
+    fn a_branch_mismatch_lists_the_checkouts_to_pick_from() {
+        let mut s = scope(false);
+        s.reason = Some(ScopeReason::BranchNotCheckedOut);
+        s.asked_branch = Some("feat/y".into());
+        s.checkouts = vec![("/r/main".into(), Some("main".into())), ("/r/lane".into(), None)];
+        let v = build(&facts(&s));
+        assert_eq!(v["scope"]["asked_branch"], "feat/y");
+        assert_eq!(v["scope"]["checkouts"][0]["path"], "/r/main");
+        assert_eq!(v["scope"]["checkouts"][0]["branch"], "main");
+        assert!(v["scope"]["checkouts"][1]["branch"].is_null());
+        assert!(v["scope"]["fix"].as_str().unwrap().contains("feat/y"), "{v}");
+    }
+
     /// Breaking mutation: treat `no_checkout` as an ordinary mismatch — the
     /// hint reads "not found in  (unknown branch)".
     #[test]
