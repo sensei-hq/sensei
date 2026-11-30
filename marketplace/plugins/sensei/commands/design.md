@@ -46,6 +46,9 @@ Whatever else it contains, the spec must have:
 - **Done gate** — checkable statements. "Works correctly" is not one.
 - **Wrong gate** — the specific ways this could pass its done gate and still be wrong.
 - **Claims** — see below. This is the part that is new and the part that is load-bearing.
+- **Assumptions** — what the design takes for granted about the *request*, each marked (Step 2b).
+- **Interpretations and the simpler alternative** — when the ask reads two ways, both readings and
+  the one chosen; and the smallest change that would meet the ask, with why it was or was not taken.
 
 ## Step 2 — Write the claims ledger
 
@@ -71,6 +74,37 @@ claims. Do not ledger them; you will drown the table and the real claims will hi
 
 **A spec with no claims section is not finished.** Nearly every spec asserts something about the
 current codebase — if you found none, you did not look.
+
+## Step 2b — Write the assumptions ledger
+
+Claims are about the code; assumptions are about the **request**: who it is for, what "done"
+means to the person asking, which default was taken where they said nothing. Agents most often
+fail by making one of these silently and building on it (Karpathy, 2026-01-26; the
+`karpathy-guidelines` rule pack). Write each down and mark it:
+
+```markdown
+## Assumptions
+
+| assumption | status | basis |
+|---|---|---|
+| a worktree's base is the branch it was created from | verified | measured: smallest diff to a core |
+| develop and main are the only long-lived branches | asked | user, 2026-11-30 |
+| a store with neither branch uses HEAD | defaulted | no answer needed to build; revisit if a store objects |
+```
+
+- **verified** — checked against code or data (cite it, as in the claims ledger).
+- **asked** — the person answered; record who and when.
+- **defaulted** — chosen without asking; say why asking was not worth a round-trip.
+
+Then two short sections the plan-depth reviewer checks for:
+
+- **Interpretations** — if the ask reads two ways, both readings and the one chosen. A silent pick
+  is a decision the person never made.
+- **Simpler alternative** — the smallest change that would meet the ask (including "it already
+  exists"), and why it was or was not taken. This is where the design pushes back.
+
+This happens while the work is being designed. Once the design is agreed, building it is
+execution: an obstacle then is work to solve, not a reason to reopen the ledger.
 
 ## Step 3 — Verify, independently
 

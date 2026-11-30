@@ -9,7 +9,7 @@ stack: [markdown, json]
 
 # sensei
 
-The sensei plugin for Claude Code provides a structured development workflow through 25 slash commands, 14 specialist agents, 24 auto-applied skills, lifecycle hooks, and a mods module (Claude Code 2.1.300+). It keeps Claude grounded in your codebase's actual patterns, tracks session state across interruptions, and guides work through a deliberate idea-to-validated-feature lifecycle.
+The sensei plugin for Claude Code provides a structured development workflow through 25 slash commands, 15 specialist agents, 24 auto-applied skills, lifecycle hooks, and a mods module (Claude Code 2.1.300+). It keeps Claude grounded in your codebase's actual patterns, tracks session state across interruptions, and guides work through a deliberate idea-to-validated-feature lifecycle.
 
 The plugin communicates with the sensei daemon (MCP server) to index your codebase, track patterns, manage session state, and log events — giving Claude persistent context that survives between sessions.
 
@@ -323,6 +323,7 @@ Agents are mindset-driven subagents invoked via `/sensei:agent use <name>`. Each
 | `claims-verifier` | Re-derives every claim a spec makes about existing code | inherits |
 | `data-correctness-reviewer` | Re-derives every computed value from inputs and spec | opus |
 | `failure-mode-reviewer` | Hangs, partial application, swallowed failures | opus |
+| `scope-discipline-reviewer` | Every hunk traced to the request: drive-by edits, orphans, speculative surface | opus |
 | `spec-conformance-auditor` | Diffs the implementation against every spec surface | opus |
 
 The `model:` in an agent's frontmatter is its default. With a `routing.risk_models` map configured (see *Mods* below), a spawned agent runs on the model its change's risk class maps to instead.
