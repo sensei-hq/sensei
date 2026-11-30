@@ -128,3 +128,35 @@ async fn scope_index_summary_counts_parsed_files_and_the_latest_index_time() {
     assert_eq!((none, never), (0, None));
     s.remove_watch_root(&watch).await.ok();
 }
+
+/// The checkouts of one repository store, each with its branch: what a
+/// `branch` is resolved among. Another store's checkout is not a sibling.
+///
+/// Breaking mutation: match on the folder ids alone — a branch asked from the
+/// main checkout would never find the worktree that has it checked out.
+#[tokio::test]
+async fn sibling_checkouts_are_the_checkouts_of_the_same_store() {
+    let s = pg_store().await;
+    let (watch, main, main_abs) = folder(&s, "sib_main").await;
+    let (watch_l, lane, lane_abs) = folder(&s, "sib_lane").await;
+    let (watch_o, other, _) = folder(&s, "sib_other").await;
+    let store = format!("{main_abs}/.git");
+    s.set_folder_git_common_dir(&main, &store).await.unwrap();
+    s.set_folder_git_common_dir(&lane, &store).await.unwrap();
+    s.set_folder_git_common_dir(&other, "/_test/elsewhere/.git").await.unwrap();
+    s.set_folder_branch(&main, "develop").await.unwrap();
+    s.set_folder_branch(&lane, "feat/x").await.unwrap();
+
+    let mut want = vec![
+        (main_abs.clone(), Some("develop".to_string())),
+        (lane_abs.clone(), Some("feat/x".to_string())),
+    ];
+    want.sort();
+    assert_eq!(s.sibling_checkouts(&[lane]).await.unwrap(), want, "asked from the worktree");
+    assert_eq!(s.sibling_checkouts(&[main, other]).await.unwrap().len(), 3, "two stores");
+    assert!(s.sibling_checkouts(&[]).await.unwrap().is_empty());
+
+    for w in [watch, watch_l, watch_o] {
+        s.remove_watch_root(&w).await.ok();
+    }
+}
