@@ -3386,7 +3386,108 @@ mod tests {
             let name = &t["name"];
             assert!(t["description"].as_str().unwrap().contains("`index`"), "{name}");
             assert_eq!(t["inputSchema"]["properties"]["wait_ms"]["type"], "number", "{name}");
+            assert_eq!(t["inputSchema"]["properties"]["path"]["type"], "string", "{name}");
+            assert_eq!(t["inputSchema"]["properties"]["branch"]["type"], "string", "{name}");
         }
+        let pin = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "use_checkout")
+            .expect("use_checkout is listed");
+        assert_eq!(pin["inputSchema"]["properties"]["path"]["type"], "string");
+        assert_eq!(pin["inputSchema"]["properties"]["branch"]["type"], "string");
+        assert!(
+            pin["inputSchema"]["required"].as_array().is_none_or(|r| r.is_empty()),
+            "no arguments clears the pin"
+        );
+    }
+
+    /// Where a code read reads: the call's `path` replaces the pin; a call's
+    /// `branch` alone replaces only the pinned branch; then the pin; then the
+    /// server's cwd.
+    ///
+    /// Breaking mutation: ignore the call's `path` when a pin is set — a
+    /// session pinned on sensei can never read rokkit in one call.
+    #[test]
+    fn a_calls_location_beats_the_pin_and_the_pin_beats_the_cwd() {
+        let q = json!({ "query": "q" });
+        let pin = CheckoutPin { path: Some("/w/lane".into()), branch: Some("feat/x".into()) };
+
+        let (args, cwd) = locate(&q, None, "/srv");
+        assert_eq!(cwd, "/srv");
+        assert!(args.get("branch").is_none());
+
+        let (args, cwd) = locate(&q, Some(&pin), "/srv");
+        assert_eq!((cwd.as_str(), &args["branch"]), ("/w/lane", &json!("feat/x")), "the pin");
+
+        let call = json!({ "query": "q", "path": "/r/rokkit/src" });
+        let (args, cwd) = locate(&call, Some(&pin), "/srv");
+        assert_eq!(cwd, "/r/rokkit/src", "the call's path");
+        assert!(args.get("branch").is_none(), "the pin's branch is another repository's");
+
+        let call = json!({ "query": "q", "branch": "main" });
+        let (args, cwd) = locate(&call, Some(&pin), "/srv");
+        assert_eq!((cwd.as_str(), &args["branch"]), ("/w/lane", &json!("main")), "the call's branch");
+
+        let blank = json!({ "query": "q", "path": "", "branch": "" });
+        assert_eq!(locate(&blank, Some(&pin), "/srv").1, "/w/lane", "blank is not given");
+    }
+
+    /// `use_checkout` pins only what resolves to a checkout, and answers with
+    /// what it resolved.
+    ///
+    /// Breaking mutation: pin whatever was asked — a branch nobody has checked
+    /// out becomes the session's silent default.
+    #[test]
+    fn use_checkout_pins_what_resolves_and_says_what_it_did() {
+        let ok = json!({ "scope": {
+            "asked": "/w/lane", "checkout": "/w/lane", "branch": "feat/x", "served": "/w/lane",
+            "match": true, "reason": null,
+        }});
+        let (pinned, text) = use_checkout_reply(&ok);
+        assert!(pinned);
+        assert!(text.contains("/w/lane") && text.contains("feat/x"), "{text}");
+
+        let queued = json!({ "scope": {
+            "asked": "/w/new", "checkout": "/w/main", "branch": "main", "match": false,
+            "reason": "checkout_not_discovered", "fix": "a scan of this checkout is queued",
+        }});
+        let (pinned, text) = use_checkout_reply(&queued);
+        assert!(pinned, "it will be indexed; the pin is right");
+        assert!(text.contains("queued"), "{text}");
+
+        let none = json!({ "scope": {
+            "asked": "", "match": false, "reason": "branch_not_checked_out", "asked_branch": "nope",
+            "fix": "no registered checkout has nope checked out",
+            "checkouts": [{ "path": "/w/main", "branch": "main" }],
+        }});
+        let (pinned, text) = use_checkout_reply(&none);
+        assert!(!pinned);
+        assert!(text.contains("nope") && text.contains("/w/main (main)"), "{text}");
+    }
+
+    #[test]
+    fn use_checkout_is_handled_inline() {
+        assert_eq!(daemon_request_for("use_checkout", &json!({ "path": "/w" }), "/cwd", None), None);
+    }
+
+    /// Breaking mutation: render a branch miss as "your checkout is not
+    /// indexed" — the agent re-indexes instead of picking a checkout.
+    #[test]
+    fn a_branch_miss_note_names_the_branch_and_the_fix() {
+        let miss = json!({ "index": {
+            "state": "complete",
+            "scope": {
+                "match": false, "asked": "/w/main", "checkout": "/w/main", "branch": "main",
+                "reason": "branch_not_checked_out", "asked_branch": "nope",
+                "fix": "pass `path` for one of `checkouts`",
+                "checkouts": [{ "path": "/w/main", "branch": "main" }],
+            },
+        }});
+        let note = index_notice(&miss).unwrap();
+        assert!(note.contains("nope") && note.contains("/w/main (main)"), "{note}");
+        assert!(!note.contains("is not indexed"), "{note}");
     }
 
     /// A model reads the first line. Breaking mutation: return `None` for a
