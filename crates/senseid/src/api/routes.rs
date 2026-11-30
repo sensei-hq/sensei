@@ -767,6 +767,7 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
         assert_eq!(body["code"], "feature_disabled");
         assert_eq!(body["module"], "delivery-trackers");
+        assert_eq!(body["upgrade"], "pro");
     }
 
     /// Worktree overlay phase 2, end to end through `/api/mcp/call`: a symbol

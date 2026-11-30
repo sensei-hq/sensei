@@ -432,6 +432,16 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
 /// module is off, `None` to pass. 404-with-code per the spec — the code
 /// (not the status) tells the client it is a toggle, so upgrade paths
 /// stay discoverable without confirming anything to scanners.
+/// Paid modules and the plan that unlocks each (#549): the v1-held
+/// modules are the pro tier (evaluation via voucher unlocks them). A
+/// denial for one names the plan, so the upgrade path is discoverable.
+const PAID_MODULES: &[(&str, &str)] = &[
+    ("metrics-impact", "pro"),
+    ("delivery-trackers", "pro"),
+    ("libraries-docs", "pro"),
+    ("instruments-marketplace", "pro"),
+];
+
 pub(crate) fn guard_decision(
     state: &ToggleState,
     path: &str,
@@ -440,10 +450,11 @@ pub(crate) fn guard_decision(
     if state.is_on(module) {
         return None;
     }
-    Some((
-        axum::http::StatusCode::NOT_FOUND,
-        serde_json::json!({ "code": "feature_disabled", "module": module }),
-    ))
+    let mut body = serde_json::json!({ "code": "feature_disabled", "module": module });
+    if let Some((_, plan)) = PAID_MODULES.iter().find(|(m, _)| *m == module) {
+        body["upgrade"] = serde_json::Value::String(plan.to_string());
+    }
+    Some((axum::http::StatusCode::NOT_FOUND, body))
 }
 
 /// All known module ids, for the effective-states read.
@@ -552,6 +563,21 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
         assert_eq!(body["code"], "feature_disabled");
         assert_eq!(body["module"], "relay-runs-autonomy");
+    }
+
+    #[test]
+    fn guard_denial_names_the_plan_that_unlocks_a_paid_module() {
+        let state = state_with(&[("metrics-impact", "off")]);
+        let (_, body) = super::guard_decision(&state, "/api/workspaces/abc/metrics").unwrap();
+        assert_eq!(body["module"], "metrics-impact");
+        assert_eq!(body["upgrade"], "pro");
+    }
+
+    #[test]
+    fn guard_denial_carries_no_upgrade_hint_for_an_unpaid_module() {
+        let state = state_with(&[("relay-runs-autonomy", "off")]);
+        let (_, body) = super::guard_decision(&state, "/api/relay/register").unwrap();
+        assert!(body.get("upgrade").is_none());
     }
 
     #[test]
