@@ -365,7 +365,7 @@ pub(crate) async fn join_memberships(
             }
         }
         pg.set_membership_persona(&m.id, &persona).await?;
-        refresh_tenant_overrides(plane, token, &m.tenant_key, toggles, key).await;
+        refresh_tenant_overrides(pg, plane, token, &m.tenant_key, toggles, key).await;
         joined += 1;
     }
     if joined > 0 {
@@ -379,6 +379,7 @@ pub(crate) async fn join_memberships(
 /// tenant mismatch, bad signature, expired) is logged and skipped — sync
 /// must never fail, and the manifest stands alone, when push-down is down.
 async fn refresh_tenant_overrides(
+    pg: &PgStore,
     plane: &dyn UserPlane,
     token: &str,
     tenant_key: &str,
@@ -400,6 +401,7 @@ async fn refresh_tenant_overrides(
                 tracing::info!(tenant = tenant_key, n = modules.len(), "toggles: applied tenant overrides");
             }
             toggles.apply_overrides(&modules);
+            store_pushed_blob(pg, tenant_key, &blob).await;
         }
         Ok((tenant, _)) => {
             tracing::warn!(want = tenant_key, got = tenant, "toggles: overrides tenant mismatch");
@@ -407,6 +409,27 @@ async fn refresh_tenant_overrides(
         Err(e) => {
             tracing::warn!(error = %e, tenant = tenant_key, "toggles: overrides rejected");
         }
+    }
+}
+
+/// File a verified blob under its tenant for the offline restore
+/// (last-known-good). Best-effort: a store failure is logged and the
+/// in-memory apply stands — sync must never fail for persistence.
+async fn store_pushed_blob(pg: &PgStore, tenant_key: &str, blob: &str) {
+    let mut map: std::collections::BTreeMap<String, String> = match pg
+        .get_config(crate::toggles::PUSHED_OVERRIDES_KEY)
+        .await
+    {
+        Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "toggles: stored push-down map corrupt — starting over");
+            std::collections::BTreeMap::new()
+        }),
+        _ => std::collections::BTreeMap::new(),
+    };
+    map.insert(tenant_key.to_string(), blob.to_string());
+    let text = serde_json::to_string(&map).unwrap_or_default();
+    if let Err(e) = pg.set_config(crate::toggles::PUSHED_OVERRIDES_KEY, &text).await {
+        tracing::warn!(error = %e, tenant = tenant_key, "toggles: pushed blob store failed");
     }
 }
 
@@ -3955,6 +3978,102 @@ mod tests {
                 .expect("join runs");
         assert_eq!(bound, 1);
         drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    /// A verified blob persists under its tenant for the offline restore
+    /// (#549 last-known-good); a rejected blob persists nothing.
+    #[tokio::test]
+    async fn join_persists_the_verified_blob_for_offline_restore() {
+        use crate::toggles::PUSHED_OVERRIDES_KEY;
+        let pg = PgStore::connect_test().await.unwrap();
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        let (slot, persona, mine, _) = binding_fixture(&pg).await;
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        let plane = StubPlane {
+            memberships: Some(Ok(vec![listed(mine)])),
+            overrides: Some(Ok(signed_overrides(&sk, "organization/acme", &[("trackers", "on")]))),
+            ..Default::default()
+        };
+        join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles,
+            &sk.verifying_key(),
+        )
+        .await
+        .expect("join runs");
+        let stored =
+            pg.get_config(PUSHED_OVERRIDES_KEY).await.unwrap().expect("blob persisted");
+        let map: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&stored).unwrap();
+        let blob = map.get("organization/acme").expect("filed under its tenant");
+        let (tenant, modules) =
+            crate::toggles::verify_overrides(blob, &sk.verifying_key(), 1_700_000_000).unwrap();
+        assert_eq!(tenant, "organization/acme");
+        assert_eq!(modules.get("trackers").map(String::as_str), Some("on"));
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    #[tokio::test]
+    async fn rejected_blobs_persist_nothing() {
+        use crate::toggles::PUSHED_OVERRIDES_KEY;
+        let pg = PgStore::connect_test().await.unwrap();
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        let (slot, persona, mine, _) = binding_fixture(&pg).await;
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[22u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        let plane = StubPlane {
+            memberships: Some(Ok(vec![listed(mine)])),
+            overrides: Some(Ok(signed_overrides(
+                &other,
+                "organization/acme",
+                &[("trackers", "off")],
+            ))),
+            ..Default::default()
+        };
+        join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles,
+            &sk.verifying_key(),
+        )
+        .await
+        .expect("join runs");
+        assert!(pg.get_config(PUSHED_OVERRIDES_KEY).await.unwrap().is_none());
+        drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    #[tokio::test]
+    async fn two_tenants_persist_side_by_side() {
+        use crate::toggles::PUSHED_OVERRIDES_KEY;
+        let pg = PgStore::connect_test().await.unwrap();
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        for tenant in ["organization/acme", "person/zoe"] {
+            let plane = StubPlane {
+                overrides: Some(Ok(signed_overrides(&sk, tenant, &[("trackers", "on")]))),
+                ..Default::default()
+            };
+            refresh_tenant_overrides(&pg, &plane, "jwt", tenant, &toggles, &sk.verifying_key())
+                .await;
+        }
+        let stored =
+            pg.get_config(PUSHED_OVERRIDES_KEY).await.unwrap().expect("map persisted");
+        let map: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&stored).unwrap();
+        assert_eq!(map.len(), 2);
+        assert!(map.contains_key("organization/acme") && map.contains_key("person/zoe"));
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
     }
 
     // A persona binds exactly the memberships the dōjō lists under it: a local

@@ -403,7 +403,38 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
     };
     let (gateway, provisioning) = super::gateway_init::init_gateway(db_config).await;
 
+    // One toggle-config read at boot. A read FAILURE is not absence: it is
+    // said (warn) and the manifest stands for that layer — never a silent
+    // default (D83).
+    async fn boot_toggle_config(pg: &crate::db::pg_store::PgStore, key: &str) -> Option<String> {
+        match pg.get_config(key).await {
+            Ok(v) => v,
+            Err(e) => boot_config_skip(key, e),
+        }
+    }
+    fn boot_config_skip(key: &str, e: String) -> Option<String> {
+        tracing::warn!(key, error = %e, "toggles: config read failed — manifest stands");
+        None
+    }
+
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);
+    // Release toggles (#549): the signed manifest, then the stored
+    // push-down (offline last-known-good) and the explicit local overrides
+    // on top. Every skip is logged inside the restore; the manifest stands
+    // alone when both are absent or rejected.
+    // Bound once: every `release_pubkey` use site dangles in the indexer
+    // (a re-export it cannot follow), so two calls would spend the
+    // dangling-references ratchet for nothing.
+    let release_key = crate::toggles::release_pubkey();
+    let toggles =
+        crate::toggles::ToggleState::load(&crate::toggles::manifest_path(), &release_key);
+    let pushed = boot_toggle_config(&pg, crate::toggles::PUSHED_OVERRIDES_KEY).await;
+    let local = boot_toggle_config(&pg, crate::toggles::LOCAL_OVERRIDES_KEY).await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    toggles.restore_overrides(pushed.as_deref(), local.as_deref(), &release_key, now);
     let state = Arc::new(SharedState {
         pg,
         task_queue: task_queue.clone(),
@@ -416,10 +447,7 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
         )),
         trackers: Default::default(),
         streams: crate::api::stream::StreamHub::new(),
-        toggles: std::sync::Arc::new(crate::toggles::ToggleState::load(
-            &crate::toggles::manifest_path(),
-            &crate::toggles::release_pubkey(),
-        )),
+        toggles: std::sync::Arc::new(toggles),
     });
     // Dev-key loudness lives at the callers (bootstrap holds no logger).
     if crate::toggles::using_dev_key() {

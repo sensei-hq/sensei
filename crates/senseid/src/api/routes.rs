@@ -87,6 +87,8 @@ fn metric_settings_routes() -> Router<AppState> {
 pub fn create_router(state: AppState) -> Router {
     let toggles = state.toggles.clone();
     Router::new()
+        // Toggle states for nav gating (ungated itself — see toggles.rs).
+        .route("/api/toggles/effective", get(crate::toggles::effective))
         // Health
         .route("/health", get(health::health))
         .route("/api/watcher/status", get(health::watcher_status))

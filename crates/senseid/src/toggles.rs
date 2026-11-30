@@ -15,7 +15,17 @@ pub struct ToggleState {
     /// Missing-manifest default: everything on (pre-toggles behavior).
     /// Never set by a present file — only by absence.
     all_on: bool,
+    /// Explicit local choices (`toggles.local_overrides`), re-layered over
+    /// every later push-down — the power-user path always wins on its box.
+    local: RwLock<std::collections::BTreeMap<String, String>>,
 }
+
+/// Daemon config key holding the explicit local overrides (JSON
+/// `{"module": "on"|"off"}`), and the key holding the last verified
+/// push-down blob (offline last-known-good). Both are daemon-owned config —
+/// never session-writable product scope.
+pub const LOCAL_OVERRIDES_KEY: &str = "toggles.local_overrides";
+pub const PUSHED_OVERRIDES_KEY: &str = "toggles.pushed_overrides";
 
 /// Re-exports: the key + path helpers live in bootstrap so the MCP server
 /// (a separate binary) reads the same signed file as the daemon.
@@ -56,7 +66,7 @@ impl ToggleState {
             Ok(text) => match Self::verified(&text, key) {
                 Some(manifest) => {
                     Self::write_last_good(path, &text);
-                    Self { inner: RwLock::new(manifest), all_on: false }
+                    Self { inner: RwLock::new(manifest), all_on: false, local: Default::default() }
                 }
                 None => {
                     tracing::warn!(path = %path.display(), "toggles: manifest invalid — failing closed");
@@ -86,14 +96,26 @@ impl ToggleState {
             && let Some(manifest) = Self::verified(&text, key)
         {
             tracing::warn!(path = %sidecar.display(), "toggles: using last-good manifest");
-            return Self { inner: RwLock::new(manifest), all_on: false };
+            return Self {
+                inner: RwLock::new(manifest),
+                all_on: false,
+                local: Default::default(),
+            };
         }
         tracing::warn!("toggles: no verifiable manifest — all modules off");
-        Self { inner: RwLock::new(ToggleManifest::default()), all_on: false }
+        Self {
+            inner: RwLock::new(ToggleManifest::default()),
+            all_on: false,
+            local: Default::default(),
+        }
     }
 
     fn all_on() -> Self {
-        Self { inner: RwLock::new(ToggleManifest::default()), all_on: true }
+        Self {
+            inner: RwLock::new(ToggleManifest::default()),
+            all_on: true,
+            local: Default::default(),
+        }
     }
 
     /// Test-only all-on state: route/handler tests run without a manifest
@@ -105,7 +127,8 @@ impl ToggleState {
 
     /// Layer verified overrides over the manifest states (early access).
     /// Only the listed modules change; everything else keeps its manifest
-    /// state. Call only with output from [`verify_overrides`].
+    /// state. Call only with output from [`verify_overrides`]. The local
+    /// layer re-applies on top, so an explicit local choice survives sync.
     pub fn apply_overrides(&self, modules: &std::collections::BTreeMap<String, String>) {
         let mut inner = self.inner.write().unwrap();
         for (module, state) in modules {
@@ -113,6 +136,125 @@ impl ToggleState {
                 module.clone(),
                 sensei_bootstrap::toggles::ModuleState { state: state.clone() },
             );
+        }
+        for (module, state) in self.local.read().unwrap().iter() {
+            inner.modules.insert(
+                module.clone(),
+                sensei_bootstrap::toggles::ModuleState { state: state.clone() },
+            );
+        }
+    }
+
+    /// Layer the explicit local overrides (`toggles.local_overrides`, JSON
+    /// `{"module": "on"|"off"}`) over every other layer. Returns the honored
+    /// module ids (sorted). Unknown ids, bad states, and bad JSON are
+    /// ignored — loudly (warn), never silently. Known = the loaded
+    /// manifest's vocabulary plus [`ALL_MODULES`].
+    pub fn apply_local(&self, text: &str) -> Vec<String> {
+        let v: serde_json::Value = match serde_json::from_str(text) {
+            Ok(v) => v,
+            Err(e) => return local_json_skip(e),
+        };
+        let obj = match v.as_object() {
+            Some(o) => o,
+            None => {
+                tracing::warn!("toggles: local overrides must be a JSON object — ignored");
+                return Vec::new();
+            }
+        };
+        // Snapshot the known vocabulary first — the read guard must drop
+        // before the write guard below (same-thread read+write deadlocks).
+        let manifest_ids: std::collections::HashSet<String> =
+            self.inner.read().unwrap().modules.keys().cloned().collect();
+        let known = |id: &str| manifest_ids.contains(id) || ALL_MODULES.contains(&id);
+        let mut honored = Vec::new();
+        let mut ignored = Vec::new();
+        let mut local = self.local.write().unwrap();
+        let mut inner = self.inner.write().unwrap();
+        for (id, val) in obj {
+            let state = val.as_str().unwrap_or("");
+            if (state == "on" || state == "off") && known(id) {
+                local.insert(id.clone(), state.to_string());
+                inner.modules.insert(
+                    id.clone(),
+                    sensei_bootstrap::toggles::ModuleState { state: state.to_string() },
+                );
+                honored.push(id.clone());
+            } else {
+                ignored.push(id.clone());
+            }
+        }
+        if !ignored.is_empty() {
+            tracing::warn!(
+                ignored = ?ignored,
+                "toggles: local overrides ignored (unknown module or bad state)"
+            );
+        }
+        honored.sort();
+        honored
+    }
+
+    /// The locally overridden module ids (sorted), for the badge.
+    pub fn local_overrides(&self) -> Vec<String> {
+        self.local.read().unwrap().keys().cloned().collect()
+    }
+
+    /// Boot restore: the last verified push-down blob per tenant first
+    /// (expiry honored — an expired blob restores nothing; a blob filed
+    /// under another tenant's key is rejected), then the explicit local
+    /// overrides on top. Every skip is logged; the manifest stands alone
+    /// when both are absent or rejected.
+    pub fn restore_overrides(
+        &self,
+        pushed_map: Option<&str>,
+        local: Option<&str>,
+        key: &ed25519_dalek::VerifyingKey,
+        now_epoch_secs: i64,
+    ) {
+        if let Some(map_text) = pushed_map {
+            match serde_json::from_str::<std::collections::BTreeMap<String, String>>(map_text) {
+                Ok(map) => {
+                    for (filed_tenant, blob) in &map {
+                        match verify_overrides(blob, key, now_epoch_secs) {
+                            Ok((tenant, modules))
+                                if tenant == *filed_tenant && !modules.is_empty() =>
+                            {
+                                tracing::info!(
+                                    tenant = tenant,
+                                    n = modules.len(),
+                                    "toggles: restored pushed overrides"
+                                );
+                                self.apply_overrides(&modules);
+                            }
+                            Ok(_) => {
+                                tracing::info!(
+                                    tenant = filed_tenant,
+                                    "toggles: stored push-down stale or misfiled — skipped",
+                                );
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    error = %e,
+                                    tenant = filed_tenant,
+                                    "toggles: stored push-down rejected — skipped"
+                                );
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "toggles: stored push-down map unparseable — manifest stands"
+                    );
+                }
+            }
+        }
+        if let Some(text) = local {
+            let honored = self.apply_local(text);
+            if !honored.is_empty() {
+                tracing::warn!(honored = ?honored, "toggles: local overrides active");
+            }
         }
     }
 }
@@ -305,6 +447,59 @@ pub(crate) fn guard_decision(
     ))
 }
 
+/// All known module ids, for the effective-states read.
+pub const ALL_MODULES: &[&str] = &[
+    "setup-assistants",
+    "health-ops",
+    "observatory-home",
+    "relay-runs-autonomy",
+    "code-intelligence",
+    "diagrams-codemap",
+    "sessions-analysis",
+    "learnings-knowledge",
+    "metrics-impact",
+    "delivery-trackers",
+    "libraries-docs",
+    "instruments-marketplace",
+    "inference-gateway",
+    "governance-scopes",
+    "dojo-collab",
+    "workflow-commands",
+];
+
+/// Effective states for nav gating: every known module → bool.
+pub fn effective_map(state: &ToggleState) -> serde_json::Value {
+    let mut map = serde_json::Map::new();
+    for m in ALL_MODULES {
+        map.insert(m.to_string(), serde_json::Value::Bool(state.is_on(m)));
+    }
+    serde_json::Value::Object(map)
+}
+
+/// Record a rejected local-overrides read. A named action, never a silent
+/// literal: unparseable JSON honors nothing, and the skip is always said.
+fn local_json_skip(e: serde_json::Error) -> Vec<String> {
+    tracing::warn!(error = %e, "toggles: local overrides unparseable — ignored");
+    Vec::new()
+}
+
+/// `GET /api/toggles/effective`: states for nav gating plus the locally
+/// overridden ids (for the "modified toggles" badge). Ungated itself (a
+/// gate that needs a gate is a deadlock).
+pub async fn effective(
+    axum::extract::State(state): axum::extract::State<crate::api::state::AppState>,
+) -> axum::Json<serde_json::Value> {
+    axum::Json(effective_payload(&state.toggles))
+}
+
+/// The effective payload: `{ states: {…}, local_overrides: […] }`.
+pub fn effective_payload(state: &ToggleState) -> serde_json::Value {
+    serde_json::json!({
+        "states": effective_map(state),
+        "local_overrides": state.local_overrides(),
+    })
+}
+
 /// Run one request through the guard: deny off-module requests before any
 /// handler runs, else pass to `next`. Called from the `from_fn` closure in
 /// `create_router`, which captures the toggle handle directly — a `State`
@@ -324,6 +519,15 @@ pub async fn run_guard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effective_map_lists_all_sixteen_modules() {
+        let state = state_with(&[("trackers", "off")]);
+        let v = super::effective_map(&state);
+        let obj = v.as_object().unwrap();
+        assert_eq!(obj.len(), 16);
+        assert_eq!(obj["relay-runs-autonomy"], serde_json::Value::Bool(false));
+    }
 
     #[test]
     fn paths_map_to_modules() {
@@ -389,6 +593,7 @@ mod tests {
             || path.starts_with("/api/remove")
             || path.starts_with("/api/mcp")
             || path.starts_with("/api/state")
+            || path.starts_with("/api/toggles")
             || path.starts_with("/hook/")
     }
 
@@ -487,6 +692,114 @@ mod tests {
 
     fn write(path: &Path, text: &str) {
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn local_override_wins_and_is_reported() {
+        let state = state_with(&[("trackers", "off"), ("relay-crews", "on")]);
+        let honored = state.apply_local(r#"{"trackers": "on"}"#);
+        assert_eq!(honored, vec!["trackers".to_string()]);
+        assert!(state.is_on("trackers"));
+        assert_eq!(state.local_overrides(), vec!["trackers".to_string()]);
+    }
+
+    #[test]
+    fn local_override_ignores_unknown_ids_and_bad_states() {
+        let state = state_with(&[("trackers", "off")]);
+        let honored =
+            state.apply_local(r#"{"typo-module": "on", "trackers": "sometimes", "trackers2": 1}"#);
+        assert!(honored.is_empty());
+        assert!(!state.is_on("trackers"));
+        assert!(state.local_overrides().is_empty());
+    }
+
+    #[test]
+    fn local_override_rejects_bad_json_whole() {
+        let state = state_with(&[("trackers", "off")]);
+        assert!(state.apply_local("not json").is_empty());
+        assert!(!state.is_on("trackers"));
+    }
+
+    #[test]
+    fn local_layer_survives_a_later_push_down() {
+        let state = state_with(&[("trackers", "on")]);
+        state.apply_local(r#"{"trackers": "off"}"#);
+        // A later sync push-down (the vector says trackers=on) must not
+        // clobber the explicit local choice.
+        let (_, modules) = super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000)
+            .expect("vector verifies");
+        state.apply_overrides(&modules);
+        assert!(!state.is_on("trackers"), "local off must survive push-down");
+        assert_eq!(state.local_overrides(), vec!["trackers".to_string()]);
+    }
+
+    #[test]
+    fn restore_applies_pushed_then_local_with_expiry_honored() {
+        let (sk, vk) = test_keypair();
+        let blob =
+            signed_blob(&sk, "organization/acme", &[("trackers", "on")], "2999-01-01T00:00:00Z");
+        let map = serde_json::json!({ "organization/acme": blob }).to_string();
+        let state = state_with(&[("trackers", "off"), ("relay-crews", "off")]);
+        state.restore_overrides(Some(&map), Some(r#"{"relay-crews": "on"}"#), &vk, 1_700_000_000);
+        assert!(state.is_on("trackers"), "valid pushed blob restores");
+        assert!(state.is_on("relay-crews"), "local applies over the restore");
+        assert_eq!(state.local_overrides(), vec!["relay-crews".to_string()]);
+    }
+
+    #[test]
+    fn restore_ignores_expired_pushed_and_bad_local() {
+        let (sk, vk) = test_keypair();
+        let blob =
+            signed_blob(&sk, "organization/acme", &[("trackers", "on")], "2020-01-01T00:00:00Z");
+        let map = serde_json::json!({ "organization/acme": blob }).to_string();
+        let state = state_with(&[("trackers", "off")]);
+        state.restore_overrides(Some(&map), Some("oops"), &vk, 1_700_000_000);
+        assert!(!state.is_on("trackers"), "expired pushed blob must not restore");
+        assert!(state.local_overrides().is_empty());
+    }
+
+    #[test]
+    fn restore_rejects_a_blob_filed_under_the_wrong_tenant() {
+        let (sk, vk) = test_keypair();
+        let blob =
+            signed_blob(&sk, "organization/acme", &[("trackers", "on")], "2999-01-01T00:00:00Z");
+        // Filed under another tenant's key: a swap must not apply.
+        let map = serde_json::json!({ "organization/other": blob }).to_string();
+        let state = state_with(&[("trackers", "off")]);
+        state.restore_overrides(Some(&map), None, &vk, 1_700_000_000);
+        assert!(!state.is_on("trackers"));
+    }
+
+    #[test]
+    fn effective_payload_carries_states_and_local_overrides() {
+        let state = state_with(&[("relay-runs-autonomy", "off")]);
+        state.apply_local(r#"{"relay-runs-autonomy": "on"}"#);
+        let v = super::effective_payload(&state);
+        assert_eq!(v["states"]["relay-runs-autonomy"], serde_json::Value::Bool(true));
+        assert_eq!(v["local_overrides"], serde_json::json!(["relay-runs-autonomy"]));
+    }
+
+    /// Test blob signer (mirrors the dojo signer's canonical bytes).
+    fn signed_blob(
+        sk: &ed25519_dalek::SigningKey,
+        tenant: &str,
+        modules: &[(&str, &str)],
+        expires_at: &str,
+    ) -> String {
+        use ed25519_dalek::Signer;
+        let map: std::collections::BTreeMap<String, String> =
+            modules.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let canonical = super::canonical_overrides(tenant, &map, expires_at);
+        let sig = sk.sign(canonical.as_bytes());
+        use base64::Engine;
+        serde_json::json!({
+            "tenant": tenant,
+            "modules": map,
+            "expires_at": expires_at,
+            "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes()),
+            "key_id": "test-1",
+        })
+        .to_string()
     }
 
     #[test]

@@ -83,7 +83,7 @@ describe('workspace-sidebar-view', () => {
         // the same first place, mark 継 (to pass on) instead of 門 (the gate). Phase B
         // rewrites the Intake test above to this one.
         it('leads with Relay (継) where Intake was, and Intake is gone', () => {
-            expect(SECTIONS[0]).toEqual({ id: 'relay', kanji: '継', label: 'Relay' });
+            expect(SECTIONS[0]).toEqual({ id: 'relay', kanji: '継', label: 'Relay', module: 'relay-runs-autonomy' });
             expect(SECTIONS.some((s) => s.id === 'intake')).toBe(false);
             const [sections] = buildWorkspaceNav('w');
             expect(sections.children[0]).toMatchObject({
@@ -108,17 +108,20 @@ describe('workspace-sidebar-view', () => {
                 id: 'delivery',
                 kanji: '納',
                 label: 'Delivery Metrics',
+                module: 'delivery-trackers',
             });
             expect(ids.indexOf('about')).toBe(ids.indexOf('integrations') + 1);
             expect(SECTIONS.find((s) => s.id === 'tickets')).toEqual({
                 id: 'tickets',
                 kanji: '札',
                 label: 'Tickets',
+                module: 'delivery-trackers',
             });
             expect(SECTIONS.find((s) => s.id === 'integrations')).toEqual({
                 id: 'integrations',
                 kanji: '繋',
                 label: 'Integrations',
+                module: 'delivery-trackers',
             });
         });
         it('gives every section a unique id and a kanji glyph', () => {

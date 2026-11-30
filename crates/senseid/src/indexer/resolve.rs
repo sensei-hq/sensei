@@ -4574,9 +4574,9 @@ mod tests {
         // this slice to earn a print for that reason.
         println!(
             "  dangling first-party references: {other} of {resolved} over {} identities \
-             (ceiling 1,188, headroom {})",
+             (ceiling 1,194, headroom {})",
             elsewhere.len(),
-            1_188_i64 - other as i64
+            1_194_i64 - other as i64
         );
         // Lowered from 1,300 on 2026-10-26: the store's row types moved to the
         // path their callers name (`pg_store::FolderRow`), so the re-exports the
@@ -4742,8 +4742,23 @@ mod tests {
         // `resolvers::db_setup::`, `checkers::port::`) rather than the
         // re-exports, which also takes the moved port probe's reaches off the
         // list.
+        // Raised 1,188 → 1,194 on 2026-11-30, measured 1,194 over 233
+        // identities (lane base aa5a49114 at 1,188/228 — origin/develop has
+        // since raised to 1,194/228 for the code-read slice, a disjoint set;
+        // the lane merge re-measures and raises again): the release-toggles
+        // slice 1 (#549, committed on the lane without raising) adds 6 over
+        // 5 new identities — the bootstrap re-exports
+        // `toggles·manifest_path` (1), `toggles·release_pubkey` (2) and
+        // `toggles·using_dev_key` (1) that the walk cannot follow (the
+        // re-export cause), `AppState·toggles` (1) reached through the alias
+        // from the effective-states handler (the alias cause), and the
+        // derive-generated `ToggleManifest·clone` (1) (the derive cause).
+        // Slice 2 adds nothing: its second `release_pubkey` reach binds the
+        // key once instead. Same documented classes, same backlog cures
+        // (follow the re-export, the alias and the derive), not a lower
+        // number.
         assert!(
-            other <= 1_188,
+            other <= 1_194,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),
