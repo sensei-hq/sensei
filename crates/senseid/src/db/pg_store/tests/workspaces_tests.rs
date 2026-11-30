@@ -1428,7 +1428,7 @@ async fn the_community_refresh_lists_checkouts_not_their_subfolders() {
         s.update_folder_status(f, "indexed").await.unwrap();
     }
 
-    let paths = s.get_indexed_checkout_paths_for_workspace(&ws).await.unwrap();
+    let paths = s.checkouts_due_for_community_refresh(&ws).await.unwrap();
     assert_eq!(paths, vec![checkout_abs], "only the checkout is detected");
 
     for f in [&sub, &checkout] {
@@ -1471,7 +1471,7 @@ async fn the_community_refresh_skips_a_checkout_unchanged_since_its_last_detecti
         s.mark_file_parsed(&checkout, f).await.unwrap();
         nodes.push(n);
     }
-    let due = || async { s.get_indexed_checkout_paths_for_workspace(&ws).await.unwrap() };
+    let due = || async { s.checkouts_due_for_community_refresh(&ws).await.unwrap() };
     assert_eq!(due().await, vec![abs.clone()], "never detected");
 
     let detect = || async {

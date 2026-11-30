@@ -504,11 +504,15 @@ impl PgStore {
     }
 
     /// The absolute paths of a workspace's indexed checkouts (`git` and
-    /// `standalone` folders): the input the analyzer scheduler needs to enqueue
-    /// `DetectCommunities` per checkout. Files and nodes hang off the checkout
-    /// row, so a subfolder row has nothing to detect. Only `indexed` checkouts
-    /// are listed (others have no code nodes yet).
-    pub async fn get_indexed_checkout_paths_for_workspace(
+    /// `standalone` folders) whose communities are due: the input the analyzer
+    /// scheduler needs to enqueue `DetectCommunities` per checkout. Files and
+    /// nodes hang off the checkout row, so a subfolder row has nothing to detect.
+    /// Only `indexed` checkouts are listed (others have no code nodes yet).
+    ///
+    /// A checkout is due when it has no communities, when a file was parsed
+    /// after its last detection, or when the communities count more members
+    /// than nodes still carry one (a deleted file leaves no `parsed_at` behind).
+    pub async fn checkouts_due_for_community_refresh(
         &self,
         workspace_id: &uuid::Uuid,
     ) -> Result<Vec<String>, String> {
@@ -516,8 +520,17 @@ impl PgStore {
             "SELECT f.abs_path
              FROM sensei.folders f
              JOIN sensei.folder_workspaces fp ON fp.folder_id = f.id
+             LEFT JOIN LATERAL (
+                 SELECT min(computed_at) AS detected_at, sum(node_count) AS members
+                   FROM inference.communities WHERE folder_id = f.id
+             ) c ON true
              WHERE fp.workspace_id = $1 AND f.status = 'indexed'::sensei.folder_status
                AND f.kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+               AND (c.detected_at IS NULL
+                    OR EXISTS (SELECT 1 FROM sensei.files fi
+                                WHERE fi.folder_id = f.id AND fi.parsed_at > c.detected_at)
+                    OR c.members <> (SELECT count(*) FROM sensei.nodes n
+                                      WHERE n.folder_id = f.id AND n.community_id IS NOT NULL))
              ORDER BY f.abs_path",
         )
         .bind(workspace_id)
