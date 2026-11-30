@@ -920,7 +920,8 @@ impl RootWatcher {
         queue
             .enqueue(
                 Task::new(TaskKind::ScanRoot, "", &path)
-                    .with_scope(crate::tasks::Scope::Events { changed, deleted }),
+                    .with_scope(crate::tasks::Scope::Events { changed, deleted })
+                    .live(true),
             )
             .await;
     }

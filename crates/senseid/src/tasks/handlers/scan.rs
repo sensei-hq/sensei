@@ -148,6 +148,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
                     // the machine. The flag therefore rides only the repos at or
                     // under the requested path.
                     .forced(task.force && under(&path_str, &task.path))
+                    .live(task.live)
                     .with_parent(task.id)
                     // Each repository gets the slice of the batch that lies
                     // under it — and, with it, whether its own file walk may
