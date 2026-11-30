@@ -921,6 +921,14 @@ mod tests {
             .collect();
         assert!(listed.contains(&lane_abs.as_str()), "{body}");
 
+        // The scope alone, without a read: what `use_checkout` pins.
+        let ask = serde_json::json!({ "repoId": workspace, "branch": "fix/x" });
+        let (st, body) = req(app.clone(), "POST", "/api/code-scope", Some(ask)).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["scope"]["checkout"], lane_abs.as_str(), "{body}");
+        assert_eq!(body["scope"]["branch"], "fix/x");
+        assert_eq!(body["scope"]["match"], true);
+
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
             .bind(watch)
             .execute(pg.pool())
