@@ -913,8 +913,12 @@ mod tests {
         assert_eq!(scope["match"], false, "{body}");
         assert_eq!(scope["reason"], "branch_not_checked_out", "{body}");
         assert_eq!(scope["asked_branch"], "nope");
-        let listed: Vec<&str> =
-            scope["checkouts"].as_array().unwrap().iter().filter_map(|c| c["path"].as_str()).collect();
+        let listed: Vec<&str> = scope["checkouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["path"].as_str())
+            .collect();
         assert!(listed.contains(&lane_abs.as_str()), "{body}");
 
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")

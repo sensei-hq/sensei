@@ -99,7 +99,11 @@ pub fn build(facts: &IndexFacts<'_>) -> serde_json::Value {
             "kind":     scope.kind,
             "match":    scope.matched,
             "reason":   scope.reason,
-            "fix":      scope.reason.map(|r| r.fix(&scope.asked)),
+            "fix":      scope.reason.map(|r| r.fix(&scope.asked, scope.asked_branch.as_deref())),
+            "asked_branch": scope.asked_branch,
+            "checkouts": scope.checkouts.iter()
+                .map(|(path, branch)| serde_json::json!({ "path": path, "branch": branch }))
+                .collect::<Vec<_>>(),
         },
         "state": state,
         "pending": {
@@ -169,6 +173,8 @@ mod tests {
             folder_ids: vec![uuid::Uuid::new_v4()],
             matched,
             reason: (!matched).then_some(ScopeReason::CheckoutNotDiscovered),
+            asked_branch: None,
+            checkouts: vec![],
         }
     }
 
@@ -281,6 +287,8 @@ mod tests {
             folder_ids: vec![],
             matched: false,
             reason: Some(ScopeReason::NoCheckout),
+            asked_branch: None,
+            checkouts: vec![],
         };
         let mut f = facts(&s);
         f.found = false;

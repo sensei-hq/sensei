@@ -33,22 +33,41 @@ pub enum ScopeReason {
     /// The caller's cwd is in no checkout (a folder holding several
     /// repositories) and no workspace is named, so nothing is searched.
     NoCheckout,
+    /// No registered checkout has the branch asked for checked out.
+    BranchNotCheckedOut,
+    /// Several registered checkouts have the branch asked for checked out.
+    BranchAmbiguous,
 }
 
+/// How to say where to read, appended to every fix.
+const SAY_WHERE: &str =
+    "or pass `path` (and `branch`) on the call, or call use_checkout once for the session";
+
 impl ScopeReason {
-    /// What the caller can do about it.
-    pub fn fix(self, checkout: &str) -> String {
+    /// What the caller can do about it, given the checkout and branch asked.
+    pub fn fix(self, checkout: &str, branch: Option<&str>) -> String {
+        let branch = branch.unwrap_or("");
         match self {
-            Self::CheckoutNotDiscovered => {
-                "a scan of this checkout is queued; ask again once it is indexed".to_string()
-            }
-            Self::OutsideWatchRoots => format!("sensei watch {checkout}"),
+            Self::CheckoutNotDiscovered => format!(
+                "a scan of this checkout is queued; ask again once it is indexed, {SAY_WHERE}"
+            ),
+            Self::OutsideWatchRoots => format!("sensei watch {checkout}; {SAY_WHERE}"),
             Self::CwdUnreadable => {
-                format!("{checkout} cannot be read; work from an existing checkout")
+                format!("{checkout} cannot be read; {SAY_WHERE} with an existing checkout")
             }
             Self::NoCheckout => {
-                "work from a checkout, or name a workspace (the `workspace` parameter)".to_string()
+                "pass `path` or `workspace` on the call, or call use_checkout(path) or \
+                                 use_workspace(name) once for the session"
+                    .to_string()
             }
+            Self::BranchNotCheckedOut => format!(
+                "no registered checkout has {branch} checked out: pass `path` for one of \
+                 `checkouts` (or call use_checkout with it), or `git worktree add` {branch}"
+            ),
+            Self::BranchAmbiguous => format!(
+                "several checkouts have {branch} checked out: pass `path` for one of \
+                 `checkouts`, or call use_checkout with it"
+            ),
         }
     }
 }
@@ -71,6 +90,47 @@ pub struct CodeScope {
     /// Whether `checkout` is `asked`, or the caller named the scope itself.
     pub matched: bool,
     pub reason: Option<ScopeReason>,
+    /// The branch the caller asked for, when it named one.
+    pub asked_branch: Option<String>,
+    /// The checkouts (path, branch) to pick from when a branch did not
+    /// resolve to exactly one.
+    pub checkouts: Vec<(String, Option<String>)>,
+}
+
+/// The checkout a branch resolves to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchPick {
+    One(String),
+    /// None has it; every checkout searched, with its branch.
+    NotCheckedOut(Vec<(String, Option<String>)>),
+    /// Several have it; those checkouts.
+    Ambiguous(Vec<(String, Option<String>)>),
+}
+
+/// Find the checkout that has `branch` checked out, among the checkouts of the
+/// repository `checkout` belongs to, or of `workspace`'s repositories when
+/// `checkout` is not a registered one.
+pub async fn checkout_for_branch(
+    pg: &PgStore,
+    workspace: &str,
+    checkout: &Path,
+    branch: &str,
+) -> Result<BranchPick, String> {
+    let asked = checkout.to_string_lossy();
+    let registered =
+        if asked.is_empty() { None } else { pg.checkout_folder_by_path(&asked).await? };
+    let base = match registered {
+        Some((id, _)) => vec![id],
+        None => scope_ids(pg, workspace).await?,
+    };
+    let all = pg.sibling_checkouts(&base).await?;
+    let mut have: Vec<_> =
+        all.iter().filter(|(_, b)| b.as_deref() == Some(branch)).cloned().collect();
+    Ok(match have.len() {
+        0 => BranchPick::NotCheckedOut(all),
+        1 => BranchPick::One(have.remove(0).0),
+        _ => BranchPick::Ambiguous(have),
+    })
 }
 
 /// Resolve the scope for a read in `workspace` from a caller whose checkout is
@@ -102,6 +162,8 @@ pub async fn resolve_code_scope(
             folder_ids,
             matched: true,
             reason: None,
+            asked_branch: None,
+            checkouts: vec![],
         });
     }
 
@@ -115,6 +177,8 @@ pub async fn resolve_code_scope(
             folder_ids: pg.linked_worktree_folder_ids(&worktree).await?,
             matched: true,
             reason: None,
+            asked_branch: None,
+            checkouts: vec![],
             asked,
         });
     }
@@ -131,6 +195,8 @@ pub async fn resolve_code_scope(
             folder_ids,
             matched,
             reason: None,
+            asked_branch: None,
+            checkouts: vec![],
             asked,
         });
     }
@@ -154,6 +220,8 @@ pub async fn resolve_code_scope(
             folder_ids: scope_ids(pg, workspace).await?,
             matched: false,
             reason: Some(reason),
+            asked_branch: None,
+            checkouts: vec![],
             asked,
         });
     };
@@ -167,6 +235,8 @@ pub async fn resolve_code_scope(
         folder_ids,
         matched: false,
         reason: Some(reason),
+        asked_branch: None,
+        checkouts: vec![],
         asked,
     })
 }

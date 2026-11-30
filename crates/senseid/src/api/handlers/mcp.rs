@@ -588,7 +588,9 @@ async fn code_scope_for_call(
     workspace: &str,
     params: &serde_json::Value,
 ) -> Result<crate::code_read::scope::CodeScope, StatusCode> {
-    use crate::code_read::scope::{ScopeReason, resolve_code_scope};
+    use crate::code_read::scope::{
+        BranchPick, ScopeReason, checkout_for_branch, resolve_code_scope,
+    };
     let cwd = params["cwd"].as_str().unwrap_or("");
     // A cwd that cannot be resolved is reported, not refused: the read is
     // served from the workspace and labelled with the reason.
@@ -604,20 +606,52 @@ async fn code_scope_for_call(
             }
         }
     };
-    let named = params["named"].as_bool().unwrap_or(false);
-    let mut scope =
-        resolve_code_scope(&state.pg, workspace, &checkout, named).await.map_err(|e| {
-            tracing::warn!(error = %e, tool, "mcp: resolve_code_scope failed");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-    if unreadable {
+    let fail = |what: &str, e: String| {
+        tracing::warn!(error = %e, tool, "mcp: {what} failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    // A branch is read through the checkout that has it checked out; when none
+    // or several do, the read is served as the cwd says and labelled.
+    let branch = params["branch"].as_str().filter(|b| !b.is_empty());
+    let pick = match branch {
+        Some(b) => Some(
+            checkout_for_branch(&state.pg, workspace, &checkout, b)
+                .await
+                .map_err(|e| fail("checkout_for_branch", e))?,
+        ),
+        None => None,
+    };
+    let (checkout, from_branch) = match &pick {
+        Some(BranchPick::One(path)) => (std::path::PathBuf::from(path), true),
+        _ => (checkout, false),
+    };
+    // An explicit branch is asked for over a named workspace.
+    let named = params["named"].as_bool().unwrap_or(false) && branch.is_none();
+    let mut scope = resolve_code_scope(&state.pg, workspace, &checkout, named)
+        .await
+        .map_err(|e| fail("resolve_code_scope", e))?;
+    scope.asked_branch = branch.map(str::to_string);
+    match pick {
+        Some(BranchPick::NotCheckedOut(all)) => {
+            scope.matched = false;
+            scope.reason = Some(ScopeReason::BranchNotCheckedOut);
+            scope.checkouts = all;
+        }
+        Some(BranchPick::Ambiguous(several)) => {
+            scope.matched = false;
+            scope.reason = Some(ScopeReason::BranchAmbiguous);
+            scope.checkouts = several;
+        }
+        _ => {}
+    }
+    if unreadable && !from_branch {
         scope.asked = cwd.to_string();
         scope.matched = false;
         scope.reason = Some(ScopeReason::CwdUnreadable);
     }
     // No checkout and no workspace: nothing is served, and the label says why
     // rather than calling a blank scope "unindexed".
-    if in_no_checkout && workspace.is_empty() {
+    if in_no_checkout && workspace.is_empty() && !from_branch && scope.reason.is_none() {
         scope.asked = cwd.to_string();
         scope.matched = false;
         scope.reason = Some(ScopeReason::NoCheckout);
