@@ -295,6 +295,18 @@ impl CompilerSessions {
         }
     }
 
+    /// The compile a live parse may place with right now: the project's latest
+    /// finished compile when it still matches the sources, looked at afresh, or
+    /// `None`. Never compiles and never waits (add-two-phase-placement D1).
+    pub async fn ready_for(
+        &self,
+        engine: &'static dyn CompilerEngine,
+        package_dir: &Path,
+    ) -> Result<Option<Arc<Project>>, String> {
+        let _ = (engine, package_dir);
+        Ok(None)
+    }
+
     /// The declaration lookup for files of `project`.
     pub fn declarations<'a>(&'a self, project: &'a Project) -> DiskDeclarations<'a> {
         DiskDeclarations { sessions: self, project_root: &project.root }
@@ -926,6 +938,41 @@ mod tests {
 
         std::fs::write(root.join("lib.rs"), "pub fn a() {}\npub fn b() {}\n").unwrap();
         assert_eq!(sessions.is_current_now(engine, &project).await, Ok(false), "a source moved on");
+    }
+
+    /// **A LIVE PARSE PLACES ONLY WITH A COMPILE THAT IS CURRENT NOW.** No
+    /// compile yet: none. After one: it. After a source changes — even within
+    /// the window a cached look would trust — none, so an edit is never placed
+    /// against the compile that predates it (add-two-phase-placement D1).
+    ///
+    /// Breaking mutations: wait for or start a compile; trust the cached look.
+    #[tokio::test]
+    async fn a_compile_is_ready_only_while_it_is_current_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical(dir.path());
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::write(root.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let engine: &'static Counting = Box::leak(Box::new(Counting {
+            counter: elsewhere.path().join("compiles.txt"),
+            pause: "0",
+            creates: None,
+        }));
+        let sessions = CompilerSessions::new(&root);
+        assert!(sessions.ready_for(engine, &root).await.unwrap().is_none(), "nothing compiled");
+
+        let project = sessions.project_for(engine, &root).await.expect("compiles");
+        let ready = sessions.ready_for(engine, &root).await.unwrap().expect("ready after compile");
+        assert_eq!(ready.fingerprint, project.fingerprint);
+
+        // Cache a look, then edit inside the window that look would cover.
+        assert_eq!(sessions.is_current(engine, &project).await, Ok(true));
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(root.join("lib.rs"), "pub fn a() {}\npub fn b() {}\n").unwrap();
+        assert!(
+            sessions.ready_for(engine, &root).await.unwrap().is_none(),
+            "an edited project is not ready, however recent the last look"
+        );
     }
 
     /// **WHAT THE COMPILE WRITES ITSELF IS PART OF WHAT IT COMPILED.**
