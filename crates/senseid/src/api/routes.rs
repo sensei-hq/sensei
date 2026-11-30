@@ -470,6 +470,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/query", post(query::unified_query))
         // MCP tool proxy
         .route("/api/mcp/call", post(mcp::mcp_call_tool))
+        .route("/api/code-scope", post(mcp::code_scope))
         // Marketplace install (legacy — prefer /api/install endpoints)
         .route("/api/marketplace/install", post(config::marketplace_install))
         // Assistants detection & configuration

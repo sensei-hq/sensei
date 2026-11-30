@@ -104,6 +104,17 @@ async fn symbol_relation_envelope(
     }))
 }
 
+/// The scope a code read from `cwd` (or `branch`) would be served from,
+/// without the read: what `use_checkout` resolves and pins.
+pub(crate) async fn code_scope(
+    State(state): State<AppState>,
+    Json(params): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let workspace = params["repoId"].as_str().unwrap_or("");
+    let scope = code_scope_for_call(&state, "use_checkout", workspace, &params).await?;
+    Ok(Json(serde_json::json!({ "scope": crate::code_read::envelope::scope_json(&scope) })))
+}
+
 pub(crate) async fn mcp_call_tool(
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,

@@ -91,20 +91,7 @@ pub fn build(facts: &IndexFacts<'_>) -> serde_json::Value {
     let absent_is_unproven = !facts.found
         && (!scope.matched || matches!(state, IndexState::Indexing | IndexState::Unindexed));
     let mut block = serde_json::json!({
-        "scope": {
-            "asked":    scope.asked,
-            "served":   scope.served,
-            "checkout": scope.checkout,
-            "branch":   scope.branch,
-            "kind":     scope.kind,
-            "match":    scope.matched,
-            "reason":   scope.reason,
-            "fix":      scope.reason.map(|r| r.fix(&scope.asked, scope.asked_branch.as_deref())),
-            "asked_branch": scope.asked_branch,
-            "checkouts": scope.checkouts.iter()
-                .map(|(path, branch)| serde_json::json!({ "path": path, "branch": branch }))
-                .collect::<Vec<_>>(),
-        },
+        "scope": scope_json(scope),
         "state": state,
         "pending": {
             "count":     facts.pending_count,
@@ -125,6 +112,25 @@ pub fn build(facts: &IndexFacts<'_>) -> serde_json::Value {
         block["hint"] = serde_json::json!(absent_hint(facts, state));
     }
     block
+}
+
+/// The `scope` part of the block: what was asked, what answered, and why
+/// they differ.
+pub fn scope_json(scope: &CodeScope) -> serde_json::Value {
+    serde_json::json!({
+        "asked":    scope.asked,
+        "served":   scope.served,
+        "checkout": scope.checkout,
+        "branch":   scope.branch,
+        "kind":     scope.kind,
+        "match":    scope.matched,
+        "reason":   scope.reason,
+        "fix":      scope.reason.map(|r| r.fix(&scope.asked, scope.asked_branch.as_deref())),
+        "asked_branch": scope.asked_branch,
+        "checkouts": scope.checkouts.iter()
+            .map(|(path, branch)| serde_json::json!({ "path": path, "branch": branch }))
+            .collect::<Vec<_>>(),
+    })
 }
 
 /// Why "not found" does not mean "does not exist" here.
