@@ -151,6 +151,15 @@ pub fn pick_active_branches(
     .collect()
 }
 
+/// The active branches of the store at `common_dir` (see
+/// [`pick_active_branches`]), read with `git for-each-ref`, which sees loose
+/// and packed refs alike. A store with no commit at all has none. A git that
+/// cannot run or answers with an error is an `Err`, never an empty list.
+pub fn active_branches(common_dir: &Path) -> Result<Vec<ActiveBranch>, String> {
+    let _ = common_dir;
+    Ok(Vec::new())
+}
+
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
 /// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
 /// `start` itself cannot be resolved.
@@ -854,6 +863,52 @@ mod active_branch_tests {
             names(&pick_active_branches(&r, None)),
             [("develop", "refs/heads/develop", "d1")]
         );
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// Read from a real store: a commit on `main`, `develop` one commit ahead,
+    /// a feature branch ignored, and a linked worktree resolving to the same
+    /// store. Breaking mutation: read only loose refs (a packed `main` vanishes).
+    #[test]
+    fn a_real_store_lists_main_then_develop() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "user.email", "t@example.com"]);
+        git(&repo, &["config", "user.name", "t"]);
+        std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "a"]);
+        let main = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["pack-refs", "--all"]);
+        git(&repo, &["checkout", "-q", "-b", "develop"]);
+        std::fs::write(repo.join("b.rs"), "fn b() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "b"]);
+        let develop = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["branch", "feat/x"]);
+        let lane = t.path().join("lane");
+        git(&repo, &["worktree", "add", "-q", lane.to_str().unwrap(), "feat/x"]);
+
+        let store = parse_gitlink(&lane).unwrap().unwrap();
+        let picked = active_branches(store.common_dir()).unwrap();
+        assert_eq!(
+            picked.iter().map(|b| (b.branch.as_str(), b.commit.as_str())).collect::<Vec<_>>(),
+            [("main", main.as_str()), ("develop", develop.as_str())],
+        );
+        assert_eq!(picked[0].refname, "refs/heads/main", "read from packed-refs");
+
+        let empty = t.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        git(&empty, &["init", "-q"]);
+        assert!(active_branches(&empty.join(".git")).unwrap().is_empty(), "no commit, no core");
+        assert!(active_branches(&t.path().join("nope")).is_err(), "no store is an error");
     }
 
     /// Breaking mutation: return nothing for a store with neither branch — it
