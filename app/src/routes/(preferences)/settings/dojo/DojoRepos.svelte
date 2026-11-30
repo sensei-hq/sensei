@@ -6,7 +6,7 @@
   import { Kanji } from '$lib/components';
   import type { DojoGroup } from './dojo-connection.js';
 
-  let { dojos }: { dojos: DojoGroup[] } = $props();
+  let { dojos }: { dojos: DojoGroup[]; ontoggle?: unknown; electionNotice?: unknown; electionsError?: unknown } = $props();
   const DOT = { syncing: 'bg-success', off: 'border border-ink-faint', failing: 'bg-danger' } as const;
 </script>
 

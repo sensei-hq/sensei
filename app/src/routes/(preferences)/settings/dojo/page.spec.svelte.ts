@@ -34,8 +34,13 @@ const data = (over: Record<string, unknown> = {}) => ({
   sync: { count: entities.length, counts: {}, entities }, error: null, memberships, membershipsError: null, ...over,
 });
 
-async function mount(d = data()) {
-  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => json(url.includes('/api/auth/personas') ? personas : {})));
+type Fetch = (url: string, init?: RequestInit) => Promise<unknown>;
+const rulings = { repositories: [] as unknown[] };
+const answer: Fetch = async (url) =>
+  json(url.includes('/api/auth/personas') ? personas : url.includes('/api/dojo/repositories') ? rulings : {});
+
+async function mount(d = data(), fetch: Fetch = answer) {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(fetch));
   await personaList.load();
   const m = mountComponent(Page, { data: d });
   cleanup.push(m.destroy);
@@ -144,5 +149,43 @@ describe('Settings · Dōjō connection', () => {
     const dup = [...entities, repo({ entity_key: 'github.com/sensei-hq/sensei' })];
     const m = await mount(data({ sync: { count: dup.length, counts: {}, entities: dup } }));
     expect(all(m, '[data-dojo="o"] [data-repository]')).toHaveLength(2);
+  });
+
+  // WP8 (D46): the dōjō's rulings put a sync switch on the rows this person may
+  // change; a switch asks the daemon to record the choice in the dōjō.
+  it('a repository this person may change carries a sync switch, and switching records it', async () => {
+    const calls: Array<[string, RequestInit | undefined]> = [];
+    const burnE = { repo_key: 'github.com/jerrythomas/burn-e', elected: true, sync_enabled: true, configurable_by_me: true };
+    const sensei = { repo_key: 'github.com/sensei-hq/sensei', elected: true, sync_enabled: true, configurable_by_me: false };
+    const m = await mount(data(), async (url, init) => {
+      calls.push([url, init]);
+      if (url.includes('/api/auth/personas')) return json(personas);
+      if (url.includes('/api/dojo/repositories')) return json({ repositories: [burnE, sensei] });
+      if (url.includes('/api/repositories/')) return json({ ...burnE, elected: false, sync_enabled: false });
+      return json({});
+    });
+    await vi.waitFor(() => expect(q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle]')).not.toBeNull());
+    expect(calls.some(([u]) => u.endsWith('/api/dojo/repositories?persona=jerrythomas'))).toBe(true);
+    expect(q(m, '[data-repository="github.com/sensei-hq/sensei"] [data-repo-toggle]')).toBeNull();
+
+    q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle]')!.click();
+    await vi.waitFor(() =>
+      expect(q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle]')!.getAttribute('aria-pressed')).toBe('false'));
+    const patch = calls.find(([u, i]) => u.includes('/api/repositories/') && i?.method === 'PATCH');
+    expect(patch?.[0]).toMatch(/\/api\/repositories\/github\.com%2Fjerrythomas%2Fburn-e$/);
+    expect(JSON.parse(patch?.[1]?.body as string)).toEqual({ persona: 'jerrythomas', elected: false });
+  });
+
+  it('rulings the daemon could not read are said, and no switch is drawn', async () => {
+    const m = await mount(data(), async (url) => {
+      if (url.includes('/api/auth/personas')) return json(personas);
+      if (url.includes('/api/dojo/repositories')) {
+        return { ok: false, status: 502, statusText: 'Bad Gateway', json: async () => ({ error: 'dojo_unavailable', reason: 'dōjō returned 500' }) };
+      }
+      return json({});
+    });
+    await vi.waitFor(() => expect(q(m, '[data-elections-error]')).not.toBeNull());
+    expect(q(m, '[data-elections-error]')!.textContent).toContain('dōjō returned 500');
+    expect(all(m, '[data-repo-toggle]')).toHaveLength(0);
   });
 });

@@ -75,6 +75,7 @@ export interface RepoView {
   status: string;
   category: RepoCategory;
   notice: RepoNotice | null;
+  toggle: { on: boolean } | null;
 }
 
 export interface DojoGroup {
@@ -121,7 +122,7 @@ export function repoView(row: SyncStateRow): RepoView {
   } else if (row.state === 'partial' && row.last_error) {
     notice = { tone: 'normal', title: row.last_error, code: 'partial' };
   }
-  return { key: row.entity_key, name: repoName(row.entity_key), state: row.state, status: s.status, category: s.category, notice };
+  return { key: row.entity_key, name: repoName(row.entity_key), state: row.state, status: s.status, category: s.category, notice, toggle: null };
 }
 
 const RANK: Record<RepoCategory, number> = { failing: 0, off: 1, syncing: 2 };
@@ -150,7 +151,7 @@ function tenantName(m: DojoMembership): string {
  * `filter`. `slot` null (signed out) → nothing: its dōjōs are not this
  * machine's to show until it connects again.
  */
-export function dojoGroups(memberships: DojoMembership[], rows: SyncStateRow[], slot: string | null, filter: RepoFilter): DojoGroup[] {
+export function dojoGroups(memberships: DojoMembership[], rows: SyncStateRow[], slot: string | null, filter: RepoFilter, _elections: unknown = null): DojoGroup[] {
   if (!slot) return [];
   const mine = memberships.filter((m) => m.persona_slot === slot);
   const views = repositoryRows(rows, slot).map((r) => ({ view: repoView(r), owner: ownerOf(r.entity_key) }));

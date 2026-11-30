@@ -32,6 +32,7 @@ export interface ConnectionSource {
   membershipsError: string | null;
   sync: SyncStateRow[] | null;
   syncError: string | null;
+  elections?: unknown;
 }
 
 export interface ConnectionActions {
