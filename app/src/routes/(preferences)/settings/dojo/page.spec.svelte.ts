@@ -168,9 +168,9 @@ describe('Settings · Dōjō connection', () => {
     expect(calls.some(([u]) => u.endsWith('/api/dojo/repositories?persona=jerrythomas'))).toBe(true);
     expect(q(m, '[data-repository="github.com/sensei-hq/sensei"] [data-repo-toggle]')).toBeNull();
 
-    q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle]')!.click();
+    q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle] [role="switch"]')!.click();
     await vi.waitFor(() =>
-      expect(q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle]')!.getAttribute('aria-pressed')).toBe('false'));
+      expect(q(m, '[data-repository="github.com/jerrythomas/burn-e"] [data-repo-toggle] [role="switch"]')!.getAttribute('aria-checked')).toBe('false'));
     const patch = calls.find(([u, i]) => u.includes('/api/repositories/') && i?.method === 'PATCH');
     expect(patch?.[0]).toMatch(/\/api\/repositories\/github\.com%2Fjerrythomas%2Fburn-e$/);
     expect(JSON.parse(patch?.[1]?.body as string)).toEqual({ persona: 'jerrythomas', elected: false });

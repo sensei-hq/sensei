@@ -40,20 +40,20 @@ describe('DojoRepos · the sync switch', () => {
     const root = mount({
       dojos: [group([row('github.com/me/notes', { on: true }), row('github.com/acme/web', null)])],
     });
-    const notes = root.querySelector('[data-repository="github.com/me/notes"] [data-repo-toggle]');
-    expect(notes?.getAttribute('aria-pressed')).toBe('true');
+    const notes = root.querySelector('[data-repository="github.com/me/notes"] [data-repo-toggle] [role="switch"]');
+    expect(notes?.getAttribute('aria-checked')).toBe('true');
     expect(root.querySelector('[data-repository="github.com/acme/web"] [data-repo-toggle]')).toBeNull();
   });
 
   it('an off switch reads as off', () => {
     const root = mount({ dojos: [group([row('github.com/me/notes', { on: false })])] });
-    expect(root.querySelector('[data-repo-toggle]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(root.querySelector('[data-repo-toggle] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('switching hands the opposite choice back', () => {
     const ontoggle = vi.fn();
     const root = mount({ dojos: [group([row('github.com/me/notes', { on: true })])], ontoggle });
-    (root.querySelector('[data-repo-toggle]') as HTMLElement).click();
+    (root.querySelector('[data-repo-toggle] [role="switch"]') as HTMLElement).click();
     flushSync();
     expect(ontoggle).toHaveBeenCalledWith('github.com/me/notes', false);
   });

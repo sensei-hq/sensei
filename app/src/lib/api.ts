@@ -29,6 +29,7 @@ import type {
   SprintUsageRow, TrackerTaskRow, TrackerTaskDetail, UnlinkedSession, BacklogUsage,
   MetricSettings, MetricReason,
   TrackerFieldMapping,
+  DojoRepositoryRow,
 } from './types.js';
 import type {
   MemoryListResponse, MemoryDetail, ContextResponse,
@@ -1302,6 +1303,19 @@ export function senseiApi(port: number) {
      *  registry slot. `ok` is false, with `errors`, when either half failed. */
     trySignOut: (persona: string) =>
       tryPost<{ ok: boolean; errors?: string[] }>(`/api/auth/signout?persona=${encodeURIComponent(persona)}`, {}),
+
+    // ── Repository sync elections (WP8, D46) ─────────────────────────────
+    /** One identity's repositories as its dōjō rules on them — who may change
+     *  each one's sync (`configurable_by_me`). A failed read is an error, never []. */
+    tryGetDojoRepositories: (persona: string) =>
+      tryJson<{ repositories: DojoRepositoryRow[] }>('GET', `/api/dojo/repositories?persona=${enc(persona)}`),
+    /** Turn one repository's sync on or off in its dōjō. A refusal carries the
+     *  daemon's code (`not_yours_to_change`, `not_registered`, `not_decidable_yet`,
+     *  `session_rejected`, `dojo_unavailable`) and the dōjō's reason. */
+    tryPatchRepositoryElection: (repoKey: string, persona: string, elected: boolean) =>
+      tryPatchJson<{ repo_key: string; elected: boolean; sync_enabled: boolean }>(
+        `/api/repositories/${enc(repoKey)}`, { persona, elected },
+      ),
   };
 }
 

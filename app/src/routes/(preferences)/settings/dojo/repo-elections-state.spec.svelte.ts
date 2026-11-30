@@ -176,6 +176,20 @@ describe('RepoElections · changing a repository’s sync', () => {
     expect(s.notice).toBeNull();
   });
 
+  it('the repository being changed is busy until the dōjō answers; every answer bumps the revision', async () => {
+    let release: (v: unknown) => void = () => {};
+    const patch = vi.fn(() => new Promise((r) => { release = r; }));
+    const { s } = setup({ tryPatchRepositoryElection: patch });
+    await s.load();
+    const before = s.revision;
+    const pending = s.toggle(NOTES.repo_key, false);
+    expect(s.busy).toBe(NOTES.repo_key);
+    release({ ok: false, error: { status: 502, message: 'dojo_unavailable', body: { error: 'dojo_unavailable', reason: 'x' } } });
+    await pending;
+    expect(s.busy).toBeNull();
+    expect(s.revision).toBe(before + 1);
+  });
+
   it('no identity selected: nothing is asked', async () => {
     const { api, s } = setup({}, () => null);
     await s.toggle(NOTES.repo_key, false);

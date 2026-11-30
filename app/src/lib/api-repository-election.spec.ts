@@ -44,7 +44,7 @@ describe('tryPatchRepositoryElection', () => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       response(409, 'Conflict', { error: 'not_yours_to_change', repo_key: 'github.com/acme/web', reason: 'only an admin may change this' })));
     const r = await api().tryPatchRepositoryElection('github.com/acme/web', 'slot-1', false);
-    if (r.ok) throw new Error('expected a 409 refusal');
+    if (r.ok || !('body' in r.error)) throw new Error('expected a 409 refusal with a body');
     expect(r.error.status).toBe(409);
     expect(r.error.message).toBe('not_yours_to_change');
     expect(r.error.body?.reason).toBe('only an admin may change this');
