@@ -997,6 +997,14 @@ pub(crate) async fn live_access_token(persona: &str) -> Result<String, AuthError
     live_session(persona).await.map(|s| s.tokens.access_token)
 }
 
+/// Where a handler gets a persona's bearer — a seam, so a test can sign out
+/// without a Keychain. The real one is [`LiveSessions`].
+#[allow(clippy::double_must_use)] // see `user_plane::UserPlane`: the attribute is async_trait's
+#[async_trait::async_trait]
+pub(crate) trait SessionTokens: Send + Sync {
+    async fn token(&self, persona: &str) -> Result<String, AuthError>;
+}
+
 /// Reports whether the stored token still works, not merely that one exists. A
 /// revoked or expired refresh token sits in the Keychain looking healthy, so
 /// "signedIn: true" based on presence alone would be a lie the caller only

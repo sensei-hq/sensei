@@ -3045,6 +3045,17 @@ mod tests {
     ///    distinguishable — the distinction `sensei.sync_state` was built for.
     /// 4. **A success CLEARS the error.** A stale message beside a `synced` state
     ///    reads as "it failed".
+    /// `GET /api/dojo/repositories?persona=` is routed (WP8): the app's sync toggle
+    /// reads the dōjō's rulings through it. Without a persona it is a 400 that
+    /// names the field — never a 404 (unrouted) or an empty list.
+    #[tokio::test]
+    async fn get_dojo_repositories_is_routed_and_needs_a_persona() {
+        let (app, _state) = test_app().await;
+        let (st, body) = req(app, "GET", "/api/dojo/repositories", None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap_or_default().contains("persona"), "{body}");
+    }
+
     #[tokio::test]
     async fn get_dojo_sync_state_endpoint() {
         use crate::db::pg_store::sync::SyncMark;
