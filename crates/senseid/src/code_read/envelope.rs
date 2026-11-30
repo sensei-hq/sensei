@@ -247,6 +247,28 @@ mod tests {
         assert_eq!(v["absent_is_unproven"], false, "found, and nothing pending");
     }
 
+    /// Breaking mutation: treat `no_checkout` as an ordinary mismatch — the
+    /// hint reads "not found in  (unknown branch)".
+    #[test]
+    fn a_read_from_no_checkout_hints_that_nothing_was_searched() {
+        let s = CodeScope {
+            asked: "/r".into(),
+            served: String::new(),
+            kind: ScopeKind::Workspace,
+            checkout: None,
+            branch: None,
+            folder_ids: vec![],
+            matched: false,
+            reason: Some(ScopeReason::NoCheckout),
+        };
+        let mut f = facts(&s);
+        f.found = false;
+        f.parsed_files = 0;
+        let hint = build(&f)["hint"].as_str().unwrap().to_string();
+        assert!(hint.contains("/r") && hint.contains("nothing was searched"), "{hint}");
+        assert!(!hint.contains("unknown branch"), "{hint}");
+    }
+
     /// Breaking mutation: compare seconds, or drop a vanished file — an edited
     /// file serves its old lines with no warning.
     #[test]
