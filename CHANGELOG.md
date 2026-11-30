@@ -34,6 +34,16 @@ are marked **BREAKING**.
 - **The MCP server puts a `NOTE:` line on top** when a read is incomplete, stale, or served from another checkout.
   It sends the session's cwd, so the daemon finds the real checkout, even one it has not registered. An
   undiscovered checkout under a watch root gets a scan queued. `openspec/changes/add-code-read-provenance`.
+- **An agent can say which checkout it is working in.** The MCP server's directory is fixed when the assistant starts
+  it, so moving into a worktree or another repository used to change nothing.
+  - Every code read takes optional `path` (a directory in the checkout) and `branch`. A `path` also picks that
+    checkout's workspace, so one call can read `rokkit` while the session works on `sensei`.
+  - `use_checkout(path?, branch?)` pins them for the session; with no arguments it clears the pin.
+  - A `branch` is read through the checkout that has it checked out. When none or several do, the answer says so
+    (`branch_not_checked_out`, `branch_ambiguous`) and lists the checkouts to pick from.
+  - Every `fix`, and the NOTE line, names the remedy: pass `path`/`branch`/`workspace`, or call
+    `use_checkout`/`use_workspace`. A session in a folder of several repositories (no checkout, no workspace) now
+    says nothing was searched (`no_checkout`) instead of "unindexed".
 
 ### Fixed
 
