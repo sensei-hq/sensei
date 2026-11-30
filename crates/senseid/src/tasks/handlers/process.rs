@@ -353,6 +353,26 @@ pub(super) mod fault {
     }
 }
 
+/// What a parse of a compiled-language file does about its project's compile
+/// (add-two-phase-placement D1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompileStep {
+    /// A current compile is at hand: place with it.
+    PlaceNow,
+    /// A live edit with no current compile: index the symbols now, calls
+    /// `placement_pending`, and queue a placement pass.
+    Provisional,
+    /// A scan or a placement pass: wait for the compile, as before.
+    Wait,
+}
+
+/// The step for a parse: `live` and `awaits_compile` from its task, `ready`
+/// whether a current compile is at hand.
+pub(crate) fn compile_step(live: bool, awaits_compile: bool, ready: bool) -> CompileStep {
+    let _ = (live, awaits_compile, ready);
+    CompileStep::Wait
+}
+
 pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     let abs_path = &task.path;
 
@@ -2768,6 +2788,79 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(parsed, None, "an oversized file is never handed to a parser");
+        ctx.pg().remove_watch_root(&rid).await.ok();
+    }
+
+    /// D1's table: a live first pass places with a current compile or goes
+    /// provisional without one; a placement pass and a scan wait, as before.
+    ///
+    /// Breaking mutations: go provisional in a scan (every file parsed twice),
+    /// or in a placement pass (a loop while the compile stays stale).
+    #[test]
+    fn the_compile_step_follows_the_two_phase_table() {
+        use super::{CompileStep::*, compile_step};
+        assert_eq!(compile_step(true, false, true), PlaceNow, "live, current compile");
+        assert_eq!(compile_step(true, false, false), Provisional, "live, no current compile");
+        assert_eq!(compile_step(true, true, false), Wait, "a placement pass waits");
+        assert_eq!(compile_step(false, false, false), Wait, "a scan waits");
+        assert_eq!(compile_step(false, false, true), Wait, "a scan keeps today's path");
+    }
+
+    /// A live edit to a Rust file with no compile: its symbols land now, every
+    /// call is `placement_pending`, and a placement pass is queued — forced,
+    /// live, awaiting the compile, and blocked on it (add-two-phase-placement).
+    ///
+    /// Breaking mutations: wait for the compile; label the calls
+    /// `engine_not_run`; queue no placement pass, or one that does not wait.
+    #[tokio::test]
+    async fn a_live_edit_without_a_compile_lands_now_and_queues_its_placement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("repo/src")).unwrap();
+        let file = root.join("repo/src/lib.rs");
+        std::fs::write(&file, "pub fn fresh() { helper(); }\nfn helper() {}\n").unwrap();
+        let ctx = make_ctx().await;
+        let (rid, fid, repo_path) = seed_indexing_repo(&ctx, root, "two_phase").await;
+        let abs = file.to_string_lossy().to_string();
+
+        process_file(&ctx, &Task::for_file(TaskKind::ProcessFile, &repo_path, &abs).live(true))
+            .await
+            .unwrap();
+
+        let (nodes,): (i64,) = sqlx_core::query_as::query_as(
+            "SELECT count(*) FROM sensei.nodes WHERE folder_id = $1 AND name = 'fresh'",
+        )
+        .bind(fid)
+        .fetch_one(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert_eq!(nodes, 1, "the new function is indexed now");
+        let reasons: Vec<(Option<String>,)> = sqlx_core::query_as::query_as(
+            "SELECT e.unresolved_reason FROM sensei.edges e JOIN sensei.nodes n ON n.id = e.source_id
+              WHERE e.folder_id = $1 AND e.kind = 'calls'::sensei.edge_kind AND n.name = 'fresh'",
+        )
+        .bind(fid)
+        .fetch_all(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert!(!reasons.is_empty(), "the call to helper() is written");
+        assert!(
+            reasons.iter().all(|(r,)| r.as_deref() == Some("placement_pending")),
+            "every call waits for its placement: {reasons:?}"
+        );
+
+        let tasks = ctx.queue.snapshot_tasks().await;
+        let compile = tasks
+            .iter()
+            .find(|t| t.kind == TaskKind::CompileProjects && t.folder_path == repo_path)
+            .map(|t| t.id)
+            .expect("the compile is queued for the placement pass");
+        let pass = tasks
+            .iter()
+            .find(|t| t.kind == TaskKind::ProcessFile && t.path == abs)
+            .expect("a placement pass is queued");
+        assert!(pass.awaits_compile && pass.force && pass.live, "{pass:?}");
+        assert!(pass.depends_on.contains(&compile), "blocked on the compile");
         ctx.pg().remove_watch_root(&rid).await.ok();
     }
 
