@@ -27,6 +27,7 @@ mod libraries_tests;
 mod memories_tests;
 mod metric_rows_tests;
 mod misc_tests;
+mod overlay_core_tests;
 mod patterns_tests;
 mod personas_tests;
 mod receivers_tests;
