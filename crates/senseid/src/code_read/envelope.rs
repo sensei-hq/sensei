@@ -95,7 +95,10 @@ pub fn build(facts: &IndexFacts<'_>) -> serde_json::Value {
         "state": state,
         "pending": {
             "count":     facts.pending_count,
-            "files":     facts.pending_sample.iter().map(|p| rel(p)).collect::<Vec<_>>(),
+            "files":     facts.pending_sample.iter().map(|p| match rel(p).as_str() {
+                "**" => WHOLE_CHECKOUT.to_string(),
+                r => r.to_string(),
+            }).collect::<Vec<_>>(),
             "truncated": facts.pending_count > facts.pending_sample.len() as i64,
         },
         "stale": facts.stale.iter().map(|s| serde_json::json!({
