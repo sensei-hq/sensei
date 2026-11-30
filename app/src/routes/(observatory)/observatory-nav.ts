@@ -10,10 +10,13 @@
  */
 
 import { resolveActiveHref as resolveRailHref } from "$lib/rail";
+import { filterNavByModule } from "$lib/toggles";
 import { WORKSPACE_ICON } from "./workspaces/buckets";
 
 /** A navigable rail entry. `value` mirrors `href` so List's value-match
- * (`proxy.value === value`) highlights the active route. */
+ * (`proxy.value === value`) highlights the active route. `module` names the
+ * release-toggle module that owns the entry (#549); untagged entries are
+ * core plumbing and always stay. */
 export interface NavLink {
   kanji: string;
   /** The Solar Bold Duotone class shown in icon mode (#133). */
@@ -24,6 +27,7 @@ export interface NavLink {
   snippet?: string;
   badge?: string | number;
   alert?: boolean;
+  module?: string;
 }
 
 /** A static cluster label with its children (List `collapsible={false}`). */
@@ -50,7 +54,7 @@ const link = (
   icon: string,
   text: string,
   href: string,
-  extra: Partial<Pick<NavLink, "badge" | "alert">> = {},
+  extra: Partial<Pick<NavLink, "badge" | "alert" | "module">> = {},
 ): NavLink => ({ kanji, icon, text, href, value: href, ...extra });
 
 // Badge counts and the Impact alert were hardcoded MOCK placeholders — a
@@ -71,11 +75,17 @@ const link = (
  * hover/focus rule is not guarded against `[data-selected]`, and is more
  * specific, so focusing the chosen segment erases its own highlight).
  */
-export function buildNavItems({ workspaceCount }: NavOptions = {}): NavEntry[] {
+export function buildNavItems(
+  { workspaceCount }: NavOptions = {},
+  states: Record<string, boolean> = {},
+): NavEntry[] {
   const entries: NavEntry[] = [
     // Anchors — where every day starts (top-level).
-    link("家", "i-solar-home-smile-bold-duotone", "Today", "/"),
-    link("場", WORKSPACE_ICON, "Workspaces", "/workspaces", { badge: workspaceCount }),
+    link("家", "i-solar-home-smile-bold-duotone", "Today", "/", { module: "observatory-home" }),
+    link("場", WORKSPACE_ICON, "Workspaces", "/workspaces", {
+      badge: workspaceCount,
+      module: "observatory-home",
+    }),
     // Needs you — the daily payoff: everything with a pending decision.
     {
       text: "Needs you",
@@ -83,12 +93,22 @@ export function buildNavItems({ workspaceCount }: NavOptions = {}): NavEntry[] {
         // Relay (D90): the daily hand-off, and it reads every crew — 67 of 157
         // repositories belong to no workspace, so a workspace window alone could not
         // reach them. The workspace window shows the same screen, pre-filtered.
-        link("継", "i-solar-arrow-right-up-bold-duotone", "Relay", "/relay"),
-        link("今", "i-solar-lightbulb-bolt-bold-duotone", "Insights", "/insights"),
-        link("覚", "i-solar-notebook-bookmark-bold-duotone", "Memories", "/learnings"),
-        link("果", "i-solar-graph-up-bold-duotone", "Impact", "/impact"),
-        link("巻", "i-solar-routing-2-bold-duotone", "Traceability", "/traceability"),
-        link("贈", "i-solar-gift-bold-duotone", "Upgrades", "/upgrades"),
+        link("継", "i-solar-arrow-right-up-bold-duotone", "Relay", "/relay", {
+          module: "relay-runs-autonomy",
+        }),
+        link("今", "i-solar-lightbulb-bolt-bold-duotone", "Insights", "/insights", {
+          module: "learnings-knowledge",
+        }),
+        link("覚", "i-solar-notebook-bookmark-bold-duotone", "Memories", "/learnings", {
+          module: "learnings-knowledge",
+        }),
+        link("果", "i-solar-graph-up-bold-duotone", "Impact", "/impact", {
+          module: "metrics-impact",
+        }),
+        link("巻", "i-solar-routing-2-bold-duotone", "Traceability", "/traceability", {
+          module: "code-intelligence",
+        }),
+        link("贈", "i-solar-gift-bold-duotone", "Upgrades", "/upgrades", { module: "health-ops" }),
       ],
     },
   ];
@@ -98,16 +118,36 @@ export function buildNavItems({ workspaceCount }: NavOptions = {}): NavEntry[] {
     entries.push({
       text: "Review",
       children: [
-        link("録", "i-solar-history-bold-duotone", "Sessions", "/sessions"),
-        link("庫", "i-solar-library-bold-duotone", "Libraries", "/libraries"),
-        link("統", "i-solar-layers-bold-duotone", "Consolidation", "/consolidation"),
-        link("運", "i-solar-server-bold-duotone", "Operations", "/operations"),
-        link("具", "i-solar-ruler-pen-bold-duotone", "Instruments", "/instruments"),
-        link("診", "i-solar-clipboard-list-bold-duotone", "Logs", "/activity-logs"),
-        link("結", "i-solar-link-circle-bold-duotone", "Dōjō", "/dojo/connections"),
-        link("群", "i-solar-share-circle-bold-duotone", "Sharing", "/dojo/sharing"),
-        link("源", "i-solar-database-bold-duotone", "Sources", "/knowledge-sources"),
-        link("送", "i-solar-inbox-out-bold-duotone", "Share review", "/share-review"),
+        link("録", "i-solar-history-bold-duotone", "Sessions", "/sessions", {
+          module: "sessions-analysis",
+        }),
+        link("庫", "i-solar-library-bold-duotone", "Libraries", "/libraries", {
+          module: "libraries-docs",
+        }),
+        link("統", "i-solar-layers-bold-duotone", "Consolidation", "/consolidation", {
+          module: "learnings-knowledge",
+        }),
+        link("運", "i-solar-server-bold-duotone", "Operations", "/operations", {
+          module: "health-ops",
+        }),
+        link("具", "i-solar-ruler-pen-bold-duotone", "Instruments", "/instruments", {
+          module: "instruments-marketplace",
+        }),
+        link("診", "i-solar-clipboard-list-bold-duotone", "Logs", "/activity-logs", {
+          module: "health-ops",
+        }),
+        link("結", "i-solar-link-circle-bold-duotone", "Dōjō", "/dojo/connections", {
+          module: "dojo-collab",
+        }),
+        link("群", "i-solar-share-circle-bold-duotone", "Sharing", "/dojo/sharing", {
+          module: "dojo-collab",
+        }),
+        link("源", "i-solar-database-bold-duotone", "Sources", "/knowledge-sources", {
+          module: "learnings-knowledge",
+        }),
+        link("送", "i-solar-inbox-out-bold-duotone", "Share review", "/share-review", {
+          module: "learnings-knowledge",
+        }),
       ],
     });
     // Settings — visited when something needs changing.
@@ -115,7 +155,7 @@ export function buildNavItems({ workspaceCount }: NavOptions = {}): NavEntry[] {
     entries.push(link("調", "i-solar-settings-bold-duotone", "Settings", "/settings"));
   }
 
-  return entries;
+  return filterNavByModule(entries, states) as NavEntry[];
 }
 
 /** Flatten every link from the rail. */

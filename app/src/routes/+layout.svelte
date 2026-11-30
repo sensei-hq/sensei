@@ -103,6 +103,11 @@
         // daemon is healthy: it stops after the first `full` reading.
         daemonHealth.start();
 
+        // Release-toggle states for this window's rail (#549). Every window
+        // loads its own copy (like its config); the load is Tauri-guarded and
+        // fail-open, so a browser dev session simply keeps full nav.
+        void appState.loadToggleStates();
+
         // The identity state: every identity's standing, and — in the main window
         // only — the one automatic re-authorization per renewal window (renewal
         // runs the authorize flow in a browser; see PersonaList).

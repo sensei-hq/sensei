@@ -14,6 +14,7 @@ const apiMock = {
   trySetConfig: vi.fn().mockResolvedValue({ ok: true,  data: undefined }),
   tryDeleteConfig: vi.fn().mockResolvedValue({ ok: true, data: undefined }),
   tryListWorkspaces: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+  tryGetToggleStates: vi.fn().mockResolvedValue({ ok: true, data: { states: {}, local_overrides: [] } }),
 };
 
 vi.mock('./api.js', async (importOriginal) => ({
@@ -340,6 +341,34 @@ describe('AppState', () => {
     await state.loadWorkspaceCount();
     expect(state.workspaceCount).toBeNull();
     win.__TAURI__ = tauri;
+  });
+
+  // ── loadToggleStates (#549) ───────────────────────────────────────
+
+  it('toggleStates starts empty (full nav until loaded — fail open)', () => {
+    expect(state.toggleStates).toEqual({});
+    expect(state.toggleLocalOverrides).toEqual([]);
+  });
+
+  it('loadToggleStates caches the effective module states', async () => {
+    apiMock.tryGetToggleStates.mockResolvedValueOnce({ ok: true, data: { states: { 'delivery-trackers': false }, local_overrides: [] } });
+    await state.loadToggleStates();
+    expect(state.toggleStates).toEqual({ 'delivery-trackers': false });
+    expect(state.toggleLocalOverrides).toEqual([]);
+  });
+
+  it('loadToggleStates caches the locally overridden ids for the badge', async () => {
+    apiMock.tryGetToggleStates.mockResolvedValueOnce({ ok: true, data: { states: { 'delivery-trackers': true }, local_overrides: ['delivery-trackers'] } });
+    await state.loadToggleStates();
+    expect(state.toggleStates).toEqual({ 'delivery-trackers': true });
+    expect(state.toggleLocalOverrides).toEqual(['delivery-trackers']);
+  });
+
+  it('loadToggleStates leaves states empty when the read fails (fail open — the daemon still enforces)', async () => {
+    apiMock.tryGetToggleStates.mockResolvedValueOnce({ ok: false, error: { status: 503, message: 'x' } });
+    await state.loadToggleStates();
+    expect(state.toggleStates).toEqual({});
+    expect(state.toggleLocalOverrides).toEqual([]);
   });
 
   it('reset clears the cached workspace count', async () => {
