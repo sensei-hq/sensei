@@ -2522,6 +2522,25 @@ impl PgStore {
         .map_err(|e| format!("checkout_folder_by_path: {e}"))
     }
 
+    /// The checkouts (main and linked) that share a repository store with any
+    /// of `folder_ids`, each with its branch, sorted by path.
+    pub async fn sibling_checkouts(
+        &self,
+        folder_ids: &[uuid::Uuid],
+    ) -> Result<Vec<(String, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT abs_path, branch FROM sensei.folders
+              WHERE git_common_dir IN (
+                  SELECT git_common_dir FROM sensei.folders
+                   WHERE id = ANY($1) AND git_common_dir IS NOT NULL)
+              ORDER BY abs_path",
+        )
+        .bind(folder_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("sibling_checkouts: {e}"))
+    }
+
     /// The main checkout of the repository store at `common_dir`: its id,
     /// abs_path and branch. `None` when that checkout is not registered.
     pub async fn main_checkout_of_store(
