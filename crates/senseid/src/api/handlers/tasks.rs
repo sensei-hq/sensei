@@ -405,7 +405,7 @@ pub(crate) async fn list_kinds() -> Json<serde_json::Value> {
                 "kind": i.name,
                 "stage": format!("{:?}", i.stage).to_lowercase(),
                 "budgetSecs": i.budget_secs,
-                "highPriority": i.high_priority,
+                "indexing": crate::tasks::queue::is_index_kind(k),
                 "retryable": i.retryable,
             }),
         );

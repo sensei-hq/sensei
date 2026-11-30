@@ -84,6 +84,19 @@ fn covering_twin(state: &QueueState, task: &Task, twins: Twins) -> Option<u64> {
         .map(|t| t.id)
 }
 
+/// A live request covered by a queued twin lifts that twin into the live band:
+/// the work is the same, but it is now for a file changing now. A running twin
+/// is left alone; it already holds a worker.
+fn lift_if_live(state: &mut QueueState, twin: u64, task: &Task) {
+    if !task.live {
+        return;
+    }
+    if let Some(t) = state.pending.iter_mut().chain(state.blocked.iter_mut()).find(|t| t.id == twin)
+    {
+        t.live = true;
+    }
+}
+
 impl TaskQueue {
     pub fn new() -> Self {
         Self::with_max_repos(DEFAULT_MAX_CONCURRENT_REPOS)
@@ -204,7 +217,8 @@ impl TaskQueue {
             t.kind == task.kind && t.folder_path == task.folder_path && t.path == task.path
         };
 
-        if covering_twin(&state, &task, Twins::InFlight).is_some() {
+        if let Some(twin) = covering_twin(&state, &task, Twins::InFlight) {
+            lift_if_live(&mut state, twin, &task);
             return None; // covered; the guard drops the lock on return
         }
 
@@ -214,6 +228,7 @@ impl TaskQueue {
         let st = &mut *state;
         if let Some(t) = st.pending.iter_mut().chain(st.blocked.iter_mut()).find(|t| matches(t)) {
             t.force = true;
+            t.live |= task.live;
             return Some(t.id);
         }
 
@@ -234,6 +249,7 @@ impl TaskQueue {
     pub async fn enqueue_covered(&self, task: Task) -> u64 {
         let mut state = self.inner.lock().await;
         if let Some(twin) = covering_twin(&state, &task, Twins::Queued) {
+            lift_if_live(&mut state, twin, &task);
             return twin;
         }
         let id = self.enqueue_locked(&mut state, task);
@@ -352,9 +368,8 @@ impl TaskQueue {
                     continue;
                 }
                 // Among the pending tasks whose repo isn't at the concurrency
-                // limit, pick the one with the best (lowest) `kind_priority` so
-                // the light metric-backfill chain preempts a bulk boot re-index
-                // instead of starving behind it. The per-repo cap
+                // limit, pick the one with the best (lowest) `task_priority` so
+                // live edits and indexing run ahead of derived work. The per-repo cap
                 // (`count < max_repos`) is the SAME gate as before — priority
                 // only reorders selection among already-startable tasks, it
                 // never bypasses the cap. Tie-break by index so FIFO order is
@@ -369,7 +384,7 @@ impl TaskQueue {
                             state.folder_running_count.get(&t.folder_path).copied().unwrap_or(0);
                         count < max_repos
                     })
-                    .min_by_key(|(idx, t)| (kind_priority(&t.kind), *idx))
+                    .min_by_key(|(idx, t)| (task_priority(t), *idx))
                     .map(|(idx, _)| idx);
 
                 if let Some(idx) = pos {
@@ -912,20 +927,29 @@ struct BackoffEntry {
     not_before: std::time::Instant,
 }
 
-/// Scheduling priority of a task kind for [`TaskQueue::next_task`] — LOWER runs
-/// first. The metric-backfill chain (`AnalyzeWorkspace` → `ComputeWorkspaceMetrics` →
-/// `ComputeGroupMetrics` → `ComputeHealth`) is HIGH priority (`0`) so a light metric
-/// compute preempts a bulk boot re-index (heavy per-file / graph tasks) that
-/// would otherwise saturate the small worker pool and leave the backfill
-/// `pending` indefinitely. Everything else is NORMAL (`1`). Kept as a small,
-/// explicit, pure match so the HIGH set is obvious and unit-testable. This only
-/// reorders *selection among already-startable tasks*; it never bypasses the
-/// per-repo concurrency cap (that gate is applied first in `next_task`).
-fn kind_priority(kind: &super::TaskKind) -> u8 {
-    // Reads the kind descriptor rather than re-listing the HIGH set here.
-    // The list lived in two places (this match and the watchdog tiering) and
-    // nothing kept them agreeing.
-    if kind.is_high_priority() { 0 } else { 1 }
+/// Whether `kind` is index work: what a code read's freshness waits on, and
+/// the band the scheduler runs ahead of derived work.
+pub(crate) fn is_index_kind(kind: &super::TaskKind) -> bool {
+    INDEX_KINDS.contains(kind)
+}
+
+/// Scheduling band of a task for [`TaskQueue::next_task`]; lower runs first.
+///
+/// 0. Work for files changing now ([`Task::live`]): what an agent's next read
+///    waits on.
+/// 1. The rest of indexing ([`INDEX_KINDS`]): what every read's freshness waits on.
+/// 2. Everything else, metrics and derived index work (communities, embeddings)
+///    included: it consumes what indexing produces.
+///
+/// First in, first out within a band. This only reorders selection among
+/// startable tasks; it never bypasses the per-repo concurrency cap (that gate
+/// is applied first in `next_task`).
+fn task_priority(task: &Task) -> u8 {
+    match (is_index_kind(&task.kind), task.live) {
+        (true, true) => 0,
+        (true, false) => 1,
+        (false, _) => 2,
+    }
 }
 
 /// Best-effort resolver: for each unmet-dependency id, produce a
