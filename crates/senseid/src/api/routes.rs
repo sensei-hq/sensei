@@ -394,10 +394,9 @@ pub fn create_router(state: AppState) -> Router {
             "/api/tasks/scheduled/{name}/log",
             get(crate::api::handlers::scheduled_tasks::scheduled_log),
         )
-        // Repository sharing (gate 1) — the surface that turns it on/off. Until
-        // this existed nothing could set `visibility`, so gate 1 was unreachable.
-        // `{*repo_key}` is a WILDCARD: a repo_key is `host/org/repo`, which a
-        // single dynamic segment cannot match.
+        // Repository sync (WP8, D46) — the app's switch, carried to the dōjō's
+        // election. `{*repo_key}` is a WILDCARD: a repo_key is `host/org/repo`,
+        // which a single dynamic segment cannot match.
         .route(
             "/api/repositories/{*repo_key}",
             axum::routing::patch(crate::api::handlers::repositories::patch_repository),
@@ -626,6 +625,9 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/dojo/memberships", get(dojo::list_memberships))
         .route("/api/dojo/memberships/{id}/orgs", put(dojo::set_membership_orgs))
         .route("/api/dojo/metric-activation", patch(dojo::set_metric_activation))
+        // The person's repositories as the dōjō rules on them (who may change each
+        // one's sync) — what shows or hides the app's switch (WP8).
+        .route("/api/dojo/repositories", get(crate::api::handlers::repositories::dojo_repositories))
         // When each entity last AGREED with the dōjō, and what went wrong where it
         // has not. `sensei.sync_state` had three writers and no reader.
         .route("/api/dojo/sync-state", get(dojo::sync_state))
@@ -3054,6 +3056,21 @@ mod tests {
         let (st, body) = req(app, "GET", "/api/dojo/repositories", None).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap_or_default().contains("persona"), "{body}");
+    }
+
+    /// The rulings list the person's repositories and spend their session: a page
+    /// on a foreign origin must not read them through the daemon.
+    #[tokio::test]
+    async fn get_dojo_repositories_refuses_a_foreign_origin() {
+        let (app, _state) = test_app().await;
+        let request = local_request()
+            .method("GET")
+            .uri("/api/dojo/repositories?persona=slot-1")
+            .header("origin", "https://evil.example")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

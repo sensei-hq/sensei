@@ -12,6 +12,8 @@
 //! again" (401) from "not yours to change" (403) from "the dōjō does not know this
 //! repository" (404) from "the dōjō cannot decide it yet" (409) from an outage.
 
+use super::user_plane::{HttpUserPlane, endpoint};
+
 /// What the dōjō answered an election.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ElectionOutcome {
@@ -50,34 +52,136 @@ pub trait RepositoryPlane: Send + Sync {
     async fn set_election(&self, token: &str, repo_key: &str, elected: bool) -> ElectionOutcome;
 }
 
+/// The dōjō's own reason: `apiError` answers `{"error": "<reason>"}`.
+fn reason_of(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let reason = v.get("error")?.as_str()?.trim();
+    (!reason.is_empty()).then(|| reason.to_string())
+}
+
+/// The reason, or one that names the status — a refusal is never reasonless.
+fn reason_or_status(status: u16, body: &str) -> String {
+    reason_of(body).unwrap_or_else(|| format!("the dōjō answered {status} without a reason"))
+}
+
 /// The dōjō's HTTP status and body, as an election outcome.
-pub fn classify_election(_status: u16, _body: &str) -> ElectionOutcome {
-    ElectionOutcome::Unavailable("pending: wp8-daemon".into())
+///
+/// A 404 counts as "not registered" only when the dōjō said so in its own
+/// shape: a bare 404 (a dōjō without the route, a proxy) proves nothing about
+/// the repository and is an outage.
+pub fn classify_election(status: u16, body: &str) -> ElectionOutcome {
+    match status {
+        200..=299 => match serde_json::from_str::<serde_json::Value>(body) {
+            Ok(v @ serde_json::Value::Object(_)) => ElectionOutcome::Recorded(v),
+            Ok(_) => ElectionOutcome::Unavailable(format!(
+                "the dōjō answered the election with something other than an object: {body}"
+            )),
+            Err(e) => ElectionOutcome::Unavailable(format!(
+                "the dōjō returned an unreadable election: {e} — body: {body}"
+            )),
+        },
+        401 => ElectionOutcome::SessionRejected(reason_or_status(status, body)),
+        403 => ElectionOutcome::Refused(reason_or_status(status, body)),
+        404 => match reason_of(body) {
+            Some(r) => ElectionOutcome::NotRegistered(r),
+            None => ElectionOutcome::Unavailable(format!(
+                "the dōjō returned 404 for the election: {body}"
+            )),
+        },
+        409 => ElectionOutcome::NotDecidable(reason_or_status(status, body)),
+        _ => ElectionOutcome::Unavailable(format!(
+            "the dōjō returned {status} for the election: {body}"
+        )),
+    }
+}
+
+/// The `GET /v1/you/repositories` envelope. `repositories` is NOT defaulted: an
+/// answer without it is a shape we do not know, never an empty list.
+#[derive(serde::Deserialize)]
+struct Listed {
+    repositories: Vec<serde_json::Value>,
 }
 
 /// The dōjō's HTTP status and body, as the person's repository rulings.
-pub fn classify_list(_status: u16, _body: &str) -> Result<Vec<serde_json::Value>, ListFailure> {
-    Err(ListFailure::Unavailable("pending: wp8-daemon".into()))
+pub fn classify_list(status: u16, body: &str) -> Result<Vec<serde_json::Value>, ListFailure> {
+    match status {
+        200..=299 => serde_json::from_str::<Listed>(body).map(|l| l.repositories).map_err(|e| {
+            ListFailure::Unavailable(format!(
+                "the dōjō returned an unreadable repository list: {e} — body: {body}"
+            ))
+        }),
+        401 => Err(ListFailure::SessionRejected(reason_or_status(status, body))),
+        _ => Err(ListFailure::Unavailable(format!(
+            "the dōjō returned {status} for the repository list: {body}"
+        ))),
+    }
 }
 
-/// The election request: `PATCH {dojo_url}/v1/you/repositories/election`.
+/// The election request: `PATCH {dojo_url}/v1/you/repositories/election`, the
+/// person's bearer on this request only. The key travels in the body: it holds
+/// slashes, and the dōjō's route reads it from there.
 pub fn election_request(
     client: &reqwest::Client,
-    _dojo_url: &str,
-    _token: &str,
-    _repo_key: &str,
-    _elected: bool,
+    dojo_url: &str,
+    token: &str,
+    repo_key: &str,
+    elected: bool,
 ) -> reqwest::Result<reqwest::Request> {
-    client.get("http://pending.invalid/wp8-daemon").build()
+    client
+        .patch(endpoint(dojo_url, "repositories/election"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "repo_key": repo_key, "elected": elected }))
+        .build()
 }
 
-/// The rulings request: `GET {dojo_url}/v1/you/repositories`.
+/// The rulings request: `GET {dojo_url}/v1/you/repositories`, the person's bearer
+/// on this request only.
 pub fn list_request(
     client: &reqwest::Client,
-    _dojo_url: &str,
-    _token: &str,
+    dojo_url: &str,
+    token: &str,
 ) -> reqwest::Result<reqwest::Request> {
-    client.get("http://pending.invalid/wp8-daemon").build()
+    client.get(endpoint(dojo_url, "repositories")).bearer_auth(token).build()
+}
+
+/// Send `req` and keep the status: `Err` only when there is no answer to read.
+async fn execute(
+    client: &reqwest::Client,
+    req: reqwest::Result<reqwest::Request>,
+    what: &str,
+) -> Result<(u16, String), String> {
+    let req = req.map_err(|e| format!("could not build the {what} request: {e}"))?;
+    let r = client
+        .execute(req)
+        .await
+        .map_err(|e| format!("could not reach dōjō for the {what}: {e}"))?;
+    let status = r.status().as_u16();
+    let text = r
+        .text()
+        .await
+        .map_err(|e| format!("could not read the dōjō's answer to the {what}: {e}"))?;
+    Ok((status, text))
+}
+
+#[allow(clippy::double_must_use)] // see `user_plane::UserPlane`: the attribute is async_trait's
+#[async_trait::async_trait]
+impl RepositoryPlane for HttpUserPlane {
+    async fn list(&self, token: &str) -> Result<Vec<serde_json::Value>, ListFailure> {
+        let client = crate::federation::http_client();
+        let req = list_request(&client, &self.dojo_url, token);
+        let (status, text) =
+            execute(&client, req, "repository list").await.map_err(ListFailure::Unavailable)?;
+        classify_list(status, &text)
+    }
+
+    async fn set_election(&self, token: &str, repo_key: &str, elected: bool) -> ElectionOutcome {
+        let client = crate::federation::http_client();
+        let req = election_request(&client, &self.dojo_url, token, repo_key, elected);
+        match execute(&client, req, "election").await {
+            Ok((status, text)) => classify_election(status, &text),
+            Err(e) => ElectionOutcome::Unavailable(e),
+        }
+    }
 }
 
 #[cfg(test)]

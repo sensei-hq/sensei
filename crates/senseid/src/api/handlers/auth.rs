@@ -1005,6 +1005,17 @@ pub(crate) trait SessionTokens: Send + Sync {
     async fn token(&self, persona: &str) -> Result<String, AuthError>;
 }
 
+/// The Keychain's sessions, refreshed: [`live_access_token`].
+pub(crate) struct LiveSessions;
+
+#[allow(clippy::double_must_use)] // see `user_plane::UserPlane`: the attribute is async_trait's
+#[async_trait::async_trait]
+impl SessionTokens for LiveSessions {
+    async fn token(&self, persona: &str) -> Result<String, AuthError> {
+        live_access_token(persona).await
+    }
+}
+
 /// Reports whether the stored token still works, not merely that one exists. A
 /// revoked or expired refresh token sits in the Keychain looking healthy, so
 /// "signedIn: true" based on presence alone would be a lie the caller only

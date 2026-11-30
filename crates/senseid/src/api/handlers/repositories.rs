@@ -1,129 +1,204 @@
-//! Repository sharing — the surface that turns gate 1 on and off.
+//! Repository sync — the app's switch, carried to the dōjō that rules on it.
 //!
-//! `sensei.repositories.visibility` is private-by-default, deliberately: signing
-//! in must not start sharing a repository the user never offered. But until this
-//! handler existed, **nothing could set it at all** — no API, no CLI flag, no
-//! toggle — so gate 1 was unreachable, every repository sat at the default, and
-//! the metric push would have moved zero rows while reporting success
-//! (`docs/spec/dojo/daemon-sync.md` claim C3).
+//! D46: whether a repository syncs is the dōjō's to decide
+//! (`dojo.all_my_repositories`): a person's own repositories are theirs to turn
+//! off, an organisation's are its admin's. The daemon decides none of it and
+//! keeps no copy. It reads the person's rulings (`configurable_by_me` is what
+//! shows or hides the switch) and carries one election to the dōjō, as the
+//! person, answering with the dōjō's verdict:
 //!
-//! What sharing means, and why the default lives here rather than at sign-in
-//! (D8 / §2a): the value of pushing metrics appears at two or more people on one
-//! repository, where "me vs the rest" becomes a comparison and governance and
-//! insight sharing have someone to share with. So the sensible default is ON for
-//! a repository whose code is already public, and OFF (subscription-gated) for a
-//! private one. That default is applied when the user configures sharing — it is
-//! never inferred behind their back, which is what would make signing in start
-//! sharing.
+//! | dōjō                     | daemon                                   |
+//! |--------------------------|------------------------------------------|
+//! | recorded                 | 200, the dōjō's answer                   |
+//! | 401 session rejected     | 401 `session_rejected` — sign in again   |
+//! | 403 not theirs to change | 409 `not_yours_to_change`, its reason    |
+//! | 404 repository unknown   | 409 `not_registered`                     |
+//! | 409 no authority yet     | 409 `not_decidable_yet`, its reason      |
+//! | anything else            | 502 `dojo_unavailable`, the reason       |
+//!
+//! The local `sensei.repositories.visibility` gate is retired: nothing reads it
+//! on the push path, and nothing here writes it (backlog: drop the column).
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
 
+use crate::api::handlers::auth::{LiveSessions, SessionTokens};
+use crate::api::handlers::dojo::credential_status;
 use crate::api::handlers::err;
 use crate::api::origin_guard::origin_may_mutate;
 use crate::api::state::AppState;
+use crate::dojo_client::repository_rulings::{ElectionOutcome, ListFailure, RepositoryPlane};
+use crate::dojo_client::user_plane::HttpUserPlane;
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
 
-/// The legal values, owned by `sensei.repo_visibility`.
-///
-/// Listed here only to give a 400 with a readable message instead of a 500 from a
-/// failed enum cast. The database remains the authority — a value that passes
-/// this check and fails the cast still errors rather than being coerced.
-const VISIBILITIES: &[&str] = &["private", "shared"];
+const PERSONA_REQUIRED: &str = "persona is required (the Keychain session slot)";
 
-/// `PATCH /api/repositories/{repo_key}` — opt a repository into or out of sharing.
+/// The dōjō this daemon is signed in to.
+fn plane() -> HttpUserPlane {
+    HttpUserPlane { dojo_url: crate::dojo_client::settings::dojo_url() }
+}
+
+/// 403 before anything else: the 404-vs-200 distinction is itself the inventory
+/// oracle, so a foreign origin must not learn it either.
+fn guard_origin(headers: &HeaderMap) -> Result<(), ApiError> {
+    if origin_may_mutate(headers) {
+        Ok(())
+    } else {
+        Err(err(StatusCode::FORBIDDEN, "this origin may not read or change repository sync"))
+    }
+}
+
+/// The persona's bearer, or the status `credential_status` gives its absence.
+async fn bearer(tokens: &dyn SessionTokens, persona: &str) -> Result<String, ApiError> {
+    tokens
+        .token(persona)
+        .await
+        .map_err(|e| (credential_status(&e), Json(serde_json::json!({ "error": e.to_string() }))))
+}
+
+/// `PATCH /api/repositories/{repo_key}` — turn one repository's sync on or off,
+/// in the dōjō. `{ "persona": "<session slot>", "elected": true | false }`
 ///
-/// `{ "visibility": "shared" | "private" }`
-///
-/// The `repo_key` is the durable cross-install identity (`host/org/repo`), not a
-/// local uuid: the same repository has different ids on different machines, and
-/// this is the name the dōjō knows it by.
-///
-/// A repository this database does not have is a 404, never an insert. Creating a
-/// row here would invent a repository the scanner never saw.
+/// The `repo_key` is the durable cross-install identity (`host/org/repo`).
 pub(crate) async fn patch_repository(
     State(state): State<AppState>,
     Path(repo_key): Path<String>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if !origin_may_mutate(&headers) {
-        // 403 before any lookup: the 404-vs-200 distinction is itself the
-        // inventory oracle, so a foreign origin must not learn it either.
-        return Err(err(StatusCode::FORBIDDEN, "this origin may not change repository sharing"));
-    }
-    let visibility = body
-        .get("visibility")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "visibility is required"))?;
-    if !VISIBILITIES.contains(&visibility) {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            format!("visibility must be one of {VISIBILITIES:?}, got {visibility:?}"),
-        ));
-    }
+    patch_repository_with(&state, &repo_key, &headers, &body, &LiveSessions, &plane()).await
+}
 
-    let n = state
-        .pg
-        .set_repository_visibility(&repo_key, visibility)
+/// [`patch_repository`] with its seams: the origin guard, the `{persona,
+/// elected}` body, the person's session, then [`elect`]. A session that cannot be
+/// had answers as `credential_status` does, and the dōjō is not asked.
+pub(crate) async fn patch_repository_with(
+    state: &AppState,
+    repo_key: &str,
+    headers: &HeaderMap,
+    body: &serde_json::Value,
+    tokens: &dyn SessionTokens,
+    plane: &dyn RepositoryPlane,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    guard_origin(headers)?;
+    let persona = body
+        .get("persona")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, PERSONA_REQUIRED))?;
+    // Strictly a boolean: `"false"` coerced would turn sharing ON — the wrong
+    // direction to fail in for a disclosure switch.
+    let elected = body
+        .get("elected")
+        .and_then(|v| v.as_bool())
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "elected must be true or false"))?;
+    let token = bearer(tokens, persona).await?;
+    elect(&state.pg, plane, &token, repo_key, elected).await
+}
+
+/// Record `elected` for the local repository `repo_key` in the dōjō, through
+/// `plane`, as the person `token` signs for. Nothing local is written.
+///
+/// A repository this database has never scanned is a 404, and the dōjō is not
+/// asked.
+pub(crate) async fn elect(
+    pg: &crate::db::pg_store::PgStore,
+    plane: &dyn RepositoryPlane,
+    token: &str,
+    repo_key: &str,
+    elected: bool,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let known = pg
+        .has_repository_key(repo_key)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    if n == 0 {
+    if !known {
         return Err(err(
             StatusCode::NOT_FOUND,
             format!("no repository with repo_key {repo_key:?}"),
         ));
     }
-    Ok(Json(serde_json::json!({ "repo_key": repo_key, "visibility": visibility })))
+    let refused = |status: StatusCode, code: &str, reason: Option<String>| {
+        let mut b = serde_json::json!({ "error": code, "repo_key": repo_key });
+        if let Some(r) = reason {
+            b["reason"] = serde_json::Value::String(r);
+        }
+        (status, Json(b))
+    };
+    match plane.set_election(token, repo_key, elected).await {
+        ElectionOutcome::Recorded(answer) => Ok(Json(answer)),
+        ElectionOutcome::Refused(r) => {
+            Err(refused(StatusCode::CONFLICT, "not_yours_to_change", Some(r)))
+        }
+        ElectionOutcome::NotRegistered(_) => {
+            Err(refused(StatusCode::CONFLICT, "not_registered", None))
+        }
+        ElectionOutcome::NotDecidable(r) => {
+            Err(refused(StatusCode::CONFLICT, "not_decidable_yet", Some(r)))
+        }
+        ElectionOutcome::SessionRejected(r) => {
+            Err(refused(StatusCode::UNAUTHORIZED, "session_rejected", Some(r)))
+        }
+        ElectionOutcome::Unavailable(r) => {
+            Err(refused(StatusCode::BAD_GATEWAY, "dojo_unavailable", Some(r)))
+        }
+    }
 }
 
-// ── WP8 (D46): the election, written to the dōjō ─────────────────────────────
+#[derive(serde::Deserialize)]
+pub(crate) struct PersonaQuery {
+    persona: Option<String>,
+}
 
-use crate::api::handlers::auth::SessionTokens;
-use crate::dojo_client::repository_rulings::{ElectionOutcome, ListFailure, RepositoryPlane};
-
-/// Record `elected` for the local repository `repo_key` in the dōjō.
-pub(crate) async fn elect(
-    _pg: &crate::db::pg_store::PgStore,
-    _plane: &dyn RepositoryPlane,
-    _token: &str,
-    _repo_key: &str,
-    _elected: bool,
+/// `GET /api/dojo/repositories?persona=` — the person's repositories as the dōjō
+/// rules on them, for the app's sync switch (shown only where
+/// `configurable_by_me`).
+pub(crate) async fn dojo_repositories(
+    headers: HeaderMap,
+    Query(q): Query<PersonaQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    Err(err(StatusCode::NOT_IMPLEMENTED, "pending: wp8-daemon"))
+    guard_origin(&headers)?;
+    my_repositories_with(q.persona.as_deref(), &LiveSessions, &plane()).await
 }
 
-/// The person's repositories as the dōjō rules on them.
-pub(crate) async fn my_repositories(
-    _plane: &dyn RepositoryPlane,
-    _token: &str,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    Err(err(StatusCode::NOT_IMPLEMENTED, "pending: wp8-daemon"))
-}
-
-/// `PATCH /api/repositories/{key}` with its seams.
-pub(crate) async fn patch_repository_with(
-    _state: &AppState,
-    _repo_key: &str,
-    _headers: &HeaderMap,
-    _body: &serde_json::Value,
-    _tokens: &dyn SessionTokens,
-    _plane: &dyn RepositoryPlane,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    Err(err(StatusCode::NOT_IMPLEMENTED, "pending: wp8-daemon"))
-}
-
-/// `GET /api/dojo/repositories?persona=` with its seams.
+/// [`dojo_repositories`] with its seams: the persona (required), the person's
+/// session, then [`my_repositories`].
 pub(crate) async fn my_repositories_with(
-    _persona: Option<&str>,
-    _tokens: &dyn SessionTokens,
-    _plane: &dyn RepositoryPlane,
+    persona: Option<&str>,
+    tokens: &dyn SessionTokens,
+    plane: &dyn RepositoryPlane,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    Err(err(StatusCode::NOT_IMPLEMENTED, "pending: wp8-daemon"))
+    let persona = persona
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, PERSONA_REQUIRED))?;
+    let token = bearer(tokens, persona).await?;
+    my_repositories(plane, &token).await
+}
+
+/// The person's repositories as the dōjō rules on them, as given. A list the dōjō
+/// could not give is a 502, never `[]` — an empty list would read as "nothing is
+/// yours to change" and hide every switch.
+pub(crate) async fn my_repositories(
+    plane: &dyn RepositoryPlane,
+    token: &str,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    match plane.list(token).await {
+        Ok(rows) => Ok(Json(serde_json::json!({ "repositories": rows }))),
+        Err(ListFailure::SessionRejected(r)) => Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": "session_rejected", "reason": r })),
+        )),
+        Err(ListFailure::Unavailable(r)) => Err((
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": "dojo_unavailable", "reason": r })),
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -198,108 +273,6 @@ mod tests {
         assert!(origin_may_mutate(&origin("http://localhost:5173")), "the dev app");
         assert!(!origin_may_mutate(&origin("https://evil.example")));
         assert!(!origin_may_mutate(&origin("http://localhost:5174")), "a near-miss port");
-    }
-
-    #[tokio::test]
-    async fn a_visibility_outside_the_enum_is_a_400_not_a_500() {
-        // `public` is a real value of the OTHER visibility enum
-        // (`namespace_visibility`), so it is the exact mistake a caller makes.
-        // Reaching the database would answer 500 with a cast error; the user
-        // needs to read "must be one of private, shared".
-        let (status, b) = patch_repository(
-            State(state().await),
-            Path("host/org/repo".to_string()),
-            HeaderMap::new(),
-            body(serde_json::json!({ "visibility": "public" })),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let msg = b.0["error"].as_str().unwrap_or_default();
-        assert!(msg.contains("private"), "the message must name the legal values, got {msg}");
-    }
-
-    #[tokio::test]
-    async fn a_missing_visibility_is_rejected_rather_than_defaulted() {
-        // Defaulting an absent field would silently share (or unshare) a
-        // repository on an empty PATCH.
-        let (status, _) = patch_repository(
-            State(state().await),
-            Path("host/org/repo".to_string()),
-            HeaderMap::new(),
-            body(serde_json::json!({})),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn an_unknown_repository_is_a_404_and_creates_nothing() {
-        let key = format!("ztest-host/never/{}", uuid::Uuid::new_v4());
-        let st = state().await;
-        let (status, _) = patch_repository(
-            State(st.clone()),
-            Path(key.clone()),
-            HeaderMap::new(),
-            body(serde_json::json!({ "visibility": "shared" })),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(status, StatusCode::NOT_FOUND);
-
-        let n: (i64,) = sqlx_core::query_as::query_as(
-            "SELECT count(*) FROM sensei.repositories WHERE repo_key = $1",
-        )
-        .bind(&key)
-        .fetch_one(st.pg.pool())
-        .await
-        .unwrap();
-        assert_eq!(n.0, 0, "a 404 must not have invented a repository");
-    }
-
-    #[tokio::test]
-    async fn sharing_a_repository_is_what_gate_1_reads() {
-        // The end-to-end point of the handler: after this call
-        // `shared_repositories` (gate 1) yields the repository, and after the
-        // reverse call it does not.
-        let st = state().await;
-        let key = format!("ztest-host/acme/{}", uuid::Uuid::new_v4());
-        sqlx_core::query::query(
-            "INSERT INTO sensei.repositories(repo_key, name) VALUES($1, 'ztest-repo')",
-        )
-        .bind(&key)
-        .execute(st.pg.pool())
-        .await
-        .unwrap();
-
-        let shared = patch_repository(
-            State(st.clone()),
-            Path(key.clone()),
-            HeaderMap::new(),
-            body(serde_json::json!({ "visibility": "shared" })),
-        )
-        .await;
-        let gate_after_share = st.pg.shared_repositories(1000).await.unwrap();
-        let revoked = patch_repository(
-            State(st.clone()),
-            Path(key.clone()),
-            HeaderMap::new(),
-            body(serde_json::json!({ "visibility": "private" })),
-        )
-        .await;
-        let gate_after_revoke = st.pg.shared_repositories(1000).await.unwrap();
-
-        sqlx_core::query::query("DELETE FROM sensei.repositories WHERE repo_key = $1")
-            .bind(&key)
-            .execute(st.pg.pool())
-            .await
-            .unwrap();
-
-        assert_eq!(shared.expect("200").0["visibility"], "shared");
-        assert!(gate_after_share.iter().any(|r| r.repo_key == key), "gate 1 yields it");
-        assert_eq!(revoked.expect("200").0["visibility"], "private");
-        assert!(!gate_after_revoke.iter().any(|r| r.repo_key == key), "and stops yielding it");
     }
 
     // ── WP8 daemon side (spec: docs/plan/dojo-sync-handoff.md WP8; reviews
