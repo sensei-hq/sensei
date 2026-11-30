@@ -188,7 +188,7 @@ fn validated(b: &ActivationBody) -> Result<(&str, &str, &str), &'static str> {
 /// `Unreachable` is 503: the session is still good and a retry may work, so
 /// answering 401 would send the app to a sign-in screen it does not need and
 /// would discard a live credential over a network blip.
-fn credential_status(e: &crate::api::handlers::auth::AuthError) -> StatusCode {
+pub(crate) fn credential_status(e: &crate::api::handlers::auth::AuthError) -> StatusCode {
     // `needs_sign_in()` already owns this distinction — re-matching the variants
     // here would be a second copy to keep in step with the first.
     match e.needs_sign_in() {
