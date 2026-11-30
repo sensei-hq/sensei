@@ -983,7 +983,7 @@ impl Task {
             as_of: self.as_of,
             force: false,
             live: self.live,
-            awaits_compile: false,
+            awaits_compile: self.awaits_compile,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
