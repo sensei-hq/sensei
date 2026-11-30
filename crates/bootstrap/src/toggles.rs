@@ -90,6 +90,51 @@ pub fn module_on(manifest: &ToggleManifest, module: &str) -> bool {
     manifest.modules.get(module).map(|m| m.state == "on").unwrap_or(false)
 }
 
+/// Dev-only release public key (hex). Release builds MUST set
+/// `SENSEI_RELEASE_PUBKEY` at compile time; when this fallback is active
+/// consumers log loudly on every boot. Nothing in the repo signs with its
+/// private half, so a dev build only ever verifies test manifests.
+pub const DEV_RELEASE_PUBKEY_HEX: &str =
+    "f680f86f680351a7b6053edeed9369fa966d3239d6e592616734867f1c3c672d";
+
+/// Whether the active key is the dev fallback (for the boot log).
+pub fn using_dev_key() -> bool {
+    option_env!("SENSEI_RELEASE_PUBKEY").is_none()
+}
+
+/// The release public key: `SENSEI_RELEASE_PUBKEY` at compile time, else
+/// the dev fallback. Unparseable configured keys fail closed to the dev
+/// key — a typo must never brick boot.
+pub fn release_pubkey() -> VerifyingKey {
+    let hex = option_env!("SENSEI_RELEASE_PUBKEY").unwrap_or(DEV_RELEASE_PUBKEY_HEX);
+    parse_pubkey(hex).unwrap_or_else(|| parse_pubkey(DEV_RELEASE_PUBKEY_HEX).expect("dev pubkey valid"))
+}
+
+fn parse_pubkey(hex: &str) -> Option<VerifyingKey> {
+    if hex.len() != 64 {
+        return None;
+    }
+    let mut bytes = [0u8; 32];
+    for (i, chunk) in hex.as_bytes().chunks(2).enumerate() {
+        let s = std::str::from_utf8(chunk).ok()?;
+        bytes[i] = u8::from_str_radix(s, 16).ok()?;
+    }
+    VerifyingKey::from_bytes(&bytes).ok()
+}
+
+/// Manifest location: `SENSEI_TOGGLES_MANIFEST`, else beside the running
+/// binary (where releases ship it). Shared by the daemon and the MCP
+/// server so both binaries read the same signed file.
+pub fn manifest_path() -> std::path::PathBuf {
+    if let Some(p) = std::env::var_os("SENSEI_TOGGLES_MANIFEST") {
+        return std::path::PathBuf::from(p);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join("toggles.manifest.json")))
+        .unwrap_or_else(|| std::path::PathBuf::from("toggles.manifest.json"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

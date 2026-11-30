@@ -416,7 +416,17 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
         )),
         trackers: Default::default(),
         streams: crate::api::stream::StreamHub::new(),
+        toggles: std::sync::Arc::new(crate::toggles::ToggleState::load(
+            &crate::toggles::manifest_path(),
+            &crate::toggles::release_pubkey(),
+        )),
     });
+    // Dev-key loudness lives at the callers (bootstrap holds no logger).
+    if crate::toggles::using_dev_key() {
+        tracing::warn!(
+            "toggles: SENSEI_RELEASE_PUBKEY unset — using the DEV key; release builds must set it"
+        );
+    }
 
     let task_logger = sensei_logger::Logger::new(
         sensei_logger::LogWriter::pg(state.pg.pool().clone()),

@@ -59,6 +59,7 @@ pub mod shutdown;
 pub mod stance;
 mod targets;
 mod tasks;
+pub mod toggles;
 pub mod tool_discovery;
 mod tracker;
 mod transcript;

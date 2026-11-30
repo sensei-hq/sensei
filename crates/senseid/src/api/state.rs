@@ -10,6 +10,9 @@ pub struct SharedState {
     pub task_queue: Arc<TaskQueue>,
     pub gateway: Arc<Gateway>,
     pub event_tx: broadcast::Sender<StateEvent>,
+    /// Active release toggles (#549). Loaded once at boot from the signed
+    /// manifest; the toggle middleware reads it per request.
+    pub toggles: Arc<crate::toggles::ToggleState>,
     /// Per-adapter capture-watchdog circuit-breaker state (in-memory; resets on restart).
     pub breaker: std::sync::Arc<crate::assistants::BreakerMap>,
     /// On-demand model-provisioning service (sensei-owned; downloads via the

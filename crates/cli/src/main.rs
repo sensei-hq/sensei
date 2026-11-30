@@ -11,6 +11,7 @@ use sensei_bootstrap::{
 mod auth;
 mod doctor;
 mod managed;
+mod release;
 mod scaffold;
 mod tracker;
 
@@ -196,6 +197,33 @@ enum Commands {
         #[arg(long)]
         acp: Option<String>,
     },
+
+    /// Release tooling (signing lives here, never in the daemon)
+    Release {
+        #[command(subcommand)]
+        cmd: ReleaseCommands,
+    },
+}
+
+/// `sensei release <cmd>` — release pipeline helpers.
+#[derive(Subcommand)]
+enum ReleaseCommands {
+    /// Sign an unsigned toggle manifest with a hex ed25519 secret key.
+    /// The key NEVER lives in the repo — release CI holds it as a secret.
+    SignManifest {
+        /// Path to the file holding the 64-hex-char secret key.
+        #[arg(long)]
+        key_file: String,
+        /// Unsigned manifest JSON (`{release, modules}`).
+        #[arg(long)]
+        unsigned: String,
+        /// Where to write the signed manifest JSON.
+        #[arg(long)]
+        out: String,
+        /// Key id recorded on the signature.
+        #[arg(long)]
+        key_id: String,
+    },
 }
 
 /// `sensei scaffold <what>` targets. Absent = the repository-level doc structure.
@@ -360,6 +388,11 @@ fn main() -> ExitCode {
         Some(Commands::AddLib { name, url }) => add_lib(&name, url.as_deref()),
         Some(Commands::Doctor { fix }) => return ExitCode::from(doctor::run(fix) as u8),
         Some(Commands::Upgrade { acp }) => upgrade_cmd(acp.as_deref()),
+        Some(Commands::Release { cmd }) => match cmd {
+            ReleaseCommands::SignManifest { key_file, unsigned, out, key_id } => {
+                return sign_manifest_cmd(&key_file, &unsigned, &out, &key_id)
+            }
+        },
     }
     ExitCode::SUCCESS
 }
@@ -964,6 +997,41 @@ fn remove_all(purge: bool) {
     } else {
         println!("\nData preserved. To reinstall: {SENSEI_BIN} init");
     }
+}
+
+// ── Release ───────────────────────────────────────────────────────────────
+
+/// Sign an unsigned toggle manifest. Reads the secret key + unsigned JSON,
+/// writes the signed manifest. Exits non-zero with the reason on stderr on
+/// any failure — release CI must fail loudly, never ship unsigned.
+fn sign_manifest_cmd(key_file: &str, unsigned: &str, out: &str, key_id: &str) -> ExitCode {
+    let key = match std::fs::read_to_string(key_file) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("sign-manifest: cannot read key file: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let manifest = match std::fs::read_to_string(unsigned) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("sign-manifest: cannot read manifest: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let signed = match release::sign_text(&manifest, &key, key_id) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("sign-manifest: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(e) = std::fs::write(out, signed) {
+        eprintln!("sign-manifest: cannot write output: {e}");
+        return ExitCode::from(2);
+    }
+    println!("signed {unsigned} -> {out} (key {key_id})");
+    ExitCode::SUCCESS
 }
 
 // ── Upgrade ───────────────────────────────────────────────────────────────

@@ -1,0 +1,417 @@
+//! Daemon-side release toggles (#549): load + verify the signed manifest,
+//! hold the active module states, and gate route groups on them.
+//!
+//! Failure posture: a missing manifest file means pre-toggles behavior
+//! (everything on, loudly logged) so fresh installs and dev boxes boot; a
+//! present-but-invalid manifest fails closed to the last good one (or
+//! all-off when none was ever verified).
+
+use sensei_bootstrap::toggles::{ToggleManifest, module_on};
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+pub struct ToggleState {
+    inner: RwLock<ToggleManifest>,
+    /// Missing-manifest default: everything on (pre-toggles behavior).
+    /// Never set by a present file — only by absence.
+    all_on: bool,
+}
+
+/// Re-exports: the key + path helpers live in bootstrap so the MCP server
+/// (a separate binary) reads the same signed file as the daemon.
+pub use sensei_bootstrap::toggles::{
+    DEV_RELEASE_PUBKEY_HEX, manifest_path, release_pubkey, using_dev_key,
+};
+
+impl ToggleState {
+    pub fn is_on(&self, module: &str) -> bool {
+        if self.all_on {
+            return true;
+        }
+        module_on(&self.inner.read().unwrap(), module)
+    }
+
+    /// Load and verify the manifest at `path` against `key`.
+    ///
+    /// - Missing file → all-on (pre-toggles behavior for fresh installs),
+    ///   loudly logged. Callers must ensure this is only reachable where
+    ///   that default is acceptable (local daemon boot, never tenant reads).
+    /// - Present and valid → those states; the verified bytes are also
+    ///   written to the last-good sidecar for the next fallback.
+    /// - Present but invalid → last-good sidecar if it verifies, else
+    ///   all-off. Both loudly logged.
+    pub fn load(path: &Path, key: &ed25519_dalek::VerifyingKey) -> Self {
+        match std::fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::warn!(
+                    path = %path.display(),
+                    "toggles: no manifest file — all modules on (pre-toggles default)"
+                );
+                Self::all_on()
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, path = %path.display(), "toggles: manifest unreadable");
+                Self::last_good_or_off(path, key)
+            }
+            Ok(text) => match Self::verified(&text, key) {
+                Some(manifest) => {
+                    Self::write_last_good(path, &text);
+                    Self { inner: RwLock::new(manifest), all_on: false }
+                }
+                None => {
+                    tracing::warn!(path = %path.display(), "toggles: manifest invalid — failing closed");
+                    Self::last_good_or_off(path, key)
+                }
+            },
+        }
+    }
+
+    fn verified(text: &str, key: &ed25519_dalek::VerifyingKey) -> Option<ToggleManifest> {
+        let signed: sensei_bootstrap::toggles::SignedManifest = serde_json::from_str(text).ok()?;
+        sensei_bootstrap::toggles::verify_manifest(&signed, key).ok().cloned()
+    }
+
+    fn last_good_path(path: &Path) -> PathBuf {
+        path.with_extension("last-good.json")
+    }
+
+    fn write_last_good(path: &Path, text: &str) {
+        // Best-effort: a failed write only costs the next fallback.
+        let _ = std::fs::write(Self::last_good_path(path), text);
+    }
+
+    fn last_good_or_off(path: &Path, key: &ed25519_dalek::VerifyingKey) -> Self {
+        let sidecar = Self::last_good_path(path);
+        if let Ok(text) = std::fs::read_to_string(&sidecar)
+            && let Some(manifest) = Self::verified(&text, key)
+        {
+            tracing::warn!(path = %sidecar.display(), "toggles: using last-good manifest");
+            return Self { inner: RwLock::new(manifest), all_on: false };
+        }
+        tracing::warn!("toggles: no verifiable manifest — all modules off");
+        Self { inner: RwLock::new(ToggleManifest::default()), all_on: false }
+    }
+
+    fn all_on() -> Self {
+        Self { inner: RwLock::new(ToggleManifest::default()), all_on: true }
+    }
+
+    /// Test-only all-on state: route/handler tests run without a manifest
+    /// file, and the missing-file default is all-on by design.
+    #[cfg(test)]
+    pub fn all_on_for_tests() -> Self {
+        Self::all_on()
+    }
+}
+
+/// Route prefix → owning module. No two prefixes overlap, so order is free;
+/// workspace leaves are handled structurally in `module_for_path` instead
+/// of by prefix.
+///
+/// Ungated by design (return `None`): auth/user/config/remove (identity +
+/// lifecycle must work to do anything), /api/mcp + /api/state (plumbing
+/// the gated MCP tools ride; tools gate at listing instead), /hook/*
+/// (ingestion plumbing shared by capture and relay), and /health (the
+/// liveness probe). Everything else must appear here — the
+/// `every_api_route_has_a_module` test enforces it against routes.rs.
+const MODULE_ROUTES: &[(&str, &str)] = &[
+    ("/api/workspaces", "observatory-home"),
+    ("/api/relay/", "relay-runs-autonomy"),
+    ("/api/runs", "relay-runs-autonomy"),
+    ("/api/playbook", "relay-runs-autonomy"),
+    ("/api/planner", "relay-runs-autonomy"),
+    ("/api/transcripts", "setup-assistants"),
+    ("/api/assistants", "setup-assistants"),
+    ("/api/install", "setup-assistants"),
+    ("/api/scan", "setup-assistants"),
+    ("/api/index", "setup-assistants"),
+    ("/api/watcher", "setup-assistants"),
+    ("/api/repos", "setup-assistants"),
+    ("/api/repositories", "setup-assistants"),
+    ("/api/folders", "setup-assistants"),
+    ("/api/health", "health-ops"),
+    ("/api/tasks", "health-ops"),
+    ("/api/upgrades", "health-ops"),
+    ("/api/ops", "health-ops"),
+    ("/api/logs", "health-ops"),
+    ("/api/observatory", "observatory-home"),
+    ("/api/projects", "observatory-home"),
+    ("/api/query", "code-intelligence"),
+    ("/api/patterns", "code-intelligence"),
+    ("/api/review", "code-intelligence"),
+    ("/api/embed", "code-intelligence"),
+    ("/api/graph", "diagrams-codemap"),
+    ("/api/sessions", "sessions-analysis"),
+    ("/api/corrections", "sessions-analysis"),
+    ("/api/insights", "learnings-knowledge"),
+    ("/api/knowledge", "learnings-knowledge"),
+    ("/api/share-review", "learnings-knowledge"),
+    ("/api/memories", "learnings-knowledge"),
+    ("/api/learnings", "learnings-knowledge"),
+    ("/api/consolidation", "learnings-knowledge"),
+    ("/api/metrics", "metrics-impact"),
+    ("/api/impact", "metrics-impact"),
+    ("/api/verdicts", "metrics-impact"),
+    ("/api/reason-codes", "metrics-impact"),
+    ("/api/tickets", "delivery-trackers"),
+    ("/api/tracker-tasks", "delivery-trackers"),
+    ("/api/libs", "libraries-docs"),
+    ("/api/instruments", "instruments-marketplace"),
+    ("/api/marketplace", "instruments-marketplace"),
+    ("/api/gateway", "inference-gateway"),
+    ("/api/models", "inference-gateway"),
+    ("/api/inference", "inference-gateway"),
+    ("/api/providers", "inference-gateway"),
+    ("/api/checkers", "governance-scopes"),
+    ("/api/stance", "governance-scopes"),
+    ("/api/preferences", "governance-scopes"),
+    ("/api/rules", "governance-scopes"),
+    ("/api/scopes", "governance-scopes"),
+    ("/api/packs", "governance-scopes"),
+    ("/api/dojo", "dojo-collab"),
+    ("/api/targets", "metrics-impact"),
+];
+
+/// The module owning a request path, or `None` for core plumbing that is
+/// never gated. Longest-prefix match; query strings are the caller's to
+/// strip (axum's `uri().path()` already excludes them).
+pub fn module_for_path(path: &str) -> Option<&'static str> {
+    // Workspace leaves override the bare-workspaces mapping.
+    if let Some(rest) = path.strip_prefix("/api/workspaces/") {
+        // /api/workspaces/{id}/<leaf>/...
+        if let Some(leaf) = rest.split('/').nth(1) {
+            let module = match leaf {
+                "diagrams" => "diagrams-codemap",
+                "metrics" | "metric-settings" => "metrics-impact",
+                "trackers" | "tracker-tasks" | "tickets" => "delivery-trackers",
+                "recommendations" | "teachings" | "memories" | "memory-batches" => {
+                    "learnings-knowledge"
+                }
+                "patterns" => "code-intelligence",
+                "libraries" | "library-version-conflicts" => "libraries-docs",
+                "instruments" | "services" | "tools" | "mcp-tool-stats" => "instruments-marketplace",
+                "sessions" => "sessions-analysis",
+                "impact" | "impact-verdicts" => "metrics-impact",
+                _ => "observatory-home",
+            };
+            return Some(module);
+        }
+        return Some("observatory-home");
+    }
+    MODULE_ROUTES.iter().find(|(prefix, _)| path.starts_with(prefix)).map(|(_, m)| *m)
+}
+
+/// The guard decision for a path: `Some((404, body))` when the path's
+/// module is off, `None` to pass. 404-with-code per the spec — the code
+/// (not the status) tells the client it is a toggle, so upgrade paths
+/// stay discoverable without confirming anything to scanners.
+pub(crate) fn guard_decision(
+    state: &ToggleState,
+    path: &str,
+) -> Option<(axum::http::StatusCode, serde_json::Value)> {
+    let module = module_for_path(path)?;
+    if state.is_on(module) {
+        return None;
+    }
+    Some((
+        axum::http::StatusCode::NOT_FOUND,
+        serde_json::json!({ "code": "feature_disabled", "module": module }),
+    ))
+}
+
+/// Run one request through the guard: deny off-module requests before any
+/// handler runs, else pass to `next`. Called from the `from_fn` closure in
+/// `create_router`, which captures the toggle handle directly — a `State`
+/// extractor is not what `.layer()` accepts here.
+pub async fn run_guard(
+    toggles: std::sync::Arc<ToggleState>,
+    req: axum::http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if let Some((status, body)) = guard_decision(&toggles, req.uri().path()) {
+        return (status, axum::Json(body)).into_response();
+    }
+    next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_map_to_modules() {
+        assert_eq!(module_for_path("/api/relay/register"), Some("relay-runs-autonomy"));
+        assert_eq!(module_for_path("/api/graph/nodes"), Some("diagrams-codemap"));
+        assert_eq!(
+            module_for_path("/api/workspaces/abc/diagrams/structure"),
+            Some("diagrams-codemap")
+        );
+        assert_eq!(module_for_path("/api/workspaces/abc/trackers"), Some("delivery-trackers"));
+        assert_eq!(module_for_path("/api/workspaces"), Some("observatory-home"));
+        assert_eq!(module_for_path("/hook/event"), None);
+        assert_eq!(module_for_path("/health"), None);
+        assert_eq!(module_for_path("/api/auth/signin"), None);
+        assert_eq!(module_for_path("/api/something-new"), None);
+    }
+
+    #[test]
+    fn guard_denies_off_module_with_code() {
+        let state = state_with(&[("relay-runs-autonomy", "off"), ("observatory-home", "on")]);
+        let (status, body) = super::guard_decision(&state, "/api/relay/register").unwrap();
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "feature_disabled");
+        assert_eq!(body["module"], "relay-runs-autonomy");
+    }
+
+    #[test]
+    fn guard_passes_on_module_and_ungated_paths() {
+        let state = state_with(&[("observatory-home", "on")]);
+        for uri in ["/api/workspaces", "/hook/event", "/api/auth/signin", "/health"] {
+            assert!(super::guard_decision(&state, uri).is_none(), "{uri}");
+        }
+    }
+
+    /// Every API/hook route in routes.rs is either module-mapped or
+    /// explicitly ungated (core plumbing). A new route fails this test
+    /// until it gets a mapping decision — the table cannot silently rot.
+    #[test]
+    fn every_api_route_has_a_module() {
+        let src = include_str!("api/routes.rs");
+        let mut unmapped = Vec::new();
+        for lit in extract_route_literals(src) {
+            // Test-only URIs (fixtures, not routes).
+            if lit.contains("_test") || lit.contains("not-a-uuid") || lit.contains("no-such-write") {
+                continue;
+            }
+            let path = lit.split('?').next().unwrap_or(lit.as_str());
+            if super::module_for_path(path).is_none() && !is_core_plumbing(path) {
+                unmapped.push(lit);
+            }
+        }
+        assert!(unmapped.is_empty(), "routes without a module mapping: {unmapped:?}");
+    }
+
+    /// Core plumbing, deliberately ungated — must match the `None` arms of
+    /// `module_for_path` (anything here that gains a mapping fails open in
+    /// the wrong direction, loudly, via this test's sibling assertions).
+    fn is_core_plumbing(path: &str) -> bool {
+        path == "/health"
+            || path.starts_with("/api/auth")
+            || path.starts_with("/api/user")
+            || path.starts_with("/api/config")
+            || path.starts_with("/api/remove")
+            || path.starts_with("/api/mcp")
+            || path.starts_with("/api/state")
+            || path.starts_with("/hook/")
+    }
+
+    fn extract_route_literals(src: &str) -> Vec<String> {
+        // Route registrations look like .route("/api/...") or .route("/hook/...")
+        // (also "/health"). Tests use the same shape; fixtures filter above.
+        let mut out = Vec::new();
+        for part in src.split(".route(\"") {
+            let Some(end) = part.find('"') else { continue };
+            let lit = &part[..end];
+            if lit.starts_with("/api/") || lit.starts_with("/hook/") || lit == "/health" {
+                out.push(lit.to_string());
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn state_with(modules: &[(&str, &str)]) -> ToggleState {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("toggles.json");
+        let (sk, vk) = test_keypair();
+        let m = ToggleManifest {
+            release: "v1".to_string(),
+            modules: modules
+                .iter()
+                .map(|(id, s)| {
+                    (
+                        id.to_string(),
+                        sensei_bootstrap::toggles::ModuleState { state: s.to_string() },
+                    )
+                })
+                .collect(),
+        };
+        let signed = sensei_bootstrap::toggles::sign_manifest(&m, &sk, "k1");
+        std::fs::write(&path, serde_json::to_string(&signed).unwrap()).unwrap();
+        ToggleState::load(&path, &vk)
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn missing_manifest_means_all_on() {
+        let state = ToggleState::load(&PathBuf::from("/nonexistent/toggles.json"), &test_pubkey());
+        assert!(state.is_on("relay-crews"));
+        assert!(state.is_on("anything-at-all"));
+    }
+
+    #[test]
+    fn tampered_manifest_falls_back_to_last_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("toggles.json");
+        let (sk, vk) = test_keypair();
+        let good = signed_text(&v1_manifest(), &sk, "k1");
+        write(&path, &good);
+        let state = ToggleState::load(&path, &vk);
+        assert!(!state.is_on("trackers"));
+        // Tamper in place: flip trackers on without re-signing.
+        write(&path, &good.replace("\"trackers\":{\"state\":\"off\"}", "\"trackers\":{\"state\":\"on\"}"));
+        let state = ToggleState::load(&path, &vk);
+        assert!(!state.is_on("trackers"), "tampered file must not take effect");
+        assert!(state.is_on("relay-crews"));
+    }
+
+    #[test]
+    fn corrupt_manifest_with_no_last_good_is_all_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("toggles.json");
+        write(&path, "not json at all");
+        let (_, vk) = test_keypair();
+        let state = ToggleState::load(&path, &vk);
+        assert!(!state.is_on("relay-crews"));
+    }
+
+    fn v1_manifest() -> sensei_bootstrap::toggles::ToggleManifest {
+        sensei_bootstrap::toggles::ToggleManifest {
+            release: "v1".to_string(),
+            modules: [
+                ("relay-crews".to_string(), mod_state("on")),
+                ("trackers".to_string(), mod_state("off")),
+            ]
+            .into_iter()
+            .collect(),
+        }
+    }
+
+    fn mod_state(state: &str) -> sensei_bootstrap::toggles::ModuleState {
+        sensei_bootstrap::toggles::ModuleState { state: state.to_string() }
+    }
+
+    fn signed_text(
+        m: &sensei_bootstrap::toggles::ToggleManifest,
+        sk: &ed25519_dalek::SigningKey,
+        key_id: &str,
+    ) -> String {
+        let signed = sensei_bootstrap::toggles::sign_manifest(m, sk, key_id);
+        serde_json::to_string(&signed).unwrap()
+    }
+
+    fn test_keypair() -> (ed25519_dalek::SigningKey, ed25519_dalek::VerifyingKey) {
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let vk = sk.verifying_key();
+        (sk, vk)
+    }
+
+    fn test_pubkey() -> ed25519_dalek::VerifyingKey {
+        test_keypair().1
+    }
+}
