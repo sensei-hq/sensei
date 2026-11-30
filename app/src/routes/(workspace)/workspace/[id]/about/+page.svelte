@@ -9,7 +9,6 @@
     import { page } from '$app/state';
     import {
         BindingAction,
-        bindingLoadNotice,
         confirmedChip,
         inferredChip,
         resolveBinding,
@@ -22,17 +21,23 @@
         saveStatusLabel,
         type EditableWorkspace,
     } from './about-metadata-state.svelte.js';
+    import { AboutReads } from './about-reads-state.svelte.js';
 
     let { data } = $props();
     let p = $derived(data.workspace);
     const workspaceId = $derived(page.params.id ?? '');
+
+    // The two reads the page draws, seeded from the loader's answer, with a
+    // Retry for each that fails. Re-created on navigation, so a Retry still in
+    // flight never lands on the next workspace.
+    const reads = $derived(new AboutReads(data, () => senseiApi(appState.port), workspaceId));
 
     // R3 workspace→Dōjō binding. The view model (confirmed | inferred | empty) is
     // resolved in the state module; the confirm action + its client-side
     // confirmed override live in `BindingAction` so this stays a template.
     const bindAction = new BindingAction();
     const binding = $derived(
-        resolveBinding(p, data.suggestion, data.memberships, data.bindingError),
+        resolveBinding(p, reads.binding.suggestion, reads.binding.memberships, reads.binding.bindingError),
     );
     // A successful confirm swaps the inferred row for the confirmed view
     // client-side (the loaded data is stale until the next navigation).
@@ -238,7 +243,7 @@
                     <div class="mt-2"><Notice size="inline" bare expanded {...bindAction.notice} data-binding-error /></div>
                 {/if}
             {:else if bindingView.state === 'error'}
-                <Notice size="inline" bare expanded {...bindingLoadNotice(bindingView)!} data-binding-load-error />
+                <Notice size="inline" bare expanded {...reads.bindingNotice(bindingView)!} data-binding-load-error />
             {:else}
                 <p class="text-sm text-ink-faint m-0">
                     no dōjō binding — this workspace's findings stay local.
@@ -248,13 +253,13 @@
 
         <section class="mt-5">
             <h3 class="text-xs font-semibold text-ink-soft m-0 mb-2 uppercase tracking-wide">
-                Repos{data.reposError ? '' : ` (${data.repos.length})`}
+                Repos{reads.repos.reposError ? '' : ` (${reads.repos.repos.length})`}
             </h3>
-            {#if data.reposNotice}
-                <Notice size="inline" bare expanded {...data.reposNotice} data-repos-error />
+            {#if reads.reposNotice}
+                <Notice size="inline" bare expanded {...reads.reposNotice} data-repos-error />
             {/if}
             <ul class="list-none m-0 p-0">
-                {#each data.repos as repo (repo.id)}
+                {#each reads.repos.repos as repo (repo.id)}
                     <li class="repo-row flex gap-3 py-1.5 text-sm border-b border-paper-edge">
                         <span class="font-semibold">{repo.name}</span>
                         <span class="opacity-50 text-xs font-mono overflow-hidden text-ellipsis">{repo.path}</span>
