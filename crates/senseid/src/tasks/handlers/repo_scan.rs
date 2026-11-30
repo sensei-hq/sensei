@@ -304,7 +304,11 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
             .enqueue_unique(
                 Task::for_file(TaskKind::ProcessFile, &task.folder_path, &abs.to_string_lossy())
                     .live(task.live)
-                    .blocked_by(compile.into_iter().collect()),
+                    // A scan parses each file once, with its compile. A live
+                    // edit does not wait for it: the parse asks for a current
+                    // compile and goes provisional without one, queuing its
+                    // own placement pass (add-two-phase-placement D1).
+                    .blocked_by(if task.live { vec![] } else { compile.into_iter().collect() }),
             )
             .await
         {
