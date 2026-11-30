@@ -1436,3 +1436,68 @@ async fn the_community_refresh_lists_checkouts_not_their_subfolders() {
     }
     s.delete_workspace(&ws).await.ok();
 }
+
+/// The daily refresh skips a checkout whose graph has not changed since its
+/// last detection: no file parsed after it, no community member removed. Live
+/// 2026-11-30: every indexed checkout was re-detected daily with no freshness
+/// check, each pass pruning stubs over `sensei.nodes` and re-running label
+/// propagation on an unchanged graph.
+///
+/// Breaking mutations: drop the parse check (an edited checkout keeps stale
+/// communities); drop the member count (a deleted file's nodes leave the
+/// communities counting members that are gone).
+#[tokio::test]
+async fn the_community_refresh_skips_a_checkout_unchanged_since_its_last_detection() {
+    let s = pg_store().await;
+    let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+    let (ws, checkout) = create_test_workspace_and_folder(&s, &format!("crs_{uid}")).await;
+    let abs = format!("/_test/crs_{uid}");
+    s.update_folder_status(&checkout, "indexed").await.unwrap();
+    let mut nodes = vec![];
+    for f in ["src/a.rs", "src/b.rs"] {
+        let n = crate::tasks::test_support::seed_node(
+            &s,
+            &checkout,
+            "function",
+            f,
+            f,
+            None,
+            None,
+            Some(1),
+            Some(2),
+        )
+        .await
+        .unwrap();
+        s.mark_file_parsed(&checkout, f).await.unwrap();
+        nodes.push(n);
+    }
+    let due = || async { s.get_indexed_checkout_paths_for_workspace(&ws).await.unwrap() };
+    assert_eq!(due().await, vec![abs.clone()], "never detected");
+
+    let detect = || async {
+        s.replace_communities_for_folder(
+            &checkout,
+            &[crate::db::pg_store::CommunityAssignment {
+                community_id: 1,
+                label: "c".into(),
+                member_node_ids: nodes.clone(),
+                god_node_ids: vec![nodes[0]],
+            }],
+        )
+        .await
+        .unwrap();
+    };
+    detect().await;
+    assert!(due().await.is_empty(), "unchanged since detection");
+
+    s.mark_file_parsed(&checkout, "src/a.rs").await.unwrap();
+    assert_eq!(due().await, vec![abs.clone()], "a file parsed after detection");
+
+    detect().await;
+    assert!(due().await.is_empty(), "detected again");
+    s.delete_nodes_by_file(&checkout, "src/b.rs").await.unwrap();
+    assert_eq!(due().await, vec![abs.clone()], "a member's node was removed");
+
+    drop_folder(&s, &checkout).await;
+    s.delete_workspace(&ws).await.ok();
+}
