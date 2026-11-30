@@ -1527,6 +1527,22 @@ mod tests {
         }
     }
 
+    /// A call in a file parsed ahead of its project's compile is not placed yet,
+    /// and says so: `placement_pending`, distinct from `engine_not_run` (the
+    /// compiler failed). It round-trips through the label edges store, is in
+    /// the taxonomy reports iterate, and casts doubt like any unplaced call
+    /// (add-two-phase-placement D3).
+    ///
+    /// Breaking mutation: reuse `engine_not_run` for a pending placement.
+    #[test]
+    fn a_pending_placement_has_its_own_reason() {
+        let r = Reason::from_label("placement_pending").expect("placement_pending is a reason");
+        assert_eq!(r.as_label(), "placement_pending");
+        assert!(Reason::ALL.contains(&r), "in the taxonomy");
+        assert!(r.casts_doubt(), "an unplaced call is uncertain");
+        assert_ne!(Some(r), Reason::from_label("engine_not_run"));
+    }
+
     #[test]
     fn every_reference_fact_variant_is_constructible() {
         for k in all_ref_kinds() {
