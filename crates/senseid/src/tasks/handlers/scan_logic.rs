@@ -156,8 +156,56 @@ pub fn pick_active_branches(
 /// and packed refs alike. A store with no commit at all has none. A git that
 /// cannot run or answers with an error is an `Err`, never an empty list.
 pub fn active_branches(common_dir: &Path) -> Result<Vec<ActiveBranch>, String> {
-    let _ = common_dir;
-    Ok(Vec::new())
+    let git_bin = sensei_bootstrap::util::which_binary("git")
+        .ok_or("active_branches: git is not installed")?;
+    let git = |args: &[&str]| {
+        std::process::Command::new(&git_bin)
+            .arg("--git-dir")
+            .arg(common_dir)
+            .args(args)
+            .output()
+            .map_err(|e| format!("active_branches: git {args:?}: {e}"))
+    };
+    let out = git(&[
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        "refs/heads",
+        "refs/remotes/origin",
+    ])?;
+    if !out.status.success() {
+        return Err(format!(
+            "active_branches: {}: {}",
+            common_dir.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let refs: Vec<(String, String)> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(' ').map(|(r, c)| (r.to_string(), c.to_string())))
+        .collect();
+    let picked = pick_active_branches(&refs, None);
+    if !picked.is_empty() {
+        return Ok(picked);
+    }
+    // Neither branch: the main checkout's HEAD. `--verify --quiet` exits 1 with
+    // no output when there is no commit yet: an honest "no core", not a failure.
+    let head = git(&["rev-parse", "--verify", "--quiet", "HEAD"])?;
+    match head.status.code() {
+        Some(0) => {}
+        Some(1) => return Ok(Vec::new()),
+        _ => {
+            return Err(format!(
+                "active_branches: {} HEAD: {}",
+                common_dir.display(),
+                String::from_utf8_lossy(&head.stderr).trim()
+            ));
+        }
+    }
+    let commit = String::from_utf8_lossy(&head.stdout).trim().to_string();
+    let named = git(&["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+    let branch = Some(String::from_utf8_lossy(&named.stdout).trim().to_string())
+        .filter(|b| named.status.success() && !b.is_empty());
+    Ok(pick_active_branches(&refs, Some((branch, commit))))
 }
 
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
