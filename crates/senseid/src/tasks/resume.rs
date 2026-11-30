@@ -453,6 +453,40 @@ mod tests {
         assert!(ours.is_empty(), "nothing swept: {ours:?}");
     }
 
+    /// An orphan is owed one re-queue: by the boot whose reconcile marked it.
+    /// The sweep had no bound, so every boot revived every orphan row ever
+    /// marked. Live 2026-11-30: 7,019 eligible rows back to 2026-09-02, 1,374
+    /// of them already retried to completion (2,087 `detect_communities` among
+    /// them, queued ahead of index work on each restart).
+    ///
+    /// Breaking mutation: drop the `completed_at >= session start` bound.
+    #[tokio::test]
+    async fn sweep_requeues_only_what_this_boot_marked_orphaned() {
+        let pg = PgStore::connect_test().await.unwrap();
+        let queue = TaskQueue::new();
+        let old_tag = uuid::Uuid::new_v4().to_string();
+        let new_tag = uuid::Uuid::new_v4().to_string();
+        let orphaned = "orphaned: daemon restarted while task was running";
+        let old = seed_orphan(&pg, &old_tag, "process_file", None, 0, orphaned).await;
+        // Marked by an earlier boot's reconcile, and offered to that boot's sweep.
+        sqlx_core::query::query(
+            "UPDATE activity.task_executions SET completed_at = now() - interval '1 day' \
+              WHERE id = $1",
+        )
+        .bind(old)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+        seed_orphan(&pg, &new_tag, "process_file", None, 0, orphaned).await;
+
+        super::resume_orphaned_tasks(&queue, &pg).await;
+
+        let tasks = drain(&queue).await;
+        let mine = |tag: &str| tasks.iter().filter(|t| t.folder_path.contains(tag)).count();
+        assert_eq!(mine(&new_tag), 1, "this boot's orphan returns");
+        assert_eq!(mine(&old_tag), 0, "an earlier boot's orphan does not");
+    }
+
     #[tokio::test]
     async fn sweep_dedups_against_already_queued_twins() {
         let pg = PgStore::connect_test().await.unwrap();
