@@ -847,6 +847,8 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
         Arc::new(state.pg.clone()),
         state.trackers.clone(),
         task_queue.clone(),
+        state.toggles.clone(),
+        crate::toggles::release_pubkey(),
     );
 
     // Capture watchdog: hourly sweep over configured ACP adapters. Auto-resolves

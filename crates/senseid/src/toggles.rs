@@ -102,6 +102,92 @@ impl ToggleState {
     pub fn all_on_for_tests() -> Self {
         Self::all_on()
     }
+
+    /// Layer verified overrides over the manifest states (early access).
+    /// Only the listed modules change; everything else keeps its manifest
+    /// state. Call only with output from [`verify_overrides`].
+    pub fn apply_overrides(&self, modules: &std::collections::BTreeMap<String, String>) {
+        let mut inner = self.inner.write().unwrap();
+        for (module, state) in modules {
+            inner.modules.insert(
+                module.clone(),
+                sensei_bootstrap::toggles::ModuleState { state: state.clone() },
+            );
+        }
+    }
+}
+
+/// Canonical overrides bytes, shared verbatim with the dojo signer
+/// (`canonicalOverrides`): top-level keys sorted (expires_at, modules,
+/// tenant), module keys sorted, no whitespace. Built explicitly — never
+/// through `Value` serialization, which keeps wire order here
+/// (preserve_order). The cross-language vector tests pin this.
+pub fn canonical_overrides(
+    tenant: &str,
+    modules: &std::collections::BTreeMap<String, String>,
+    expires_at: &str,
+) -> String {
+    let scalar = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let modules = modules
+        .iter()
+        .map(|(k, val)| format!("{}:{}", scalar(k), scalar(val)))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{{\"expires_at\":{},\"modules\":{{{}}},\"tenant\":{}}}",
+        scalar(expires_at),
+        modules,
+        scalar(tenant)
+    )
+}
+
+/// Verify a tenant overrides blob (JSON text) against the release key and
+/// return `(tenant, module states)` — or an empty map when the blob is
+/// expired (expiry reverts silently, by design). Any other failure
+/// (unparseable, bad signature) is an error the caller must fail closed
+/// on. Callers must check the returned tenant matches the requested one.
+pub fn verify_overrides(
+    blob_json: &str,
+    key: &ed25519_dalek::VerifyingKey,
+    now_epoch_secs: i64,
+) -> Result<(String, std::collections::BTreeMap<String, String>), String> {
+    let v: serde_json::Value =
+        serde_json::from_str(blob_json).map_err(|e| format!("overrides unparseable: {e}"))?;
+    let expires_at = v.get("expires_at").and_then(|e| e.as_str()).unwrap_or("");
+    let expired = chrono::DateTime::parse_from_rfc3339(expires_at)
+        .map(|dt| dt.timestamp() <= now_epoch_secs)
+        .unwrap_or(true);
+    if expired {
+        return Ok((String::new(), std::collections::BTreeMap::new()));
+    }
+    let tenant = v.get("tenant").and_then(|t| t.as_str()).unwrap_or("").to_string();
+    let mut mods: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    if let Some(map) = v.get("modules").and_then(|m| m.as_object()) {
+        for (k, val) in map {
+            if let Some(s) = val.as_str() {
+                mods.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+    let canonical = canonical_overrides(&tenant, &mods, expires_at);
+    let sig_b64 = v.get("signature").and_then(|s| s.as_str()).unwrap_or("");
+    verify_signature_bytes(&canonical, sig_b64, key)?;
+    Ok((tenant, mods))
+}
+
+fn verify_signature_bytes(
+    canonical: &str,
+    sig_b64: &str,
+    key: &ed25519_dalek::VerifyingKey,
+) -> Result<(), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(sig_b64.as_bytes())
+        .map_err(|e| format!("overrides signature not base64: {e}"))?;
+    let sig = ed25519_dalek::Signature::from_slice(&bytes)
+        .map_err(|_| "overrides signature malformed".to_string())?;
+    use ed25519_dalek::Verifier;
+    key.verify(canonical.as_bytes(), &sig).map_err(|_| "overrides signature invalid".to_string())
 }
 
 /// Route prefix → owning module. No two prefixes overlap, so order is free;
@@ -320,6 +406,62 @@ mod tests {
         out.sort();
         out.dedup();
         out
+    }
+
+    /// Fixed cross-language vector, signed by the dojo signer
+    /// (`signOverridesBlob`) — pins the canonical bytes both sides share.
+    const VECTOR_PUBKEY_HEX: &str =
+        "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618";
+    const VECTOR_BLOB: &str = r#"{"tenant":"t1","modules":{"trackers":"on"},"expires_at":"2026-12-31T00:00:00Z","signature":"ozRLQkd2B9bPWA81MrEywEuA3jd/XXVtYzXajNDCQWSCcFg06dlwwm+qc7g1m0VjAo1qC7IGkxHMoyYGjbYmAg==","key_id":"test-1"}"#;
+
+    fn vector_key() -> ed25519_dalek::VerifyingKey {
+        let mut bytes = [0u8; 32];
+        for (i, chunk) in VECTOR_PUBKEY_HEX.as_bytes().chunks(2).enumerate() {
+            bytes[i] = u8::from_str_radix(std::str::from_utf8(chunk).unwrap(), 16).unwrap();
+        }
+        ed25519_dalek::VerifyingKey::from_bytes(&bytes).unwrap()
+    }
+
+    #[test]
+    fn overrides_vector_verifies_and_applies() {
+        let (tenant, modules) =
+            super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000).expect("vector verifies");
+        assert_eq!(tenant, "t1");
+        assert_eq!(modules.get("trackers").map(String::as_str), Some("on"));
+    }
+
+    #[test]
+    fn expired_overrides_are_ignored() {
+        let (_, modules) =
+            super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_900_000_000).expect("parse ok");
+        assert!(modules.is_empty(), "expired blob must yield no overrides");
+    }
+
+    #[test]
+    fn tampered_overrides_fail() {
+        let bad = VECTOR_BLOB.replace("trackers", "relay___");
+        assert!(super::verify_overrides(&bad, &vector_key(), 1_700_000_000).is_err());
+    }
+
+    #[test]
+    fn unsorted_wire_order_still_verifies() {
+        // Same signer; wire order deliberately unsorted (tenant first,
+        // modules reversed). Verification must canonicalize, not trust it.
+        let blob = r#"{"tenant":"t1","modules":{"trackers":"on","relay-runs-autonomy":"off"},"expires_at":"2026-12-31T00:00:00Z","signature":"gFzJhwl6GK22kJiUkrTwD5jhDfamVvBhqst20NVMtMNs1rDYmurp4PKM1BtoGdjecrAJc7diC2uwMKWVMMD3Ag==","key_id":"test-1"}"#;
+        let (tenant, modules) =
+            super::verify_overrides(blob, &vector_key(), 1_700_000_000).expect("order-free verify");
+        assert_eq!(tenant, "t1");
+        assert_eq!(modules.get("trackers").map(String::as_str), Some("on"));
+        assert_eq!(modules.get("relay-runs-autonomy").map(String::as_str), Some("off"));
+    }
+
+    #[test]
+    fn applied_overrides_merge_over_manifest() {
+        let state = state_with(&[("trackers", "off")]);
+        let (_, modules) =
+            super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000).expect("vector verifies");
+        state.apply_overrides(&modules);
+        assert!(state.is_on("trackers"));
     }
 
     fn state_with(modules: &[(&str, &str)]) -> ToggleState {
