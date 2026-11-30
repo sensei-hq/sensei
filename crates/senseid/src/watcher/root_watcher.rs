@@ -1778,6 +1778,7 @@ mod tests {
             }
             other => panic!("a watcher batch must be an Events scope, got {other:?}"),
         }
+        assert!(task.live, "a watcher batch is work for files changing now");
 
         cleanup_watch_repo(&pg, &root_id).await;
     }
