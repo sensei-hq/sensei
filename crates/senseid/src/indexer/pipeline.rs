@@ -1374,7 +1374,7 @@ mod parse_task {
                 module: "lib",
                 text,
                 world: &world,
-                compiled: Some(&compiled),
+                compiled: crate::indexer::index::Compile::Ran(&compiled),
             },
         )
         .await
@@ -1486,7 +1486,7 @@ mod parse_task {
                     module: "lib",
                     text,
                     world: &world,
-                    compiled: None,
+                    compiled: crate::indexer::index::Compile::NotRun,
                 },
             )
             .await

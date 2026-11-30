@@ -136,7 +136,7 @@ async fn placement_never_falls_below_the_floor() {
             module: &placement.module,
             text: &text,
             world: &told.world(),
-            compiled: compiled.as_ref(),
+            compiled: compiled.as_ref().into(),
         });
         let Indexed::Read(facts) = indexed.indexed else { continue };
         for reference in &facts.references {

@@ -617,7 +617,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 module: &placement.module,
                 text: &text,
                 world: &told.world(),
-                compiled: compiled.as_ref(),
+                compiled: compiled.as_ref().into(),
             },
         )
         .await?;
