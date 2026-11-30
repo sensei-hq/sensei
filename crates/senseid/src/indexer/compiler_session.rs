@@ -274,25 +274,40 @@ impl CompilerSessions {
         engine: &'static dyn CompilerEngine,
         package_dir: &Path,
     ) -> Result<Arc<Project>, String> {
+        self.finished_for(engine, package_dir)?.unwrap_or_else(|| {
+            Err("this package's project was not compiled by this scan".to_string())
+        })
+    }
+
+    /// The compile [`Self::compiled_for`] reads: `None` when the package's
+    /// project was never located or compiled, the outcome of its latest compile
+    /// once that is done, else the last one that finished. `Err` only for a
+    /// poisoned cache.
+    fn finished_for(
+        &self,
+        engine: &'static dyn CompilerEngine,
+        package_dir: &Path,
+    ) -> Result<Option<Result<Arc<Project>, String>>, String> {
         let located = self
             .located
             .lock()
-            .map_err(|_| "compiler session cache poisoned".to_string())?
+            .map_err(|_| poisoned())?
             .get(&(engine.manifest(), package_dir.to_path_buf()))
             .cloned();
         let root = match located {
-            Some(found) => found?,
-            None => return Err("this package's project was not compiled by this scan".to_string()),
+            Some(Ok(root)) => root,
+            Some(Err(e)) => return Ok(Some(Err(e))),
+            None => return Ok(None),
         };
         let compiled = self.compiled.lock().map_err(|_| poisoned())?;
         let compiles = compiled.get(&(engine.manifest(), (*root).clone()));
         // The latest state's compile once it is done; while it runs, the last
         // one that finished.
-        match compiles.map(|c| (c.latest.get(), &c.finished)) {
-            Some((Some(latest), _)) => latest.clone(),
-            Some((None, Some(finished))) => Ok(finished.clone()),
-            _ => Err("this package's project was not compiled by this scan".to_string()),
-        }
+        Ok(match compiles.map(|c| (c.latest.get(), &c.finished)) {
+            Some((Some(latest), _)) => Some(latest.clone()),
+            Some((None, Some(finished))) => Some(Ok(finished.clone())),
+            _ => None,
+        })
     }
 
     /// The compile a live parse may place with right now: the project's latest
@@ -303,8 +318,15 @@ impl CompilerSessions {
         engine: &'static dyn CompilerEngine,
         package_dir: &Path,
     ) -> Result<Option<Arc<Project>>, String> {
-        let _ = (engine, package_dir);
-        Ok(None)
+        let project = match self.finished_for(engine, package_dir)? {
+            Some(Ok(project)) => project,
+            // Never compiled, or its latest compile failed: nothing to place with.
+            Some(Err(_)) | None => return Ok(None),
+        };
+        // Looked at NOW, never through the cached look: a live parse runs right
+        // after an edit, inside the window a look taken before it would cover.
+        let now = fingerprint(&project.root, engine.sources()).await?;
+        Ok((now == project.fingerprint).then_some(project))
     }
 
     /// The declaration lookup for files of `project`.
