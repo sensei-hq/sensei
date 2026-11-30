@@ -895,6 +895,28 @@ mod tests {
         assert_eq!(body["index"]["scope"]["reason"], "cwd_unreadable");
         assert_eq!(body["index"]["scope"]["asked"], format!("{base}/lanes/removed/src"));
 
+        // A `branch` reads the checkout that has it, wherever the caller is.
+        let on_branch = |branch: &str| {
+            serde_json::json!({"tool": "search", "params": {
+                "repoId": workspace, "query": symbol, "q": symbol, "wait_ms": 0, "branch": branch,
+            }})
+        };
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(on_branch("fix/x"))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["index"]["scope"]["checkout"], lane_abs.as_str(), "{body}");
+        assert_eq!(body["index"]["scope"]["match"], true, "{body}");
+        assert_eq!(body["found"], true, "the symbol only the worktree has");
+
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(on_branch("nope"))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let scope = &body["index"]["scope"];
+        assert_eq!(scope["match"], false, "{body}");
+        assert_eq!(scope["reason"], "branch_not_checked_out", "{body}");
+        assert_eq!(scope["asked_branch"], "nope");
+        let listed: Vec<&str> =
+            scope["checkouts"].as_array().unwrap().iter().filter_map(|c| c["path"].as_str()).collect();
+        assert!(listed.contains(&lane_abs.as_str()), "{body}");
+
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
             .bind(watch)
             .execute(pg.pool())
