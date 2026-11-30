@@ -2484,6 +2484,72 @@ public class Customer { public int Id { get; set; } public string Name { get; se
     ///
     /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
     /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    /// A live fan-out queues its parses unblocked by the compile: each parse
+    /// asks for a current compile itself and goes provisional without one
+    /// (add-two-phase-placement D1). A scan keeps the block, so a file is parsed
+    /// once, with its compile.
+    ///
+    /// Breaking mutation: block every parse on the compile, or none.
+    #[tokio::test]
+    async fn only_a_scan_blocks_its_parses_on_the_compile() {
+        for live in [true, false] {
+            let ctx = make_ctx().await;
+            let t = tempfile::tempdir().unwrap();
+            let repo = t.path().join("blockcheck");
+            std::fs::create_dir_all(repo.join("src")).unwrap();
+            std::fs::create_dir_all(repo.join(".git")).unwrap();
+            std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"blockcheck\"\n").unwrap();
+            std::fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+            let root_id = ctx
+                .pg()
+                .add_watch_root(&t.path().to_string_lossy(), "bc", &serde_json::json!([]))
+                .await
+                .unwrap();
+            let fid = ctx
+                .pg()
+                .upsert_repo_kind(&root_id, "git", "blockcheck", &repo.to_string_lossy())
+                .await
+                .unwrap();
+            crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "blockcheck")
+                .await
+                .unwrap();
+            let repo_path = repo.to_string_lossy().to_string();
+            super::process_git_folder(
+                &ctx,
+                &Task::new(TaskKind::ProcessGitFolder, &repo_path, "").live(live),
+            )
+            .await
+            .unwrap();
+            let gate = ctx
+                .queue
+                .snapshot_tasks()
+                .await
+                .into_iter()
+                .find(|t| t.kind == TaskKind::ProcessRepoFiles && t.folder_path == repo_path)
+                .expect("a gate");
+            super::process_repo_files(&ctx, &gate).await.unwrap();
+            let tasks = ctx.queue.snapshot_tasks().await;
+            let compile = tasks
+                .iter()
+                .find(|t| t.kind == TaskKind::CompileProjects && t.folder_path == repo_path)
+                .map(|t| t.id)
+                .expect("the compile still runs");
+            let files: Vec<_> = tasks
+                .iter()
+                .filter(|t| t.kind == TaskKind::ProcessFile && t.folder_path == repo_path)
+                .collect();
+            assert!(!files.is_empty());
+            for f in files {
+                assert_eq!(
+                    f.depends_on.contains(&compile),
+                    !live,
+                    "live={live}: a parse is blocked on the compile only in a scan"
+                );
+            }
+            ctx.pg().remove_watch_root(&root_id).await.ok();
+        }
+    }
+
     #[tokio::test]
     async fn a_live_repository_scan_hands_live_to_every_task_it_fans_out() {
         let ctx = make_ctx().await;
