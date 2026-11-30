@@ -177,7 +177,7 @@ pub fn daemon_request_for_cwd(
         // `use_workspace` is here too: it needs the daemon workspace list, a
         // {id,name} resolve, and a pin-file WRITE — no single daemon call.
         "infer" | "embed" | "gateway_status" | "consensus" | "generate_image" | "log_event"
-        | "use_workspace" => None,
+        | "use_workspace" | "use_checkout" => None,
 
         // ── Everything else → the daemon mcp proxy ──────────────────────────
         _ => {
@@ -215,15 +215,90 @@ pub fn daemon_request_for_cwd(
 
 /// The line to put above a code-graph response whose `index` block says it
 /// is incomplete, stale, or served from another checkout; `None` otherwise.
+/// The checkout a session pinned with `use_checkout`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CheckoutPin {
+    pub path: Option<String>,
+    pub branch: Option<String>,
+}
+
+/// Where a call reads: its arguments with the branch to send, and the
+/// directory that stands for the caller's cwd. The call's `path` replaces the
+/// pin; a call's `branch` alone replaces only the pinned branch; then the pin;
+/// then the server's `cwd`.
+pub fn locate(args: &Value, pin: Option<&CheckoutPin>, cwd: &str) -> (Value, String) {
+    let given = |key: &str| args[key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
+    let (path, branch) = match (given("path"), given("branch")) {
+        (Some(path), branch) => (Some(path), branch),
+        (None, Some(branch)) => (pin.and_then(|p| p.path.clone()), Some(branch)),
+        (None, None) => pin.map_or((None, None), |p| (p.path.clone(), p.branch.clone())),
+    };
+    let mut args = args.clone();
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("path");
+        match &branch {
+            Some(b) => obj.insert("branch".into(), json!(b)),
+            None => obj.remove("branch"),
+        };
+    }
+    (args, path.unwrap_or_else(|| cwd.to_string()))
+}
+
+/// The daemon request that resolves where `use_checkout` points: the scope a
+/// code read from `path` (or of `branch`) would get, without a read.
+pub fn code_scope_request(workspace: &str, path: &str, branch: &str) -> DaemonRequest {
+    DaemonRequest::post_json(
+        "/api/code-scope",
+        json!({ "repoId": workspace, "cwd": path, "branch": branch }),
+    )
+}
+
+/// `use_checkout`'s answer to the scope the daemon resolved: whether to pin,
+/// and what to tell the agent. A checkout that resolves (or is being scanned)
+/// is pinned; a branch no checkout has, or several do, is not.
+pub fn use_checkout_reply(resolved: &Value) -> (bool, String) {
+    let scope = &resolved["scope"];
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let reason = scope["reason"].as_str();
+    if matches!(
+        reason,
+        Some("branch_not_checked_out" | "branch_ambiguous" | "no_checkout" | "cwd_unreadable")
+    ) {
+        let checkouts: Vec<String> = scope["checkouts"]
+            .as_array()
+            .map(|a| a.iter().map(|c| checkout_label(&c["path"], &c["branch"])).collect())
+            .unwrap_or_default();
+        let mut msg = format!("Not pinned ({}): {}", text(&scope["reason"]), text(&scope["fix"]));
+        if !checkouts.is_empty() {
+            msg.push_str(&format!(". Checkouts: {}", checkouts.join(", ")));
+        }
+        return (false, msg);
+    }
+    let here = checkout_label(&scope["checkout"], &scope["branch"]);
+    let mut msg = format!(
+        "Pinned checkout {} for this session; code reads are served from {here}. Pass path/branch on a read to override it once, or call use_checkout with no arguments to clear it.",
+        text(&scope["asked"])
+    );
+    if reason.is_some() {
+        msg.push_str(&format!(" Note ({}): {}", text(&scope["reason"]), text(&scope["fix"])));
+    }
+    (true, msg)
+}
+
+/// "path (branch)", or the path alone when the branch is unknown.
+fn checkout_label(path: &Value, branch: &Value) -> String {
+    let path = path.as_str().unwrap_or("");
+    match branch.as_str() {
+        Some(b) => format!("{path} ({b})"),
+        None => path.to_string(),
+    }
+}
+
 pub fn index_notice(data: &Value) -> Option<String> {
     let index = data.get("index")?;
     let scope = &index["scope"];
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
-    let label = |checkout: &Value, branch: &Value| match branch.as_str() {
-        Some(b) => format!("{} ({b})", text(checkout)),
-        None => text(checkout),
-    };
-    let here = label(&scope["checkout"], &scope["branch"]);
+    let here = checkout_label(&scope["checkout"], &scope["branch"]);
     if scope["reason"] == "no_checkout" {
         return Some(format!(
             "NOTE: {} is in no checkout and no workspace is named, so nothing was searched. Fix: {}",
@@ -232,7 +307,19 @@ pub fn index_notice(data: &Value) -> Option<String> {
         ));
     }
     let mut lines = Vec::new();
-    if scope["match"] == false {
+    if matches!(scope["reason"].as_str(), Some("branch_not_checked_out" | "branch_ambiguous")) {
+        let checkouts: Vec<String> = scope["checkouts"]
+            .as_array()
+            .map(|a| a.iter().map(|c| checkout_label(&c["path"], &c["branch"])).collect())
+            .unwrap_or_default();
+        lines.push(format!(
+            "NOTE: branch {} ({}); this answer is from {here}. Checkouts: {}. Fix: {}",
+            text(&scope["asked_branch"]),
+            text(&scope["reason"]),
+            checkouts.join(", "),
+            text(&scope["fix"]),
+        ));
+    } else if scope["match"] == false {
         let from =
             if scope["checkout"].is_string() { here.clone() } else { text(&scope["served"]) };
         lines.push(format!(
@@ -1255,6 +1342,17 @@ const WAIT_PARAM: (&str, &str, &str) = (
     "How long to wait for files you just saved to be indexed (default: up to 1500 ms when only a few are pending; max 10000; 0 = do not wait)",
 );
 
+const PATH_PARAM: (&str, &str, &str) = (
+    "path",
+    "string",
+    "Read the checkout holding this directory (absolute path) instead of the session's: a worktree, or another repository. Also picks that checkout's workspace. Overrides use_checkout for this call.",
+);
+const BRANCH_PARAM: (&str, &str, &str) = (
+    "branch",
+    "string",
+    "Read the checkout that has this branch checked out, among the checkouts of the repository at `path` (or of the workspace).",
+);
+
 pub fn handle_list_tools() -> Value {
     let code = |d: &str| format!("{d} {CODE_READ_NOTE}");
     json!({
@@ -1264,24 +1362,32 @@ pub fn handle_list_tools() -> Value {
             ], &[
                 ("workspace", "string", "Workspace or library name to search in (e.g. 'rokkit', 'kavach'). Defaults to current workspace."),
                 WAIT_PARAM,
+                PATH_PARAM,
+                BRANCH_PARAM,
             ]),
             tool("context_pack", &code("Assemble a ready-to-use context bundle for a task or concept: the most relevant symbols (ranked by keyword AND meaning) with their actual code snippets, in one call. Prefer this over `search` when you want the code, not just where it lives."), &[
                 ("query", "string", "The task or concept to gather context for (natural language works — it's matched semantically)"),
             ], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
                 WAIT_PARAM,
+                PATH_PARAM,
+                BRANCH_PARAM,
             ]),
             tool("get_callers", &code("Find all functions that call a given function. Use this to understand who depends on a function."), &[
                 ("name", "string", "Function name to find callers of"),
             ], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
                 WAIT_PARAM,
+                PATH_PARAM,
+                BRANCH_PARAM,
             ]),
             tool("get_callees", &code("Find all functions called by a given function. Use this to understand what a function depends on."), &[
                 ("name", "string", "Function name to find callees of"),
             ], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
                 WAIT_PARAM,
+                PATH_PARAM,
+                BRANCH_PARAM,
             ]),
             tool("get_impact", &code("Blast radius: everything that reaches a symbol within N hops, plus where the graph stops and WHY. Use before changing or renaming anything — `get_callers` answers one hop, this answers the transitive set. The `boundary` field lists use sites that name the symbol and could not be resolved, each with a reason, so you know how much the radius may be understating rather than trusting it as exact."), &[
                 ("name", "string", "Symbol to find the blast radius of"),
@@ -1289,6 +1395,8 @@ pub fn handle_list_tools() -> Value {
                 ("depth", "number", "How many hops of callers to walk (default 2, max 10)"),
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
                 WAIT_PARAM,
+                PATH_PARAM,
+                BRANCH_PARAM,
             ]),
             tool("get_workspace_summary", "Get overview of a workspace — function count, types, libraries used, tech stack.", &[], &[
                 ("workspace", "string", "Workspace name. Defaults to current workspace."),
@@ -1339,6 +1447,10 @@ pub fn handle_list_tools() -> Value {
             tool("use_workspace", "Pin the active workspace so every subsequent tool call resolves to it regardless of the server's working directory. Call this when the user tells you which workspace they're working on (e.g. use_workspace 'sensei'). The pin persists until you switch it by calling use_workspace again; an explicit workspace= argument on any other tool still overrides it for that one call.", &[
                 ("workspace", "string", "Workspace name or UUID to pin as active (e.g. 'sensei')."),
             ], &[]),
+            tool("use_checkout", "Say which checkout you are working in, for the rest of the session: every code read (search, context_pack, get_callers, get_callees, get_impact) is then served from it, and other tools resolve its workspace. Call it when you move into a worktree or another repository, since the server's own directory does not follow you. Give `path` (any directory in the checkout) and/or `branch` (resolved to the checkout that has it checked out). With no arguments it clears the pin. A code read's own `path`/`branch` override it for one call.", &[], &[
+                ("path", "string", "A directory inside the checkout (absolute path)."),
+                ("branch", "string", "A branch; resolved to the registered checkout that has it checked out."),
+            ]),
             tool("create_session", "Start tracking a new coding session. Call at the beginning of a task.", &[
                 ("task", "string", "Description of what you're working on"),
             ], &[]),
@@ -2472,6 +2584,7 @@ mod tests {
         "get_user_for_workspace",
         "set_stance",
         "use_workspace",
+        "use_checkout",
         "create_session",
         "update_session",
         "add_library",
@@ -3428,7 +3541,11 @@ mod tests {
 
         let call = json!({ "query": "q", "branch": "main" });
         let (args, cwd) = locate(&call, Some(&pin), "/srv");
-        assert_eq!((cwd.as_str(), &args["branch"]), ("/w/lane", &json!("main")), "the call's branch");
+        assert_eq!(
+            (cwd.as_str(), &args["branch"]),
+            ("/w/lane", &json!("main")),
+            "the call's branch"
+        );
 
         let blank = json!({ "query": "q", "path": "", "branch": "" });
         assert_eq!(locate(&blank, Some(&pin), "/srv").1, "/w/lane", "blank is not given");
@@ -3468,8 +3585,21 @@ mod tests {
     }
 
     #[test]
+    fn use_checkout_resolves_through_the_code_scope_route() {
+        let r = code_scope_request("sensei", "/w/lane", "feat/x");
+        assert_eq!((r.method, r.path.as_str()), (HttpMethod::Post, "/api/code-scope"));
+        let body = r.body.unwrap();
+        assert_eq!(body["repoId"], "sensei");
+        assert_eq!(body["cwd"], "/w/lane");
+        assert_eq!(body["branch"], "feat/x");
+    }
+
+    #[test]
     fn use_checkout_is_handled_inline() {
-        assert_eq!(daemon_request_for("use_checkout", &json!({ "path": "/w" }), "/cwd", None), None);
+        assert_eq!(
+            daemon_request_for("use_checkout", &json!({ "path": "/w" }), "/cwd", None),
+            None
+        );
     }
 
     /// Breaking mutation: render a branch miss as "your checkout is not
