@@ -96,11 +96,7 @@ impl ToggleState {
             && let Some(manifest) = Self::verified(&text, key)
         {
             tracing::warn!(path = %sidecar.display(), "toggles: using last-good manifest");
-            return Self {
-                inner: RwLock::new(manifest),
-                all_on: false,
-                local: Default::default(),
-            };
+            return Self { inner: RwLock::new(manifest), all_on: false, local: Default::default() };
         }
         tracing::warn!("toggles: no verifiable manifest — all modules off");
         Self {
@@ -368,6 +364,7 @@ const MODULE_ROUTES: &[(&str, &str)] = &[
     ("/api/patterns", "code-intelligence"),
     ("/api/review", "code-intelligence"),
     ("/api/embed", "code-intelligence"),
+    ("/api/code-scope", "code-intelligence"),
     ("/api/graph", "diagrams-codemap"),
     ("/api/sessions", "sessions-analysis"),
     ("/api/corrections", "sessions-analysis"),
@@ -417,7 +414,9 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
                 }
                 "patterns" => "code-intelligence",
                 "libraries" | "library-version-conflicts" => "libraries-docs",
-                "instruments" | "services" | "tools" | "mcp-tool-stats" => "instruments-marketplace",
+                "instruments" | "services" | "tools" | "mcp-tool-stats" => {
+                    "instruments-marketplace"
+                }
                 "sessions" => "sessions-analysis",
                 "impact" | "impact-verdicts" => "metrics-impact",
                 _ => "observatory-home",
@@ -539,6 +538,7 @@ mod tests {
         );
         assert_eq!(module_for_path("/api/workspaces/abc/trackers"), Some("delivery-trackers"));
         assert_eq!(module_for_path("/api/workspaces"), Some("observatory-home"));
+        assert_eq!(module_for_path("/api/code-scope"), Some("code-intelligence"));
         assert_eq!(module_for_path("/hook/event"), None);
         assert_eq!(module_for_path("/health"), None);
         assert_eq!(module_for_path("/api/auth/signin"), None);
@@ -571,7 +571,8 @@ mod tests {
         let mut unmapped = Vec::new();
         for lit in extract_route_literals(src) {
             // Test-only URIs (fixtures, not routes).
-            if lit.contains("_test") || lit.contains("not-a-uuid") || lit.contains("no-such-write") {
+            if lit.contains("_test") || lit.contains("not-a-uuid") || lit.contains("no-such-write")
+            {
                 continue;
             }
             let path = lit.split('?').next().unwrap_or(lit.as_str());
@@ -629,8 +630,8 @@ mod tests {
 
     #[test]
     fn overrides_vector_verifies_and_applies() {
-        let (tenant, modules) =
-            super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000).expect("vector verifies");
+        let (tenant, modules) = super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000)
+            .expect("vector verifies");
         assert_eq!(tenant, "t1");
         assert_eq!(modules.get("trackers").map(String::as_str), Some("on"));
     }
@@ -663,8 +664,8 @@ mod tests {
     #[test]
     fn applied_overrides_merge_over_manifest() {
         let state = state_with(&[("trackers", "off")]);
-        let (_, modules) =
-            super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000).expect("vector verifies");
+        let (_, modules) = super::verify_overrides(VECTOR_BLOB, &vector_key(), 1_700_000_000)
+            .expect("vector verifies");
         state.apply_overrides(&modules);
         assert!(state.is_on("trackers"));
     }
@@ -819,7 +820,10 @@ mod tests {
         let state = ToggleState::load(&path, &vk);
         assert!(!state.is_on("trackers"));
         // Tamper in place: flip trackers on without re-signing.
-        write(&path, &good.replace("\"trackers\":{\"state\":\"off\"}", "\"trackers\":{\"state\":\"on\"}"));
+        write(
+            &path,
+            &good.replace("\"trackers\":{\"state\":\"off\"}", "\"trackers\":{\"state\":\"on\"}"),
+        );
         let state = ToggleState::load(&path, &vk);
         assert!(!state.is_on("trackers"), "tampered file must not take effect");
         assert!(state.is_on("relay-crews"));

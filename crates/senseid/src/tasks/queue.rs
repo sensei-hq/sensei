@@ -641,6 +641,53 @@ impl TaskQueue {
         );
     }
 
+    /// The paths under `prefixes` that index work has not finished with: every
+    /// pending, blocked, running or backed-off task that changes the code
+    /// graph. A folder-wide task is reported as `<folder>/**`.
+    pub async fn pending_index_paths(
+        &self,
+        prefixes: &[String],
+    ) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut note = |path: &str, tree: bool| {
+            for prefix in prefixes {
+                let under = path == prefix.as_str() || is_under(path, prefix);
+                if under {
+                    out.insert(if tree { format!("{path}/**") } else { path.to_string() });
+                } else if tree && is_under(prefix, path) {
+                    // A folder-wide task above the checkout covers all of it.
+                    out.insert(format!("{prefix}/**"));
+                }
+            }
+        };
+        {
+            let state = self.inner.lock().await;
+            let tasks =
+                state.pending.iter().chain(state.blocked.iter()).chain(state.running.values());
+            for task in tasks {
+                match (&task.kind, &task.scope) {
+                    (super::TaskKind::ScanRoot, super::Scope::Events { changed, deleted }) => {
+                        for p in changed.iter().chain(deleted.iter()) {
+                            note(&p.to_string_lossy(), false);
+                        }
+                    }
+                    (kind, _) => {
+                        if let Some(tree) = index_work_shape(kind) {
+                            note(&task.path, tree);
+                        }
+                    }
+                }
+            }
+        }
+        for entry in self.backoffs.lock().await.values() {
+            let shape = INDEX_KINDS.iter().find(|k| k.to_string() == entry.kind);
+            if let Some(tree) = shape.and_then(index_work_shape) {
+                note(&entry.path, tree);
+            }
+        }
+        out
+    }
+
     /// Drop a backoff record once its retry re-enqueues (or is abandoned).
     pub async fn clear_backoff(&self, task_id: u64) {
         self.backoffs.lock().await.remove(&task_id);
@@ -825,6 +872,36 @@ pub struct QueueListing {
     pub totals: QueueTotals,
     pub by_kind: std::collections::HashMap<String, KindDepth>,
     pub truncated: bool,
+}
+
+/// The task kinds that change what a code-graph read returns.
+const INDEX_KINDS: &[super::TaskKind] = &[
+    super::TaskKind::ScanRoot,
+    super::TaskKind::ProcessGitFolder,
+    super::TaskKind::ProcessFolder,
+    super::TaskKind::ProcessManifest,
+    super::TaskKind::ProcessRepoFiles,
+    super::TaskKind::CompileProjects,
+    super::TaskKind::ProcessFile,
+    super::TaskKind::DeleteFile,
+    super::TaskKind::DeleteFolder,
+    super::TaskKind::BranchSwitch,
+];
+
+/// For an index kind, whether its `path` names a folder it covers whole
+/// (`Some(true)`) or one file (`Some(false)`); `None` for any other kind.
+fn index_work_shape(kind: &super::TaskKind) -> Option<bool> {
+    use super::TaskKind as K;
+    match kind {
+        K::ProcessFile | K::DeleteFile | K::ProcessManifest => Some(false),
+        k if INDEX_KINDS.contains(k) => Some(true),
+        _ => None,
+    }
+}
+
+/// `path` lies strictly below `dir`.
+fn is_under(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
 }
 
 struct BackoffEntry {
@@ -1633,5 +1710,61 @@ mod tests {
         let next = q.next_task().await;
         assert_eq!(next.folder_path, "B");
         assert_eq!(next.kind, TaskKind::ProcessFile);
+    }
+
+    /// What a code read in checkout `/w/lane` has not seen yet: every queued,
+    /// blocked, running or backed-off index task touching it, and nothing else.
+    ///
+    /// Breaking mutation: skip `running` (or the backoffs) — a file mid-parse
+    /// reads as complete, and a search answers "not found" for it.
+    #[tokio::test]
+    async fn pending_index_paths_cover_every_stage_and_only_the_checkout() {
+        let q = TaskQueue::new();
+        let lane = vec!["/w/lane".to_string()];
+        // Running: one file mid-parse.
+        q.enqueue(Task::new(TaskKind::ProcessFile, "/w/lane", "/w/lane/src/run.rs")).await;
+        let _running = q.next_task().await;
+        // Pending: a watcher batch, a file elsewhere, and a non-index task.
+        q.enqueue(Task::new(TaskKind::ScanRoot, "/w", "/w").with_scope(
+            crate::tasks::Scope::Events {
+                changed: vec!["/w/lane/src/new.rs".into(), "/w/other/x.rs".into()],
+                deleted: vec!["/w/lane/src/gone.rs".into()],
+            },
+        ))
+        .await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "/w/other", "/w/other/y.rs")).await;
+        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "/w/lane", "/w/lane")).await;
+        // Backing off: a failed file waiting to retry.
+        q.register_backoff(
+            99,
+            TaskKind::ProcessFile,
+            "/w/lane",
+            "/w/lane/src/retry.rs",
+            1,
+            std::time::Duration::from_secs(30),
+        )
+        .await;
+
+        let got: Vec<String> = q.pending_index_paths(&lane).await.into_iter().collect();
+        assert_eq!(
+            got,
+            [
+                "/w/lane/src/gone.rs",
+                "/w/lane/src/new.rs",
+                "/w/lane/src/retry.rs",
+                "/w/lane/src/run.rs"
+            ]
+        );
+    }
+
+    /// A full scan of an ancestor covers the whole checkout, reported as `/**`.
+    #[tokio::test]
+    async fn a_full_scan_of_an_ancestor_marks_the_whole_checkout_pending() {
+        let q = TaskQueue::new();
+        q.enqueue(Task::new(TaskKind::ScanRoot, "/w", "/w")).await;
+        q.enqueue(Task::new(TaskKind::ProcessGitFolder, "/w/lane", "/w/lane/sub")).await;
+        let got: Vec<String> =
+            q.pending_index_paths(&["/w/lane".to_string()]).await.into_iter().collect();
+        assert_eq!(got, ["/w/lane/**", "/w/lane/sub/**"]);
     }
 }

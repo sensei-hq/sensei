@@ -426,8 +426,7 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
     // (a re-export it cannot follow), so two calls would spend the
     // dangling-references ratchet for nothing.
     let release_key = crate::toggles::release_pubkey();
-    let toggles =
-        crate::toggles::ToggleState::load(&crate::toggles::manifest_path(), &release_key);
+    let toggles = crate::toggles::ToggleState::load(&crate::toggles::manifest_path(), &release_key);
     let pushed = boot_toggle_config(&pg, crate::toggles::PUSHED_OVERRIDES_KEY).await;
     let local = boot_toggle_config(&pg, crate::toggles::LOCAL_OVERRIDES_KEY).await;
     let now = std::time::SystemTime::now()

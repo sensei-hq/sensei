@@ -53,11 +53,7 @@ fn canonical_bytes(manifest: &ToggleManifest) -> Vec<u8> {
 }
 
 /// Sign a manifest. Used by the release tooling only — never by the daemon.
-pub fn sign_manifest(
-    manifest: &ToggleManifest,
-    key: &SigningKey,
-    key_id: &str,
-) -> SignedManifest {
+pub fn sign_manifest(manifest: &ToggleManifest, key: &SigningKey, key_id: &str) -> SignedManifest {
     use base64::Engine;
     let sig: Signature = key.sign(&canonical_bytes(manifest));
     SignedManifest {
@@ -79,8 +75,7 @@ pub fn verify_manifest<'a>(
         .decode(signed.signature.as_bytes())
         .map_err(|e| ToggleError::BadEncoding(e.to_string()))?;
     let sig = Signature::from_slice(&bytes).map_err(|e| ToggleError::BadEncoding(e.to_string()))?;
-    key.verify(&canonical_bytes(&signed.manifest), &sig)
-        .map_err(|_| ToggleError::BadSignature)?;
+    key.verify(&canonical_bytes(&signed.manifest), &sig).map_err(|_| ToggleError::BadSignature)?;
     Ok(&signed.manifest)
 }
 
@@ -107,7 +102,8 @@ pub fn using_dev_key() -> bool {
 /// key — a typo must never brick boot.
 pub fn release_pubkey() -> VerifyingKey {
     let hex = option_env!("SENSEI_RELEASE_PUBKEY").unwrap_or(DEV_RELEASE_PUBKEY_HEX);
-    parse_pubkey(hex).unwrap_or_else(|| parse_pubkey(DEV_RELEASE_PUBKEY_HEX).expect("dev pubkey valid"))
+    parse_pubkey(hex)
+        .unwrap_or_else(|| parse_pubkey(DEV_RELEASE_PUBKEY_HEX).expect("dev pubkey valid"))
 }
 
 fn parse_pubkey(hex: &str) -> Option<VerifyingKey> {

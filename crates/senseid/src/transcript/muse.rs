@@ -210,7 +210,8 @@ fn parse_muse_lines<L: AsRef<str>>(lines: impl Iterator<Item = L>) -> ParsedTran
                     v.get("payload").and_then(|p| p.get("intent_id")).and_then(|i| i.as_str()),
                     v.get("payload"),
                 ) {
-                    let surface = p.get("surface").and_then(|s| s.as_str()).unwrap_or("").to_string();
+                    let surface =
+                        p.get("surface").and_then(|s| s.as_str()).unwrap_or("").to_string();
                     let kind = p
                         .get("semantic_kind")
                         .and_then(|k| k.get("kind"))
@@ -308,9 +309,10 @@ fn parse_muse_lines<L: AsRef<str>>(lines: impl Iterator<Item = L>) -> ParsedTran
                     for c in calls {
                         let name = c.get("name").and_then(|n| n.as_str()).map(str::to_string);
                         // `args` is a JSON-encoded STRING, not an object.
-                        let input = c.get("args").and_then(|a| a.as_str()).and_then(|s| {
-                            serde_json::from_str::<serde_json::Value>(s).ok()
-                        });
+                        let input = c
+                            .get("args")
+                            .and_then(|a| a.as_str())
+                            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
                         acc.tool_events.push(SynthEvent {
                             event_type: "PostToolUse".to_string(),
                             tool_name: name,
@@ -324,10 +326,7 @@ fn parse_muse_lines<L: AsRef<str>>(lines: impl Iterator<Item = L>) -> ParsedTran
             }
             "goal_usage_attribution" => {
                 if let Some(r) = event.get("record") {
-                    let id = r
-                        .get("usage_id")
-                        .and_then(|u| u.as_str())
-                        .map(str::to_string);
+                    let id = r.get("usage_id").and_then(|u| u.as_str()).map(str::to_string);
                     let q = r.get("quantity");
                     let qty = (
                         run_id.clone(),
@@ -374,10 +373,7 @@ fn parse_muse_lines<L: AsRef<str>>(lines: impl Iterator<Item = L>) -> ParsedTran
         }
         let mut attrs = serde_json::Map::new();
         if !acc.reasoning.is_empty() {
-            attrs.insert(
-                "reasoning".into(),
-                serde_json::Value::String(acc.reasoning.join("\n")),
-            );
+            attrs.insert("reasoning".into(), serde_json::Value::String(acc.reasoning.join("\n")));
         }
         if !acc.reasoning_summary.is_empty() {
             attrs.insert(
@@ -415,10 +411,7 @@ fn parse_muse_lines<L: AsRef<str>>(lines: impl Iterator<Item = L>) -> ParsedTran
             file_path: None,
             prompt: Some(prompt),
             tool_input: None,
-            ts: acc
-                .started_at
-                .map(|dt| dt.timestamp_millis())
-                .unwrap_or(0),
+            ts: acc.started_at.map(|dt| dt.timestamp_millis()).unwrap_or(0),
         });
         events.extend(acc.tool_events.iter().cloned());
     }

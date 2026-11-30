@@ -390,7 +390,7 @@ fn main() -> ExitCode {
         Some(Commands::Upgrade { acp }) => upgrade_cmd(acp.as_deref()),
         Some(Commands::Release { cmd }) => match cmd {
             ReleaseCommands::SignManifest { key_file, unsigned, out, key_id } => {
-                return sign_manifest_cmd(&key_file, &unsigned, &out, &key_id)
+                return sign_manifest_cmd(&key_file, &unsigned, &out, &key_id);
             }
         },
     }

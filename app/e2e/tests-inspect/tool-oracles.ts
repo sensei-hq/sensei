@@ -277,6 +277,12 @@ export const CASES: Case[] = [
     expect: (a, ctx) => [...ok(a), ...(a.text.includes(ctx.wsId) ? [] : ['does not name the sensei workspace id'])],
   },
   {
+    tool: 'use_checkout',
+    args: {},
+    oracle: 'no arguments: clears the checkout pin (the root is the server cwd already)',
+    expect: (a) => [...ok(a), ...(a.text.includes('Cleared') ? [] : ['does not say the pin was cleared'])],
+  },
+  {
     tool: 'get_workflow_state',
     args: {},
     oracle: 'database: sensei.workflow_state for sensei',

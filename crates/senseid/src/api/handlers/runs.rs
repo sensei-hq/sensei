@@ -713,10 +713,7 @@ mod tests {
         assert_eq!(g["phases"][1]["tasks"][0]["id"], serde_json::json!("t2"));
         assert_eq!(g["phases"][0]["tasks"][0]["state"], serde_json::json!("pending"));
         // The primary agent is stamped for the run header (first task agent).
-        assert_eq!(
-            state.pg.run_assistant(&id).await.unwrap().as_deref(),
-            Some("general-purpose")
-        );
+        assert_eq!(state.pg.run_assistant(&id).await.unwrap().as_deref(), Some("general-purpose"));
         del(&state, &id).await;
     }
 

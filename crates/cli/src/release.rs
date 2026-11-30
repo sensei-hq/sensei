@@ -8,8 +8,8 @@ use sensei_bootstrap::toggles::{SignedManifest, ToggleManifest, sign_manifest};
 /// returning the signed-manifest JSON. Errors name the failure; nothing
 /// is written — the caller owns the output path.
 pub fn sign_text(unsigned_json: &str, key_hex: &str, key_id: &str) -> Result<String, String> {
-    let manifest: ToggleManifest =
-        serde_json::from_str(unsigned_json).map_err(|e| format!("manifest is not valid JSON: {e}"))?;
+    let manifest: ToggleManifest = serde_json::from_str(unsigned_json)
+        .map_err(|e| format!("manifest is not valid JSON: {e}"))?;
     let key_hex = key_hex.trim();
     if key_hex.len() != 64 {
         return Err("key must be 64 hex chars (32 bytes)".to_string());

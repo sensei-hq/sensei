@@ -514,6 +514,7 @@ fn both_callee_paths_report_the_same_shape() {
 
     let indexed = PgStore::callee_row(
         Callee {
+            id: None,
             name: "parse",
             kind: Some("function"),
             file: Some("src/parse.rs"),
@@ -528,6 +529,7 @@ fn both_callee_paths_report_the_same_shape() {
     );
     let chased = PgStore::callee_row(
         Callee {
+            id: None,
             name: "parse",
             kind: Some("function"),
             file: Some("src/parse.rs"),
@@ -569,6 +571,7 @@ fn both_callee_paths_report_the_same_shape() {
     // A missed edge: no rung, a reason, and `resolved` false.
     let missed = PgStore::callee_row(
         Callee {
+            id: None,
             name: "mystery",
             kind: None,
             file: None,

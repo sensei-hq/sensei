@@ -17,12 +17,17 @@ pub(crate) fn is_binary_ext(ext: &str) -> bool {
 /// File modification time as Unix epoch milliseconds — a cheap stat (no read)
 /// used to gate whether a file needs re-indexing on a re-scan.
 pub(crate) fn file_mtime_ms(path: &std::path::Path) -> Option<i64> {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()?
+    std::fs::metadata(path).and_then(|m| modified_ms(&m)).ok()
+}
+
+/// A file's modification time as unix milliseconds — the unit `files.mtime`
+/// records, so a read can compare the disk to the index without converting.
+pub(crate) fn modified_ms(meta: &std::fs::Metadata) -> std::io::Result<i64> {
+    let modified = meta.modified()?;
+    modified
         .duration_since(std::time::UNIX_EPOCH)
-        .ok()
         .map(|d| d.as_millis() as i64)
+        .map_err(std::io::Error::other)
 }
 
 /// SHA-256 hex of a file's bytes — the authoritative content-change signal

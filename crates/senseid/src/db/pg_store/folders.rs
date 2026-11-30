@@ -2398,19 +2398,164 @@ impl PgStore {
         Ok(row.and_then(|(pid,)| pid))
     }
 
-    /// The scope a code-graph read (search, callers, callees, impact) should use
-    /// for a request whose cwd sits in `checkout` (a repo-root abs_path, "" when
-    /// the cwd matched none): the checkout itself when it is a linked worktree
-    /// whose main checkout is indexed, else `workspace`.
-    pub async fn code_scope_for_checkout(
+    /// The pending set of a scope: files in `folder_ids` discovered but with no
+    /// parse outcome yet (not skipped), united with `extra` (paths the queue and
+    /// the watcher hold). How many, each counted once, and the first `limit`
+    /// paths, sorted.
+    pub async fn pending_files_in_scope(
         &self,
-        workspace: &str,
-        checkout: &str,
-    ) -> Result<String, String> {
-        if !checkout.is_empty() && self.linked_worktree_by_path(checkout).await?.is_some() {
-            return Ok(checkout.to_string());
-        }
-        Ok(workspace.to_string())
+        folder_ids: &[uuid::Uuid],
+        extra: &[String],
+        limit: i64,
+    ) -> Result<(i64, Vec<String>), String> {
+        let rows: Vec<(i64, String)> = sqlx_core::query_as::query_as(
+            "WITH pending AS (
+                 SELECT f.abs_path || '/' || fi.file_path AS path
+                   FROM sensei.files fi
+                   JOIN sensei.folders f ON f.id = fi.folder_id
+                  WHERE fi.folder_id = ANY($1)
+                    AND fi.parsed_at IS NULL AND fi.skip_reason IS NULL
+                 UNION
+                 SELECT unnest($2::text[])
+             )
+             SELECT count(*) OVER (), path FROM pending ORDER BY path LIMIT $3",
+        )
+        .bind(folder_ids)
+        .bind(extra)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("unparsed_files_in_scope: {e}"))?;
+        let count = rows.first().map_or(0, |(n, _)| *n);
+        Ok((count, rows.into_iter().map(|(_, p)| p).collect()))
+    }
+
+    /// The checkout roots (git or standalone folders) among `folder_ids`.
+    pub async fn checkout_roots(&self, folder_ids: &[uuid::Uuid]) -> Result<Vec<String>, String> {
+        let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
+            "SELECT abs_path FROM sensei.folders
+              WHERE id = ANY($1)
+                AND kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+              ORDER BY abs_path",
+        )
+        .bind(folder_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_roots: {e}"))?;
+        Ok(rows.into_iter().map(|(p,)| p).collect())
+    }
+
+    /// Files with a parse outcome in `folder_ids`, and when the latest file was
+    /// examined.
+    pub async fn scope_index_summary(
+        &self,
+        folder_ids: &[uuid::Uuid],
+    ) -> Result<(i64, Option<chrono::DateTime<chrono::Utc>>), String> {
+        sqlx_core::query_as::query_as(
+            "SELECT count(*) FILTER (WHERE parsed_at IS NOT NULL), max(indexed_at)
+               FROM sensei.files WHERE folder_id = ANY($1)",
+        )
+        .bind(folder_ids)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| format!("scope_index_summary: {e}"))
+    }
+
+    /// Where each of `node_ids` lives: its checkout root, branch, absolute file
+    /// and indexed mtime. Ids with no file are absent.
+    pub async fn node_provenance(
+        &self,
+        node_ids: &[uuid::Uuid],
+    ) -> Result<
+        std::collections::HashMap<uuid::Uuid, crate::code_read::provenance::Provenance>,
+        String,
+    > {
+        type Row = (uuid::Uuid, String, Option<String>, String, i64);
+        // The checkout is the deepest git (or standalone) folder at or above the
+        // file's folder — the one that carries the branch.
+        let rows: Vec<Row> = sqlx_core::query_as::query_as(
+            "SELECT n.id, r.abs_path, r.branch, f.abs_path || '/' || fi.file_path, fi.mtime
+               FROM sensei.nodes n
+               JOIN sensei.files fi ON fi.id = n.file_id
+               JOIN sensei.folders f ON f.id = fi.folder_id
+               JOIN LATERAL (
+                    SELECT abs_path, branch FROM sensei.folders r
+                     WHERE r.kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+                       AND (f.abs_path = r.abs_path OR starts_with(f.abs_path, r.abs_path || '/'))
+                     ORDER BY length(r.abs_path) DESC LIMIT 1
+               ) r ON true
+              WHERE n.id = ANY($1)",
+        )
+        .bind(node_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("node_provenance: {e}"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, checkout, branch, file, indexed_mtime)| {
+                (
+                    id,
+                    crate::code_read::provenance::Provenance {
+                        checkout,
+                        branch,
+                        file,
+                        indexed_mtime,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.
+    pub async fn checkout_folder_by_path(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<(uuid::Uuid, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, branch FROM sensei.folders
+              WHERE abs_path = $1 AND kind <> 'folder'::sensei.folder_kind
+              ORDER BY modified_at DESC LIMIT 1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_folder_by_path: {e}"))
+    }
+
+    /// The checkouts (main and linked) that share a repository store with any
+    /// of `folder_ids`, each with its branch, sorted by path.
+    pub async fn sibling_checkouts(
+        &self,
+        folder_ids: &[uuid::Uuid],
+    ) -> Result<Vec<(String, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT abs_path, branch FROM sensei.folders
+              WHERE git_common_dir IN (
+                  SELECT git_common_dir FROM sensei.folders
+                   WHERE id = ANY($1) AND git_common_dir IS NOT NULL)
+              ORDER BY abs_path",
+        )
+        .bind(folder_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("sibling_checkouts: {e}"))
+    }
+
+    /// The main checkout of the repository store at `common_dir`: its id,
+    /// abs_path and branch. `None` when that checkout is not registered.
+    pub async fn main_checkout_of_store(
+        &self,
+        common_dir: &str,
+    ) -> Result<Option<(uuid::Uuid, String, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, abs_path, branch FROM sensei.folders
+              WHERE git_common_dir = $1 AND git_common_dir = abs_path || '/.git'
+              ORDER BY modified_at DESC LIMIT 1",
+        )
+        .bind(common_dir)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("main_checkout_of_store: {e}"))
     }
 
     /// The root folder of the linked worktree at `abs_path`, when it is one

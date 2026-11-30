@@ -141,16 +141,3 @@ async fn naming_a_worktree_reads_that_worktree() {
     }
     cleanup(&s, &f).await;
 }
-
-/// The MCP server sends the repo root its cwd sits in. A linked worktree root
-/// becomes the scope; anything else keeps the workspace.
-#[tokio::test]
-async fn a_checkout_in_a_worktree_scopes_code_reads_to_it() {
-    let s = pg_store().await;
-    let f = fixture(&s, true).await;
-    let main_abs = f.lane_abs.replace("/lanes/lane", "/main");
-    assert_eq!(s.code_scope_for_checkout(&f.workspace, &f.lane_abs).await.unwrap(), f.lane_abs);
-    assert_eq!(s.code_scope_for_checkout(&f.workspace, &main_abs).await.unwrap(), f.workspace);
-    assert_eq!(s.code_scope_for_checkout(&f.workspace, "").await.unwrap(), f.workspace);
-    cleanup(&s, &f).await;
-}
