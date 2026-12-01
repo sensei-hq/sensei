@@ -406,16 +406,17 @@ async fn the_repository_rung_resolves_on_first_use() {
 /// The `karpathy-guidelines` pack ships in every install's library, ready to
 /// adopt: the failure modes Karpathy named after months of agent coding
 /// (2026-01-26) — silent wrong assumptions, no pushback, drive-by edits, bloat,
-/// no checks. It is opt-in like Ponytail, so it governs nothing until adopted.
+/// no checks. Adopted by default at general (user, 2026-12-01; baseline in
+/// docs/baseline/2026-12-01-karpathy-guidelines.md).
 /// Two rules are adapted so they cannot contradict this codebase: "ask rather
 /// than guess" is scoped to understanding the request (an agreed plan is then
 /// executed), and "no error handling for impossible cases" keeps every real
 /// failure surfaced.
 ///
-/// Breaking mutations: drop the pack from the seed; adopt it by default; lose
+/// Breaking mutations: drop the pack from the seed; drop its adoption; lose
 /// either adaptation from its rule.
 #[tokio::test]
-async fn the_karpathy_guidelines_pack_ships_in_the_library_unadopted() {
+async fn the_karpathy_guidelines_pack_ships_adopted_by_default() {
     let pg = PgStore::test_store().await;
     let pool = pg.pool();
     sqlx_core::query::query(
@@ -475,5 +476,12 @@ async fn the_karpathy_guidelines_pack_ships_in_the_library_unadopted() {
     .fetch_one(pool)
     .await
     .unwrap();
-    assert_eq!(adopted, 0, "in the library, opt-in: adopting it is the user's choice");
+    assert_eq!(adopted, 1, "adopted by default at general (user, 2026-12-01), once");
+    let raws = pg.resolve_local_pack_raws(Some(&uuid::Uuid::new_v4())).await.unwrap();
+    let rule = raws
+        .iter()
+        .find(|r| r.title == "State your assumptions before you build on them")
+        .expect("a karpathy rule resolves offline for any folder");
+    assert_eq!(rule.scope, "general");
+    assert_eq!(rule.enforcement, "recommended", "advice, not a gate");
 }
