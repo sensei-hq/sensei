@@ -309,17 +309,53 @@ mod tests {
 
     /// #142: a template behind the DDL tree fails the run up front, saying so,
     /// instead of every test failing inside a query on a missing view or seed.
+    /// Each lane stamps its own template, so the refusal names the template it
+    /// checked — a bare `sensei_test` would send a lane owner stamping a
+    /// database their run never reads.
     #[test]
     fn a_template_stamped_for_another_tree_is_refused_by_name() {
-        assert!(template_is_current(Some("ddl-fingerprint:abc"), "abc").is_ok());
-        let behind = template_is_current(Some("ddl-fingerprint:old"), "new").unwrap_err();
+        let template = "sensei_test_per_lane_test_db";
+        assert!(template_is_current(template, Some("ddl-fingerprint:abc"), "abc").is_ok());
+        let behind = template_is_current(template, Some("ddl-fingerprint:old"), "new").unwrap_err();
         assert!(
-            behind.contains("behind the DDL tree") && behind.contains("make test-template"),
+            behind.contains(template)
+                && behind.contains("behind the DDL tree")
+                && behind.contains("make test-template"),
             "{behind}"
         );
-        let unstamped = template_is_current(None, "new").unwrap_err();
-        assert!(unstamped.contains("make test-template"), "{unstamped}");
-        let foreign = template_is_current(Some("some other comment"), "new").unwrap_err();
-        assert!(foreign.contains("make test-template"), "{foreign}");
+        let unstamped = template_is_current(template, None, "new").unwrap_err();
+        assert!(
+            unstamped.contains(template) && unstamped.contains("make test-template"),
+            "{unstamped}"
+        );
+        let foreign =
+            template_is_current(template, Some("some other comment"), "new").unwrap_err();
+        assert!(
+            foreign.contains(template) && foreign.contains("make test-template"),
+            "{foreign}"
+        );
+    }
+
+    /// The default template URL comes from the lane script — a stub printing
+    /// one resolves, a failing or missing script resolves to nothing (the
+    /// caller falls back to the shared template), never to a guess.
+    #[test]
+    #[cfg(unix)]
+    fn the_lane_template_url_comes_from_the_lane_script_or_nothing() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let printing = dir.path().join("lane-ok.sh");
+        std::fs::write(&printing, "#!/bin/sh\necho postgresql://localhost:5432/sensei_test_demo\n")
+            .unwrap();
+        std::fs::set_permissions(&printing, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            lane_template_url(&printing).as_deref(),
+            Some("postgresql://localhost:5432/sensei_test_demo")
+        );
+        let failing = dir.path().join("lane-fail.sh");
+        std::fs::write(&failing, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(lane_template_url(&failing), None);
+        assert_eq!(lane_template_url(&dir.path().join("missing.sh")), None);
     }
 }
