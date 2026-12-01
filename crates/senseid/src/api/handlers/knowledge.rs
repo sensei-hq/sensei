@@ -1234,6 +1234,7 @@ pub(crate) async fn record_outcomes(
         rows.push(OutcomeRow {
             memory_id: mid,
             session_id: sess,
+            client_session_id: None,
             outcome: o.outcome,
             context: o.context,
         });
@@ -1248,6 +1249,139 @@ pub(crate) async fn record_outcomes(
         "recorded": total - skipped.len(),
         "skipped":  skipped,
     })))
+}
+
+// ============================================================================
+// Failure → lesson loop (#569 slice 3): the assistant's session-end
+// self-report and its flagged learnings.
+//   POST /api/knowledge/memories/use-reports — {session_id, followed[], skipped[],
+//     violated[]} mapped onto outcome rows (applied/ignored/violated); the
+//     memory_outcome_apply trigger applies counts and transitions.
+//   POST /api/knowledge/learnings — {session, observation, evidence} proposed
+//     to triage (origin=reported) for human review.
+// ============================================================================
+
+#[derive(Deserialize)]
+pub(crate) struct UseReportItem {
+    pub id: String,
+    pub note: Option<String>,
+    pub reason: Option<String>,
+    pub how: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UseReportBody {
+    pub session_id: String,
+    #[serde(default)]
+    pub followed: Vec<UseReportItem>,
+    #[serde(default)]
+    pub skipped: Vec<UseReportItem>,
+    #[serde(default)]
+    pub violated: Vec<UseReportItem>,
+}
+
+pub(crate) async fn report_memory_use(
+    State(state): State<AppState>,
+    Json(body): Json<UseReportBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let session = body.session_id.trim();
+    if session.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "session_id required"));
+    }
+    // Agent session ids are usually strings, not DB UUIDs: link when the id
+    // parses, always keep the verbatim client id for streak correlation.
+    let session_uuid = uuid::Uuid::parse_str(session).ok();
+    let mut rows = Vec::new();
+    for (items, outcome, field) in [
+        (&body.followed, "applied", "note"),
+        (&body.skipped, "ignored", "reason"),
+        (&body.violated, "violated", "how"),
+    ] {
+        for it in items {
+            let mid = uuid::Uuid::parse_str(&it.id)
+                .map_err(|_| err(StatusCode::BAD_REQUEST, format!("bad memory id: {}", it.id)))?;
+            let context = match field {
+                "note" => it.note.clone(),
+                "reason" => it.reason.clone(),
+                _ => it.how.clone(),
+            };
+            rows.push(OutcomeRow {
+                memory_id: mid,
+                session_id: session_uuid,
+                client_session_id: Some(session.to_string()),
+                outcome: outcome.to_string(),
+                context,
+            });
+        }
+    }
+    let total = rows.len();
+    let skipped = state
+        .pg
+        .record_outcomes_batch(&rows)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    let unknown: Vec<serde_json::Value> = skipped
+        .iter()
+        .filter(|s| s.get("reason").and_then(|r| r.as_str()) == Some("not_found"))
+        .cloned()
+        .collect();
+    Ok(Json(serde_json::json!({
+        "recorded": total - skipped.len(),
+        "unknown": unknown,
+        "skipped": skipped,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LearningBody {
+    pub session: String,
+    pub observation: String,
+    pub evidence: Option<String>,
+}
+
+pub(crate) async fn report_learning(
+    State(state): State<AppState>,
+    Json(body): Json<LearningBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let session = body.session.trim();
+    if session.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "session required"));
+    }
+    let observation = body.observation.trim();
+    if observation.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "observation must not be empty"));
+    }
+    // The session rides in the evidence note: rule content stays clean for
+    // materialization while provenance keeps the origin session.
+    let evidence = match body.evidence.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(e) => format!("reported from session {session} — {e}"),
+        None => format!("reported from session {session}"),
+    };
+    insert_with_status(
+        state,
+        MemoryBody {
+            workspace_id: None,
+            scope: "global".to_string(),
+            scope_filter: None,
+            mtype: "convention".to_string(),
+            title: observation.to_string(),
+            content: observation.to_string(),
+            impact: None,
+            evidence: Some(evidence),
+            tags: vec![],
+            triage_signal: Some("assistant-report".to_string()),
+            namespace_id: None,
+            gov_scope: None,
+            folder: None,
+            enforcement: None,
+            spine_slot: None,
+            feature: None,
+        },
+        "proposed",
+        false,
+        "reported",
+    )
+    .await
 }
 
 // ============================================================================

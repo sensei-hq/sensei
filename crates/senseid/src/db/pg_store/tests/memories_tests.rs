@@ -154,6 +154,68 @@ async fn skill_is_a_memory_kind() {
         .unwrap();
 }
 
+/// #569 slice 3: a memory whose 5 most recent outcomes are all `ignored`
+/// earns a retire suggestion — skipped is diagnostics-only until it streaks.
+/// An applied-latest memory and an archived one stay out.
+#[tokio::test]
+async fn memories_ignored_streak_lists_five_straight_skips() {
+    use crate::db::pg_store::OutcomeRow;
+    let s = pg_store().await;
+    let pid = s
+        .create_workspace(&format!("_test:streak-{}", uuid::Uuid::new_v4()), None, None)
+        .await
+        .unwrap();
+    async fn mem(s: &PgStore, pid: uuid::Uuid, title: &str) -> uuid::Uuid {
+        s.create_memory(&MemoryRow {
+            workspace_id: Some(&pid),
+            scope: "workspace",
+            scope_filter: None,
+            mem_type: "decision",
+            title,
+            content: "c",
+            impact: None,
+            session_id: None,
+            spine_slot: None,
+            feature: None,
+        })
+        .await
+        .unwrap()
+    }
+    async fn outcome(s: &PgStore, mid: uuid::Uuid, outcome: &str) {
+        s.record_outcomes_batch(&[OutcomeRow {
+            memory_id: mid,
+            session_id: None,
+            client_session_id: None,
+            outcome: outcome.to_string(),
+            context: None,
+        }])
+        .await
+        .unwrap();
+    }
+    let stale = mem(&s, pid, "_test:streak_stale").await;
+    let fresh = mem(&s, pid, "_test:streak_fresh").await;
+    let dead = mem(&s, pid, "_test:streak_dead").await;
+    for _ in 0..5 {
+        outcome(&s, stale, "ignored").await;
+    }
+    for _ in 0..4 {
+        outcome(&s, fresh, "ignored").await;
+    }
+    outcome(&s, fresh, "applied").await;
+    for _ in 0..5 {
+        outcome(&s, dead, "ignored").await;
+    }
+    s.archive_memory(&dead).await.unwrap();
+    let got = s.memories_ignored_streak(&pid, 5).await.unwrap();
+    assert_eq!(got.len(), 1, "only the five-straight skipper, got {got:?}");
+    assert_eq!(got[0].0, stale);
+    sqlx_core::query::query("DELETE FROM sensei.workspaces WHERE id = $1")
+        .bind(pid)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn create_memory_persists_spine_slot_and_feature() {
     let s = pg_store().await;

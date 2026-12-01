@@ -448,6 +448,25 @@ impl PgStore {
 
     /// True if any recommendation for `workspace_id` already cites `pattern_id` in
     /// `based_on.patterns`. The L2 generator's idempotency guard.
+    pub async fn recommendation_exists_for_memory(
+        &self,
+        workspace_id: &uuid::Uuid,
+        memory_id: &uuid::Uuid,
+    ) -> Result<bool, String> {
+        let row: (bool,) = sqlx_core::query_as::query_as(
+            "SELECT EXISTS(
+               SELECT 1 FROM inference.recommendations
+                WHERE workspace_id = $1 AND based_on->'memories' @> to_jsonb($2::text)
+             )",
+        )
+        .bind(workspace_id)
+        .bind(memory_id.to_string())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(row.0)
+    }
+
     pub async fn recommendation_exists_for_pattern(
         &self,
         workspace_id: &uuid::Uuid,

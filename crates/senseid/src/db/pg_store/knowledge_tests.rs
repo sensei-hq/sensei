@@ -132,6 +132,7 @@ async fn get_memory_detail_includes_outcomes() {
         .record_outcomes_batch(&[OutcomeRow {
             memory_id: mid,
             session_id: None,
+            client_session_id: None,
             outcome: "applied".into(),
             context: None,
         }])

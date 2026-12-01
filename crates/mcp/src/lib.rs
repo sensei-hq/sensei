@@ -593,6 +593,13 @@ fn knowledge_request(
             }
             Some(DaemonRequest::post_json("/api/knowledge/memories/share", body))
         }
+        // #569 slice 3: the failure → lesson loop reports, passed through.
+        "report_memory_use" => {
+            Some(DaemonRequest::post_json("/api/knowledge/memories/use-reports", args.clone()))
+        }
+        "report_learning" => {
+            Some(DaemonRequest::post_json("/api/knowledge/learnings", args.clone()))
+        }
         "accept_proposal" => {
             let id = args["id"].as_str().unwrap_or("");
             Some(DaemonRequest::post_json(
@@ -1403,6 +1410,8 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
         | "save_memory"
         | "promote_memory"
         | "share_memory"
+        | "report_memory_use"
+        | "report_learning"
         | "accept_proposal"
         | "reject_proposal" => "learnings-knowledge",
         "create_session" | "update_session" => "sessions-analysis",
@@ -1778,6 +1787,27 @@ fn full_catalog() -> Value {
                 "Reject a proposed memory — moves it to rejected state.",
                 &[("id", "string", "Proposal memory id (UUID)")],
                 &[("reason", "string", "Why it was rejected (logged)")]),
+            tool("report_memory_use",
+                "Report session-end memory use: which loaded memories were followed, \
+                 skipped, or violated, each with a note. Followed reinforces, \
+                 violated challenges; skipped is diagnostics-only (a memory skipped \
+                 in 5 straight relevant sessions earns a retire suggestion).",
+                &[("session_id", "string", "Client session id (any string)")],
+                &[
+                    ("followed", "array", "[{id, note?}] memories the session followed"),
+                    ("skipped",  "array", "[{id, reason?}] loaded but not used"),
+                    ("violated", "array", "[{id, how?}] overruled in this session"),
+                ]),
+            tool("report_learning",
+                "Flag a candidate learning from this session for triage \
+                 (\"we corrected X three times\"). Creates a proposed memory with \
+                 the evidence attached; a human accepts it through the normal \
+                 review flow.",
+                &[
+                    ("session",     "string", "Client session id (any string)"),
+                    ("observation", "string", "What was learned, one observation"),
+                ],
+                &[("evidence", "string", "Supporting evidence — turns, files, run ids")]),
             tool("record_outcome",
                 "Record one or more memory outcomes (applied / consulted / violated / ignored). \
                  Batched — call once per turn with all outcomes the session generated.",
@@ -2773,6 +2803,8 @@ mod tests {
         "save_memory",
         "promote_memory",
         "share_memory",
+        "report_memory_use",
+        "report_learning",
         "accept_proposal",
         "reject_proposal",
         "record_outcome",
@@ -3984,6 +4016,35 @@ mod tests {
         .unwrap();
         assert_eq!(promote.path, "/api/knowledge/memories/share");
         assert_eq!(promote.body.unwrap()["id"], "11111111-2222-3333-4444-555555555555");
+    }
+
+    /// #569 slice 3: the failure → lesson loop reports. `report_memory_use`
+    /// carries the session-end self-report (followed/skipped/violated);
+    /// `report_learning` flags a new learning with evidence.
+    #[test]
+    fn report_tools_shape_their_requests() {
+        let use_ = daemon_request_for(
+            "report_memory_use",
+            &json!({ "session_id": "s1",
+                     "followed": [{ "id": "a", "note": "n" }],
+                     "skipped": [{ "id": "b", "reason": "r" }],
+                     "violated": [{ "id": "c", "how": "h" }] }),
+            "/cwd",
+            Some("sensei"),
+        )
+        .unwrap();
+        assert_eq!(use_.path, "/api/knowledge/memories/use-reports");
+        assert_eq!(use_.body.unwrap()["session_id"], "s1");
+
+        let learn = daemon_request_for(
+            "report_learning",
+            &json!({ "session": "s1", "observation": "o", "evidence": "e" }),
+            "/cwd",
+            Some("sensei"),
+        )
+        .unwrap();
+        assert_eq!(learn.path, "/api/knowledge/learnings");
+        assert_eq!(learn.body.unwrap()["observation"], "o");
     }
 
     #[test]

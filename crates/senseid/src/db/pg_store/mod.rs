@@ -181,6 +181,7 @@ pub struct InsertMemory {
 pub struct OutcomeRow {
     pub memory_id: uuid::Uuid,
     pub session_id: Option<uuid::Uuid>,
+    pub client_session_id: Option<String>,
     pub outcome: String,
     pub context: Option<String>,
 }

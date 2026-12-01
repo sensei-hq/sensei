@@ -597,6 +597,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/knowledge/proposals/{id}/accept", post(knowledge::accept_proposal))
         .route("/api/knowledge/proposals/{id}/reject", post(knowledge::reject_proposal))
         .route("/api/knowledge/outcomes", post(knowledge::record_outcomes))
+        .route("/api/knowledge/memories/use-reports", post(knowledge::report_memory_use))
+        .route("/api/knowledge/learnings", post(knowledge::report_learning))
         .route("/api/knowledge/context", get(knowledge::get_context))
         .route("/api/planner/generate", post(planner::generate_plan))
         .route("/api/checkers/run", post(checker::run_checkers))
@@ -5690,6 +5692,116 @@ mod tests {
             .find(|v| v["title"] == "_test:verdict_mix")
             .unwrap();
         assert_eq!(ours["suggestedAction"], "retire", "mixed offers retire (D74)");
+    }
+
+    /// #569 slice 3: the failure → lesson loop reports. `report_memory_use`
+    /// maps session-end self-report (followed/skipped/violated) onto outcome
+    /// rows — the existing trigger applies counts and transitions.
+    /// `report_learning` proposes assistant-flagged learnings to triage.
+    #[tokio::test]
+    async fn report_memory_use_records_and_applies() {
+        let (app, state) = test_app().await;
+        let used = seed_memory(&state, "_test:use_followed", "c").await;
+        let skipped = seed_memory(&state, "_test:use_skipped", "c").await;
+        let broke = seed_memory(&state, "_test:use_violated", "c").await;
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({
+                "session_id": "sess-1",
+                "followed": [{ "id": used, "note": "used it" }],
+                "skipped": [{ "id": skipped, "reason": "not relevant" }],
+                "violated": [{ "id": broke, "how": "overruled" }],
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["recorded"], 3);
+        assert!(body["unknown"].as_array().unwrap().is_empty());
+        let row = state.pg.get_memory(&used).await.unwrap().unwrap();
+        assert!(row["strength"].as_f64().unwrap() > 1.0, "followed reinforces");
+        let row = state.pg.get_memory(&broke).await.unwrap().unwrap();
+        // Strength 1.0 − 0.7 lands under 1.0, so the trigger archives rather
+        // than challenging (challenged is for memories with strength to lose).
+        assert_eq!(row["status"], "archived", "violated at low strength retires");
+        let row = state.pg.get_memory(&skipped).await.unwrap().unwrap();
+        assert_eq!(row["status"], "active", "skipped touches nothing");
+        assert_eq!(row["strength"].as_f64().unwrap(), 1.0);
+    }
+
+    #[tokio::test]
+    async fn report_memory_use_names_unknown_ids_without_failing() {
+        let (app, _) = test_app().await;
+        let ghost = uuid::Uuid::new_v4();
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({
+                "session_id": "sess-2",
+                "followed": [{ "id": ghost }],
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["recorded"], 0);
+        assert_eq!(body["unknown"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn report_memory_use_rejects_empty_session_and_bad_ids() {
+        let (app, _) = test_app().await;
+        let (status, _) = req(
+            app.clone(),
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({ "session_id": "  ", "followed": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "session required");
+        let (status, _) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({ "session_id": "s", "followed": [{ "id": "nope" }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "malformed id");
+    }
+
+    #[tokio::test]
+    async fn report_learning_proposes_with_evidence() {
+        let (app, state) = test_app().await;
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/learnings",
+            Some(serde_json::json!({
+                "session": "sess-9",
+                "observation": "we corrected the auth handler shape three times",
+                "evidence": "turns 4,9,12",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "proposed");
+        let id = uuid::Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
+        let row = state.pg.get_memory(&id).await.unwrap().unwrap();
+        assert_eq!(row["status"], "proposed");
+    }
+
+    #[tokio::test]
+    async fn report_learning_rejects_empty_observation() {
+        let (app, _) = test_app().await;
+        let (status, _) = req(
+            app,
+            "POST",
+            "/api/knowledge/learnings",
+            Some(serde_json::json!({ "session": "s", "observation": "  " })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     /// Seed one active memory (`status='active'`, `strength=1.0`) and return its id.
