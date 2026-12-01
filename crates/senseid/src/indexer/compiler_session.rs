@@ -26,7 +26,7 @@ const COMPILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 *
 /// repo, and scan: each is a whole compiler's memory and CPU, and an
 /// uncapped storm (five ts-drivers, load 31) starves the file workers.
 /// Compiles past the cap wait for a permit instead of spawning.
-const MAX_CONCURRENT_COMPILES: usize = 2;
+pub(crate) const MAX_CONCURRENT_COMPILES: usize = 2;
 /// How long the build tool may take to name a package's project.
 const LOCATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 

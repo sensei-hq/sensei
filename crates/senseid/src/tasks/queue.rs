@@ -384,6 +384,13 @@ impl TaskQueue {
                             state.folder_running_count.get(&t.folder_path).copied().unwrap_or(0);
                         count < max_repos
                     })
+                    // A kind at its machine-wide cap waits here, before its
+                    // watchdog budget starts (#586).
+                    .filter(|(_, t)| {
+                        t.kind.info().max_running.is_none_or(|cap| {
+                            state.running.values().filter(|r| r.kind == t.kind).count() < cap
+                        })
+                    })
                     .min_by_key(|(idx, t)| (task_priority(t), *idx))
                     .map(|(idx, _)| idx);
 

@@ -450,7 +450,10 @@ impl TaskKind {
                 // A project that does not compile stays so until it is edited;
                 // its files then say engine_not_run.
                 retryable: false,
-                max_running: None,
+                // One compiler's memory and CPU each: the machine's compile slots
+                // are taken in the QUEUE, so a waiting compile does not spend its
+                // budget queued (#586).
+                max_running: Some(crate::indexer::compiler_session::MAX_CONCURRENT_COMPILES),
             },
             Self::DeleteFile => KindInfo {
                 name: "delete_file",
