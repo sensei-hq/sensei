@@ -2,6 +2,7 @@ mod adapters;
 pub mod agent_spawn;
 mod analysis;
 mod api;
+mod architecture;
 pub mod assistants;
 mod canonical_json;
 pub mod checker;

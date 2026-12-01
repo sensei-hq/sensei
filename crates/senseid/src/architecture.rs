@@ -1,0 +1,137 @@
+//! The daemon's DECLARED layering, and the guard that keeps the code to it.
+//!
+//! Calls are meant to run one way: model and pure logic at the bottom, then data
+//! access, domain services, workers, the API, and the entry point. A module may
+//! depend on its own layer and the ones below it, never above.
+//!
+//! Measured 2026-12-01 (`docs/analysis/2026-12-01-architecture-zones-and-layers.md`):
+//! 190 of 1,415 production cross-module references point upward, and 30 of 69
+//! modules form one dependency cycle. The guard below counts the upward
+//! references and holds that number as a ceiling that only goes down, so the
+//! tangle cannot grow while the moves that undo it land.
+//!
+//! The map is data, not a comment, so the Layers diagram can read the same one.
+
+/// A layer, bottom first. Order is the rule: a dependency may point at the same
+/// layer or a lower one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Layer {
+    /// Data shapes, pure logic and shared utilities: no store, no I/O beyond
+    /// what a utility itself is for.
+    Model,
+    /// The store (`db`).
+    DataAccess,
+    /// Domain services built on the store.
+    Domain,
+    /// Background work: the task queue and the watcher.
+    Workers,
+    /// The HTTP API.
+    Api,
+    /// The binary's entry point and composition root.
+    Entry,
+}
+
+/// Every top-level module of `senseid`, with its layer.
+pub const LAYERS: &[(&str, Layer)] = &[];
+
+/// The layer `module` is declared in, if it is in the map.
+pub fn layer_of(module: &str) -> Option<Layer> {
+    LAYERS.iter().find(|(m, _)| *m == module).map(|(_, l)| *l)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// The top-level modules of `src/`, and every production `crate::<module>`
+    /// reference between two of them, by (from, to). Test code is left out: a
+    /// test may reach across layers to set up what it checks.
+    fn production_references() -> (BTreeSet<String>, BTreeMap<(String, String), usize>) {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut modules = BTreeSet::new();
+        for entry in std::fs::read_dir(&src).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            modules.insert(name.trim_end_matches(".rs").to_string());
+        }
+        let test_mod =
+            regex::Regex::new(r"(?m)^#\[cfg\(test\)\]\s*\n\s*(pub(\(crate\))?\s+)?mod ").unwrap();
+        let line_comment = regex::Regex::new(r"//[^\n]*").unwrap();
+        let reference = regex::Regex::new(r"\bcrate::([a-z_][a-z0-9_]*)").unwrap();
+        let mut refs = BTreeMap::new();
+        let mut stack = vec![src.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|n| n != "tests") {
+                        stack.push(path);
+                    }
+                    continue;
+                }
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if !name.ends_with(".rs") || name == "tests.rs" || name.ends_with("_tests.rs") {
+                    continue;
+                }
+                let rel = path.strip_prefix(&src).unwrap();
+                let from = rel
+                    .components()
+                    .next()
+                    .unwrap()
+                    .as_os_str()
+                    .to_string_lossy()
+                    .trim_end_matches(".rs")
+                    .to_string();
+                let mut text = std::fs::read_to_string(&path).unwrap();
+                if let Some(m) = test_mod.find(&text) {
+                    text.truncate(m.start());
+                }
+                let text = line_comment.replace_all(&text, "");
+                for cap in reference.captures_iter(&text) {
+                    let to = cap[1].to_string();
+                    if to != from && modules.contains(&to) {
+                        *refs.entry((from.clone(), to)).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        (modules, refs)
+    }
+
+    /// Every module is placed, so a new one is put in a layer on purpose.
+    ///
+    /// Breaking mutation: let an unmapped module through.
+    #[test]
+    fn every_module_has_a_declared_layer() {
+        let (modules, _) = production_references();
+        let missing: Vec<&String> = modules.iter().filter(|m| layer_of(m).is_none()).collect();
+        assert!(missing.is_empty(), "place these modules in `architecture::LAYERS`: {missing:?}");
+        let stale: Vec<&str> =
+            LAYERS.iter().map(|(m, _)| *m).filter(|m| !modules.contains(*m)).collect();
+        assert!(stale.is_empty(), "the map names modules that no longer exist: {stale:?}");
+    }
+
+    /// A RATCHET ON UPWARD DEPENDENCIES: production references from a module to
+    /// one in a higher layer. Measured 190 on 2026-12-01; it may only go down.
+    /// Lower the ceiling with the measured number when a move removes some.
+    ///
+    /// Breaking mutation: add a `crate::api::…` reference to a task handler.
+    #[test]
+    fn upward_references_only_go_down() {
+        let (_, refs) = production_references();
+        let mut upward = 0;
+        let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
+        for ((from, to), n) in &refs {
+            let (Some(lf), Some(lt)) = (layer_of(from), layer_of(to)) else { continue };
+            if lt > lf {
+                upward += n;
+                *by_pair.entry((lf, lt)).or_insert(0) += n;
+            }
+        }
+        println!(
+            "  upward references: {upward} (ceiling 190, headroom {}); {by_pair:?}",
+            190_i64 - upward as i64
+        );
+        assert!(upward <= 190, "{upward} upward references, ceiling 190: {by_pair:?}");
+    }
+}
