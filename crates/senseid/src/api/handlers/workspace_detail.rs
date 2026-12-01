@@ -185,7 +185,8 @@ pub(crate) async fn get_workspace_overview(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, FallbackCopy, InsightKind, copy_or_warm};
+    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
     use crate::workspace_overview as po;
 
     let uuid = crate::api::util::resolve_workspace_uuid(&state, &id)

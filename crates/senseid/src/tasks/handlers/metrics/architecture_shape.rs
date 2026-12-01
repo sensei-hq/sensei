@@ -24,7 +24,7 @@
 use std::collections::HashSet;
 
 use crate::analysis::codemap::{Complexity, ComplexityTier};
-use crate::analysis::layering::{Conformance, Dep, analyse};
+use crate::model::analysis::layering::{Conformance, Dep, analyse};
 
 /// What the shape is read from, for one workspace.
 pub struct ShapeInput<'a> {
@@ -288,7 +288,7 @@ pub async fn write_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::layering::{Conformance, analyse};
+    use crate::model::analysis::layering::{Conformance, analyse};
 
     fn r(n: u8) -> uuid::Uuid {
         uuid::Uuid::from_bytes([n; 16])

@@ -5,8 +5,8 @@
 //! disagree about what a span or a level means.
 
 use crate::analysis::codemap::{COCHANGE_MIN, CODEMAP_KINDS};
-use crate::analysis::neighbourhood::Side;
 use crate::api::state::AppState;
+use crate::model::analysis::neighbourhood::Side;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -309,7 +309,7 @@ async fn walk(
     focus: uuid::Uuid,
     side: Side,
     depth: u8,
-) -> Result<(Vec<crate::analysis::neighbourhood::Call>, usize), StatusCode> {
+) -> Result<(Vec<crate::model::analysis::neighbourhood::Call>, usize), StatusCode> {
     let mut claimed = std::collections::HashSet::from([focus]);
     let mut frontier = std::collections::HashSet::from([focus]);
     let mut calls = vec![];
@@ -324,8 +324,13 @@ async fn walk(
             .neighbourhood_hop(workspace_id, &ids, side)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let ring =
-            crate::analysis::neighbourhood::step(&hop, &frontier, side, &mut claimed, RING_CAP);
+        let ring = crate::model::analysis::neighbourhood::step(
+            &hop,
+            &frontier,
+            side,
+            &mut claimed,
+            RING_CAP,
+        );
         cut += ring.cut;
         calls.extend(ring.calls);
         frontier = ring.frontier.into_iter().collect();
@@ -426,9 +431,9 @@ pub(crate) async fn layering(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let ranked = crate::analysis::layering::analyse(&units, &deps);
+        let ranked = crate::model::analysis::layering::analyse(&units, &deps);
 
-        let placed: std::collections::HashMap<&str, &crate::analysis::layering::Placed> =
+        let placed: std::collections::HashMap<&str, &crate::model::analysis::layering::Placed> =
             ranked.units.iter().map(|p| (p.id.as_str(), p)).collect();
         let out_nodes: Vec<serde_json::Value> = nodes
             .iter()
@@ -560,7 +565,7 @@ pub(crate) async fn codemap(
         let roles = crate::analysis::codemap::role_counts(&paths);
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let ranked = crate::analysis::layering::analyse(&units, &deps);
+        let ranked = crate::model::analysis::layering::analyse(&units, &deps);
         let layer_of: std::collections::HashMap<&str, usize> =
             ranked.units.iter().map(|p| (p.id.as_str(), p.layer)).collect();
         let direction: std::collections::HashMap<(&str, &str), _> = ranked
@@ -705,7 +710,7 @@ pub(crate) async fn codemap_module(
             .collect();
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let ranked = crate::analysis::layering::analyse(&units, &deps);
+        let ranked = crate::model::analysis::layering::analyse(&units, &deps);
         let side = |outbound: bool| -> Vec<serde_json::Value> {
             let mut out: Vec<_> = ranked
                 .deps

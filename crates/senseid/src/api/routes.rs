@@ -3696,8 +3696,8 @@ mod tests {
     /// `facts_hash` and leaves a second session uncached to pin both paths.
     #[tokio::test]
     async fn get_workspace_metric_day_sessions_attaches_observation() {
-        use crate::analysis::narration_cache::{InsightKind, facts_hash};
         use crate::analysis::session_metric_note::SessionMetricFacts;
+        use crate::model::analysis::narration::{InsightKind, facts_hash};
 
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();

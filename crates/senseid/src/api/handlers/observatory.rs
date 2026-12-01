@@ -1048,7 +1048,8 @@ fn relative_when(
 pub(crate) async fn observatory_today(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, FallbackCopy, InsightKind, copy_or_warm};
+    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
     use crate::observatory_home as home;
 
     let now_local = chrono::Local::now();
@@ -1236,8 +1237,9 @@ pub(crate) async fn get_insights(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<InsightsQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, FallbackCopy, InsightKind, copy_or_warm};
+    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
     use crate::insights as ins;
+    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let workspace: Option<uuid::Uuid> = match q.workspace.as_deref() {
         Some(p) if !p.trim().is_empty() => {

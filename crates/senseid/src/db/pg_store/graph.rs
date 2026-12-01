@@ -3095,7 +3095,7 @@ impl PgStore {
         &self,
         workspace_id: &uuid::Uuid,
     ) -> Result<serde_json::Value, String> {
-        use crate::analysis::doc_drift::{
+        use crate::model::analysis::doc_drift::{
             extract_identifier_mentions, extract_mention_from_detail, is_broken_drift,
         };
 
@@ -4183,7 +4183,7 @@ impl PgStore {
 
     /// The dependency graph one Layers or Cycles screen ranks, at `level`.
     ///
-    /// Returns [`crate::analysis::layering::Dep`] directly rather than a third
+    /// Returns [`crate::model::analysis::layering::Dep`] directly rather than a third
     /// near-identical row struct: `(source, target, occurrences)` is already
     /// what the analysis takes, and a transform in between would be a place for
     /// the two to drift.
@@ -4211,7 +4211,7 @@ impl PgStore {
         workspace_id: &uuid::Uuid,
         level: &str,
         kinds: &[String],
-    ) -> Result<Vec<crate::analysis::layering::Dep>, String> {
+    ) -> Result<Vec<crate::model::analysis::layering::Dep>, String> {
         let sql = if level == "module" {
             "SELECT source_module, target_module, sum(occurrences)::bigint
                FROM sensei.module_edges
@@ -4249,7 +4249,7 @@ impl PgStore {
             .into_iter()
             .filter_map(|(s, t, w)| match (s, t) {
                 (Some(source), Some(target)) => {
-                    Some(crate::analysis::layering::Dep { source, target, occurrences: w })
+                    Some(crate::model::analysis::layering::Dep { source, target, occurrences: w })
                 }
                 _ => None,
             })

@@ -103,8 +103,8 @@ pub(super) async fn enrich_day(
 mod tests {
     use super::*;
     use crate::analysis::metric_day_explainer::MetricDayFacts;
-    use crate::analysis::narration_cache::{InsightKind, facts_hash};
     use crate::db::pg_store::MetricRow;
+    use crate::model::analysis::narration::{InsightKind, facts_hash};
     use crate::tasks::test_support::{make_ctx, seed_metrics_workspace_folder};
     use crate::tasks::{Task, TaskKind};
     use serde_json::json;
