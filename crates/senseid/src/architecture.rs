@@ -36,6 +36,7 @@ pub enum Layer {
 /// Every top-level module of `senseid`, with its layer.
 pub const LAYERS: &[(&str, Layer)] = &[
     // Model, pure logic and shared utilities.
+    ("agent_spawn", Layer::Model),
     ("architecture", Layer::Model),
     ("canonical_json", Layer::Model),
     ("classifiers", Layer::Model),
@@ -43,7 +44,9 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("corrections", Layer::Model),
     ("correlate", Layer::Model),
     ("cost", Layer::Model),
+    ("engine_boot", Layer::Model),
     ("fsutil", Layer::Model),
+    ("gateway_keys", Layer::Model),
     ("gateway_routers", Layer::Model),
     ("git", Layer::Model),
     ("git_identity", Layer::Model),
@@ -51,20 +54,27 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("graph_facts", Layer::Model),
     ("http", Layer::Model),
     ("insights", Layer::Model),
+    ("instruments", Layer::Model),
     ("ir", Layer::Model),
     ("languages", Layer::Model),
+    ("materialize", Layer::Model),
     ("maturity", Layer::Model),
+    ("memory_slot", Layer::Model),
     ("model_insight", Layer::Model),
+    ("model_provision", Layer::Model),
     ("net", Layer::Model),
     ("notifications", Layer::Model),
     ("observatory_home", Layer::Model),
     ("paths", Layer::Model),
     ("pattern_effectiveness", Layer::Model),
     ("plan_graph", Layer::Model),
+    ("planner", Layer::Model),
     ("playbook", Layer::Model),
+    ("qlty", Layer::Model),
     ("ranking", Layer::Model),
     ("relay", Layer::Model),
     ("resolution", Layer::Model),
+    ("review", Layer::Model),
     ("rework_hotspots", Layer::Model),
     ("run_limits", Layer::Model),
     ("run_watchdog", Layer::Model),
@@ -80,7 +90,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("db", Layer::DataAccess),
     // Domain services.
     ("adapters", Layer::Domain),
-    ("agent_spawn", Layer::Domain),
     ("analysis", Layer::Domain),
     ("assistants", Layer::Domain),
     ("checker", Layer::Domain),
@@ -88,20 +97,11 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("collective", Layer::Domain),
     ("dojo", Layer::Domain),
     ("dojo_client", Layer::Domain),
-    ("engine_boot", Layer::Domain),
     ("federation", Layer::Domain),
-    ("gateway_keys", Layer::Domain),
     ("indexer", Layer::Domain),
     ("installer", Layer::Domain),
-    ("instruments", Layer::Domain),
     ("libraries", Layer::Domain),
-    ("materialize", Layer::Domain),
-    ("memory_slot", Layer::Domain),
-    ("model_provision", Layer::Domain),
-    ("planner", Layer::Domain),
-    ("qlty", Layer::Domain),
     ("relay_drivers", Layer::Domain),
-    ("review", Layer::Domain),
     ("sdlc", Layer::Domain),
     ("targets", Layer::Domain),
     ("toggles", Layer::Domain),
@@ -205,6 +205,10 @@ mod tests {
     /// Lowered 156 -> 142 on 2026-12-01: pure file, git, scan and library
     /// helpers left `tasks` for `fsutil`, `git`, `indexer::scan_logic`,
     /// `libraries` and `adapters`, clearing 14 references into the workers.
+    ///
+    /// Lowered 142 -> 139 on 2026-12-01: ten modules declared Domain use nothing
+    /// at or above the store (`qlty`, `agent_spawn`, `planner`, `review`, …), so
+    /// they are placed in Model, where the store may use them.
     ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
