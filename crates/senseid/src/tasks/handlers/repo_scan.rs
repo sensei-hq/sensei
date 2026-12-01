@@ -2488,6 +2488,69 @@ public class Customer { public int Id { get; set; } public string Name { get; se
     ///
     /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
     /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    /// EVERY EDGE BELONGS TO ITS CHECKOUT ROOT, never to a subfolder. The code
+    /// graph views look edges up per checkout root (`workspace_code_checkouts`);
+    /// an edge written against a subfolder would vanish from every diagram.
+    /// Indexed through the real handlers, with source in nested folders.
+    ///
+    /// Breaking mutation: write a file's edges against its own subfolder.
+    #[tokio::test]
+    async fn every_edge_belongs_to_the_checkout_root() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("edgeowner");
+        std::fs::create_dir_all(repo.join("src/deep/er")).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"edgeowner\"\n").unwrap();
+        std::fs::write(
+            repo.join("src/lib.rs"),
+            "pub mod deep;\npub fn top() { deep::er::low(); }\n",
+        )
+        .unwrap();
+        std::fs::write(repo.join("src/deep/mod.rs"), "pub mod er;\n").unwrap();
+        std::fs::write(repo.join("src/deep/er/mod.rs"), "pub fn low() {}\n").unwrap();
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "eo", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "edgeowner", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
+            .await
+            .unwrap();
+        let repo_path = repo.to_string_lossy().to_string();
+        super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
+            .await
+            .unwrap();
+        super::process_repo_files(&ctx, &Task::new(TaskKind::ProcessRepoFiles, &repo_path, ""))
+            .await
+            .unwrap();
+        for task in ctx.queue.snapshot_tasks().await {
+            if task.kind == TaskKind::ProcessFile && task.folder_path == repo_path {
+                super::super::process_file(&ctx, &task).await.unwrap();
+            }
+        }
+
+        let owners: Vec<(String, i64)> = sqlx_core::query_as::query_as(
+            "SELECT f.kind::text, count(*) FROM sensei.edges e JOIN sensei.folders f ON f.id = e.folder_id
+              WHERE f.root_id = $1 GROUP BY 1",
+        )
+        .bind(root_id)
+        .fetch_all(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert!(!owners.is_empty(), "the fixture wrote edges");
+        assert!(
+            owners.iter().all(|(kind, _)| kind == "git"),
+            "every edge belongs to the checkout root: {owners:?}"
+        );
+        ctx.pg().remove_watch_root(&root_id).await.ok();
+    }
+
     /// A live fan-out queues its parses unblocked by the compile: each parse
     /// asks for a current compile itself and goes provisional without one
     /// (add-two-phase-placement D1). A scan keeps the block, so a file is parsed
