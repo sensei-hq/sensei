@@ -9,6 +9,7 @@
 //! FAIL-CLOSED: any fetch/parse miss returns `None` — the caller sends no notice and
 //! never fabricates a latest version.
 
+use crate::model::libraries::registry::RegistryUrls;
 use async_trait::async_trait;
 
 /// What one registry lookup yielded: the latest version, and the URLs the SAME
@@ -95,26 +96,6 @@ pub fn extract_latest(ecosystem: &str, body: &str) -> Option<String> {
     }?;
     let s = s.trim();
     if s.is_empty() { None } else { Some(s.to_string()) }
-}
-
-/// The URLs a registry response carries about a package (02b S8).
-///
-/// Every field is `Option` and a miss is `None` — NEVER a URL derived from the
-/// package name. `github.com/<name>/<name>` is wrong far more often than it is
-/// right, and a fabricated URL is worse than none because something will fetch
-/// it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RegistryUrls {
-    /// Where the source lives. The input the github docs route needs.
-    pub repository: Option<String>,
-    pub homepage: Option<String>,
-    pub docs: Option<String>,
-}
-
-impl RegistryUrls {
-    pub fn is_empty(&self) -> bool {
-        self.repository.is_none() && self.homepage.is_none() && self.docs.is_none()
-    }
 }
 
 /// Unwrap a registry's PACKAGING of a URL: a leading `git+` and a trailing

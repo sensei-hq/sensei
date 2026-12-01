@@ -1866,7 +1866,9 @@ mod corpus {
         // precedence had never ranked more than one candidate. dbd now holds
         // 0.13.0 (local, its working tree), 0.12.6 (github, the tag) and
         // `latest` (website) — three sources, three versions.
-        use crate::libraries::docs_source::{DocCandidate, DocRoute, VersionFit, choose_docs};
+        use crate::model::libraries::docs_source::{
+            DocCandidate, DocRoute, VersionFit, choose_docs,
+        };
         let dbd = [
             DocCandidate { route: DocRoute::Local, version: Some("0.13.0".into()) },
             DocCandidate { route: DocRoute::GitHub, version: Some("0.12.6".into()) },

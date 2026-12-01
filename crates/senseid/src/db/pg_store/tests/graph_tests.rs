@@ -418,7 +418,7 @@ async fn registry_urls_land_on_the_right_level_and_a_later_silence_does_not_wipe
     // a RELEASE's documentation lives. And registries disagree about what they
     // expose — npm has no documentation field — so a response that omits a URL
     // means "this one did not say", never "there is none".
-    use crate::libraries::registry::RegistryUrls;
+    use crate::model::libraries::registry::RegistryUrls;
     let s = pg_store().await;
     let lib = s
         .upsert_library(&crate::db::pg_store::LibraryRow {
