@@ -75,6 +75,50 @@ async fn a_workspace_scope_is_stored_and_read_back_as_workspace() {
         .unwrap();
 }
 
+/// #569 slice 1 (D56): the user, repository and organization rungs store and
+/// read back end to end — the API that writes them, the database that holds
+/// them, and every read handed back.
+#[tokio::test]
+async fn user_repository_and_organization_scopes_round_trip() {
+    let s = pg_store().await;
+    for scope in ["user", "repository", "organization"] {
+        let title = format!("_test:mem_scope_rung-{scope}");
+        let id = s
+            .create_memory(&MemoryRow {
+                workspace_id: None,
+                scope,
+                scope_filter: None,
+                mem_type: "decision",
+                title: &title,
+                content: "c",
+                impact: None,
+                session_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+        let (stored,): (String,) =
+            sqlx_core::query_as::query_as("SELECT scope::text FROM sensei.memories WHERE id = $1")
+                .bind(id)
+                .fetch_one(s.pool())
+                .await
+                .unwrap();
+        assert_eq!(stored, scope, "the database says {scope}");
+        assert_eq!(s.get_memory(&id).await.unwrap().unwrap()["scope"], scope);
+        let listed = s.list_memories(None, None, Some(scope), 10).await.unwrap();
+        assert!(
+            listed.iter().any(|m| m["id"] == id.to_string()),
+            "a `{scope}` filter finds the row"
+        );
+        sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = $1")
+            .bind(id)
+            .execute(s.pool())
+            .await
+            .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn create_memory_persists_spine_slot_and_feature() {
     let s = pg_store().await;

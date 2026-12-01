@@ -527,6 +527,26 @@ impl PgStore {
                            workspace_id = $2
                         OR (scope = 'stack'  AND scope_filter = ANY($3))
                         OR  scope = 'global'
+                        -- D56 overlay (#569): the user rung rides along implicitly
+                        -- (single local user); organization/repository memories
+                        -- arrive through the workspace's namespaces, each rung
+                        -- matched to its own namespace kind. A memory namespaced
+                        -- to an org the workspace does not belong to stays out.
+                        OR  scope = 'user'
+                        OR (scope = 'organization' AND namespace_id IN (
+                                SELECT rn.namespace_id
+                                  FROM sensei.repositories_in_workspaces riw
+                                  JOIN sensei.repository_namespaces rn
+                                    ON rn.repository_id = riw.repository_id
+                                  JOIN sensei.namespaces n ON n.id = rn.namespace_id
+                                 WHERE riw.workspace_id = $2 AND n.scope_key = 'organization'))
+                        OR (scope = 'repository' AND namespace_id IN (
+                                SELECT rn.namespace_id
+                                  FROM sensei.repositories_in_workspaces riw
+                                  JOIN sensei.repository_namespaces rn
+                                    ON rn.repository_id = riw.repository_id
+                                  JOIN sensei.namespaces n ON n.id = rn.namespace_id
+                                 WHERE riw.workspace_id = $2 AND n.scope_key = 'repository'))
                     )
                     AND ($4::text[] IS NULL OR tags && $4)
                   ORDER BY strength DESC, last_relevant_at DESC NULLS LAST, modified_at DESC
