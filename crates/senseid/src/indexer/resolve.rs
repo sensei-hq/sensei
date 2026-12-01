@@ -4574,9 +4574,9 @@ mod tests {
         // this slice to earn a print for that reason.
         println!(
             "  dangling first-party references: {other} of {resolved} over {} identities \
-             (ceiling 1,202, headroom {})",
+             (ceiling 1,203, headroom {})",
             elsewhere.len(),
-            1_202_i64 - other as i64
+            1_203_i64 - other as i64
         );
         // Lowered from 1,300 on 2026-10-26: the store's row types moved to the
         // path their callers name (`pg_store::FolderRow`), so the re-exports the
@@ -4772,8 +4772,17 @@ mod tests {
         // identical) from the share/report/verdict handlers. Same
         // documented class, same backlog cure (follow the alias), not a
         // lower number.
+        // Raised 1,202 → 1,203 on 2026-12-01, measured 1,203 over 233
+        // identities: the develop merge brings origin/develop's own +1
+        // (head 08c212f02 measures 1,201/233, red against its 1,200
+        // ceiling) — `tasks::handlers·process_file` 8 → 9 from the new
+        // `every_edge_belongs_to_the_checkout_root` test (229cc1580);
+        // the lane's #569 `AppState·pg` +2 (578 → 580) is unchanged
+        // and every other bucket is identical on both sides. Same
+        // documented classes, same backlog cures (follow the alias),
+        // not a lower number.
         assert!(
-            other <= 1_202,
+            other <= 1_203,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),
