@@ -215,10 +215,14 @@ mod tests {
     /// framework, signals, settings, and the ticket and replay types the store
     /// names) moved to `model::sdlc`.
     ///
+    /// Lowered 130 -> 119 on 2026-12-01: `tracker`'s pure half (the board,
+    /// task, link and adapter-contract types, and the pure helper files) moved
+    /// to `model::tracker`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 130;
+        const CEILING: usize = 119;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
