@@ -59,6 +59,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("languages", Layer::Model),
     ("materialize", Layer::Model),
     ("maturity", Layer::Model),
+    ("model", Layer::Model),
     ("memory_slot", Layer::Model),
     ("model_insight", Layer::Model),
     ("model_provision", Layer::Model),
@@ -210,10 +211,14 @@ mod tests {
     /// at or above the store (`qlty`, `agent_spawn`, `planner`, `review`, …), so
     /// they are placed in Model, where the store may use them.
     ///
+    /// Lowered 139 -> 130 on 2026-12-01: `sdlc`'s pure half (classify,
+    /// framework, signals, settings, and the ticket and replay types the store
+    /// names) moved to `model::sdlc`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 139;
+        const CEILING: usize = 130;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
