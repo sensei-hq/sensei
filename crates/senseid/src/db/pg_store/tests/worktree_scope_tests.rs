@@ -191,3 +191,61 @@ async fn the_diagram_views_read_the_main_checkout_not_its_worktrees() {
     assert_eq!(lane_files, 0, "structure_graph draws no worktree file");
     cleanup(&s, &f).await;
 }
+
+/// The structure screen's other reads keep to the scope too: a worktree's
+/// unplaced edges are not the workspace's, and a worktree re-indexing does not
+/// move the workspace's graph version — which keys the diagram cache, so it
+/// missed on every write in any worktree (live 2026-12-01: structure 20 s, its
+/// unplaced count joining every folder of every checkout).
+///
+/// Breaking mutation: read either through `folder_workspaces` again.
+#[tokio::test]
+async fn the_structure_counts_and_graph_version_ignore_worktrees() {
+    let s = pg_store().await;
+    let f = fixture(&s, true).await;
+    let mut sources = vec![];
+    for (folder, name) in [(f.main, "src_main"), (f.lane, "src_lane")] {
+        let n = crate::tasks::test_support::seed_node(
+            &s,
+            &folder,
+            "function",
+            name,
+            "src/a.rs",
+            None,
+            None,
+            Some(1),
+            Some(2),
+        )
+        .await
+        .unwrap();
+        sources.push((folder, n));
+    }
+    for (folder, source) in &sources {
+        sqlx_core::query::query(
+            "INSERT INTO sensei.edges(folder_id, source_id, target_name, kind)
+             VALUES ($1, $2, 'nowhere', 'calls'::sensei.edge_kind)",
+        )
+        .bind(folder)
+        .bind(source)
+        .execute(s.pool())
+        .await
+        .unwrap();
+    }
+    let unplaced = s.structure_unplaced(&f.workspace_id, &["calls".to_string()]).await.unwrap();
+    assert_eq!(unplaced, 1, "only the main checkout's unplaced call counts");
+
+    let before = s.workspace_graph_version(&f.workspace_id).await.unwrap();
+    sqlx_core::query::query(
+        "UPDATE sensei.files SET indexed_at = now() + interval '1 hour' WHERE folder_id = $1",
+    )
+    .bind(f.lane)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        s.workspace_graph_version(&f.workspace_id).await.unwrap(),
+        before,
+        "a worktree re-indexing does not move the workspace's graph version"
+    );
+    cleanup(&s, &f).await;
+}
