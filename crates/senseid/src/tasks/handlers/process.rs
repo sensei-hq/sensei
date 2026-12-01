@@ -695,7 +695,11 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         // Measured before this line existed: 0 of 112,177 rows had `parsed_at`
         // set, so the "discovered" state was the only state any file ever
         // reached.
-        if let Err(e) = ctx.pg().mark_file_parsed(fid, &rel).await {
+        // A PROVISIONAL parse is not a finished one: `parsed_at` stays unset so
+        // `CompileProjects` (which compiles the packages of unparsed files)
+        // compiles this file's project, and reads keep it pending until the
+        // placement pass lands and marks it.
+        if !pending && let Err(e) = ctx.pg().mark_file_parsed(fid, &rel).await {
             return fail_folder(ctx, fid, &rel, format!("mark_file_parsed: {e}")).await;
         }
         // THE PLACEMENT PASS for a provisional parse: the same file, forced (its
