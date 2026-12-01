@@ -110,7 +110,7 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
         return Ok(0);
     };
     let (Some(root_id), Some(repo_folder_id)) =
-        (crate::api::util::json_uuid(&repo["root_id"]), crate::api::util::json_uuid(&repo["id"]))
+        (crate::util::json_uuid(&repo["root_id"]), crate::util::json_uuid(&repo["id"]))
     else {
         return Err(format!("process_manifest: repo row for {} has no ids", task.folder_path));
     };
@@ -199,7 +199,7 @@ pub async fn compile_projects(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     let Some(repo) = ctx.pg().get_repo_by_path(&task.folder_path).await? else {
         return Ok(0);
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
         return Err(format!("compile_projects: repo row for {} has no id", task.folder_path));
     };
     let repo_root = Path::new(&task.folder_path);
@@ -239,7 +239,7 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
         tracing::warn!(repo = %task.folder_path, "process_repo_files: repo folder row missing");
         return Ok(0);
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
         return Err(format!("process_repo_files: repo row for {} has no id", task.folder_path));
     };
 
@@ -750,7 +750,7 @@ pub(crate) async fn resolve_workspace(
                 .await
                 .ok()
                 .flatten()
-                .and_then(|f| crate::api::util::json_uuid(&f["workspace_id"]));
+                .and_then(|f| crate::util::json_uuid(&f["workspace_id"]));
             let parent_name = match parent_workspace {
                 Some(pid) => pg
                     .get_workspace(&pid)
@@ -806,7 +806,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         return Err(format!("process_git_folder: no folder row for {}", task.folder_path));
     };
     let (Some(root_id), Some(folder_id)) =
-        (crate::api::util::json_uuid(&row["root_id"]), crate::api::util::json_uuid(&row["id"]))
+        (crate::util::json_uuid(&row["root_id"]), crate::util::json_uuid(&row["id"]))
     else {
         return Err(format!("process_git_folder: folder row for {} has no ids", task.folder_path));
     };
@@ -1673,7 +1673,7 @@ mod scan_tests {
         // A workspace is attached — without it the folder is invisible to every
         // workspace surface, and nothing downstream repairs it.
         let row = ctx.pg().get_repo_by_path(&repo.to_string_lossy()).await.unwrap().unwrap();
-        assert!(crate::api::util::json_uuid(&row["workspace_id"]).is_some(), "workspace attached");
+        assert!(crate::util::json_uuid(&row["workspace_id"]).is_some(), "workspace attached");
 
         // The gate is queued, blocked on the one manifest, with the terminal
         // barrier behind it.
@@ -2672,7 +2672,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             (kind.as_str(), branch.as_deref(), core_commit.as_deref(), repo_of),
             ("core", Some("main"), Some(commit.as_str()), Some(repository))
         );
-        let core_fid = crate::api::util::json_uuid(
+        let core_fid = crate::util::json_uuid(
             &ctx.pg().get_repo_by_path(&core_path).await.unwrap().unwrap()["id"],
         )
         .unwrap();

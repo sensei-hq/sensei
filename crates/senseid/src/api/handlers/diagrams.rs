@@ -944,7 +944,7 @@ async fn resolve_workspace_id(state: &AppState, id: &str) -> Result<uuid::Uuid, 
     if let Some(row) =
         state.pg.get_workspace_by_name(id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
-        return crate::api::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR);
+        return crate::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR);
     }
     let uid = uuid::Uuid::parse_str(id).map_err(|_| StatusCode::NOT_FOUND)?;
     state

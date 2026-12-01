@@ -164,7 +164,7 @@ pub async fn resolve_libs(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // the sole writer of `indexed`. build_connections re-stamps libs from its
     // import-derived set afterwards (last write wins, as before).
     if let Some(folder) = folder.as_ref()
-        && let Some(folder_id) = crate::api::util::json_uuid(&folder["id"])
+        && let Some(folder_id) = crate::util::json_uuid(&folder["id"])
         && let Err(e) =
             ctx.pg().set_folder_props(&folder_id, &serde_json::json!({"libs": libs})).await
     {
@@ -464,12 +464,12 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         .ok_or_else(|| format!("Folder '{}' not found", task.folder_path))?;
 
     let folder_name = folder["name"].as_str().unwrap_or_else(|| task.folder_name());
-    let folder_id = crate::api::util::json_uuid(&folder["id"]).ok_or("Invalid folder id")?;
+    let folder_id = crate::util::json_uuid(&folder["id"]).ok_or("Invalid folder id")?;
     // The folder's workspace (NULL for standalone folders) — used to roll each
     // detected dependency up to library_enablement so it shows on the Workspaces
     // screen (#30). library_enablement is the workspace↔library M2M the indexer
     // owns; referenced_libraries below is only folder-grained.
-    let workspace_id = crate::api::util::json_uuid(&folder["workspace_id"]);
+    let workspace_id = crate::util::json_uuid(&folder["workspace_id"]);
 
     let repo_path = folder["abs_path"].as_str().ok_or("Folder has no abs_path")?;
 
@@ -503,7 +503,7 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
             // the common case fails without a round trip.
             if let Some(abs_target) = resolved.as_ref().and_then(|p| p.to_str())
                 && let Ok(Some(target_folder)) = ctx.pg().get_repo_by_path(abs_target).await
-                && let Some(to_folder_id) = crate::api::util::json_uuid(&target_folder["id"])
+                && let Some(to_folder_id) = crate::util::json_uuid(&target_folder["id"])
                 && to_folder_id != folder_id
                 && let Err(e) = ctx
                     .pg()

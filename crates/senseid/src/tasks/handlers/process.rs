@@ -33,7 +33,7 @@ pub async fn reconcile_repo_identity(
     if !matches!(folder["kind"].as_str(), Some("git" | "standalone" | "subtree")) {
         return Ok(0);
     }
-    let Some(folder_id) = crate::api::util::json_uuid(&folder["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&folder["id"]) else {
         return Ok(0);
     };
 
@@ -230,7 +230,7 @@ pub async fn reconcile_repo_identity(
     // runs for monorepo roots — a single-package repo has nothing nested to
     // find. Role assignment is independent of workspace membership.
     if super::scan_logic::is_monorepo(repo_path)
-        && let Some(root_id) = crate::api::util::json_uuid(&folder["root_id"])
+        && let Some(root_id) = crate::util::json_uuid(&folder["root_id"])
     {
         for sub in super::scan_logic::find_subprojects(repo_path, 3) {
             let Some(role) = super::scan_logic::infer_role(&sub) else { continue };
@@ -304,7 +304,7 @@ pub async fn process_folder(ctx: &TaskContext, task: &Task) -> Result<u32, Strin
     // across roots and breaks for subtrees whose DB name is a composite
     // like "sensei:homebrew").
     let folder = ctx.pg().get_repo_by_path(&task.folder_path).await.ok().flatten();
-    let folder_id = folder.as_ref().and_then(|f| crate::api::util::json_uuid(&f["id"]));
+    let folder_id = folder.as_ref().and_then(|f| crate::util::json_uuid(&f["id"]));
 
     let rel_dir = Path::new(&task.path)
         .strip_prefix(Path::new(&task.folder_path))
@@ -408,7 +408,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // worker yields, the watchdog can fire, and one bad file can't wedge the
     // pool. A read/parse error is tolerated (skip, don't fail) so it never
     // blocks the folder's post-processing barrier.
-    let folder_id = folder.as_ref().and_then(|f| crate::api::util::json_uuid(&f["id"]));
+    let folder_id = folder.as_ref().and_then(|f| crate::util::json_uuid(&f["id"]));
 
     // ── RUST IS v2's. v1 IS GONE FOR IT ───────────────────────────────────────
     //
@@ -1221,7 +1221,7 @@ pub async fn delete_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
     // folder_path is the repo abs_path (Task contract).
     let folder = ctx.pg().get_repo_by_path(&task.folder_path).await.ok().flatten();
     if let Some(folder) = folder
-        && let Some(folder_id) = crate::api::util::json_uuid(&folder["id"])
+        && let Some(folder_id) = crate::util::json_uuid(&folder["id"])
         && let Err(e) = ctx.pg().delete_nodes_by_file(&folder_id, &task.path).await
     {
         tracing::warn!(folder_id = %folder_id, file = %task.path, error = %e, "delete_nodes_by_file (delete_file) failed");
@@ -1233,7 +1233,7 @@ pub async fn delete_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
 pub async fn delete_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     let folder = ctx.pg().get_repo_by_path(&task.folder_path).await.ok().flatten();
     if let Some(folder) = folder
-        && let Some(folder_id) = crate::api::util::json_uuid(&folder["id"])
+        && let Some(folder_id) = crate::util::json_uuid(&folder["id"])
         && let Err(e) = ctx.pg().delete_nodes_by_path_prefix(&folder_id, &task.path).await
     {
         tracing::warn!(folder_id = %folder_id, path = %task.path, error = %e, "delete_nodes_by_path_prefix (delete_folder) failed");
@@ -1330,7 +1330,7 @@ mod tests {
             .get_repo_by_path(repo_path)
             .await?
             .ok_or_else(|| format!("processed: no folder at {repo_path}"))?;
-        let folder_id = crate::api::util::json_uuid(&folder["id"])
+        let folder_id = crate::util::json_uuid(&folder["id"])
             .ok_or_else(|| format!("processed: the folder at {repo_path} carries no id"))?;
         let rel = abs.strip_prefix(repo_path).map(|r| r.trim_start_matches('/')).unwrap_or(abs);
         ctx.pg().seed_only_file(&folder_id, rel).await?;

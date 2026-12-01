@@ -37,7 +37,7 @@ pub async fn detect_communities(ctx: &TaskContext, task: &Task) -> Result<u32, S
         .map_err(|e| format!("DB error: {}", e))?
         .ok_or_else(|| format!("Folder '{}' not found", task.folder_path))?;
 
-    let folder_id = crate::api::util::json_uuid(&folder["id"]).ok_or("Invalid folder id")?;
+    let folder_id = crate::util::json_uuid(&folder["id"]).ok_or("Invalid folder id")?;
     let folder_name = folder["name"].as_str().unwrap_or_else(|| task.folder_name());
 
     // Degree is counted from the adjacency `detect_communities_for_folder` builds,

@@ -38,10 +38,10 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde::Serialize;
 
-use crate::api::util::json_uuid;
 use crate::db::pg_store::PgStore;
 use crate::tasks::handlers::scan;
 use crate::tasks::ticker;
+use crate::util::json_uuid;
 
 /// `sensei.config` key holding the last integrity-audit run (epoch millis). The
 /// watermark GATES the pass (unlike the boot-always reconcile) so frequent

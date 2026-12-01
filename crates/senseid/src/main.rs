@@ -66,6 +66,7 @@ pub mod tool_discovery;
 mod tracker;
 mod transcript;
 mod types;
+mod util;
 pub mod verdicts;
 mod watcher;
 pub mod workspace_overview;

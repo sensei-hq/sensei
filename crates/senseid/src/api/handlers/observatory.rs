@@ -338,7 +338,7 @@ pub(crate) async fn add_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::api::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     state
         .pg
@@ -360,7 +360,7 @@ pub(crate) async fn remove_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::api::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Clear the workspace association by setting workspace_id to null via props
     state
@@ -788,7 +788,7 @@ pub(crate) async fn get_metrics(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::api::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let sessions = state.pg.list_sessions_by_folder(&folder_id, 100).await
         .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: list_sessions_by_folder failed"); StatusCode::INTERNAL_SERVER_ERROR })?;
     let session_count = sessions.len();
@@ -797,7 +797,7 @@ pub(crate) async fn get_metrics(
     // Phase-7 endpoints serve. Honest-absent (null) when the folder isn't
     // attached to a workspace or the workspace has no ftr rows in the window; NEVER a
     // fabricated 0. A read error is a 500, never masked.
-    let ftr: Option<f64> = match crate::api::util::json_uuid(&folder["workspace_id"]) {
+    let ftr: Option<f64> = match crate::util::json_uuid(&folder["workspace_id"]) {
         Some(pid) => state.pg.get_workspace_ftr_rate(&pid).await
             .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: get_workspace_ftr_rate failed"); StatusCode::INTERNAL_SERVER_ERROR })?,
         None => None,

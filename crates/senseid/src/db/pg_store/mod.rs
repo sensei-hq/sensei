@@ -1234,7 +1234,7 @@ impl PgStore {
     ) -> Result<Vec<uuid::Uuid>, String> {
         let folders = self.list_folders_by_workspace(workspace_id).await?;
         let mut ids: Vec<uuid::Uuid> =
-            folders.iter().filter_map(|f| crate::api::util::json_uuid(&f["id"])).collect();
+            folders.iter().filter_map(|f| crate::util::json_uuid(&f["id"])).collect();
         // folders.id is the PK so dupes can't occur today, but sort+dedup keeps
         // this robust if list_folders_by_workspace ever grows a join.
         ids.sort_unstable();

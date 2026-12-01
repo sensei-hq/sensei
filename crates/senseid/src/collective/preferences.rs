@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use dojo_protocol::AttributionMode;
 
-use crate::api::util::parse_enum_field;
 use crate::db::pg_store::{CollectivePrefsRow, PgStore};
+use crate::util::parse_enum_field;
 
 /// Allowed `destination` values — where insights go (spec Signals: 4 states).
 pub const DESTINATIONS: [&str; 4] = ["none", "global", "dojo", "both"];

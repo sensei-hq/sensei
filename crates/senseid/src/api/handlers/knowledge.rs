@@ -1429,8 +1429,8 @@ pub(crate) async fn create_source(
     }
     let url = b.url.trim().to_string();
     // Require https unless the host is exactly a loopback — see
-    // `api::util::require_secure_url` (shared with the Dōjō registration path).
-    crate::api::util::require_secure_url(&url, "source url")
+    // `util::require_secure_url` (shared with the Dōjō registration path).
+    crate::util::require_secure_url(&url, "source url")
         .map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
     let namespace_id = match b.namespace_id.as_deref() {
         Some(s) => Some(
@@ -1676,7 +1676,7 @@ pub(crate) async fn resolve_folder(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "folder not indexed"))?;
-    let folder_id = crate::api::util::json_uuid(&folder["id"])
+    let folder_id = crate::util::json_uuid(&folder["id"])
         .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "folder has no id"))?;
     Ok((folder_path, folder_id))
 }

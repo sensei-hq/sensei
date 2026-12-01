@@ -2708,7 +2708,7 @@ impl PgStore {
 
         // (1) Try workspace name lookup first.
         if let Some(proj) = self.get_workspace_by_name(ident).await? {
-            let pid = crate::api::util::json_uuid(&proj["id"]).ok_or_else(|| {
+            let pid = crate::util::json_uuid(&proj["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: workspace row missing id for '{}'", ident)
             })?;
             return self.folder_ids_for_workspace(&pid).await;
@@ -2723,7 +2723,7 @@ impl PgStore {
 
         // (3) Try folder/repo lookup by name.
         if let Some(folder) = self.get_repo_by_name(ident).await? {
-            let fid = crate::api::util::json_uuid(&folder["id"]).ok_or_else(|| {
+            let fid = crate::util::json_uuid(&folder["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: folder row missing id for '{}'", ident)
             })?;
             // A linked worktree named by its folder name: that worktree alone.
@@ -2731,7 +2731,7 @@ impl PgStore {
             if !worktree.is_empty() {
                 return Ok(worktree);
             }
-            if let Some(pid) = crate::api::util::json_uuid(&folder["workspace_id"]) {
+            if let Some(pid) = crate::util::json_uuid(&folder["workspace_id"]) {
                 return self.folder_ids_for_workspace(&pid).await;
             }
             return Ok(vec![fid]);

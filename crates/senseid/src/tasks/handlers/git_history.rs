@@ -43,7 +43,7 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     let Some(row) = ctx.pg().get_repo_by_path(&task.folder_path).await? else {
         return Err(format!("scan_git_history: no folder row for {}", task.folder_path));
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&row["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&row["id"]) else {
         return Err(format!("scan_git_history: folder row for {} has no id", task.folder_path));
     };
 

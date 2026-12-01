@@ -287,7 +287,7 @@ pub(crate) async fn prune_if_folder_vanished(
         return Ok(false);
     }
     if let Some(row) = pg.get_repo_by_path(folder_path).await?
-        && let Some(id) = crate::api::util::json_uuid(&row["id"])
+        && let Some(id) = crate::util::json_uuid(&row["id"])
     {
         pg.delete_folder_tree(&id).await?;
         tracing::info!(path = folder_path, "pruned vanished folder tree (dir gone)");

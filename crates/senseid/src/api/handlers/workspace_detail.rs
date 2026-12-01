@@ -42,7 +42,7 @@ pub(crate) async fn get_folder_commands(
     let uuid = if let Some(row) =
         state.pg.get_workspace_by_name(&id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
-        crate::api::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        crate::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
     } else if let Ok(uid) = uuid::Uuid::parse_str(&id) {
         state
             .pg

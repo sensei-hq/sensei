@@ -241,8 +241,7 @@ pub async fn embed_nodes(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
             return Ok(0);
         }
     };
-    let Some(folder_id) = folder.as_ref().and_then(|f| crate::api::util::json_uuid(&f["id"]))
-    else {
+    let Some(folder_id) = folder.as_ref().and_then(|f| crate::util::json_uuid(&f["id"])) else {
         tracing::warn!("embed_nodes: {} — folder not found by path", task.folder_path);
         return Ok(0); // folder removed before this barrier ran — nothing to embed
     };

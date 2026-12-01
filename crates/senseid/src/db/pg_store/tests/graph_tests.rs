@@ -2693,7 +2693,7 @@ async fn graph_nodes_and_tree_expose_fqn_and_containers() {
     // ── graph/nodes exposes fqn + resolved ──
     let nodes = s.get_nodes_scoped(&[fid]).await.unwrap();
     let method = nodes.iter().find(|n| n["name"] == "render").expect("method node in projection");
-    assert_eq!(crate::api::util::json_uuid(&method["id"]), Some(method_id), "same method node");
+    assert_eq!(crate::util::json_uuid(&method["id"]), Some(method_id), "same method node");
     assert_eq!(
         method["fqn"].as_str(),
         Some(method_fqn),

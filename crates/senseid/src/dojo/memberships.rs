@@ -11,8 +11,8 @@
 //! module owns the domain types, input validation, and the create/list/bind/
 //! set-sync-status orchestration the API handlers call.
 
-use crate::api::util::require_member_of;
 use crate::db::pg_store::{DojoMembership, NewDojoMembership, PgStore};
+use crate::util::require_member_of;
 pub use dojo_protocol::AttributionMode;
 
 /// The relationship a membership represents — the daemon-side analogue of the
@@ -120,7 +120,7 @@ pub struct NewConnection {
 impl NewConnection {
     /// Validate raw string fields (from an API body) into a typed connection.
     /// `registry_url`/`tenant_key`/`dojo_url` are trusted trimmed strings; the
-    /// caller enforces URL-scheme security (see `api::util::require_secure_url`).
+    /// caller enforces URL-scheme security (see `util::require_secure_url`).
     /// `org_slugs` is normalised via [`normalize_org_slugs`].
     #[allow(clippy::too_many_arguments)]
     pub fn validated(
