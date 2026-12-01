@@ -1146,6 +1146,7 @@ pub(crate) struct ImpactCreateBody {
     title: String,
     note: Option<String>,
     session_id: Option<uuid::Uuid>,
+    memory_id: Option<uuid::Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -1178,7 +1179,13 @@ pub(crate) async fn create_impact_verdict(
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
     let verdict_id = state
         .pg
-        .create_impact_verdict(&uuid, &body.title, body.note.as_deref(), body.session_id.as_ref())
+        .create_impact_verdict(&crate::db::pg_store::NewImpactVerdict {
+            workspace_id: &uuid,
+            title: &body.title,
+            note: body.note.as_deref(),
+            session_id: body.session_id.as_ref(),
+            memory_id: body.memory_id.as_ref(),
+        })
         .await
         .map_err(|e| {
             if e.contains("title required") {

@@ -73,10 +73,23 @@ pub(crate) struct ListQuery {
     pub limit: Option<i64>,
 }
 
+/// Valid `?status=` values: the `sensei.memory_status` labels, pinned to the
+/// enum by `memory_status_filter_matches_enum` below.
+const MEMORY_STATUSES: &[&str] =
+    &["proposed", "active", "reinforced", "challenged", "battle_tested", "archived", "rejected"];
+
 pub(crate) async fn list_memories(
     State(state): State<AppState>,
     Query(q): Query<ListQuery>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if let Some(s) = q.status.as_deref()
+        && !MEMORY_STATUSES.contains(&s)
+    {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("unknown status '{s}' (want one of: {})", MEMORY_STATUSES.join(", ")),
+        ));
+    }
     let pid = match q.workspace_id {
         Some(s) => Some(
             uuid::Uuid::parse_str(&s)
@@ -562,19 +575,34 @@ pub(crate) async fn promote_memory(
     Path(id): Path<String>,
     Json(body): Json<PromoteBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let sid =
-        uuid::Uuid::parse_str(&id).map_err(|_| err(StatusCode::BAD_REQUEST, "bad memory id"))?;
-    let target = resolve_target_namespace(
+    promote_memory_by_id(
         &state,
+        &id,
         body.namespace_id.as_deref(),
         body.gov_scope.as_deref(),
         body.folder.as_deref(),
         body.workspace.as_deref(),
+        body.enforcement.as_deref(),
     )
-    .await?;
+    .await
+}
+
+async fn promote_memory_by_id(
+    state: &AppState,
+    id: &str,
+    namespace_id: Option<&str>,
+    gov_scope: Option<&str>,
+    folder: Option<&str>,
+    workspace: Option<&str>,
+    enforcement: Option<&str>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let sid =
+        uuid::Uuid::parse_str(id).map_err(|_| err(StatusCode::BAD_REQUEST, "bad memory id"))?;
+    let target =
+        resolve_target_namespace(state, namespace_id, gov_scope, folder, workspace).await?;
     let new_id = state
         .pg
-        .promote_memory(sid, target, body.enforcement.as_deref().filter(|s| !s.is_empty()))
+        .promote_memory(sid, target, enforcement.filter(|s| !s.is_empty()))
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| {
@@ -584,6 +612,93 @@ pub(crate) async fn promote_memory(
             )
         })?;
     Ok(Json(serde_json::json!({ "id": new_id, "status": "proposed", "origin": "promoted" })))
+}
+
+// ============================================================================
+// POST /api/knowledge/memories/share — one verb, Share (D65, #569), along the
+// D56 promotion path. Without an id it proposes (triage); with an id it
+// promotes (a proposal at the broader scope, never auto-applied). Both or
+// neither is a 400 — share never guesses which leg was meant.
+// ============================================================================
+
+/// Share request: exactly one leg. `id` set (and no memory fields) promotes;
+/// memory fields set (and no id) proposes.
+#[derive(Deserialize)]
+pub(crate) struct ShareBody {
+    pub id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub scope: Option<String>,
+    pub scope_filter: Option<String>,
+    #[serde(rename = "type")]
+    pub mtype: Option<String>,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub impact: Option<String>,
+    pub evidence: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub triage_signal: Option<String>,
+    pub namespace_id: Option<String>,
+    pub gov_scope: Option<String>,
+    pub folder: Option<String>,
+    pub workspace: Option<String>,
+    pub enforcement: Option<String>,
+    pub spine_slot: Option<String>,
+    pub feature: Option<String>,
+}
+
+pub(crate) async fn share_memory(
+    State(state): State<AppState>,
+    Json(body): Json<ShareBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let has_id = body.id.as_deref().is_some_and(|s| !s.is_empty());
+    let has_content = body.title.as_deref().is_some_and(|s| !s.is_empty())
+        || body.content.as_deref().is_some_and(|s| !s.is_empty());
+    match (has_id, has_content) {
+        (true, false) => {
+            promote_memory_by_id(
+                &state,
+                body.id.as_deref().unwrap_or(""),
+                body.namespace_id.as_deref(),
+                body.gov_scope.as_deref(),
+                body.folder.as_deref(),
+                body.workspace.as_deref(),
+                body.enforcement.as_deref(),
+            )
+            .await
+        }
+        (false, true) => {
+            insert_with_status(
+                state,
+                MemoryBody {
+                    workspace_id: body.workspace_id,
+                    scope: body.scope.unwrap_or_default(),
+                    scope_filter: body.scope_filter,
+                    mtype: body.mtype.unwrap_or_default(),
+                    title: body.title.unwrap_or_default(),
+                    content: body.content.unwrap_or_default(),
+                    impact: body.impact,
+                    evidence: body.evidence,
+                    tags: body.tags,
+                    triage_signal: body.triage_signal,
+                    namespace_id: body.namespace_id,
+                    gov_scope: body.gov_scope,
+                    folder: body.folder,
+                    enforcement: body.enforcement,
+                    spine_slot: body.spine_slot,
+                    feature: body.feature,
+                },
+                "proposed",
+                true,
+                "learned",
+            )
+            .await
+        }
+        _ => Err(err(
+            StatusCode::BAD_REQUEST,
+            "share takes either an id (promote) or memory fields (propose), never both or neither",
+        )),
+    }
 }
 
 // ============================================================================
@@ -605,8 +720,9 @@ const CURATABLE_STATES: &[&str] =
     &["proposed", "active", "reinforced", "challenged", "battle_tested"];
 
 /// Strength increment applied by one reinforce action — the standard per-event
-/// bump (`reinforce_memory` caps the running total).
-const REINFORCE_AMOUNT: f64 = 1.0;
+/// bump (`reinforce_memory` caps the running total). Lives one layer down;
+/// the verdict-driven reinforce shares it.
+use crate::db::pg_store::REINFORCE_AMOUNT;
 
 /// Parse an `{id}` path segment into a memory `Uuid`, or 400.
 fn parse_memory_id(id: &str) -> Result<uuid::Uuid, (StatusCode, Json<serde_json::Value>)> {
@@ -1131,6 +1247,7 @@ pub(crate) async fn record_outcomes(
         rows.push(OutcomeRow {
             memory_id: mid,
             session_id: sess,
+            client_session_id: None,
             outcome: o.outcome,
             context: o.context,
         });
@@ -1145,6 +1262,139 @@ pub(crate) async fn record_outcomes(
         "recorded": total - skipped.len(),
         "skipped":  skipped,
     })))
+}
+
+// ============================================================================
+// Failure → lesson loop (#569 slice 3): the assistant's session-end
+// self-report and its flagged learnings.
+//   POST /api/knowledge/memories/use-reports — {session_id, followed[], skipped[],
+//     violated[]} mapped onto outcome rows (applied/ignored/violated); the
+//     memory_outcome_apply trigger applies counts and transitions.
+//   POST /api/knowledge/learnings — {session, observation, evidence} proposed
+//     to triage (origin=reported) for human review.
+// ============================================================================
+
+#[derive(Deserialize)]
+pub(crate) struct UseReportItem {
+    pub id: String,
+    pub note: Option<String>,
+    pub reason: Option<String>,
+    pub how: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UseReportBody {
+    pub session_id: String,
+    #[serde(default)]
+    pub followed: Vec<UseReportItem>,
+    #[serde(default)]
+    pub skipped: Vec<UseReportItem>,
+    #[serde(default)]
+    pub violated: Vec<UseReportItem>,
+}
+
+pub(crate) async fn report_memory_use(
+    State(state): State<AppState>,
+    Json(body): Json<UseReportBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let session = body.session_id.trim();
+    if session.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "session_id required"));
+    }
+    // Agent session ids are usually strings, not DB UUIDs: link when the id
+    // parses, always keep the verbatim client id for streak correlation.
+    let session_uuid = uuid::Uuid::parse_str(session).ok();
+    let mut rows = Vec::new();
+    for (items, outcome, field) in [
+        (&body.followed, "applied", "note"),
+        (&body.skipped, "ignored", "reason"),
+        (&body.violated, "violated", "how"),
+    ] {
+        for it in items {
+            let mid = uuid::Uuid::parse_str(&it.id)
+                .map_err(|_| err(StatusCode::BAD_REQUEST, format!("bad memory id: {}", it.id)))?;
+            let context = match field {
+                "note" => it.note.clone(),
+                "reason" => it.reason.clone(),
+                _ => it.how.clone(),
+            };
+            rows.push(OutcomeRow {
+                memory_id: mid,
+                session_id: session_uuid,
+                client_session_id: Some(session.to_string()),
+                outcome: outcome.to_string(),
+                context,
+            });
+        }
+    }
+    let total = rows.len();
+    let skipped = state
+        .pg
+        .record_outcomes_batch(&rows)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    let unknown: Vec<serde_json::Value> = skipped
+        .iter()
+        .filter(|s| s.get("reason").and_then(|r| r.as_str()) == Some("not_found"))
+        .cloned()
+        .collect();
+    Ok(Json(serde_json::json!({
+        "recorded": total - skipped.len(),
+        "unknown": unknown,
+        "skipped": skipped,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LearningBody {
+    pub session: String,
+    pub observation: String,
+    pub evidence: Option<String>,
+}
+
+pub(crate) async fn report_learning(
+    State(state): State<AppState>,
+    Json(body): Json<LearningBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let session = body.session.trim();
+    if session.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "session required"));
+    }
+    let observation = body.observation.trim();
+    if observation.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "observation must not be empty"));
+    }
+    // The session rides in the evidence note: rule content stays clean for
+    // materialization while provenance keeps the origin session.
+    let evidence = match body.evidence.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(e) => format!("reported from session {session} — {e}"),
+        None => format!("reported from session {session}"),
+    };
+    insert_with_status(
+        state,
+        MemoryBody {
+            workspace_id: None,
+            scope: "global".to_string(),
+            scope_filter: None,
+            mtype: "convention".to_string(),
+            title: observation.to_string(),
+            content: observation.to_string(),
+            impact: None,
+            evidence: Some(evidence),
+            tags: vec![],
+            triage_signal: Some("assistant-report".to_string()),
+            namespace_id: None,
+            gov_scope: None,
+            folder: None,
+            enforcement: None,
+            spine_slot: None,
+            feature: None,
+        },
+        "proposed",
+        false,
+        "reported",
+    )
+    .await
 }
 
 // ============================================================================
@@ -1515,6 +1765,22 @@ pub(crate) async fn get_constitution(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `?status=` allowlist is the `sensei.memory_status` enum, exactly —
+    /// adding a status without updating the filter (or vice versa) fails here.
+    #[tokio::test]
+    async fn memory_status_filter_matches_enum() {
+        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
+            "SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+              WHERE t.typname = 'memory_status' ORDER BY e.enumsortorder",
+        )
+        .fetch_all(pg.pool())
+        .await
+        .unwrap();
+        let labels: Vec<&str> = rows.iter().map(|(l,)| l.as_str()).collect();
+        assert_eq!(labels, MEMORY_STATUSES);
+    }
 
     #[test]
     fn group_into_ladder_orders_rungs_by_scope_level() {

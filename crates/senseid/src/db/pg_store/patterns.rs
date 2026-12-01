@@ -448,6 +448,25 @@ impl PgStore {
 
     /// True if any recommendation for `workspace_id` already cites `pattern_id` in
     /// `based_on.patterns`. The L2 generator's idempotency guard.
+    pub async fn recommendation_exists_for_memory(
+        &self,
+        workspace_id: &uuid::Uuid,
+        memory_id: &uuid::Uuid,
+    ) -> Result<bool, String> {
+        let row: (bool,) = sqlx_core::query_as::query_as(
+            "SELECT EXISTS(
+               SELECT 1 FROM inference.recommendations
+                WHERE workspace_id = $1 AND based_on->'memories' @> to_jsonb($2::text)
+             )",
+        )
+        .bind(workspace_id)
+        .bind(memory_id.to_string())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(row.0)
+    }
+
     pub async fn recommendation_exists_for_pattern(
         &self,
         workspace_id: &uuid::Uuid,
@@ -732,13 +751,14 @@ impl PgStore {
         let rows: Vec<(
             uuid::Uuid,
             Option<uuid::Uuid>,
+            Option<uuid::Uuid>,
             String,
             Option<String>,
             String,
             chrono::DateTime<chrono::Utc>,
             Option<chrono::DateTime<chrono::Utc>>,
         )> = sqlx_core::query_as::query_as(
-            "SELECT id, session_id, title, note, verdict::text, created_at, decided_at
+            "SELECT id, session_id, memory_id, title, note, verdict::text, created_at, decided_at
                    FROM sensei.impact_verdicts
                   WHERE workspace_id = $1
                     AND ($2::text IS NULL OR verdict::text = $2)
@@ -753,15 +773,22 @@ impl PgStore {
 
         Ok(rows
             .into_iter()
-            .map(|(id, session_id, title, note, verdict, created_at, decided_at)| {
+            .map(|(id, session_id, memory_id, title, note, verdict, created_at, decided_at)| {
+                // D74: a mixed verdict keeps the memory and offers retire.
+                let suggested_action = match verdict.as_str() {
+                    "mixed" if memory_id.is_some() => Some("retire"),
+                    _ => None,
+                };
                 serde_json::json!({
                     "id":         id,
                     "sessionId":  session_id,
+                    "memoryId":   memory_id,
                     "title":      title,
                     "note":       note,
                     "verdict":    verdict,
                     "createdAt":  created_at.to_rfc3339(),
                     "decidedAt":  decided_at.map(|t| t.to_rfc3339()),
+                    "suggestedAction": suggested_action,
                 })
             })
             .collect())
@@ -771,22 +798,23 @@ impl PgStore {
     /// hits `set_impact_verdict_outcome` later to record the outcome.
     pub async fn create_impact_verdict(
         &self,
-        workspace_id: &uuid::Uuid,
-        title: &str,
-        note: Option<&str>,
-        session_id: Option<&uuid::Uuid>,
+        v: &NewImpactVerdict<'_>,
     ) -> Result<uuid::Uuid, String> {
+        // Destructured exhaustively (#161): a field added to the row fails
+        // the build here until it is bound below.
+        let &NewImpactVerdict { workspace_id, title, note, session_id, memory_id } = v;
         if title.trim().is_empty() {
             return Err("title required".into());
         }
         let (id,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
-            "INSERT INTO sensei.impact_verdicts (workspace_id, title, note, session_id)
-             VALUES ($1, $2, $3, $4) RETURNING id",
+            "INSERT INTO sensei.impact_verdicts (workspace_id, title, note, session_id, memory_id)
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
         )
         .bind(workspace_id)
         .bind(title)
         .bind(note)
         .bind(session_id)
+        .bind(memory_id)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
@@ -796,6 +824,10 @@ impl PgStore {
     /// Assign a terminal verdict (`success` | `mixed` | `failure`) to a
     /// pending impact log entry. Stamps `decided_at = now()`. Errors when
     /// the entry doesn't exist or has already been decided.
+    ///
+    /// D65/D74 (#569): a verdict linked to a memory drives it — success
+    /// reinforces, failure retires (archives), mixed keeps (the read offers
+    /// retire instead). An unlinked verdict just records.
     pub async fn set_impact_verdict_outcome(
         &self,
         verdict_id: &uuid::Uuid,
@@ -805,6 +837,14 @@ impl PgStore {
         if !matches!(outcome, "success" | "mixed" | "failure") {
             return Err(format!("invalid verdict {outcome}"));
         }
+        let row: Option<(Option<uuid::Uuid>,)> = sqlx_core::query_as::query_as(
+            "SELECT memory_id FROM sensei.impact_verdicts WHERE id = $1",
+        )
+        .bind(verdict_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        let linked = row.and_then(|(m,)| m);
         let result = sqlx_core::query::query(
             "UPDATE sensei.impact_verdicts
                 SET verdict = $1::sensei.impact_verdict,
@@ -821,6 +861,11 @@ impl PgStore {
         .map_err(|e| e.to_string())?;
         if result.rows_affected() == 0 {
             return Err("verdict not found or already decided".into());
+        }
+        match (linked, outcome) {
+            (Some(mid), "success") => self.reinforce_memory(&mid, super::REINFORCE_AMOUNT).await?,
+            (Some(mid), "failure") => self.archive_memory(&mid).await?,
+            _ => {}
         }
         Ok(())
     }

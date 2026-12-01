@@ -132,6 +132,63 @@ fn the_scanner_counts_positional_parameters() {
 // bind reads back in the wrong column.
 
 #[tokio::test]
+async fn an_impact_verdict_row_lands_field_for_field() {
+    use crate::db::pg_store::{MemoryRow, NewImpactVerdict};
+    let s = super::pg_store().await;
+    let ws: (uuid::Uuid,) = sqlx_core::query_as::query_as(
+        "INSERT INTO sensei.workspaces (name) VALUES ($1) RETURNING id",
+    )
+    .bind(format!("_test:verdict-row-{}", uuid::Uuid::new_v4()))
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    let mid = s
+        .create_memory(&MemoryRow {
+            workspace_id: None,
+            scope: "global",
+            scope_filter: None,
+            mem_type: "decision",
+            title: "_test:verdict_row_mem",
+            content: "c",
+            impact: None,
+            session_id: None,
+            spine_slot: None,
+            feature: None,
+        })
+        .await
+        .unwrap();
+    let id = s
+        .create_impact_verdict(&NewImpactVerdict {
+            workspace_id: &ws.0,
+            title: "row-title",
+            note: Some("row-note"),
+            session_id: None,
+            memory_id: Some(&mid),
+        })
+        .await
+        .unwrap();
+    let got: (uuid::Uuid, String, Option<String>, Option<uuid::Uuid>) =
+        sqlx_core::query_as::query_as(
+            "SELECT workspace_id, title, note, memory_id FROM sensei.impact_verdicts WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(s.pool())
+        .await
+        .unwrap();
+    assert_eq!(got, (ws.0, "row-title".to_string(), Some("row-note".to_string()), Some(mid)));
+    sqlx_core::query::query("DELETE FROM sensei.workspaces WHERE id = $1")
+        .bind(ws.0)
+        .execute(s.pool())
+        .await
+        .unwrap();
+    sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = $1")
+        .bind(mid)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn an_mcp_server_row_lands_field_for_field() {
     use crate::db::pg_store::McpServerRow;
     let s = super::pg_store().await;

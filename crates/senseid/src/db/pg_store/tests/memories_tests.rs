@@ -75,6 +75,147 @@ async fn a_workspace_scope_is_stored_and_read_back_as_workspace() {
         .unwrap();
 }
 
+/// #569 slice 1 (D56): the user, repository and organization rungs store and
+/// read back end to end — the API that writes them, the database that holds
+/// them, and every read handed back.
+#[tokio::test]
+async fn user_repository_and_organization_scopes_round_trip() {
+    let s = pg_store().await;
+    for scope in ["user", "repository", "organization"] {
+        let title = format!("_test:mem_scope_rung-{scope}");
+        let id = s
+            .create_memory(&MemoryRow {
+                workspace_id: None,
+                scope,
+                scope_filter: None,
+                mem_type: "decision",
+                title: &title,
+                content: "c",
+                impact: None,
+                session_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+        let (stored,): (String,) =
+            sqlx_core::query_as::query_as("SELECT scope::text FROM sensei.memories WHERE id = $1")
+                .bind(id)
+                .fetch_one(s.pool())
+                .await
+                .unwrap();
+        assert_eq!(stored, scope, "the database says {scope}");
+        assert_eq!(s.get_memory(&id).await.unwrap().unwrap()["scope"], scope);
+        let listed = s.list_memories(None, None, Some(scope), 10).await.unwrap();
+        assert!(
+            listed.iter().any(|m| m["id"] == id.to_string()),
+            "a `{scope}` filter finds the row"
+        );
+        sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = $1")
+            .bind(id)
+            .execute(s.pool())
+            .await
+            .unwrap();
+    }
+}
+
+/// #569 slice 2 (D65): "skill" is a memory kind — a learned skill stores and
+/// reads back end to end, and shares downstream as a principle.
+#[tokio::test]
+async fn skill_is_a_memory_kind() {
+    let s = pg_store().await;
+    let id = s
+        .create_memory(&MemoryRow {
+            workspace_id: None,
+            scope: "global",
+            scope_filter: None,
+            mem_type: "skill",
+            title: "_test:mem_kind_skill",
+            content: "c",
+            impact: None,
+            session_id: None,
+            spine_slot: None,
+            feature: None,
+        })
+        .await
+        .unwrap();
+    let (stored,): (String,) =
+        sqlx_core::query_as::query_as("SELECT type::text FROM sensei.memories WHERE id = $1")
+            .bind(id)
+            .fetch_one(s.pool())
+            .await
+            .unwrap();
+    assert_eq!(stored, "skill");
+    assert_eq!(s.get_memory(&id).await.unwrap().unwrap()["type"], "skill");
+    sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = $1")
+        .bind(id)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
+/// #569 slice 3: a memory whose 5 most recent outcomes are all `ignored`
+/// earns a retire suggestion — skipped is diagnostics-only until it streaks.
+/// An applied-latest memory and an archived one stay out.
+#[tokio::test]
+async fn memories_ignored_streak_lists_five_straight_skips() {
+    use crate::db::pg_store::OutcomeRow;
+    let s = pg_store().await;
+    let pid = s
+        .create_workspace(&format!("_test:streak-{}", uuid::Uuid::new_v4()), None, None)
+        .await
+        .unwrap();
+    async fn mem(s: &PgStore, pid: uuid::Uuid, title: &str) -> uuid::Uuid {
+        s.create_memory(&MemoryRow {
+            workspace_id: Some(&pid),
+            scope: "workspace",
+            scope_filter: None,
+            mem_type: "decision",
+            title,
+            content: "c",
+            impact: None,
+            session_id: None,
+            spine_slot: None,
+            feature: None,
+        })
+        .await
+        .unwrap()
+    }
+    async fn outcome(s: &PgStore, mid: uuid::Uuid, outcome: &str) {
+        s.record_outcomes_batch(&[OutcomeRow {
+            memory_id: mid,
+            session_id: None,
+            client_session_id: None,
+            outcome: outcome.to_string(),
+            context: None,
+        }])
+        .await
+        .unwrap();
+    }
+    let stale = mem(&s, pid, "_test:streak_stale").await;
+    let fresh = mem(&s, pid, "_test:streak_fresh").await;
+    let dead = mem(&s, pid, "_test:streak_dead").await;
+    for _ in 0..5 {
+        outcome(&s, stale, "ignored").await;
+    }
+    for _ in 0..4 {
+        outcome(&s, fresh, "ignored").await;
+    }
+    outcome(&s, fresh, "applied").await;
+    for _ in 0..5 {
+        outcome(&s, dead, "ignored").await;
+    }
+    s.archive_memory(&dead).await.unwrap();
+    let got = s.memories_ignored_streak(&pid, 5).await.unwrap();
+    assert_eq!(got.len(), 1, "only the five-straight skipper, got {got:?}");
+    assert_eq!(got[0].0, stale);
+    sqlx_core::query::query("DELETE FROM sensei.workspaces WHERE id = $1")
+        .bind(pid)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn create_memory_persists_spine_slot_and_feature() {
     let s = pg_store().await;

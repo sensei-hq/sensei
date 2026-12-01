@@ -322,10 +322,65 @@ pub async fn generate_for_workspace(
         }
     }
 
+    // #569 slice 3: skipped is diagnostics-only until it streaks — a memory
+    // ignored in 5 straight relevant sessions earns one `retire_memory`
+    // recommendation, never stacked twice.
+    let streaks = ctx.pg().memories_ignored_streak(workspace_id, 5).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, workspace = %workspace_id, "generate: ignored-streak read failed");
+        Vec::new()
+    });
+    for (mid, title) in streaks {
+        if retire_already_suggested(ctx.pg(), workspace_id, &mid).await {
+            continue;
+        }
+        let based_on = serde_json::json!({ "memories": [mid] });
+        match ctx
+            .pg()
+            .create_recommendation_full(&crate::db::pg_store::RecommendationRow {
+                workspace_id,
+                title: &format!("Retire unused memory: {title}"),
+                why: "Ignored in 5 straight relevant sessions — either wrong, stale, or never load-bearing.",
+                impact: Some("A smaller, trusted ruleset; less context noise."),
+                action_type: "retire_memory",
+                urgency: "low",
+                based_on: &based_on,
+                reasoning_trace_id: None,
+                prompt: None,
+            })
+            .await
+        {
+            Ok(_) => written += 1,
+            Err(e) => {
+                tracing::warn!(error = %e, memory = %mid, "generate: retire recommendation insert failed")
+            }
+        }
+    }
+
     if written > 0 {
         tracing::info!("generate_for_workspace: {} — {} new artifacts", workspace_id, written);
     }
     Ok(written)
+}
+
+/// Whether a retire suggestion already cites this memory. Fail closed: when
+/// the dedup read itself errors, act as if suggested (D83 — a duplicate
+/// recommendation is a plausible value minted from a failed read).
+async fn retire_already_suggested(
+    pg: &crate::db::pg_store::PgStore,
+    workspace_id: &uuid::Uuid,
+    memory_id: &uuid::Uuid,
+) -> bool {
+    match pg.recommendation_exists_for_memory(workspace_id, memory_id).await {
+        Ok(v) => v,
+        Err(e) => retire_dedup_skip(memory_id, &e),
+    }
+}
+
+/// Record a failed retire-dedup read. A named action, never a silent
+/// literal: the tick skips this memory rather than inserting blind.
+fn retire_dedup_skip(memory_id: &uuid::Uuid, e: &str) -> bool {
+    tracing::warn!(memory = %memory_id, error = %e, "generate: retire dedup read failed");
+    true
 }
 
 #[cfg(test)]
@@ -340,6 +395,69 @@ mod tests {
             instance_count: count,
             instances,
         }
+    }
+
+    /// #569 slice 3: a memory skipped in 5 straight relevant sessions earns
+    /// one `retire_memory` recommendation — and re-running the tick does not
+    /// stack another (deduped on the memory).
+    #[tokio::test]
+    async fn generate_suggests_retire_for_five_straight_skips() {
+        use crate::db::pg_store::OutcomeRow;
+        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ws = ctx
+            .pg()
+            .ensure_test_workspace(&format!("gen-streak-{}", uuid::Uuid::new_v4()))
+            .await
+            .unwrap();
+        let mid = ctx
+            .pg()
+            .create_memory(&crate::db::pg_store::MemoryRow {
+                workspace_id: Some(&ws),
+                scope: "workspace",
+                scope_filter: None,
+                mem_type: "decision",
+                title: "_test:gen_streak",
+                content: "c",
+                impact: None,
+                session_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+        for _ in 0..5 {
+            ctx.pg()
+                .record_outcomes_batch(&[OutcomeRow {
+                    memory_id: mid,
+                    session_id: None,
+                    client_session_id: None,
+                    outcome: "ignored".to_string(),
+                    context: None,
+                }])
+                .await
+                .unwrap();
+        }
+        let written = super::generate_for_workspace(&ctx, &ws).await.unwrap();
+        assert!(written >= 1, "the streak earns a recommendation");
+        let (n,): (i64,) = sqlx_core::query_as::query_as(
+            "SELECT count(*) FROM inference.recommendations
+              WHERE workspace_id = $1 AND action_type = 'retire_memory'",
+        )
+        .bind(ws)
+        .fetch_one(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert_eq!(n, 1);
+        super::generate_for_workspace(&ctx, &ws).await.unwrap();
+        let (n2,): (i64,) = sqlx_core::query_as::query_as(
+            "SELECT count(*) FROM inference.recommendations
+              WHERE workspace_id = $1 AND action_type = 'retire_memory'",
+        )
+        .bind(ws)
+        .fetch_one(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert_eq!(n2, 1, "the second tick does not stack another");
     }
 
     #[test]

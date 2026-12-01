@@ -17,6 +17,14 @@ are marked **BREAKING**.
 
 ### Added
 
+- **Memory & Knowledge completes its epic (#569): the failure → lesson loop closes.** Memory scopes grow
+  `user`/`repository`/`organization` rungs (D56) with an overlay read that layers them; one verb, Share,
+  replaces propose/promote/publish along the promotion path (D65 — the old MCP tools keep working with
+  deprecation pointers); `skill` becomes a memory kind; impact verdicts linked to memories drive
+  Reinforce on success and Retire on failure, suggesting retire on mixed (D74); new `report_memory_use`
+  and `report_learning` tools feed session-end self-reports and flagged learnings in, and memories
+  ignored five straight sessions earn a `retire_memory` recommendation. The `learnings` toggle from
+  the epic is the `learnings-knowledge` module, already on for v1 — no flip needed.
 - **The `karpathy-guidelines` rule pack, and design and review that apply it.** Andrej Karpathy's notes on agent
   coding (2026-01-26) name the failures: wrong assumptions made silently and run with, no pushback, drive-by edits,
   bloat, no checks. The pack holds nine rules for the gaps Ponytail and TDD discipline leave, in the library and

@@ -1015,11 +1015,15 @@ export type ImpactVerdict = 'pending' | 'success' | 'mixed' | 'failure';
 export interface ImpactVerdictEntry {
   id: string;
   sessionId: string | null;
+  memoryId: string | null;
   title: string;
   note: string | null;
   verdict: ImpactVerdict;
   createdAt: string;
   decidedAt: string | null;
+  /** Daemon-suggested next action (#569 D74): 'retire' on a mixed verdict
+   *  linked to a memory, else null. The UI offers, never auto-applies. */
+  suggestedAction: 'retire' | null;
 }
 
 // ─── Workspace-scoped MCP tool stats (T2 Slice F) ──────────────────────────────
