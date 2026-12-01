@@ -203,7 +203,7 @@ impl ManifestAdapter for NpmManifestAdapter {
                     // Package-manager-agnostic. The runner picks bun/npm/pnpm
                     // at exec time based on lockfile presence.
                     command_line: format!("npm run {name}"),
-                    category: super::command_category::categorise(name),
+                    category: crate::classifiers::command_category::categorise(name),
                 })
             })
             .collect()

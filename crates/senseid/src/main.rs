@@ -36,6 +36,7 @@ mod libraries;
 mod materialize;
 pub mod maturity;
 pub mod memory_slot;
+mod model;
 pub mod model_insight;
 pub mod model_provision;
 mod net;

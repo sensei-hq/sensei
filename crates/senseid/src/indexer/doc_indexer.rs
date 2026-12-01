@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::sdlc::framework;
+use crate::model::sdlc::framework;
 use crate::types::NodeKind;
 
 /// Frontmatter parsed from YAML between --- fences.

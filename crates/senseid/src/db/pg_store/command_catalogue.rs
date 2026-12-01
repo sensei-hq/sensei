@@ -1,9 +1,9 @@
 //! The build/test command catalogue (`sensei.command_patterns`,
 //! `sensei.command_markers`; spec tracker-sdlc-metrics S3), read whole and
-//! compiled for [`crate::sdlc::classify`].
+//! compiled for [`crate::model::sdlc::classify`].
 
 use super::*;
-use crate::sdlc::classify::{Catalogue, MarkerRow, PatternRow};
+use crate::model::sdlc::classify::{Catalogue, MarkerRow, PatternRow};
 
 impl PgStore {
     /// The whole catalogue, compiled, with the hash a session's derivation is

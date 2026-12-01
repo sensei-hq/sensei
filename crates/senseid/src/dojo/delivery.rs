@@ -754,8 +754,8 @@ mod tests {
     }
 
     fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::tracker::usage::Usage) {
-        use crate::sdlc::classify::Category;
-        use crate::sdlc::signals::{Signal, SignalKind as K};
+        use crate::model::sdlc::classify::Category;
+        use crate::model::sdlc::signals::{Signal, SignalKind as K};
         let sig = |kind, min: i64, until: Option<i64>, category| Signal {
             kind,
             at: min * 60_000,
@@ -765,7 +765,7 @@ mod tests {
             reference: None,
         };
         // Worked 0–2, a build failed and recovered, never submitted.
-        let sessions = [crate::sdlc::ticket::SessionSignals {
+        let sessions = [crate::model::sdlc::ticket::SessionSignals {
             current: true,
             failed: false,
             signals: vec![
@@ -781,7 +781,7 @@ mod tests {
             api_cost_n: 0,
             ..Default::default()
         };
-        let settings = crate::sdlc::settings::MetricSettings {
+        let settings = crate::model::sdlc::settings::MetricSettings {
             idle_threshold_minutes: 15,
             hourly_rate: Some(90.0),
             minutes_per_point: Some(30.0),

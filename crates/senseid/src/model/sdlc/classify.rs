@@ -528,7 +528,7 @@ fn recognise(
             .regex
             .captures(command)
             .and_then(|c| c.get(1))
-            .and_then(|name| crate::adapters::manifest::command_category::categorise(name.as_str()))
+            .and_then(|name| crate::classifiers::command_category::categorise(name.as_str()))
             .and_then(Category::parse),
     };
     Some((Some(p.toolchain.clone()), run, p.wrapper, p.compiles, p.owns.clone()))
@@ -695,7 +695,7 @@ mod tests {
         }
         let s = |v: &serde_json::Value, k: &str| v[k].as_str().map(str::to_string);
         let patterns =
-            rows(include_str!("../../../../database/import/staging/command_patterns.jsonl"))
+            rows(include_str!("../../../../../database/import/staging/command_patterns.jsonl"))
                 .iter()
                 .map(|v| PatternRow {
                     toolchain: s(v, "toolchain").unwrap(),
@@ -710,7 +710,7 @@ mod tests {
                 })
                 .collect();
         let markers =
-            rows(include_str!("../../../../database/import/staging/command_markers.jsonl"))
+            rows(include_str!("../../../../../database/import/staging/command_markers.jsonl"))
                 .iter()
                 .map(|v| MarkerRow {
                     toolchain: s(v, "toolchain").unwrap(),
