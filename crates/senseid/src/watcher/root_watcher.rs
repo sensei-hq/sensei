@@ -778,7 +778,7 @@ impl RootWatcher {
         // supported only the first — so a bare exclusion gated the watcher here
         // and pruned nothing in the scanner. Delegating is what keeps the two
         // from disagreeing again.
-        if crate::tasks::handlers::scan_logic::is_excluded(path, exclusions) {
+        if crate::indexer::scan_logic::is_excluded(path, exclusions) {
             return false;
         }
 
@@ -997,7 +997,7 @@ fn canonical_root(root: &Path) -> PathBuf {
 /// Read current branch from .git/HEAD file.
 pub(crate) fn read_git_head(head_path: &str) -> Option<String> {
     let content = std::fs::read_to_string(head_path).ok()?;
-    crate::tasks::handlers::scan_logic::branch_from_head(&content)
+    crate::indexer::scan_logic::branch_from_head(&content)
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────

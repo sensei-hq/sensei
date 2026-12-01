@@ -674,7 +674,7 @@ pub fn symlink_repository_links(folders: &[FolderPathIdentity]) -> Vec<(uuid::Uu
 /// Same shape as every other defect in this area: two paths answering one
 /// question, drifting silently.
 pub fn file_passes_scan_filters(rel: &str, ext: &str, exclude: &globset::GlobSet) -> bool {
-    !ext.is_empty() && !super::helpers::is_binary_ext(ext) && !exclude.is_match(rel)
+    !ext.is_empty() && !crate::fsutil::is_binary_ext(ext) && !exclude.is_match(rel)
 }
 
 /// True if a directory tree holds at least one indexable (non-binary) source
@@ -686,8 +686,8 @@ pub fn dir_has_indexable_content(path: &Path) -> bool {
     if !path.is_dir() {
         return false;
     }
-    let exclude = super::helpers::build_globset();
-    let walker = super::helpers::build_walker(path).build();
+    let exclude = crate::fsutil::build_globset();
+    let walker = crate::fsutil::build_walker(path).build();
     for entry in walker.flatten() {
         if !entry.path().is_file() {
             continue;
@@ -697,7 +697,7 @@ pub fn dir_has_indexable_content(path: &Path) -> bool {
             continue;
         }
         let ext = entry.path().extension().and_then(|e| e.to_str()).unwrap_or("");
-        if ext.is_empty() || super::helpers::is_binary_ext(ext) {
+        if ext.is_empty() || crate::fsutil::is_binary_ext(ext) {
             continue;
         }
         return true;
@@ -1327,7 +1327,7 @@ mod tests {
     /// half of this test fails immediately.
     #[test]
     fn tests_are_indexable_and_build_output_is_not() {
-        let gs = super::super::helpers::build_globset();
+        let gs = crate::fsutil::build_globset();
         // Mirror `Path::extension()` — a name with no dot has NO extension, and
         // a plain `rsplit('.')` would hand back the whole file name instead.
         let idx = |rel: &str| {

@@ -15,7 +15,7 @@
 //! This is the SAFETY NET, not a replacement for the fs-watcher. Because the
 //! change-detection is now a two-tier gate (a stat-only mtime pass that never
 //! reads/hashes an unchanged file — see
-//! [`crate::tasks::handlers::scan_logic::plan_reindex`]), a no-op reconcile is
+//! [`crate::indexer::scan_logic::plan_reindex`]), a no-op reconcile is
 //! near-free, so it can run *frequently* rather than hourly. It is:
 //! - **Boot + frequent** — the first tick fires immediately (a boot reconcile
 //!   that ALWAYS runs, so a restart can never leave drift), then on

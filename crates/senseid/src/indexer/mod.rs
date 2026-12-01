@@ -45,6 +45,7 @@ pub mod quality;
 pub mod reconcile;
 pub mod repo;
 pub mod resolve;
+pub mod scan_logic;
 pub mod scan_repo;
 pub mod search;
 pub mod structure;
@@ -199,7 +200,7 @@ fn web_sources_under(root: &std::path::Path, tops: &[&str], least: usize) -> Vec
         // an i18n compiler's generated messages — into the corpus, so every
         // number measured over it was a property of the developer's disk
         // rather than of the source tree.
-        for entry in crate::tasks::handlers::helpers::build_walker(&root.join(top)).build() {
+        for entry in crate::fsutil::build_walker(&root.join(top)).build() {
             let Ok(entry) = entry else { continue };
             let path = entry.path();
             let claimed = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {

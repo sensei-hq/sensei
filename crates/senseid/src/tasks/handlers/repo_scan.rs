@@ -583,10 +583,10 @@ async fn write_file_rows(
     // What the repository marks as not its own. Unreadable marks are reported
     // and read as no marks: the files are then indexed, not silently dropped.
     let dirs = contents.entries.iter().filter_map(|e| e.rel_path.parent().map(Path::to_path_buf));
-    let marks = super::helpers::LinguistMarks::load(repo_abs, dirs).unwrap_or_else(|e| {
+    let marks = crate::fsutil::LinguistMarks::load(repo_abs, dirs).unwrap_or_else(|e| {
         tracing::warn!(repo = %repo_abs.display(), error = %e,
             "repo scan: .gitattributes unreadable — vendored/generated marks not applied");
-        super::helpers::LinguistMarks::none()
+        crate::fsutil::LinguistMarks::none()
     });
     for entry in &contents.entries {
         let rel = entry.rel_path.to_string_lossy().to_string();
@@ -599,12 +599,12 @@ async fn write_file_rows(
                 // returns early for such a file WITHOUT writing a row, and a
                 // file with no row reads as changed on the next pass.
                 let abs = repo_abs.join(&entry.rel_path);
-                let skip = marks.classify(&abs).or_else(|| {
-                    super::helpers::classify_unscannable(&abs, ext_of(&entry.rel_path))
-                });
+                let skip = marks
+                    .classify(&abs)
+                    .or_else(|| crate::fsutil::classify_unscannable(&abs, ext_of(&entry.rel_path)));
                 match skip {
                     Some(reason) => {
-                        let Some((mtime, hash)) = super::helpers::file_fingerprint(&abs) else {
+                        let Some((mtime, hash)) = crate::fsutil::file_fingerprint(&abs) else {
                             continue;
                         };
                         let row = ctx
@@ -656,7 +656,7 @@ async fn write_file_rows(
                         // be parsed. The row still has to exist (R13 fails closed on
                         // a missing one), so this cannot `continue` the way the
                         // skip branches do.
-                        let (mtime, hash) = match super::helpers::file_fingerprint(&abs) {
+                        let (mtime, hash) = match crate::fsutil::file_fingerprint(&abs) {
                             Some(fp) => fp,
                             None => {
                                 tracing::warn!(
@@ -684,7 +684,7 @@ async fn write_file_rows(
                 // Only fingerprint what we actually observed — a file we could
                 // not read gets no row rather than a fingerprint we invented.
                 let Some((mtime, hash)) =
-                    super::helpers::file_fingerprint(&repo_abs.join(&entry.rel_path))
+                    crate::fsutil::file_fingerprint(&repo_abs.join(&entry.rel_path))
                 else {
                     continue;
                 };
@@ -895,7 +895,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     //
     // The same gitlink names the checkout's repository store
     // (`folders.git_common_dir`): a main checkout and its worktrees share one.
-    let gitlink = match super::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
+    let gitlink = match crate::indexer::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
         Ok(g) => g,
         Err(e) => {
             tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: gitlink unreadable");
@@ -1031,9 +1031,11 @@ pub(crate) async fn build_core_into(
     let store_path = std::path::PathBuf::from(&store);
     let branches = {
         let store_path = store_path.clone();
-        tokio::task::spawn_blocking(move || super::scan_logic::active_branches(&store_path))
-            .await
-            .map_err(|e| format!("build_core: active_branches panicked: {e}"))??
+        tokio::task::spawn_blocking(move || {
+            crate::indexer::scan_logic::active_branches(&store_path)
+        })
+        .await
+        .map_err(|e| format!("build_core: active_branches panicked: {e}"))??
     };
     let Some(bottom) = branches.first() else {
         tracing::info!(store = %store, "build_core: no commit in the store yet — no core");
@@ -1058,7 +1060,7 @@ pub(crate) async fn build_core_into(
         let (store_path, commit, partial) =
             (store_path.clone(), bottom.commit.clone(), partial.clone());
         tokio::task::spawn_blocking(move || {
-            super::scan_logic::extract_tree(&store_path, &commit, &partial)
+            crate::indexer::scan_logic::extract_tree(&store_path, &commit, &partial)
         })
         .await
         .map_err(|e| format!("build_core: extract panicked: {e}"))??;

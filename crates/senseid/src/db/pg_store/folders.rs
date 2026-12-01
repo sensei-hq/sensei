@@ -2207,7 +2207,7 @@ impl PgStore {
     /// change-detection (cheap mtime gate → content-hash gate) entirely in
     /// memory instead of N per-file queries. The `content_hash` lets a re-scan
     /// short-circuit a *touched-but-identical* file (mtime drifted, bytes same)
-    /// without reindexing it. See [`crate::tasks::handlers::scan_logic::plan_reindex`].
+    /// without reindexing it. See [`crate::indexer::scan_logic::plan_reindex`].
     pub async fn list_scan_state_full(
         &self,
         folder_id: &uuid::Uuid,

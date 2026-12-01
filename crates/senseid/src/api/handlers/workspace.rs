@@ -881,13 +881,13 @@ pub(crate) async fn scan_folder(
     // tested in `scan_logic::classify_scan_target`.
     let enclosing = state.pg.enclosing_watch_root(&root_path).await.ok().flatten();
     let indexed_repo = state.pg.repo_root_for_path(&root_path).await.ok().flatten();
-    let target = crate::tasks::handlers::scan_logic::classify_scan_target(
+    let target = crate::indexer::scan_logic::classify_scan_target(
         Some(&root_path),
         indexed_repo.as_ref().map(|(p, _)| p.as_str()),
         enclosing.as_ref().map(|(_, p)| p.as_str()),
     );
 
-    use crate::tasks::handlers::scan_logic::ScanTarget;
+    use crate::indexer::scan_logic::ScanTarget;
     let (kind, task_path) = match &target {
         // A repository is the indexable unit: a manifest and its resolution are
         // repo-wide, so half a repo cannot be re-indexed coherently.

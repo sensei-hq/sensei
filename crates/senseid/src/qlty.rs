@@ -10,7 +10,7 @@ use std::path::Path;
 /// an honest "no qlty data" (the caller writes no row), never a fabricated value.
 /// `qlty` is an OPTIONAL tool (kept SOFT — not a hard bootstrap prereq): absent → the
 /// metric is honest-empty and the daemon runs fine. Mirrors the shell-out-and-
-/// tolerate-absence discipline of [`crate::tasks::handlers::metrics::churn::run_git`]. Note `qlty smells`/`qlty
+/// tolerate-absence discipline of [`crate::git::run_text`]. Note `qlty smells`/`qlty
 /// metrics` exit `0` even when they find smells, so a non-success status is a genuine
 /// failure (missing config / missing tool), not "found findings".
 pub(crate) fn run_qlty(dir: &Path, args: &[&str]) -> Option<String> {
@@ -110,15 +110,12 @@ struct WorktreeGuard {
 
 impl Drop for WorktreeGuard {
     fn drop(&mut self) {
-        if crate::tasks::handlers::metrics::churn::run_git(
-            &self.root,
-            &["worktree", "remove", "--force", &self.path],
-        )
-        .is_none()
-        {
-            tracing::warn!(path = %self.path, "quality: git worktree remove failed — pruning");
-            let _ =
-                crate::tasks::handlers::metrics::churn::run_git(&self.root, &["worktree", "prune"]);
+        let root = Path::new(&self.root);
+        if let Err(e) = crate::git::run_text(root, &["worktree", "remove", "--force", &self.path]) {
+            tracing::warn!(path = %self.path, error = %e, "quality: git worktree remove failed — pruning");
+            if let Err(e) = crate::git::run_text(root, &["worktree", "prune"]) {
+                tracing::warn!(root = %self.root, error = %e, "quality: git worktree prune failed");
+            }
         }
         let _ = std::fs::remove_dir_all(&self.base); // drop the temp parent dir too
     }
@@ -138,13 +135,10 @@ where
     std::fs::create_dir_all(&base).map_err(|e| format!("quality: worktree base dir: {e}"))?;
     let wt = base.join("wt");
     let wt_str = wt.to_string_lossy().into_owned();
-    if crate::tasks::handlers::metrics::churn::run_git(
-        root,
-        &["worktree", "add", "--detach", "-q", &wt_str, sha],
-    )
-    .is_none()
+    if let Err(e) =
+        crate::git::run_text(Path::new(root), &["worktree", "add", "--detach", "-q", &wt_str, sha])
     {
-        tracing::warn!(root, sha, "quality: git worktree add failed — no quality row");
+        tracing::warn!(root, sha, error = %e, "quality: git worktree add failed — no quality row");
         let _ = std::fs::remove_dir_all(&base);
         return Ok(None);
     }

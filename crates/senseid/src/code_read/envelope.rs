@@ -48,7 +48,7 @@ pub struct IndexFacts<'a> {
 
 /// Files already returned whose disk mtime differs from their indexed one.
 pub fn stale_files(files: &[(String, i64)]) -> Vec<StaleFile> {
-    use crate::tasks::handlers::helpers::modified_ms;
+    use crate::fsutil::modified_ms;
     files
         .iter()
         .filter_map(|(file, indexed_mtime)| {
@@ -339,7 +339,7 @@ mod tests {
         let edited = tmp.path().join("edited.rs");
         std::fs::write(&kept, "a").unwrap();
         std::fs::write(&edited, "b").unwrap();
-        let ms = |p: &std::path::Path| crate::tasks::handlers::helpers::file_mtime_ms(p).unwrap();
+        let ms = |p: &std::path::Path| crate::fsutil::file_mtime_ms(p).unwrap();
         let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
         let gone = tmp.path().join("gone.rs");
         let got =

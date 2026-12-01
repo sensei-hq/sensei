@@ -3,8 +3,8 @@
 use super::super::executor::TaskContext;
 
 use super::super::Task;
-use super::helpers::classify_unscannable;
 use crate::db::pg_store::NodeRow;
+use crate::fsutil::classify_unscannable;
 use std::path::Path;
 use tracing::Instrument;
 
@@ -39,9 +39,9 @@ pub async fn reconcile_repo_identity(
 
     let fm = metadata::read_frontmatter(repo_path).unwrap_or_default();
     let icon = metadata::scan_icons(repo_path);
-    let links = metadata::scan_external_links(repo_path);
+    let links = crate::adapters::external_links::scan_external_links(repo_path);
     let summary = metadata::extract_summary(repo_path);
-    let stack = super::scan_logic::detect_stack(repo_path);
+    let stack = crate::indexer::scan_logic::detect_stack(repo_path);
 
     // Folder props: scanned metadata + the parsed frontmatter blob. The
     // frontmatter snapshot here is what reconcile_repo_metadata compares against to
@@ -99,7 +99,7 @@ pub async fn reconcile_repo_identity(
             .role
             .as_deref()
             .and_then(metadata::folder_role_from_frontmatter)
-            .or_else(|| super::scan_logic::infer_role(repo_path));
+            .or_else(|| crate::indexer::scan_logic::infer_role(repo_path));
         if let Some(role_arg) = role_reconciliation(folder_role, fm.role.as_deref()) {
             ctx.pg().update_folder_role(&folder_id, role_arg).await.unwrap_or_else(
                 |e| tracing::warn!(folder_id = %folder_id, error = %e, "update_folder_role failed"),
@@ -229,11 +229,11 @@ pub async fn reconcile_repo_identity(
     // crates and apps are individually typed (library / tool / website). Only
     // runs for monorepo roots — a single-package repo has nothing nested to
     // find. Role assignment is independent of workspace membership.
-    if super::scan_logic::is_monorepo(repo_path)
+    if crate::indexer::scan_logic::is_monorepo(repo_path)
         && let Some(root_id) = crate::util::json_uuid(&folder["root_id"])
     {
-        for sub in super::scan_logic::find_subprojects(repo_path, 3) {
-            let Some(role) = super::scan_logic::infer_role(&sub) else { continue };
+        for sub in crate::indexer::scan_logic::find_subprojects(repo_path, 3) {
+            let Some(role) = crate::indexer::scan_logic::infer_role(&sub) else { continue };
             let sub_abs = sub.to_string_lossy().to_string();
             let rel = sub.strip_prefix(repo_path).unwrap_or(&sub).to_string_lossy().to_string();
             let name = sub.file_name().and_then(|n| n.to_str()).unwrap_or(rel.as_str()).to_string();
@@ -672,7 +672,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         )
         .await?;
         let count = written.map(|w| w.symbols as u32).unwrap_or(0);
-        if let Some((mtime, hash)) = super::helpers::file_fingerprint(fpath)
+        if let Some((mtime, hash)) = crate::fsutil::file_fingerprint(fpath)
             && let Err(e) = ctx
                 .pg()
                 .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
@@ -1183,7 +1183,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // Record this file's fingerprint LAST — only a fully-written file is "seen",
     // so a fatal failure above leaves the `files` row unadvanced and the next scan
     // retries it. A `files` write failure is itself fatal.
-    if let Some((mtime, hash)) = super::helpers::file_fingerprint(fpath)
+    if let Some((mtime, hash)) = crate::fsutil::file_fingerprint(fpath)
         && let Err(e) = ctx
             .pg()
             .upsert_scan_state(&crate::db::pg_store::FileFingerprint {

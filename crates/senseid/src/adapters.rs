@@ -14,4 +14,5 @@
 //! callers.
 
 pub mod config;
+pub mod external_links;
 pub mod manifest;

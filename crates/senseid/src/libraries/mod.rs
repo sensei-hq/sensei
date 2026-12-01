@@ -9,6 +9,7 @@
 pub mod advisory;
 pub mod dependencies;
 pub mod docs_source;
+pub mod local;
 pub mod manifest;
 pub mod registry;
 pub mod version;

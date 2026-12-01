@@ -4574,9 +4574,9 @@ mod tests {
         // this slice to earn a print for that reason.
         println!(
             "  dangling first-party references: {other} of {resolved} over {} identities \
-             (ceiling 1,195, headroom {})",
+             (ceiling 1,194, headroom {})",
             elsewhere.len(),
-            1_195_i64 - other as i64
+            1_194_i64 - other as i64
         );
         // Lowered from 1,300 on 2026-10-26: the store's row types moved to the
         // path their callers name (`pg_store::FolderRow`), so the re-exports the
@@ -4789,6 +4789,10 @@ mod tests {
         // +2 stands (580).
         //
         // Merged 2026-12-01: both of the above together measure 1,195.
+        //
+        // Lowered 1,195 -> 1,194 on 2026-12-01 (layering step 4), measured 1,194
+        // over 239 identities: `external_links` moved to `adapters`, so the
+        // `metadata::scan_external_links` re-export it dangled through is gone.
         // Lowered 1,203 → 1,196 on 2026-12-01, measured 1,196 over 240
         // identities against develop 29ddad7f1 (1,203 over 233), per
         // identity: the relay store split (`pg_store/relay.rs` →
@@ -4799,7 +4803,7 @@ mod tests {
         // under `relay/` (the split-`impl` mis-anchoring cause). Every other
         // identity is unchanged.
         assert!(
-            other <= 1_195,
+            other <= 1_194,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),

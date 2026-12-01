@@ -60,7 +60,7 @@ use std::sync::Arc;
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 
-use crate::tasks::handlers::scan_logic::is_excluded;
+use crate::indexer::scan_logic::is_excluded;
 
 /// Whether a match is a file or a directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

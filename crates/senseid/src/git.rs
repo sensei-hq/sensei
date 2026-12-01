@@ -2,7 +2,7 @@
 //!
 //! The daemon shells out to `git` in three places today and every one of them
 //! answers with an `Option` — [`crate::git_identity::read_git_user`],
-//! `tasks::handlers::scan::read_git_remotes` and
+//! [`read_git_remotes`] and
 //! `tasks::handlers::metrics::churn::run_git`. An `Option` throws the exit code
 //! away, and with it the difference between these four outcomes (all measured
 //! against git 2.50.1):
@@ -280,6 +280,41 @@ fn stderr_tail(stderr: &[u8]) -> String {
     out.push('…');
     out.extend(text.chars().skip(total - STDERR_TAIL_CHARS));
     out
+}
+
+/// Parse `git config --get-regexp '^remote\..*\.url$'` stdout into `[{name,url}]`.
+/// Pure over the captured text so it's unit-testable without a git subprocess.
+/// Each line is `remote.<name>.url <url>`; blank urls and unparseable lines drop.
+fn parse_git_remote_config(stdout: &str) -> Vec<serde_json::Value> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let (key, url) = line.split_once(char::is_whitespace)?;
+            let name = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+            let url = url.trim();
+            if name.is_empty() || url.is_empty() {
+                return None;
+            }
+            Some(serde_json::json!({ "name": name, "url": url }))
+        })
+        .collect()
+}
+
+/// Best-effort read of a git repo's configured remotes as `[{name,url}]` for
+/// `folders.remote_urls` — the producing half of git-remote rename detection.
+/// Runs `git config` through [`run_text`]. Empty for a repo with no remote (git
+/// exits 1: no such key), and empty with a warning when git itself fails: an
+/// honest "no remote", never a fabricated one — a remote-less repo simply can't
+/// be rename-detected by remote.
+pub(crate) fn read_git_remotes(repo_path: &str) -> Vec<serde_json::Value> {
+    match run_text(Path::new(repo_path), &["config", "--get-regexp", r"^remote\..*\.url$"]) {
+        Ok(out) => parse_git_remote_config(&out),
+        Err(GitError::Exit { code: 1, .. }) => Vec::new(),
+        Err(e) => {
+            tracing::warn!(repo = repo_path, error = %e, "read_git_remotes: git config failed");
+            Vec::new()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -589,5 +624,21 @@ mod tests {
             "without `-z` the path is C-quoted — the stored-escapes defect, in one line"
         );
         assert_ne!(zed, quoted, "the two forms really are different bytes");
+    }
+
+    #[test]
+    fn parse_git_remote_config_extracts_name_url_pairs() {
+        let out = "remote.origin.url git@github.com:sensei-hq/sensei.git\n\
+                   remote.upstream.url https://github.com/acme/sensei.git\n";
+        let got = parse_git_remote_config(out);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0]["name"], "origin");
+        assert_eq!(got[0]["url"], "git@github.com:sensei-hq/sensei.git");
+        assert_eq!(got[1]["name"], "upstream");
+        assert_eq!(got[1]["url"], "https://github.com/acme/sensei.git");
+        // Empty input (no remotes) → no pairs, never a fabricated entry.
+        assert!(parse_git_remote_config("").is_empty());
+        // A malformed line (no url) is dropped, not half-parsed.
+        assert!(parse_git_remote_config("remote.origin.url \n").is_empty());
     }
 }

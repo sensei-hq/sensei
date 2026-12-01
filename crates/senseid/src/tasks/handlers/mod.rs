@@ -29,7 +29,6 @@ mod publish_segments;
 mod rank;
 pub(crate) mod repo_scan;
 pub(crate) mod scan;
-pub(crate) mod scan_logic;
 pub(crate) mod session_process;
 mod session_retro;
 pub(crate) mod tool_insights;

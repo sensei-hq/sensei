@@ -1,7 +1,7 @@
 //! File classification traits.
 //!
 //! Consolidates the two extension lists that used to live inline in
-//! `tasks/handlers/helpers.rs` (binary) and `tasks/handlers/scan_logic.rs`
+//! `fsutil.rs` (binary) and `indexer/scan_logic.rs`
 //! (source). A single default classifier now owns both lists and the
 //! `LanguageAdapter` handoff for source detection.
 //!

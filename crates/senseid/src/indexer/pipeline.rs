@@ -102,7 +102,7 @@ impl ScanSummary {
 /// shelling out a second time — a second copy would be a second place for
 /// "what counts as this repo's remote" to be answered differently.
 pub(crate) fn origin_remote(repo_path: &str) -> Option<String> {
-    let remotes = crate::tasks::handlers::scan::read_git_remotes(repo_path);
+    let remotes = crate::git::read_git_remotes(repo_path);
     let pick = remotes.iter().find(|r| r["name"] == "origin").or_else(|| remotes.first())?;
     pick["url"].as_str().map(str::to_string)
 }
@@ -119,13 +119,13 @@ pub(crate) fn origin_remote(repo_path: &str) -> Option<String> {
 /// kept OUT of [`structure::plan_structure`] so that function stays pure and
 /// hash-only. It is a caching decision, not a classification one.
 fn file_facts(path: &std::path::Path, previous: Option<&FileFacts>) -> Option<FileFacts> {
-    let mtime = crate::tasks::handlers::helpers::file_mtime_ms(path)?;
+    let mtime = crate::fsutil::file_mtime_ms(path)?;
     if let Some(prev) = previous
         && prev.mtime == mtime
     {
         return Some(FileFacts { mtime, hash: prev.hash.clone() });
     }
-    let hash = crate::tasks::handlers::helpers::hash_file(path)?;
+    let hash = crate::fsutil::hash_file(path)?;
     Some(FileFacts { mtime, hash })
 }
 
@@ -461,11 +461,9 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
         // must never reach `libraries`, or a monorepo's own packages get
         // registered as external dependencies of themselves.
         if let Some(target) = &dep.local_source {
-            let protocol = crate::tasks::handlers::libraries::local_source_protocol(
-                &dep.source,
-                &dep.raw_version,
-            );
-            let Some(abs) = crate::tasks::handlers::libraries::resolve_local_target(
+            let protocol =
+                crate::libraries::local::local_source_protocol(&dep.source, &dep.raw_version);
+            let Some(abs) = crate::libraries::local::resolve_local_target(
                 &dir.to_string_lossy(),
                 protocol,
                 target,

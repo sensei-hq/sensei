@@ -608,7 +608,7 @@ async fn code_scope_for_call(
     let (checkout, unreadable, in_no_checkout) = if cwd.is_empty() {
         (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false, false)
     } else {
-        match crate::tasks::handlers::scan_logic::checkout_root(std::path::Path::new(cwd)) {
+        match crate::indexer::scan_logic::checkout_root(std::path::Path::new(cwd)) {
             Ok(Some(root)) => (root, false, false),
             Ok(None) => (std::path::PathBuf::new(), false, true),
             Err(e) => {

@@ -18,6 +18,7 @@ mod dojo;
 mod dojo_client;
 mod engine_boot;
 mod federation;
+mod fsutil;
 pub mod gateway_keys;
 pub mod gateway_routers;
 pub mod git;
