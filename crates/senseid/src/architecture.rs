@@ -226,10 +226,13 @@ mod tests {
     /// message and session types, the per-assistant parsers, their source
     /// paths) and the prompt-intent types moved to `model::transcript`.
     ///
+    /// Lowered 93 -> 88 on 2026-12-01: the code graph's model (`facts`, `fqn`)
+    /// moved from `indexer` to `model::code_graph`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 93;
+        const CEILING: usize = 88;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
