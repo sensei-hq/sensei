@@ -11,6 +11,8 @@
 //! tangle cannot grow while the moves that undo it land.
 //!
 //! The map is data, not a comment, so the Layers diagram can read the same one.
+//! Until that diagram reads it, only the guard tests do.
+#![cfg_attr(not(test), allow(dead_code))]
 
 /// A layer, bottom first. Order is the rule: a dependency may point at the same
 /// layer or a lower one.
@@ -32,7 +34,86 @@ pub enum Layer {
 }
 
 /// Every top-level module of `senseid`, with its layer.
-pub const LAYERS: &[(&str, Layer)] = &[];
+pub const LAYERS: &[(&str, Layer)] = &[
+    // Model, pure logic and shared utilities.
+    ("architecture", Layer::Model),
+    ("canonical_json", Layer::Model),
+    ("classifiers", Layer::Model),
+    ("config", Layer::Model),
+    ("corrections", Layer::Model),
+    ("correlate", Layer::Model),
+    ("cost", Layer::Model),
+    ("gateway_routers", Layer::Model),
+    ("git", Layer::Model),
+    ("git_identity", Layer::Model),
+    ("governance", Layer::Model),
+    ("graph_facts", Layer::Model),
+    ("http", Layer::Model),
+    ("insights", Layer::Model),
+    ("ir", Layer::Model),
+    ("languages", Layer::Model),
+    ("maturity", Layer::Model),
+    ("model_insight", Layer::Model),
+    ("net", Layer::Model),
+    ("notifications", Layer::Model),
+    ("observatory_home", Layer::Model),
+    ("paths", Layer::Model),
+    ("pattern_effectiveness", Layer::Model),
+    ("plan_graph", Layer::Model),
+    ("playbook", Layer::Model),
+    ("ranking", Layer::Model),
+    ("relay", Layer::Model),
+    ("resolution", Layer::Model),
+    ("rework_hotspots", Layer::Model),
+    ("run_limits", Layer::Model),
+    ("run_watchdog", Layer::Model),
+    ("runs", Layer::Model),
+    ("secret_scan", Layer::Model),
+    ("shutdown", Layer::Model),
+    ("stance", Layer::Model),
+    ("types", Layer::Model),
+    ("verdicts", Layer::Model),
+    ("workspace_overview", Layer::Model),
+    // The store.
+    ("db", Layer::DataAccess),
+    // Domain services.
+    ("adapters", Layer::Domain),
+    ("agent_spawn", Layer::Domain),
+    ("analysis", Layer::Domain),
+    ("assistants", Layer::Domain),
+    ("checker", Layer::Domain),
+    ("code_read", Layer::Domain),
+    ("collective", Layer::Domain),
+    ("dojo", Layer::Domain),
+    ("dojo_client", Layer::Domain),
+    ("engine_boot", Layer::Domain),
+    ("federation", Layer::Domain),
+    ("gateway_keys", Layer::Domain),
+    ("indexer", Layer::Domain),
+    ("installer", Layer::Domain),
+    ("instruments", Layer::Domain),
+    ("libraries", Layer::Domain),
+    ("materialize", Layer::Domain),
+    ("memory_slot", Layer::Domain),
+    ("model_provision", Layer::Domain),
+    ("planner", Layer::Domain),
+    ("qlty", Layer::Domain),
+    ("relay_drivers", Layer::Domain),
+    ("review", Layer::Domain),
+    ("sdlc", Layer::Domain),
+    ("targets", Layer::Domain),
+    ("toggles", Layer::Domain),
+    ("tool_discovery", Layer::Domain),
+    ("tracker", Layer::Domain),
+    ("transcript", Layer::Domain),
+    // Background work.
+    ("tasks", Layer::Workers),
+    ("watcher", Layer::Workers),
+    // The HTTP API.
+    ("api", Layer::Api),
+    // The entry point.
+    ("main", Layer::Entry),
+];
 
 /// The layer `module` is declared in, if it is in the map.
 pub fn layer_of(module: &str) -> Option<Layer> {
