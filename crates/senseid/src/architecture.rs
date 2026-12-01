@@ -72,6 +72,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("shutdown", Layer::Model),
     ("stance", Layer::Model),
     ("types", Layer::Model),
+    ("util", Layer::Model),
     ("verdicts", Layer::Model),
     ("workspace_overview", Layer::Model),
     // The store.
@@ -196,9 +197,14 @@ mod tests {
     /// one in a higher layer. Measured 190 on 2026-12-01; it may only go down.
     /// Lower the ceiling with the measured number when a move removes some.
     ///
+    /// Lowered 190 -> 156 on 2026-12-01: the pure helpers of `api::util`
+    /// (`json_uuid`, `require_secure_url`, `require_member_of`,
+    /// `parse_enum_field`) moved to `util`, clearing 34 references into the API.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
+        const CEILING: usize = 156;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
@@ -210,9 +216,9 @@ mod tests {
             }
         }
         println!(
-            "  upward references: {upward} (ceiling 190, headroom {}); {by_pair:?}",
-            190_i64 - upward as i64
+            "  upward references: {upward} (ceiling {CEILING}, headroom {}); {by_pair:?}",
+            CEILING as i64 - upward as i64
         );
-        assert!(upward <= 190, "{upward} upward references, ceiling 190: {by_pair:?}");
+        assert!(upward <= CEILING, "{upward} upward references, ceiling {CEILING}: {by_pair:?}");
     }
 }
