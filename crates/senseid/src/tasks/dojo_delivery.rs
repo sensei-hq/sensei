@@ -24,10 +24,11 @@ use crate::db::pg_store::delivery::{PartKey, WithdrawalKey};
 use crate::db::pg_store::sync::SyncMark;
 use crate::dojo::delivery::{
     BoardFacts, Effort, FactSprint, FactTicket, board_key, effort_from, effort_hash, effort_json,
-    eligibility, facts_hash, facts_json, is_due, project_effort, request_body, sized_body,
-    sprint_effort, sync_age, ticket_effort,
+    eligibility, facts_hash, facts_json, project_effort, request_body, sized_body, sprint_effort,
+    sync_age, ticket_effort,
 };
 use crate::dojo_client::user_plane::{DeliveryError, SyncPlan, UserPlane};
+use crate::model::dojo::delivery::is_due;
 use crate::tracker::sync::TrackerLocks;
 
 /// The sync-state entity a board's push is recorded under, keyed by `board_key`.

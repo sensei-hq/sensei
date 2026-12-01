@@ -7,7 +7,7 @@
 //! (`docs/spec/pipeline/collective-intelligence.md`).
 //!
 //! Global-dojo anonymisation is **stricter than a client-Dōjō dereference**:
-//! - the deterministic [`crate::dojo::attribution`] strip runs FIRST (the
+//! - the deterministic [`crate::model::dojo::attribution`] strip runs FIRST (the
 //!   confidentiality guarantee — never trust the LLM to strip);
 //! - the workspace name is replaced with a workspace-*shape* descriptor
 //!   (`{stack, size, kind}` — never the name);

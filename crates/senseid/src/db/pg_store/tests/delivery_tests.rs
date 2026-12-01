@@ -191,7 +191,7 @@ async fn a_workspace_lists_its_repositories_keys() {
 
 #[tokio::test]
 async fn a_mark_records_attempts_acknowledgements_and_refusals() {
-    use crate::dojo::delivery::MarkState;
+    use crate::model::dojo::delivery::MarkState;
     let s = pg_store().await;
     let t = board(&s).await;
     let (p,): (uuid::Uuid,) = sqlx_core::query_as::query_as(

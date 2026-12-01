@@ -6,7 +6,7 @@
 //! canonical hash, its size check, and whether a part is due. The orchestration
 //! (reading, locking, sending, marking) is `tasks::dojo_delivery`.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::dojo_client::user_plane::MappedRepo;
@@ -17,13 +17,6 @@ pub const MAX_TICKETS: usize = 5000;
 /// At most this many bytes in one request body on the daemon; the dōjō refuses
 /// over 4 MB, and the margin keeps a near-limit board from failing every tick (D3).
 pub const MAX_BYTES: usize = 3_500_000;
-
-/// An acknowledged mark is re-sent after this long, so a copy withdrawn or
-/// replaced in the dōjō is restored by a contributor whose data did not change.
-pub const MARK_TTL_HOURS: i64 = 6;
-
-/// A refused hash is not re-sent within this long; a changed one is.
-pub const REFUSAL_BACKOFF_HOURS: i64 = 1;
 
 /// `hex(sha256(kind + "\n" + base_url + "\n" + board_ref))`. `base_url` and
 /// `board_ref` are canonical on every install (`normalize_base_url`,
@@ -435,30 +428,6 @@ pub fn sized_body(body: &Value, tickets: usize) -> Result<Vec<u8>, TooLarge> {
     Ok(bytes)
 }
 
-/// What this machine last recorded of a part (`sensei.tracker_push_marks`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MarkState {
-    pub hash: Option<String>,
-    pub pushed_at: Option<DateTime<Utc>>,
-    pub failed_hash: Option<String>,
-    pub failed_at: Option<DateTime<Utc>>,
-}
-
-/// Whether a part with this hash is due: not when the dōjō refused this very hash
-/// within the hour; not when it acknowledged it within six hours; otherwise yes.
-pub fn is_due(mark: Option<&MarkState>, hash: &str, now: DateTime<Utc>) -> bool {
-    let Some(m) = mark else {
-        return true;
-    };
-    let within = |at: Option<DateTime<Utc>>, hours: i64| {
-        at.is_some_and(|t| now - t < Duration::hours(hours))
-    };
-    if m.failed_hash.as_deref() == Some(hash) && within(m.failed_at, REFUSAL_BACKOFF_HOURS) {
-        return false;
-    }
-    !(m.hash.as_deref() == Some(hash) && within(m.pushed_at, MARK_TTL_HOURS))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,29 +697,6 @@ mod tests {
         let big = json!({"x": "y".repeat(MAX_BYTES)});
         let err = sized_body(&big, 1).unwrap_err();
         assert!(err.bytes > MAX_BYTES);
-    }
-
-    #[test]
-    fn a_part_is_due_unless_acknowledged_lately_or_refused_lately() {
-        let now = at(12);
-        assert!(is_due(None, "h1", now));
-        let acked =
-            MarkState { hash: Some("h1".into()), pushed_at: Some(at(10)), ..Default::default() };
-        assert!(!is_due(Some(&acked), "h1", now));
-        assert!(is_due(Some(&acked), "h2", now));
-        let old = MarkState { pushed_at: Some(at(5)), ..acked.clone() };
-        assert!(is_due(Some(&old), "h1", now), "a mark older than 6 h re-sends");
-        let refused = MarkState {
-            failed_hash: Some("h2".into()),
-            failed_at: Some(at(11) + Duration::minutes(30)),
-            ..acked.clone()
-        };
-        assert!(!is_due(Some(&refused), "h2", now), "a hash refused within the hour waits");
-        assert!(is_due(Some(&refused), "h3", now), "a changed hash goes at once");
-        let refused_long_ago = MarkState { failed_at: Some(at(10)), ..refused.clone() };
-        assert!(is_due(Some(&refused_long_ago), "h2", now));
-        let attempted_only = MarkState::default();
-        assert!(is_due(Some(&attempted_only), "h1", now));
     }
 
     fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::tracker::usage::Usage) {

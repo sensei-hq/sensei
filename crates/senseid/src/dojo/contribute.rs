@@ -40,10 +40,10 @@ use crate::collective::anonymize::{
     current_rotation_bucket,
 };
 use crate::db::pg_store::{DojoMembership, PgStore, ShareBatchItem};
-use crate::dojo::attribution::{Dereferenced, WorkspaceIdentifiers};
 use crate::dojo::client::{DojoClient, DojoClientError};
 use crate::dojo::memberships::MembershipKind;
 use crate::dojo::routing::{Contribution, MembershipRef, RoutingDecision, client_precedence_route};
+use crate::model::dojo::attribution::{Dereferenced, WorkspaceIdentifiers};
 use dojo_protocol::{
     ArtifactKind, ArtifactPayload, ArtifactScope, Attribution, AttributionMode, PatternFamily,
     PatternPayload, PrinciplePayload, PublishArtifactResponse, PublishedArtifact,
