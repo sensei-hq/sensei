@@ -796,7 +796,10 @@ impl PgStore {
 
     /// Log a new impact entry. Verdict defaults to `pending`; the caller
     /// hits `set_impact_verdict_outcome` later to record the outcome.
-    pub async fn create_impact_verdict(&self, v: &NewImpactVerdict<'_>) -> Result<uuid::Uuid, String> {
+    pub async fn create_impact_verdict(
+        &self,
+        v: &NewImpactVerdict<'_>,
+    ) -> Result<uuid::Uuid, String> {
         // Destructured exhaustively (#161): a field added to the row fails
         // the build here until it is bound below.
         let &NewImpactVerdict { workspace_id, title, note, session_id, memory_id } = v;
