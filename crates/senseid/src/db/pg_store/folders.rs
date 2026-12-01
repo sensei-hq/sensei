@@ -197,7 +197,9 @@ impl PgStore {
     /// `main` core under `develop`'s). Keyed on its path; a re-run that changes
     /// nothing writes nothing.
     pub async fn upsert_core_folder(&self, core: &CoreFolder<'_>) -> Result<uuid::Uuid, String> {
-        let name = format!("core:{}", core.branch);
+        let &CoreFolder { root_id, repository_id, git_common_dir, branch, abs_path, commit, below } =
+            core;
+        let name = format!("core:{branch}");
         let row: (uuid::Uuid,) = sqlx_core::query_as::query_as(
             "WITH written AS (
                  INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id,
@@ -220,14 +222,14 @@ impl PgStore {
              UNION ALL
              SELECT id FROM sensei.folders WHERE abs_path = $3 AND NOT EXISTS (SELECT 1 FROM written)",
         )
-        .bind(core.root_id)
+        .bind(root_id)
         .bind(&name)
-        .bind(core.abs_path)
-        .bind(core.repository_id)
-        .bind(core.git_common_dir)
-        .bind(core.branch)
-        .bind(core.below)
-        .bind(core.commit)
+        .bind(abs_path)
+        .bind(repository_id)
+        .bind(git_common_dir)
+        .bind(branch)
+        .bind(below)
+        .bind(commit)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| format!("upsert_core_folder: {e}"))?;
