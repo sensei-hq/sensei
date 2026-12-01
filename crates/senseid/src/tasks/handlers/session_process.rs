@@ -15,9 +15,9 @@
 //! tick) — never a fabricated judgment. Runs downstream of ingest, on the daily
 //! full-refresh window; never inline with capture.
 
+use crate::model::transcript::TranscriptTurn;
 use crate::tasks::Task;
 use crate::tasks::executor::TaskContext;
-use crate::transcript::TranscriptTurn;
 
 /// Sessions scored per workspace per tick — the batch cap so one workspace can't
 /// dominate the queue on a hot tick. Config `process.batch_per_tick` overrides.

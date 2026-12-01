@@ -585,12 +585,16 @@ pub(crate) async fn transcript_export(
     let Some(b) = bundle else {
         return Err(StatusCode::NOT_FOUND);
     };
-    let lines =
-        crate::transcript::export::export_turns(&b.source, &session, &b.turns, b.model.as_deref())
-            .map_err(|e| {
-                tracing::error!(error = %e, session, "transcript_export: unsupported source");
-                StatusCode::UNPROCESSABLE_ENTITY
-            })?;
+    let lines = crate::model::transcript::export::export_turns(
+        &b.source,
+        &session,
+        &b.turns,
+        b.model.as_deref(),
+    )
+    .map_err(|e| {
+        tracing::error!(error = %e, session, "transcript_export: unsupported source");
+        StatusCode::UNPROCESSABLE_ENTITY
+    })?;
     match state.pg.transcript_file_state(&session).await.map_err(|e| {
         tracing::error!(error = %e, session, "transcript_export: file check failed");
         StatusCode::INTERNAL_SERVER_ERROR

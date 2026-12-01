@@ -6,11 +6,11 @@
 use super::super::Task;
 use super::super::executor::TaskContext;
 use super::corrections_llm::{ClusterSummary, summarize_cluster};
-use super::prompt_classify::PromptClass;
 use super::turn_intent::prompt_class;
 use crate::corrections::{
     self, Cluster, CorrItem, CorrectionRow, parse_cluster_min, parse_similarity_threshold,
 };
+use crate::model::transcript::intent::PromptClass;
 
 /// Per-batch embedding wall-clock cap — a stalled backend must not wedge the task.
 const EMBED_TIMEOUT_SECS: u64 = 30;

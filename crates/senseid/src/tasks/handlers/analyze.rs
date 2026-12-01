@@ -19,9 +19,9 @@
 
 use super::super::executor::TaskContext;
 use super::super::{Task, TaskKind};
-use super::prompt_classify::{IntentSource, PromptClass, TurnIntent};
 use crate::db::pg_store::SessionMetricsRow;
-use crate::transcript::TranscriptTurn;
+use crate::model::transcript::TranscriptTurn;
+use crate::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
 /// Idle gap (ms) that separates "still working" from "came back later" — turns
 /// further apart than this start a new segment, and the gap is excluded from

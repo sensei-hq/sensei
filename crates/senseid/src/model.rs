@@ -4,3 +4,4 @@
 pub mod catalogue;
 pub mod sdlc;
 pub mod tracker;
+pub mod transcript;

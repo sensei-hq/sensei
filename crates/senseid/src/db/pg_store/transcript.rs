@@ -7,7 +7,7 @@ impl PgStore {
     pub async fn upsert_transcript_turns(
         &self,
         from: &TranscriptSource<'_>,
-        turns: &[crate::transcript::TranscriptTurn],
+        turns: &[crate::model::transcript::TranscriptTurn],
     ) -> Result<u32, String> {
         let &TranscriptSource { source, session_id, family, provider, model } = from;
         let mut n = 0u32;
@@ -77,12 +77,12 @@ impl PgStore {
         &self,
         source: &str,
         session_id: &str,
-        messages: &[crate::transcript::TranscriptMessage],
+        messages: &[crate::model::transcript::TranscriptMessage],
     ) -> Result<(), String> {
-        let col = |f: fn(&crate::transcript::TranscriptMessage) -> i64| {
+        let col = |f: fn(&crate::model::transcript::TranscriptMessage) -> i64| {
             messages.iter().map(f).collect::<Vec<i64>>()
         };
-        let text = |f: fn(&crate::transcript::TranscriptMessage) -> Option<String>| {
+        let text = |f: fn(&crate::model::transcript::TranscriptMessage) -> Option<String>| {
             messages.iter().map(f).collect::<Vec<Option<String>>>()
         };
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
@@ -261,7 +261,7 @@ impl PgStore {
     pub async fn get_transcript_turns_for_session(
         &self,
         client_session_id: &str,
-    ) -> Result<(Vec<crate::transcript::TranscriptTurn>, Option<String>), String> {
+    ) -> Result<(Vec<crate::model::transcript::TranscriptTurn>, Option<String>), String> {
         let rows: Vec<(
             i32,
             Option<String>,
@@ -298,7 +298,7 @@ impl PgStore {
                     intent,
                     intent_source,
                 )| {
-                    crate::transcript::TranscriptTurn {
+                    crate::model::transcript::TranscriptTurn {
                         turn_index,
                         origin,
                         prompt_id,
@@ -361,7 +361,7 @@ impl PgStore {
     /// equal to the stored one is not rewritten. Returns the rows changed.
     pub async fn set_turn_intents(
         &self,
-        labels: &[(uuid::Uuid, crate::tasks::handlers::prompt_classify::TurnIntent)],
+        labels: &[(uuid::Uuid, crate::model::transcript::intent::TurnIntent)],
     ) -> Result<u64, String> {
         let ids: Vec<uuid::Uuid> = labels.iter().map(|(id, _)| *id).collect();
         let classes: Vec<&str> = labels.iter().map(|(_, l)| l.class.as_str()).collect();
@@ -500,7 +500,7 @@ impl PgStore {
         let model = rows[0].model.clone();
         let turns = rows
             .into_iter()
-            .map(|r| crate::transcript::TranscriptTurn {
+            .map(|r| crate::model::transcript::TranscriptTurn {
                 turn_index: r.turn_index,
                 user_text: r.user_text,
                 assistant_text: r.assistant_text,
@@ -508,7 +508,7 @@ impl PgStore {
                 origin: r.origin,
                 prompt_id: r.prompt_id,
                 attrs: r.attrs,
-                facts: crate::transcript::TurnFacts {
+                facts: crate::model::transcript::TurnFacts {
                     tokens_in: r.tokens_in,
                     tokens_out: r.tokens_out,
                     cache_read: r.cache_read,
@@ -648,7 +648,7 @@ impl<'r> sqlx_core::from_row::FromRow<'r, sqlx_postgres::PgRow> for ExportTurnRo
 pub struct TranscriptExport {
     pub source: String,
     pub model: Option<String>,
-    pub turns: Vec<crate::transcript::TranscriptTurn>,
+    pub turns: Vec<crate::model::transcript::TranscriptTurn>,
 }
 
 /// A watermarked transcript file gone from disk with kept turns — see
@@ -685,7 +685,7 @@ pub struct CaptureWatermark {
 pub(super) fn stored_intent(
     intent: Option<&str>,
     source: Option<&str>,
-) -> Option<crate::tasks::handlers::prompt_classify::TurnIntent> {
-    use crate::tasks::handlers::prompt_classify::{IntentSource, PromptClass, TurnIntent};
+) -> Option<crate::model::transcript::intent::TurnIntent> {
+    use crate::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
     Some(TurnIntent { class: PromptClass::parse(intent?)?, source: IntentSource::parse(source?)? })
 }

@@ -505,7 +505,7 @@ mod tests {
                 .0
             }
         };
-        let m = |id: &str, model: &str, out: i64| crate::transcript::TranscriptMessage {
+        let m = |id: &str, model: &str, out: i64| crate::model::transcript::TranscriptMessage {
             message_id: id.into(),
             turn_index: Some(1),
             at: Some(at(10, 20, 10).timestamp_millis()),

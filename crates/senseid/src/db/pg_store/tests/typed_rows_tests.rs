@@ -621,7 +621,7 @@ async fn an_extension_row_lands_field_for_field() {
 async fn a_transcript_source_lands_on_every_turn() {
     use crate::db::pg_store::TranscriptSource;
     let s = super::pg_store().await;
-    let turn = crate::transcript::TranscriptTurn {
+    let turn = crate::model::transcript::TranscriptTurn {
         turn_index: 1,
         origin: "human".to_string(),
         prompt_id: None,
@@ -734,7 +734,7 @@ async fn a_session_metadata_patch_lands_field_for_field() {
         .execute(s.pool())
         .await
         .unwrap();
-    let split = crate::transcript::SessionTokens {
+    let split = crate::model::transcript::SessionTokens {
         input: 11,
         output: 12,
         cache_read: Some(13),
@@ -1368,7 +1368,7 @@ async fn a_turn_origin_and_prompt_id_round_trip() {
     use crate::db::pg_store::TranscriptSource;
     let s = super::pg_store().await;
     let sid = format!("sess-origin-{}", uuid::Uuid::new_v4());
-    let turn = |i: i32, origin: &str, prompt: &str| crate::transcript::TranscriptTurn {
+    let turn = |i: i32, origin: &str, prompt: &str| crate::model::transcript::TranscriptTurn {
         turn_index: i,
         origin: origin.to_string(),
         prompt_id: Some(prompt.to_string()),

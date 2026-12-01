@@ -4734,7 +4734,7 @@ mod tests {
                     provider: None,
                     model: Some("test-model"),
                 },
-                &[crate::transcript::TranscriptTurn {
+                &[crate::model::transcript::TranscriptTurn {
                     turn_index: 1,
                     user_text: Some(user.into()),
                     assistant_text: asst.into(),
