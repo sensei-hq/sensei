@@ -73,10 +73,23 @@ pub(crate) struct ListQuery {
     pub limit: Option<i64>,
 }
 
+/// Valid `?status=` values: the `sensei.memory_status` labels, pinned to the
+/// enum by `memory_status_filter_matches_enum` below.
+const MEMORY_STATUSES: &[&str] =
+    &["proposed", "active", "reinforced", "challenged", "battle_tested", "archived", "rejected"];
+
 pub(crate) async fn list_memories(
     State(state): State<AppState>,
     Query(q): Query<ListQuery>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if let Some(s) = q.status.as_deref()
+        && !MEMORY_STATUSES.contains(&s)
+    {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("unknown status '{s}' (want one of: {})", MEMORY_STATUSES.join(", ")),
+        ));
+    }
     let pid = match q.workspace_id {
         Some(s) => Some(
             uuid::Uuid::parse_str(&s)
@@ -1752,6 +1765,22 @@ pub(crate) async fn get_constitution(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `?status=` allowlist is the `sensei.memory_status` enum, exactly —
+    /// adding a status without updating the filter (or vice versa) fails here.
+    #[tokio::test]
+    async fn memory_status_filter_matches_enum() {
+        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
+            "SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+              WHERE t.typname = 'memory_status' ORDER BY e.enumsortorder",
+        )
+        .fetch_all(pg.pool())
+        .await
+        .unwrap();
+        let labels: Vec<&str> = rows.iter().map(|(l,)| l.as_str()).collect();
+        assert_eq!(labels, MEMORY_STATUSES);
+    }
 
     #[test]
     fn group_into_ladder_orders_rungs_by_scope_level() {

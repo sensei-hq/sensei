@@ -5804,6 +5804,18 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
+    /// #569 slice 4: `?status=bogus` is a 400 naming the valid values, not a
+    /// 200 with whatever the database made of it.
+    #[tokio::test]
+    async fn memory_list_rejects_unknown_status() {
+        let (app, _) = test_app().await;
+        let (status, body) =
+            req(app.clone(), "GET", "/api/knowledge/memories?status=bogus", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, _) = req(app, "GET", "/api/knowledge/memories?status=active", None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
     /// Seed one active memory (`status='active'`, `strength=1.0`) and return its id.
     async fn seed_memory(state: &AppState, title: &str, content: &str) -> uuid::Uuid {
         state
