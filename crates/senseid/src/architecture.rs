@@ -229,10 +229,14 @@ mod tests {
     /// Lowered 93 -> 88 on 2026-12-01: the code graph's model (`facts`, `fqn`)
     /// moved from `indexer` to `model::code_graph`.
     ///
+    /// Lowered 88 -> 83 on 2026-12-01: `analysis`'s pure half (`layering`,
+    /// `doc_drift`, `neighbourhood`, and the insight-copy types of
+    /// `narration_cache`) moved to `model::analysis`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 88;
+        const CEILING: usize = 83;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
