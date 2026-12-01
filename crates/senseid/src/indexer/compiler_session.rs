@@ -26,7 +26,7 @@ const COMPILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 *
 /// repo, and scan: each is a whole compiler's memory and CPU, and an
 /// uncapped storm (five ts-drivers, load 31) starves the file workers.
 /// Compiles past the cap wait for a permit instead of spawning.
-const MAX_CONCURRENT_COMPILES: usize = 2;
+pub(crate) const MAX_CONCURRENT_COMPILES: usize = 2;
 /// How long the build tool may take to name a package's project.
 const LOCATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -274,25 +274,59 @@ impl CompilerSessions {
         engine: &'static dyn CompilerEngine,
         package_dir: &Path,
     ) -> Result<Arc<Project>, String> {
+        self.finished_for(engine, package_dir)?.unwrap_or_else(|| {
+            Err("this package's project was not compiled by this scan".to_string())
+        })
+    }
+
+    /// The compile [`Self::compiled_for`] reads: `None` when the package's
+    /// project was never located or compiled, the outcome of its latest compile
+    /// once that is done, else the last one that finished. `Err` only for a
+    /// poisoned cache.
+    fn finished_for(
+        &self,
+        engine: &'static dyn CompilerEngine,
+        package_dir: &Path,
+    ) -> Result<Option<Result<Arc<Project>, String>>, String> {
         let located = self
             .located
             .lock()
-            .map_err(|_| "compiler session cache poisoned".to_string())?
+            .map_err(|_| poisoned())?
             .get(&(engine.manifest(), package_dir.to_path_buf()))
             .cloned();
         let root = match located {
-            Some(found) => found?,
-            None => return Err("this package's project was not compiled by this scan".to_string()),
+            Some(Ok(root)) => root,
+            Some(Err(e)) => return Ok(Some(Err(e))),
+            None => return Ok(None),
         };
         let compiled = self.compiled.lock().map_err(|_| poisoned())?;
         let compiles = compiled.get(&(engine.manifest(), (*root).clone()));
         // The latest state's compile once it is done; while it runs, the last
         // one that finished.
-        match compiles.map(|c| (c.latest.get(), &c.finished)) {
-            Some((Some(latest), _)) => latest.clone(),
-            Some((None, Some(finished))) => Ok(finished.clone()),
-            _ => Err("this package's project was not compiled by this scan".to_string()),
-        }
+        Ok(match compiles.map(|c| (c.latest.get(), &c.finished)) {
+            Some((Some(latest), _)) => Some(latest.clone()),
+            Some((None, Some(finished))) => Some(Ok(finished.clone())),
+            _ => None,
+        })
+    }
+
+    /// The compile a live parse may place with right now: the project's latest
+    /// finished compile when it still matches the sources, looked at afresh, or
+    /// `None`. Never compiles and never waits (add-two-phase-placement D1).
+    pub async fn ready_for(
+        &self,
+        engine: &'static dyn CompilerEngine,
+        package_dir: &Path,
+    ) -> Result<Option<Arc<Project>>, String> {
+        let project = match self.finished_for(engine, package_dir)? {
+            Some(Ok(project)) => project,
+            // Never compiled, or its latest compile failed: nothing to place with.
+            Some(Err(_)) | None => return Ok(None),
+        };
+        // Looked at NOW, never through the cached look: a live parse runs right
+        // after an edit, inside the window a look taken before it would cover.
+        let now = fingerprint(&project.root, engine.sources()).await?;
+        Ok((now == project.fingerprint).then_some(project))
     }
 
     /// The declaration lookup for files of `project`.
@@ -926,6 +960,41 @@ mod tests {
 
         std::fs::write(root.join("lib.rs"), "pub fn a() {}\npub fn b() {}\n").unwrap();
         assert_eq!(sessions.is_current_now(engine, &project).await, Ok(false), "a source moved on");
+    }
+
+    /// **A LIVE PARSE PLACES ONLY WITH A COMPILE THAT IS CURRENT NOW.** No
+    /// compile yet: none. After one: it. After a source changes — even within
+    /// the window a cached look would trust — none, so an edit is never placed
+    /// against the compile that predates it (add-two-phase-placement D1).
+    ///
+    /// Breaking mutations: wait for or start a compile; trust the cached look.
+    #[tokio::test]
+    async fn a_compile_is_ready_only_while_it_is_current_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical(dir.path());
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::write(root.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let engine: &'static Counting = Box::leak(Box::new(Counting {
+            counter: elsewhere.path().join("compiles.txt"),
+            pause: "0",
+            creates: None,
+        }));
+        let sessions = CompilerSessions::new(&root);
+        assert!(sessions.ready_for(engine, &root).await.unwrap().is_none(), "nothing compiled");
+
+        let project = sessions.project_for(engine, &root).await.expect("compiles");
+        let ready = sessions.ready_for(engine, &root).await.unwrap().expect("ready after compile");
+        assert_eq!(ready.fingerprint, project.fingerprint);
+
+        // Cache a look, then edit inside the window that look would cover.
+        assert_eq!(sessions.is_current(engine, &project).await, Ok(true));
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(root.join("lib.rs"), "pub fn a() {}\npub fn b() {}\n").unwrap();
+        assert!(
+            sessions.ready_for(engine, &root).await.unwrap().is_none(),
+            "an edited project is not ready, however recent the last look"
+        );
     }
 
     /// **WHAT THE COMPILE WRITES ITSELF IS PART OF WHAT IT COMPILED.**

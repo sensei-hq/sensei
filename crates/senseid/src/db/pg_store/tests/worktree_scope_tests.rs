@@ -141,3 +141,111 @@ async fn naming_a_worktree_reads_that_worktree() {
     }
     cleanup(&s, &f).await;
 }
+
+/// The diagrams read the workspace through the same scope as code reads: the
+/// main checkout per repository, never a linked worktree's copy beside it
+/// (design D7). Live 2026-12-01: the sensei workspace's diagrams read three
+/// checkouts' graphs — every node drawn three times, structure and zones
+/// 5.7–5.9 s — because the views drive from `folder_workspaces` directly.
+///
+/// Breaking mutation: drive a code-graph view from `folder_workspaces` again.
+#[tokio::test]
+async fn the_diagram_views_read_the_main_checkout_not_its_worktrees() {
+    let s = pg_store().await;
+    let f = fixture(&s, true).await;
+    for (folder, name) in [(f.main, "in_main"), (f.lane, "in_lane")] {
+        crate::tasks::test_support::seed_node(
+            &s,
+            &folder,
+            "function",
+            name,
+            "src/a.rs",
+            None,
+            None,
+            Some(1),
+            Some(2),
+        )
+        .await
+        .unwrap();
+    }
+    for view in ["graph_nodes", "symbols"] {
+        let names: Vec<(String,)> = sqlx_core::query_as::query_as(&format!(
+            "SELECT name FROM sensei.{view} WHERE workspace_id = $1 AND kind::text = 'function'"
+        ))
+        .bind(f.workspace_id)
+        .fetch_all(s.pool())
+        .await
+        .unwrap();
+        let names: Vec<&str> = names.iter().map(|(n,)| n.as_str()).collect();
+        assert_eq!(names, ["in_main"], "{view} reads the main checkout only");
+    }
+    let (lane_files,): (i64,) = sqlx_core::query_as::query_as(
+        "SELECT count(*) FROM sensei.structure_graph g JOIN sensei.files fi ON fi.id = g.file_id
+          WHERE g.workspace_id = $1 AND fi.folder_id = ANY($2)",
+    )
+    .bind(f.workspace_id)
+    .bind(vec![f.lane, f.lane_child])
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(lane_files, 0, "structure_graph draws no worktree file");
+    cleanup(&s, &f).await;
+}
+
+/// The structure screen's other reads keep to the scope too: a worktree's
+/// unplaced edges are not the workspace's, and a worktree re-indexing does not
+/// move the workspace's graph version — which keys the diagram cache, so it
+/// missed on every write in any worktree (live 2026-12-01: structure 20 s, its
+/// unplaced count joining every folder of every checkout).
+///
+/// Breaking mutation: read either through `folder_workspaces` again.
+#[tokio::test]
+async fn the_structure_counts_and_graph_version_ignore_worktrees() {
+    let s = pg_store().await;
+    let f = fixture(&s, true).await;
+    let mut sources = vec![];
+    for (folder, name) in [(f.main, "src_main"), (f.lane, "src_lane")] {
+        let n = crate::tasks::test_support::seed_node(
+            &s,
+            &folder,
+            "function",
+            name,
+            "src/a.rs",
+            None,
+            None,
+            Some(1),
+            Some(2),
+        )
+        .await
+        .unwrap();
+        sources.push((folder, n));
+    }
+    for (folder, source) in &sources {
+        sqlx_core::query::query(
+            "INSERT INTO sensei.edges(folder_id, source_id, target_name, kind)
+             VALUES ($1, $2, 'nowhere', 'calls'::sensei.edge_kind)",
+        )
+        .bind(folder)
+        .bind(source)
+        .execute(s.pool())
+        .await
+        .unwrap();
+    }
+    let unplaced = s.structure_unplaced(&f.workspace_id, &["calls".to_string()]).await.unwrap();
+    assert_eq!(unplaced, 1, "only the main checkout's unplaced call counts");
+
+    let before = s.workspace_graph_version(&f.workspace_id).await.unwrap();
+    sqlx_core::query::query(
+        "UPDATE sensei.files SET indexed_at = now() + interval '1 hour' WHERE folder_id = $1",
+    )
+    .bind(f.lane)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        s.workspace_graph_version(&f.workspace_id).await.unwrap(),
+        before,
+        "a worktree re-indexing does not move the workspace's graph version"
+    );
+    cleanup(&s, &f).await;
+}

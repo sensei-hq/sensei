@@ -3117,7 +3117,7 @@ impl PgStore {
                FROM sensei.nodes n
                JOIN sensei.node_paths np ON np.node_id = n.id
                JOIN sensei.folders f ON f.id = n.folder_id
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = n.folder_id
+               JOIN sensei.workspace_code_folders fp ON fp.folder_id = n.folder_id
               WHERE fp.workspace_id = $1
                 AND n.kind = 'doc'
               LIMIT 500",
@@ -3252,7 +3252,7 @@ impl PgStore {
         let open_rows: Vec<(uuid::Uuid, String)> = sqlx_core::query_as::query_as(
             "SELECT di.id, di.detail
                FROM inference.drift_items di
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = di.folder_id
+               JOIN sensei.workspace_code_folders fp ON fp.folder_id = di.folder_id
               WHERE fp.workspace_id = $1
                 AND di.status = 'broken'
                 AND di.resolved_at IS NULL",
@@ -3789,7 +3789,7 @@ impl PgStore {
         let row: (Option<chrono::DateTime<chrono::Utc>>,) = sqlx_core::query_as::query_as(
             "SELECT max(fi.indexed_at)
                FROM sensei.files fi
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = fi.folder_id
+               JOIN sensei.workspace_code_folders fp ON fp.folder_id = fi.folder_id
               WHERE fp.workspace_id = $1",
         )
         .bind(workspace_id)
@@ -4073,7 +4073,7 @@ impl PgStore {
     ) -> Result<Option<String>, String> {
         let row: Option<(String,)> = sqlx_core::query_as::query_as(
             "SELECT fi.file_path FROM sensei.files fi
-               JOIN sensei.folder_workspaces fw ON fw.folder_id = fi.folder_id
+               JOIN sensei.workspace_code_folders fw ON fw.folder_id = fi.folder_id
               WHERE fi.id = $2 AND fw.workspace_id = $1
               LIMIT 1",
         )
@@ -4118,7 +4118,7 @@ impl PgStore {
                FROM sensei.edges e
                JOIN sensei.nodes i ON i.id = e.{inside}
                JOIN sensei.nodes o ON o.id = e.{outside}
-               JOIN sensei.folder_workspaces fw ON fw.folder_id = o.folder_id AND fw.workspace_id = $1
+               JOIN sensei.workspace_code_folders fw ON fw.folder_id = o.folder_id AND fw.workspace_id = $1
                LEFT JOIN sensei.files ofi ON ofi.id = o.file_id
               WHERE i.file_id = $2 AND o.file_id IS DISTINCT FROM $2 AND e.kind = 'calls'
               GROUP BY o.id, o.name, ofi.file_path
@@ -4340,7 +4340,7 @@ impl PgStore {
     ) -> Result<i64, String> {
         let (unplaced,): (i64,) = sqlx_core::query_as::query_as(
             "SELECT count(*)::bigint FROM sensei.edges ed
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = ed.folder_id
+               JOIN sensei.workspace_code_checkouts fp ON fp.folder_id = ed.folder_id
               WHERE fp.workspace_id = $1
                 AND ed.kind::text = ANY($2)
                 AND ed.target_id IS NULL",

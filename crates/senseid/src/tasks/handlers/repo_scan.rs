@@ -304,7 +304,11 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
             .enqueue_unique(
                 Task::for_file(TaskKind::ProcessFile, &task.folder_path, &abs.to_string_lossy())
                     .live(task.live)
-                    .blocked_by(compile.into_iter().collect()),
+                    // A scan parses each file once, with its compile. A live
+                    // edit does not wait for it: the parse asks for a current
+                    // compile and goes provisional without one, queuing its
+                    // own placement pass (add-two-phase-placement D1).
+                    .blocked_by(if task.live { vec![] } else { compile.into_iter().collect() }),
             )
             .await
         {
@@ -783,7 +787,6 @@ pub(crate) async fn resolve_workspace(
 /// placed, and therefore cannot be given an fqn, until its package is known.
 pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     use crate::api::events::{ActivityEvent, ActivityLevel, StateEvent};
-    use crate::indexer::repo;
     use crate::tasks::progress_emitter as msg;
 
     let started = std::time::Instant::now();
@@ -937,6 +940,100 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         tracing::warn!(path = %task.folder_path, error = %e, "process_git_folder: reconcile_repo_identity failed");
     }
 
+    let walked = walk_and_record(ctx, task, &root_id, folder_id, &name, &emit).await?;
+    let (contents, folders, files, pruned, counts) =
+        (walked.contents, walked.folders, walked.files, walked.pruned, walked.counts);
+    let manifests: Vec<String> =
+        contents.manifests().iter().map(|e| e.rel_path.to_string_lossy().to_string()).collect();
+
+    // THIS REPO MAY BE A LIBRARY (#341): its `sensei.library.json` registers its
+    // docs, skills, agents and packages. Here, in the scan that runs — the
+    // pipeline stage that did it had no production caller, so dbd and rokkit
+    // were only ever registered by hand. A failure is the library's, logged and
+    // shown; it never fails the repository's scan.
+    let root_manifests: Vec<(std::path::PathBuf, &'static str)> = contents
+        .manifests()
+        .iter()
+        .filter(|e| e.rel_path.parent().is_none_or(|p| p.as_os_str().is_empty()))
+        .filter_map(|e| {
+            let file = e.rel_path.file_name()?.to_str()?;
+            let adapter = crate::adapters::manifest::manifest_adapter_for_filename(file)?;
+            Some((repo_abs.join(&e.rel_path), adapter.ecosystem()))
+        })
+        .collect();
+    let mut library = crate::indexer::pipeline::RepoResult::default();
+    crate::indexer::pipeline::ingest_library(ctx.pg(), repo_abs, &root_manifests, &mut library)
+        .await;
+    if let Some(lib) = &library.library {
+        emit(
+            ActivityLevel::Info,
+            format!(
+                "{name}: library {lib} — {} packages, {} doc pages",
+                library.library_packages, library.library_pages
+            ),
+        );
+    }
+    for e in library.errors.iter().chain(library.library_docs_error.iter()) {
+        tracing::warn!(repo = %name, error = %e, "process_git_folder: library discovery");
+    }
+
+    // ITS DEPENDENCIES MAY BE LIBRARIES (#341): each one's repository is queued
+    // to be asked for a manifest. Queued, not read — the network is the task's.
+    let package_jsons: Vec<std::path::PathBuf> = contents
+        .manifests()
+        .iter()
+        .filter(|e| e.rel_path.file_name().is_some_and(|f| f == "package.json"))
+        .map(|e| repo_abs.join(&e.rel_path))
+        .collect();
+    match super::discover_library::enqueue_dependency_discovery(ctx, repo_abs, &package_jsons).await
+    {
+        Ok(0) => {}
+        Ok(n) => emit(
+            ActivityLevel::Info,
+            format!("{name}: {n} dependency repositories to ask for a library"),
+        ),
+        Err(e) => {
+            tracing::warn!(repo = %name, error = %e, "process_git_folder: dependency discovery")
+        }
+    }
+    emit(ActivityLevel::Info, msg::repo_manifests_processed_message(&name, manifests.len()));
+    enqueue_index_chain(ctx, task, &manifests).await;
+
+    tracing::info!(
+        repo = %task.folder_path, folders = folders.len(), files, pruned,
+        supported = counts.supported, manifests = manifests.len(),
+        "process_git_folder: structure written, manifest gate enqueued"
+    );
+    Ok(files)
+}
+
+/// What [`walk_and_record`] walked and wrote.
+struct Walked {
+    contents: crate::indexer::repo::RepoContents,
+    folders: std::collections::BTreeMap<std::path::PathBuf, uuid::Uuid>,
+    files: u32,
+    pruned: u64,
+    counts: crate::indexer::repo::Counts,
+}
+
+/// Index a tree's STRUCTURE: mark the folder in flight, walk it, write its
+/// folder and file rows (the stage-3 barrier), apply observed and inferred
+/// deletions, and announce the folder to the progress emitter. Shared by a
+/// checkout's scan and a core's build: everything here is about the tree on
+/// disk, nothing about the checkout's identity.
+async fn walk_and_record(
+    ctx: &TaskContext,
+    task: &Task,
+    root_id: &uuid::Uuid,
+    folder_id: uuid::Uuid,
+    name: &str,
+    emit: &(dyn Fn(crate::api::events::ActivityLevel, String) + Sync),
+) -> Result<Walked, String> {
+    use crate::api::events::ActivityLevel;
+    use crate::indexer::repo;
+    use crate::tasks::progress_emitter as msg;
+    let repo_abs = Path::new(&task.folder_path);
+    let name = name.to_string();
     // MARK THE SCAN IN FLIGHT. `mark_folder_indexed_fail_closed` promotes ONLY
     // from `indexing`, so without this the terminal barrier reads `discovered`
     // and declines to promote — the folder never reaches `indexed`, and one
@@ -967,7 +1064,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     );
 
     let tree = repo::folder_tree(&contents);
-    let folders = write_folder_tree(ctx, &root_id, folder_id, repo_abs, &tree).await;
+    let folders = write_folder_tree(ctx, root_id, folder_id, repo_abs, &tree).await;
     emit(ActivityLevel::Info, msg::repo_folders_saved_message(&name, folders.len()));
 
     // STAGE 3 BARRIER: every `files` row exists before any parse task runs, so
@@ -1045,62 +1142,15 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         files_expected: Some(files),
     });
 
-    let manifests: Vec<String> =
-        contents.manifests().iter().map(|e| e.rel_path.to_string_lossy().to_string()).collect();
+    Ok(Walked { contents, folders, files, pruned, counts })
+}
 
-    // THIS REPO MAY BE A LIBRARY (#341): its `sensei.library.json` registers its
-    // docs, skills, agents and packages. Here, in the scan that runs — the
-    // pipeline stage that did it had no production caller, so dbd and rokkit
-    // were only ever registered by hand. A failure is the library's, logged and
-    // shown; it never fails the repository's scan.
-    let root_manifests: Vec<(std::path::PathBuf, &'static str)> = contents
-        .manifests()
-        .iter()
-        .filter(|e| e.rel_path.parent().is_none_or(|p| p.as_os_str().is_empty()))
-        .filter_map(|e| {
-            let file = e.rel_path.file_name()?.to_str()?;
-            let adapter = crate::adapters::manifest::manifest_adapter_for_filename(file)?;
-            Some((repo_abs.join(&e.rel_path), adapter.ecosystem()))
-        })
-        .collect();
-    let mut library = crate::indexer::pipeline::RepoResult::default();
-    crate::indexer::pipeline::ingest_library(ctx.pg(), repo_abs, &root_manifests, &mut library)
-        .await;
-    if let Some(lib) = &library.library {
-        emit(
-            ActivityLevel::Info,
-            format!(
-                "{name}: library {lib} — {} packages, {} doc pages",
-                library.library_packages, library.library_pages
-            ),
-        );
-    }
-    for e in library.errors.iter().chain(library.library_docs_error.iter()) {
-        tracing::warn!(repo = %name, error = %e, "process_git_folder: library discovery");
-    }
-
-    // ITS DEPENDENCIES MAY BE LIBRARIES (#341): each one's repository is queued
-    // to be asked for a manifest. Queued, not read — the network is the task's.
-    let package_jsons: Vec<std::path::PathBuf> = contents
-        .manifests()
-        .iter()
-        .filter(|e| e.rel_path.file_name().is_some_and(|f| f == "package.json"))
-        .map(|e| repo_abs.join(&e.rel_path))
-        .collect();
-    match super::discover_library::enqueue_dependency_discovery(ctx, repo_abs, &package_jsons).await
-    {
-        Ok(0) => {}
-        Ok(n) => emit(
-            ActivityLevel::Info,
-            format!("{name}: {n} dependency repositories to ask for a library"),
-        ),
-        Err(e) => {
-            tracing::warn!(repo = %name, error = %e, "process_git_folder: dependency discovery")
-        }
-    }
-    emit(ActivityLevel::Info, msg::repo_manifests_processed_message(&name, manifests.len()));
+/// Queue a tree's index chain: the manifest gate (which fans out the file
+/// parses), embeddings after it, and the `DetectCommunities` terminal barrier
+/// that flips the folder to `indexed`.
+async fn enqueue_index_chain(ctx: &TaskContext, task: &Task, manifests: &[String]) {
     let gate =
-        enqueue_manifest_gate(ctx, &task.folder_path, &manifests, task.force, task.live).await;
+        enqueue_manifest_gate(ctx, &task.folder_path, manifests, task.force, task.live).await;
 
     // The terminal barrier, blocked on the GATE rather than on the file tasks:
     // the gate has not fanned them out yet, so their ids do not exist to depend
@@ -1120,13 +1170,6 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
                 .blocked_by(vec![gate, embed]),
         )
         .await;
-
-    tracing::info!(
-        repo = %task.folder_path, folders = folders.len(), files, pruned,
-        supported = counts.supported, manifests = manifests.len(),
-        "process_git_folder: structure written, manifest gate enqueued"
-    );
-    Ok(files)
 }
 
 #[cfg(test)]
@@ -2445,6 +2488,135 @@ public class Customer { public int Id { get; set; } public string Name { get; se
     ///
     /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
     /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    /// EVERY EDGE BELONGS TO ITS CHECKOUT ROOT, never to a subfolder. The code
+    /// graph views look edges up per checkout root (`workspace_code_checkouts`);
+    /// an edge written against a subfolder would vanish from every diagram.
+    /// Indexed through the real handlers, with source in nested folders.
+    ///
+    /// Breaking mutation: write a file's edges against its own subfolder.
+    #[tokio::test]
+    async fn every_edge_belongs_to_the_checkout_root() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("edgeowner");
+        std::fs::create_dir_all(repo.join("src/deep/er")).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"edgeowner\"\n").unwrap();
+        std::fs::write(
+            repo.join("src/lib.rs"),
+            "pub mod deep;\npub fn top() { deep::er::low(); }\n",
+        )
+        .unwrap();
+        std::fs::write(repo.join("src/deep/mod.rs"), "pub mod er;\n").unwrap();
+        std::fs::write(repo.join("src/deep/er/mod.rs"), "pub fn low() {}\n").unwrap();
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "eo", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "edgeowner", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
+            .await
+            .unwrap();
+        let repo_path = repo.to_string_lossy().to_string();
+        super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
+            .await
+            .unwrap();
+        super::process_repo_files(&ctx, &Task::new(TaskKind::ProcessRepoFiles, &repo_path, ""))
+            .await
+            .unwrap();
+        for task in ctx.queue.snapshot_tasks().await {
+            if task.kind == TaskKind::ProcessFile && task.folder_path == repo_path {
+                super::super::process_file(&ctx, &task).await.unwrap();
+            }
+        }
+
+        let owners: Vec<(String, i64)> = sqlx_core::query_as::query_as(
+            "SELECT f.kind::text, count(*) FROM sensei.edges e JOIN sensei.folders f ON f.id = e.folder_id
+              WHERE f.root_id = $1 GROUP BY 1",
+        )
+        .bind(root_id)
+        .fetch_all(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert!(!owners.is_empty(), "the fixture wrote edges");
+        assert!(
+            owners.iter().all(|(kind, _)| kind == "git"),
+            "every edge belongs to the checkout root: {owners:?}"
+        );
+        ctx.pg().remove_watch_root(&root_id).await.ok();
+    }
+
+    /// A live fan-out queues its parses unblocked by the compile: each parse
+    /// asks for a current compile itself and goes provisional without one
+    /// (add-two-phase-placement D1). A scan keeps the block, so a file is parsed
+    /// once, with its compile.
+    ///
+    /// Breaking mutation: block every parse on the compile, or none.
+    #[tokio::test]
+    async fn only_a_scan_blocks_its_parses_on_the_compile() {
+        for live in [true, false] {
+            let ctx = make_ctx().await;
+            let t = tempfile::tempdir().unwrap();
+            let repo = t.path().join("blockcheck");
+            std::fs::create_dir_all(repo.join("src")).unwrap();
+            std::fs::create_dir_all(repo.join(".git")).unwrap();
+            std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"blockcheck\"\n").unwrap();
+            std::fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+            let root_id = ctx
+                .pg()
+                .add_watch_root(&t.path().to_string_lossy(), "bc", &serde_json::json!([]))
+                .await
+                .unwrap();
+            let fid = ctx
+                .pg()
+                .upsert_repo_kind(&root_id, "git", "blockcheck", &repo.to_string_lossy())
+                .await
+                .unwrap();
+            crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "blockcheck")
+                .await
+                .unwrap();
+            let repo_path = repo.to_string_lossy().to_string();
+            super::process_git_folder(
+                &ctx,
+                &Task::new(TaskKind::ProcessGitFolder, &repo_path, "").live(live),
+            )
+            .await
+            .unwrap();
+            let gate = ctx
+                .queue
+                .snapshot_tasks()
+                .await
+                .into_iter()
+                .find(|t| t.kind == TaskKind::ProcessRepoFiles && t.folder_path == repo_path)
+                .expect("a gate");
+            super::process_repo_files(&ctx, &gate).await.unwrap();
+            let tasks = ctx.queue.snapshot_tasks().await;
+            let compile = tasks
+                .iter()
+                .find(|t| t.kind == TaskKind::CompileProjects && t.folder_path == repo_path)
+                .map(|t| t.id)
+                .expect("the compile still runs");
+            let files: Vec<_> = tasks
+                .iter()
+                .filter(|t| t.kind == TaskKind::ProcessFile && t.folder_path == repo_path)
+                .collect();
+            assert!(!files.is_empty());
+            for f in files {
+                assert_eq!(
+                    f.depends_on.contains(&compile),
+                    !live,
+                    "live={live}: a parse is blocked on the compile only in a scan"
+                );
+            }
+            ctx.pg().remove_watch_root(&root_id).await.ok();
+        }
+    }
+
     #[tokio::test]
     async fn a_live_repository_scan_hands_live_to_every_task_it_fans_out() {
         let ctx = make_ctx().await;

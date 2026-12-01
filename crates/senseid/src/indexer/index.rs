@@ -402,10 +402,37 @@ pub struct FileInput<'a> {
     pub world: &'a World<'a>,
     /// **WHAT THE LANGUAGE'S COMPILER SAID**, when the task layer compiled this
     /// file's project (docs/history/plan/2026-10-13-indexer-full-call-placement.md).
-    /// For a language whose adapter declares an engine, `None` means every call
-    /// in the file is `engine_not_run` — a visible root cause, never the walk's
-    /// placement standing in.
-    pub compiled: Option<&'a lang::compiler::Compiled<'a>>,
+    /// See [`Compile`]: for a language whose adapter declares an engine, a call is
+    /// placed only by its compiler — never by the walk standing in.
+    pub compiled: Compile<'a>,
+}
+
+/// What the compiler step has for a file (add-two-phase-placement D1).
+#[derive(Clone, Copy)]
+pub enum Compile<'a> {
+    /// The project's compile, current for this file: every call placed by it.
+    Ran(&'a lang::compiler::Compiled<'a>),
+    /// Parsed ahead of its project's compile (a live edit): every call is
+    /// `placement_pending`, and a placement pass follows the compile.
+    Pending,
+    /// No compile for this file: every call is `engine_not_run`.
+    NotRun,
+}
+
+impl std::fmt::Debug for Compile<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Compile::Ran(_) => "Ran",
+            Compile::Pending => "Pending",
+            Compile::NotRun => "NotRun",
+        })
+    }
+}
+
+impl<'a> From<Option<&'a lang::compiler::Compiled<'a>>> for Compile<'a> {
+    fn from(c: Option<&'a lang::compiler::Compiled<'a>>) -> Self {
+        c.map_or(Compile::NotRun, Compile::Ran)
+    }
 }
 
 /// What one file's read produced — or what it produced instead.
@@ -616,7 +643,16 @@ pub fn index_file(input: FileInput<'_>) -> FileIndex {
             let mut facts = facts;
             if let Some(engine) = adapter.compiler() {
                 let references = std::mem::take(&mut facts.references);
-                facts.references = lang::compiler::place_with(engine, compiled, references, text);
+                facts.references = match compiled {
+                    Compile::Ran(c) => {
+                        lang::compiler::place_with(engine, Some(c), references, text)
+                    }
+                    Compile::Pending => lang::compiler::unplaced(
+                        references,
+                        crate::indexer::facts::Reason::PlacementPending,
+                    ),
+                    Compile::NotRun => lang::compiler::place_with(engine, None, references, text),
+                };
             }
             let placed = super::resolve::resolve(facts, adapter.grammar(), world);
             let resolve_ms = t1.elapsed().as_millis() as i64;
@@ -750,7 +786,7 @@ mod tests {
             module: "",
             text,
             world: &told.world(),
-            compiled: Some(&compiled),
+            compiled: Compile::Ran(&compiled),
         });
         let facts = out.facts().expect("read");
         let call = facts
@@ -774,6 +810,43 @@ mod tests {
         );
     }
 
+    /// A live edit parsed ahead of its project's compile keeps its symbols and
+    /// leaves every call `placement_pending` — not `engine_not_run`, and never
+    /// placed by the walk (add-two-phase-placement D3).
+    ///
+    /// Breaking mutations: treat `Pending` as `NotRun`; let the walk place it.
+    #[test]
+    fn a_pending_compile_keeps_the_symbols_and_leaves_every_call_pending() {
+        let told = Told::of("p");
+        let out = index_file(FileInput {
+            repo: "/w/p",
+            path: "src/main.rs",
+            mode: Mode::Update,
+            package: "p",
+            module: "",
+            text: "fn fresh() { helper(); }\nfn helper() {}\n",
+            world: &told.world(),
+            compiled: Compile::Pending,
+        });
+        let facts = out.facts().expect("read");
+        assert!(facts.symbols.iter().any(|s| s.name == "fresh"), "the new function is indexed");
+        let calls: Vec<_> = facts.references.iter().filter(|r| r.kind == RefKind::Calls).collect();
+        assert!(!calls.is_empty(), "the call to helper() is a call");
+        for c in calls {
+            assert!(
+                matches!(
+                    c.target,
+                    Resolution::Unresolved {
+                        reason: crate::indexer::facts::Reason::PlacementPending,
+                        ..
+                    }
+                ),
+                "pending, not placed and not engine_not_run: {:?}",
+                c.target
+            );
+        }
+    }
+
     #[test]
     fn an_unclaimed_extension_yields_empty_with_a_reason() {
         let told = Told::of("p");
@@ -785,7 +858,7 @@ mod tests {
             module: "",
             text: "IDENTIFICATION DIVISION.\n",
             world: &told.world(),
-            compiled: None,
+            compiled: Compile::NotRun,
         });
 
         assert!(
@@ -860,7 +933,7 @@ mod tests {
                 module: "gone",
                 text,
                 world: &world,
-                compiled: None,
+                compiled: Compile::NotRun,
             })
         };
         // Counted off the facts, so the assertion is on what stage 12 would

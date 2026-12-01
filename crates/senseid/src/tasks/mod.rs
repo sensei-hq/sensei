@@ -315,6 +315,10 @@ pub struct KindInfo {
     /// permanent reasons (a missing URL, a bad id, a deleted root) — retrying
     /// those just burns cycles.
     pub retryable: bool,
+    /// At most this many of this kind run at once, machine-wide; the rest wait
+    /// in the queue, before their watchdog budget starts. `None` = no cap
+    /// beyond the queue's per-repository one.
+    pub max_running: Option<usize>,
 }
 
 impl TaskKind {
@@ -378,6 +382,7 @@ impl TaskKind {
                 stage: Stage::Discover,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::ScanGitHistory => KindInfo {
                 name: "scan_git_history",
@@ -389,6 +394,7 @@ impl TaskKind {
                 // nothing rather than duplicating.
                 budget_secs: 900,
                 retryable: true,
+                max_running: None,
             },
             Self::ProcessGitFolder => KindInfo {
                 name: "process_git_folder",
@@ -396,6 +402,7 @@ impl TaskKind {
                 stage: Stage::Discover,
                 budget_secs: 600,
                 retryable: true,
+                max_running: None,
             },
             Self::ProcessFolder => KindInfo {
                 name: "process_folder",
@@ -403,6 +410,7 @@ impl TaskKind {
                 stage: Stage::Discover,
                 budget_secs: 180,
                 retryable: true,
+                max_running: None,
             },
             Self::ProcessFile => KindInfo {
                 name: "process_file",
@@ -410,6 +418,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 180,
                 retryable: true,
+                max_running: None,
             },
             Self::ProcessManifest => KindInfo {
                 name: "process_manifest",
@@ -417,6 +426,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 60,
                 retryable: true,
+                max_running: None,
             },
             Self::ProcessRepoFiles => KindInfo {
                 name: "process_repo_files",
@@ -426,6 +436,7 @@ impl TaskKind {
                 // enqueue loop; the budget belongs to the tasks it creates.
                 budget_secs: 60,
                 retryable: true,
+                max_running: None,
             },
             Self::CompileProjects => KindInfo {
                 name: "compile_projects",
@@ -439,6 +450,10 @@ impl TaskKind {
                 // A project that does not compile stays so until it is edited;
                 // its files then say engine_not_run.
                 retryable: false,
+                // One compiler's memory and CPU each: the machine's compile slots
+                // are taken in the QUEUE, so a waiting compile does not spend its
+                // budget queued (#586).
+                max_running: Some(crate::indexer::compiler_session::MAX_CONCURRENT_COMPILES),
             },
             Self::DeleteFile => KindInfo {
                 name: "delete_file",
@@ -446,6 +461,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::DeleteFolder => KindInfo {
                 name: "delete_folder",
@@ -453,6 +469,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::BranchSwitch => KindInfo {
                 name: "branch_switch",
@@ -460,6 +477,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::ExtractDeps => KindInfo {
                 name: "extract_deps",
@@ -467,6 +485,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::EmbedNodes => KindInfo {
                 name: "embed_nodes",
@@ -474,6 +493,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::ImportDbdSchema => KindInfo {
                 name: "import_dbd_schema",
@@ -482,6 +502,7 @@ impl TaskKind {
                 budget_secs: 300,
                 // A design that does not parse stays broken until it is edited.
                 retryable: false,
+                max_running: None,
             },
             Self::DeriveOrmSchema => KindInfo {
                 name: "derive_orm_schema",
@@ -489,6 +510,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 300,
                 retryable: false,
+                max_running: None,
             },
             Self::DetectCommunities => KindInfo {
                 name: "detect_communities",
@@ -496,6 +518,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 1800,
                 retryable: true,
+                max_running: None,
             },
             Self::ResolveLibs => KindInfo {
                 name: "resolve_libs",
@@ -503,6 +526,7 @@ impl TaskKind {
                 stage: Stage::Discover,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::ImportLib => KindInfo {
                 name: "import_lib",
@@ -510,6 +534,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::IndexLibrary => KindInfo {
                 name: "index_library",
@@ -517,6 +542,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::IndexLibraryPage => KindInfo {
                 name: "index_library_page",
@@ -524,6 +550,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::IngestCaptures => KindInfo {
                 name: "ingest_captures",
@@ -531,6 +558,7 @@ impl TaskKind {
                 stage: Stage::Coordinate,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::IngestCapture => KindInfo {
                 name: "ingest_capture",
@@ -538,6 +566,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::FinalizeTranscriptWave => KindInfo {
                 name: "finalize_transcript_wave",
@@ -545,6 +574,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 60,
                 retryable: true,
+                max_running: None,
             },
             Self::AnalyzeWorkspace => KindInfo {
                 name: "analyze_workspace",
@@ -552,6 +582,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::AnalyzeSessionProcess => KindInfo {
                 name: "analyze_session_process",
@@ -559,6 +590,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::ReconcileRepoMetadata => KindInfo {
                 name: "reconcile_repo_metadata",
@@ -566,6 +598,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::ComputeWorkspaceMetrics => KindInfo {
                 name: "compute_workspace_metrics",
@@ -573,6 +606,7 @@ impl TaskKind {
                 stage: Stage::Coordinate,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::ComputeGroupMetrics => KindInfo {
                 name: "compute_group_metrics",
@@ -580,6 +614,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: true,
+                max_running: None,
             },
             Self::ComputeHealth => KindInfo {
                 name: "compute_health",
@@ -587,6 +622,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 600,
                 retryable: true,
+                max_running: None,
             },
             Self::BackfillCoverage => KindInfo {
                 name: "backfill_coverage",
@@ -594,6 +630,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 7200,
                 retryable: false,
+                max_running: None,
             },
             Self::TrackerDiscover => KindInfo {
                 name: "tracker_discover",
@@ -601,6 +638,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::DiscoverLibrary => KindInfo {
                 name: "discover_library",
@@ -608,6 +646,7 @@ impl TaskKind {
                 stage: Stage::Ingest,
                 budget_secs: 300,
                 retryable: false,
+                max_running: None,
             },
             Self::MeasureComplexity => KindInfo {
                 name: "measure_complexity",
@@ -616,6 +655,7 @@ impl TaskKind {
                 // 9.4s for sensei's 912 files; a large repository takes longer.
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::MeasureVerdicts => KindInfo {
                 name: "measure_verdicts",
@@ -623,6 +663,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::ClassifyPendingVerdicts => KindInfo {
                 name: "classify_pending_verdicts",
@@ -630,6 +671,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::AggregateCorrections => KindInfo {
                 name: "aggregate_corrections",
@@ -637,6 +679,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::ClassifyTurnIntent => KindInfo {
                 name: "classify_turn_intent",
@@ -644,6 +687,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 1800,
                 retryable: false,
+                max_running: None,
             },
             Self::AggregateToolInsights => KindInfo {
                 name: "aggregate_tool_insights",
@@ -651,6 +695,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::ConsolidateGovernance => KindInfo {
                 name: "consolidate_governance",
@@ -658,6 +703,7 @@ impl TaskKind {
                 stage: Stage::Aggregate,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::WarmInsightCopy => KindInfo {
                 name: "warm_narration_cache",
@@ -665,6 +711,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::LearnPlaybooks => KindInfo {
                 name: "learn_playbooks",
@@ -672,6 +719,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::ScanDocDrift => KindInfo {
                 name: "scan_doc_drift",
@@ -679,6 +727,7 @@ impl TaskKind {
                 stage: Stage::Derive,
                 budget_secs: 600,
                 retryable: false,
+                max_running: None,
             },
             Self::PublishRelaySegments => KindInfo {
                 name: "publish_relay_segments",
@@ -686,6 +735,7 @@ impl TaskKind {
                 stage: Stage::Publish,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::AdvanceRun => KindInfo {
                 name: "advance_run",
@@ -693,6 +743,7 @@ impl TaskKind {
                 stage: Stage::Publish,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
             Self::PublishRun => KindInfo {
                 name: "publish_run",
@@ -700,6 +751,7 @@ impl TaskKind {
                 stage: Stage::Publish,
                 budget_secs: 180,
                 retryable: false,
+                max_running: None,
             },
         }
     }
@@ -813,6 +865,10 @@ pub struct Task {
     /// to): the queue runs it ahead of all other work. Carried down the index
     /// chain like `force`.
     pub live: bool,
+    /// A placement pass: this parse waits for its project's compile rather than
+    /// indexing ahead of it (add-two-phase-placement D2). Carried by `retry()`,
+    /// so a retried placement pass still waits instead of going provisional.
+    pub awaits_compile: bool,
     pub status: TaskStatus,
     pub depends_on: Vec<u64>, // won't run until these complete
     /// What this scan may look at, and whether that set is exhaustive.
@@ -843,6 +899,7 @@ impl Task {
             as_of: None,
             force: false,
             live: false,
+            awaits_compile: false,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -978,6 +1035,7 @@ impl Task {
             as_of: self.as_of,
             force: false,
             live: self.live,
+            awaits_compile: self.awaits_compile,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -1042,6 +1100,12 @@ impl Task {
     /// Mark this task as work for files changing now (see [`Task::live`]).
     pub fn live(mut self, live: bool) -> Self {
         self.live = live;
+        self
+    }
+
+    /// Mark this parse as a placement pass (see [`Task::awaits_compile`]).
+    pub fn awaiting_compile(mut self, awaits: bool) -> Self {
+        self.awaits_compile = awaits;
         self
     }
 
@@ -1188,6 +1252,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A retried placement pass is still a placement pass: dropping the flag on
+    /// retry would turn it into a provisional parse, which queues another
+    /// placement pass — a loop for as long as the compile stays stale.
+    ///
+    /// Breaking mutation: reset `awaits_compile` in `retry()`.
+    #[test]
+    fn a_retried_placement_pass_still_awaits_the_compile() {
+        let t = Task::for_file(TaskKind::ProcessFile, "/repo", "/repo/a.rs")
+            .live(true)
+            .awaiting_compile(true);
+        let again = t.retry();
+        assert!(again.awaits_compile, "still a placement pass");
+        assert!(again.live, "still live");
+        assert!(!Task::for_file(TaskKind::ProcessFile, "/repo", "/repo/a.rs").awaits_compile);
     }
 
     #[test]
