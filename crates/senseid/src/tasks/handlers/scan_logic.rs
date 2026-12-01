@@ -213,8 +213,50 @@ pub fn active_branches(common_dir: &Path) -> Result<Vec<ActiveBranch>, String> {
 /// reads objects only — no worktree registered, no index lock taken (overlay
 /// design D3). A git or tar that fails is an `Err` naming it.
 pub fn extract_tree(common_dir: &Path, commit: &str, dest: &Path) -> Result<(), String> {
-    let _ = (common_dir, commit, dest);
-    Err("extract_tree: not built".to_string())
+    let git =
+        sensei_bootstrap::util::which_binary("git").ok_or("extract_tree: git is not installed")?;
+    let tar =
+        sensei_bootstrap::util::which_binary("tar").ok_or("extract_tree: tar is not installed")?;
+    if dest.exists() {
+        let mut entries = std::fs::read_dir(dest)
+            .map_err(|e| format!("extract_tree: read {}: {e}", dest.display()))?;
+        if entries.next().is_some() {
+            return Err(format!("extract_tree: {} is not empty", dest.display()));
+        }
+    }
+    std::fs::create_dir_all(dest)
+        .map_err(|e| format!("extract_tree: create {}: {e}", dest.display()))?;
+    let mut archive = std::process::Command::new(&git)
+        .arg("--git-dir")
+        .arg(common_dir)
+        .args(["archive", "--format=tar", commit])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("extract_tree: git archive: {e}"))?;
+    let stdout = archive.stdout.take().ok_or("extract_tree: git archive gave no output")?;
+    let untar = std::process::Command::new(&tar)
+        .arg("-x")
+        .arg("-C")
+        .arg(dest)
+        .stdin(stdout)
+        .output()
+        .map_err(|e| format!("extract_tree: tar: {e}"))?;
+    let archived =
+        archive.wait_with_output().map_err(|e| format!("extract_tree: git archive: {e}"))?;
+    if !archived.status.success() {
+        return Err(format!(
+            "extract_tree: git archive {commit}: {}",
+            String::from_utf8_lossy(&archived.stderr).trim()
+        ));
+    }
+    if !untar.status.success() {
+        return Err(format!(
+            "extract_tree: tar: {}",
+            String::from_utf8_lossy(&untar.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
