@@ -163,6 +163,16 @@ impl PgStore {
         .await
     }
 
+    /// Record a core (overlay design D3): the `core` folder sensei extracted an
+    /// active branch's commit into, with its repository, store, branch, commit
+    /// (`props.core_commit`) and the layer below it (`core_folder_id`: the
+    /// `main` core under `develop`'s). Keyed on its path; a re-run that changes
+    /// nothing writes nothing.
+    pub async fn upsert_core_folder(&self, core: &CoreFolder<'_>) -> Result<uuid::Uuid, String> {
+        let _ = core;
+        Err("upsert_core_folder: not built".to_string())
+    }
+
     /// Register a workspace root with an explicit folder kind — `git` for real
     /// repos, `standalone` for quasi-repos (non-git workspace roots).
     ///

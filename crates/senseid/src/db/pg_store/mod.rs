@@ -1343,6 +1343,22 @@ pub struct WorkflowStatePatch<'a> {
 }
 
 // Written by `folders.rs`.
+/// One core, as [`PgStore::upsert_core_folder`] writes it (overlay design D3).
+pub struct CoreFolder<'a> {
+    /// The watch root of the main checkout it was built from.
+    pub root_id: &'a uuid::Uuid,
+    pub repository_id: &'a uuid::Uuid,
+    /// The repository store (`git_common_dir`) the commit was read from.
+    pub git_common_dir: &'a str,
+    /// The active branch it holds (`main`, `develop`, or the HEAD fallback).
+    pub branch: &'a str,
+    /// Where sensei extracted it: `~/.sensei/cores/<repository_id>/<branch>/`.
+    pub abs_path: &'a str,
+    pub commit: &'a str,
+    /// The core this one is a layer on, if any.
+    pub below: Option<&'a uuid::Uuid>,
+}
+
 /// One folder, as [`PgStore::upsert_folder`] writes it. Its repository is never
 /// the caller's to name: it is inherited from the repo anchor (#211).
 pub struct FolderRow<'a> {
