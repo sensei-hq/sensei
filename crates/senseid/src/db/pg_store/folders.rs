@@ -169,8 +169,41 @@ impl PgStore {
     /// `main` core under `develop`'s). Keyed on its path; a re-run that changes
     /// nothing writes nothing.
     pub async fn upsert_core_folder(&self, core: &CoreFolder<'_>) -> Result<uuid::Uuid, String> {
-        let _ = core;
-        Err("upsert_core_folder: not built".to_string())
+        let name = format!("core:{}", core.branch);
+        let row: (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "WITH written AS (
+                 INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id,
+                                            git_common_dir, branch, core_folder_id, props)
+                 VALUES ($1, 'core'::sensei.folder_kind, $2, $2, $3, $4, $5, $6, $7,
+                         jsonb_build_object('core_commit', $8::text))
+                 ON CONFLICT (abs_path) DO UPDATE SET
+                     repository_id  = EXCLUDED.repository_id,
+                     git_common_dir = EXCLUDED.git_common_dir,
+                     branch         = EXCLUDED.branch,
+                     core_folder_id = EXCLUDED.core_folder_id,
+                     props          = folders.props || jsonb_build_object('core_commit', $8::text),
+                     modified_at    = now()
+                  WHERE (folders.repository_id, folders.git_common_dir, folders.branch,
+                         folders.core_folder_id, folders.props->>'core_commit')
+                        IS DISTINCT FROM ($4, $5, $6, $7, $8::text)
+                 RETURNING id
+             )
+             SELECT id FROM written
+             UNION ALL
+             SELECT id FROM sensei.folders WHERE abs_path = $3 AND NOT EXISTS (SELECT 1 FROM written)",
+        )
+        .bind(core.root_id)
+        .bind(&name)
+        .bind(core.abs_path)
+        .bind(core.repository_id)
+        .bind(core.git_common_dir)
+        .bind(core.branch)
+        .bind(core.below)
+        .bind(core.commit)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| format!("upsert_core_folder: {e}"))?;
+        Ok(row.0)
     }
 
     /// Register a workspace root with an explicit folder kind — `git` for real
