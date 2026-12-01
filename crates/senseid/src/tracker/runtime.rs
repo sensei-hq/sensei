@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::TrackerRow;
+use crate::model::tracker::{
+    AuthScheme, GetTransport, TrackerAdapter, TrackerError, WriteTransport,
+};
 use crate::tracker::secret::{KEYRING_TIMEOUT, KeyringSecretStore, SecretStore, bounded};
 use crate::tracker::sync::TrackerLocks;
 use crate::tracker::transport::{PolicyTransport, ReqwestRaw};
-use crate::tracker::{AuthScheme, GetTransport, TrackerAdapter, TrackerError, WriteTransport};
 
 /// 429 retries per request during sync; connect's `validate` uses none.
 pub const SYNC_RETRIES: u8 = 3;
@@ -106,7 +108,7 @@ pub async fn sync_stored(
     row: &TrackerRow,
 ) -> Result<crate::db::pg_store::trackers::ApplyCounts, crate::tracker::sync::SyncError> {
     use crate::tracker::sync::{SYNC_DEADLINE, SyncError, sync_with_credential};
-    let adapter = crate::tracker::TrackerKind::parse(&row.kind)
+    let adapter = crate::model::tracker::TrackerKind::parse(&row.kind)
         .and_then(crate::tracker::adapter_for_kind)
         .ok_or(SyncError::Failed(TrackerError::UnsupportedTracker))?;
     let transport = match transport_for(rt, adapter, row, SYNC_RETRIES).await {
@@ -142,7 +144,7 @@ pub async fn discover_stored(
     scope: crate::tracker::discover::Scope<'_>,
 ) -> Result<crate::tracker::discover::DiscoverOutcome, crate::tracker::discover::DiscoverError> {
     use crate::tracker::discover::{DiscoverError, discover};
-    let adapter = crate::tracker::TrackerKind::parse(&row.kind)
+    let adapter = crate::model::tracker::TrackerKind::parse(&row.kind)
         .and_then(crate::tracker::adapter_for_kind)
         .ok_or(DiscoverError::Failed(TrackerError::UnsupportedTracker))?;
     let transport =
@@ -172,7 +174,7 @@ pub mod test_support {
     impl crate::tracker::transport::RawWrite for SharedWrites {
         async fn send(
             &self,
-            method: crate::tracker::WriteMethod,
+            method: crate::model::tracker::WriteMethod,
             path: &str,
             query: &[(&str, String)],
             body: &[u8],
@@ -277,11 +279,14 @@ mod factory_tests {
     async fn only_a_transport_built_for_graphql_posts_to_it() {
         // tracker-github §H2.2: a Jira or GitLab credential never leaves in a GraphQL POST.
         let (base, hits) = graphql_server().await;
-        let q = crate::tracker::graphql::GraphqlQuery::new("query A { ok }", serde_json::json!({}))
-            .unwrap();
+        let q = crate::model::tracker::graphql::GraphqlQuery::new(
+            "query A { ok }",
+            serde_json::json!({}),
+        )
+        .unwrap();
         let auth = || AuthScheme::Header {
             name: "Authorization",
-            token: crate::tracker::ApiToken("Bearer t".into()),
+            token: crate::model::tracker::ApiToken("Bearer t".into()),
         };
         let plain = ReqwestTransportFactory.transport(&base, auth(), 0, false).unwrap();
         assert_eq!(plain.graphql(&q).await, Err(TrackerError::Transport));
@@ -294,7 +299,7 @@ mod factory_tests {
             let reads = adapter.reads_graphql();
             assert_eq!(
                 reads,
-                adapter.kind() == crate::tracker::TrackerKind::Github,
+                adapter.kind() == crate::model::tracker::TrackerKind::Github,
                 "{:?}",
                 adapter.kind()
             );

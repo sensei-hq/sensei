@@ -5,15 +5,15 @@
 //! [`crate::tracker::forge`]'s. History and mapped fields are unsupported (§G8); write-back
 //! writes the comment, as a note (tracker-forge-comment-writeback F5).
 
-use crate::tracker::forge::{date, midnight, text, timestamp};
-use crate::tracker::http::normalize_base_url;
-use crate::tracker::sprint::SprintState;
-use crate::tracker::{
+use crate::model::tracker::http::normalize_base_url;
+use crate::model::tracker::sprint::SprintState;
+use crate::model::tracker::{
     AccountRef, ApiToken, Audience, AuthScheme, BoardScope, Capabilities, ConnectParams,
     Discovered, FieldCheck, FieldValue, GetTransport, KnownTask, Link, OwnerLookup, ParamError,
     PrevState, SessionText, Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError,
     TrackerKind, ValidateError, Validated, WriteMethod, WriteTransport, is_numeric_id,
 };
+use crate::tracker::forge::{date, midnight, text, timestamp};
 
 pub struct GitlabAdapter;
 
@@ -547,7 +547,7 @@ impl TrackerAdapter for GitlabAdapter {
         &self,
         w: &dyn WriteTransport,
         task: &TaskRef<'_>,
-        report: &crate::tracker::writeback::Report,
+        report: &crate::model::tracker::Report,
     ) -> Result<String, TrackerError> {
         let path = format!("{}/notes", issue_api(task)?);
         let body = serde_json::json!({"body": crate::tracker::writeback::markdown(report)});
@@ -559,7 +559,7 @@ impl TrackerAdapter for GitlabAdapter {
         w: &dyn WriteTransport,
         task: &TaskRef<'_>,
         comment_ref: &str,
-        report: &crate::tracker::writeback::Report,
+        report: &crate::model::tracker::Report,
     ) -> Result<(), TrackerError> {
         if !is_numeric_id(comment_ref) {
             return Err(TrackerError::BadRequest);
@@ -633,12 +633,12 @@ pub struct GitlabTicketReader<'a> {
 }
 
 #[async_trait::async_trait]
-impl crate::tracker::ticket::TicketReader for GitlabTicketReader<'_> {
+impl crate::model::tracker::ticket::TicketReader for GitlabTicketReader<'_> {
     async fn read_ticket(
         &self,
         key: &str,
-    ) -> Result<Option<crate::tracker::ticket::TicketDetail>, TrackerError> {
-        use crate::tracker::ticket::{AcceptanceCriteriaSource, TicketDetail};
+    ) -> Result<Option<crate::model::tracker::ticket::TicketDetail>, TrackerError> {
+        use crate::model::tracker::ticket::{AcceptanceCriteriaSource, TicketDetail};
         let t = self.transport;
         // Not a key: nothing is requested.
         let Some((path, iid)) = crate::tracker::forge::parse_key(key) else { return Ok(None) };
@@ -690,7 +690,7 @@ impl crate::tracker::ticket::TicketReader for GitlabTicketReader<'_> {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use crate::tracker::{GetTransport, TrackerError};
+    use crate::model::tracker::{GetTransport, TrackerError};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -1129,15 +1129,15 @@ mod tests {
         assert_eq!(task_row(&issue, BASE), Err(TrackerError::Decode));
     }
 
-    fn report() -> crate::tracker::writeback::Report {
-        crate::tracker::writeback::Report { title: "T".into(), lines: vec!["a: 1".into()] }
+    fn report() -> crate::model::tracker::Report {
+        crate::model::tracker::Report { title: "T".into(), lines: vec!["a: 1".into()] }
     }
 
     const ISSUE: &str = "/api/v4/projects/acme%2Fplatform/issues/12";
     const NOTES_QUERY: &str = "sort=desc&order_by=created_at&per_page=50";
 
-    fn ticket() -> crate::tracker::TaskRef<'static> {
-        crate::tracker::TaskRef { external_id: "9012", key: "acme/platform#12" }
+    fn ticket() -> crate::model::tracker::TaskRef<'static> {
+        crate::model::tracker::TaskRef { external_id: "9012", key: "acme/platform#12" }
     }
 
     fn note(id: u64, author: u64, body: &str, system: bool) -> serde_json::Value {
@@ -1217,7 +1217,8 @@ mod tests {
                 (WriteMethod::Put, format!("{ISSUE}/notes/321"), body),
             ]
         );
-        let nested = crate::tracker::TaskRef { external_id: "1", key: "acme/sub/my.repo-x#3" };
+        let nested =
+            crate::model::tracker::TaskRef { external_id: "1", key: "acme/sub/my.repo-x#3" };
         let w = CannedWrites::default().answer(
             WriteMethod::Post,
             "/api/v4/projects/acme%2Fsub%2Fmy.repo-x/issues/3/notes",
@@ -1240,7 +1241,7 @@ mod tests {
             "acme/platform#9223372036854775808",
             "12345#3",
         ] {
-            let bad = crate::tracker::TaskRef { external_id: "1", key };
+            let bad = crate::model::tracker::TaskRef { external_id: "1", key };
             assert_eq!(
                 GitlabAdapter.update_comment(&w, &bad, "1", &report()).await,
                 Err(TrackerError::BadRequest),
@@ -1293,8 +1294,8 @@ mod tests {
     /// one GET reads its visibility.
     #[tokio::test]
     async fn a_project_s_visibility_is_read_by_its_path() {
+        use crate::model::tracker::{Audience, TaskRef};
         use crate::tracker::test_support::Canned;
-        use crate::tracker::{Audience, TaskRef};
         let ticket = TaskRef { external_id: "9001", key: "acme/sub/platform#12" };
         assert_eq!(GitlabAdapter.audience_key(&ticket).as_deref(), Some("acme/sub/platform"));
         let bad = TaskRef { external_id: "9001", key: "not a key" };

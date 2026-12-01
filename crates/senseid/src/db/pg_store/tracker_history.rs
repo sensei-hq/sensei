@@ -3,7 +3,7 @@
 //! estimate. Written by the history task, never by sync.
 
 use super::*;
-use crate::tracker::{BoardTerms, ChangeRow};
+use crate::model::tracker::{BoardTerms, ChangeRow};
 
 /// A ticket whose changelog is unread or older than its last update.
 #[derive(Debug, Clone, PartialEq, Eq)]

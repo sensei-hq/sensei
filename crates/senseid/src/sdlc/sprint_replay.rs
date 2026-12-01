@@ -336,7 +336,7 @@ fn figures_by_sprint(
     now: chrono::DateTime<chrono::Utc>,
     history: bool,
 ) -> Result<HashMap<uuid::Uuid, SprintSdlc>, String> {
-    use crate::tracker::sprint::SprintState;
+    use crate::model::tracker::sprint::SprintState;
     let refs: Vec<SprintRef> = inputs
         .sprints
         .iter()

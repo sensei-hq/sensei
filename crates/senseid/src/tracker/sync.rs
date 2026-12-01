@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::{ApplyCounts, ApplyError};
-use crate::tracker::link::known_tasks;
-use crate::tracker::{
-    BoardScope, GetTransport, KnownTask, Link, SessionText, Snapshot, TrackerAdapter, TrackerError,
+use crate::model::tracker::link::known_tasks;
+use crate::model::tracker::{
+    GetTransport, KnownTask, Link, SessionText, Snapshot, TrackerAdapter, TrackerError,
     needs_owner_backfill,
 };
 
@@ -113,7 +113,7 @@ async fn run(
     // 2. Fetch, with no connection checked out, under the whole-sync deadline
     // (shared with step 3). Every write below is conditional on this credential
     // still being current.
-    let board = BoardScope::of(&row);
+    let board = row.board_scope();
     let secret_service = row.secret_service;
     let snapshot = match tokio::time::timeout_at(
         until,
@@ -292,7 +292,7 @@ async fn record_failure(
 /// iterations, or a downgrade), `sprint_source_changed_at` = `now` joins it, for
 /// Integrations' notice (§G3). A first source is not a change.
 fn params_patch(
-    snapshot: &crate::tracker::Snapshot,
+    snapshot: &crate::model::tracker::Snapshot,
     stored: &serde_json::Value,
     now: chrono::DateTime<chrono::Utc>,
 ) -> serde_json::Value {
@@ -678,7 +678,7 @@ mod tests {
             json!({"full_path": "acme/platform", "sprint_source": "milestone"}),
         )
         .unwrap();
-        let with_name = crate::tracker::Snapshot {
+        let with_name = crate::model::tracker::Snapshot {
             board_name: Some("Platform".into()),
             params_extra: extra.clone(),
             ..Default::default()
@@ -687,7 +687,8 @@ mod tests {
             params_patch(&with_name, &json!({}), chrono::Utc::now()),
             json!({"board_name": "Platform", "full_path": "acme/platform", "sprint_source": "milestone"})
         );
-        let without_name = crate::tracker::Snapshot { params_extra: extra, ..Default::default() };
+        let without_name =
+            crate::model::tracker::Snapshot { params_extra: extra, ..Default::default() };
         assert_eq!(
             params_patch(&without_name, &json!({}), chrono::Utc::now()),
             json!({"full_path": "acme/platform", "sprint_source": "milestone"})
@@ -698,7 +699,7 @@ mod tests {
     #[test]
     fn a_changed_sprint_source_is_stamped_and_a_first_or_same_one_is_not() {
         let now = chrono::DateTime::parse_from_rfc3339("2026-11-07T10:00:00Z").unwrap().to_utc();
-        let snap = |source: &str| crate::tracker::Snapshot {
+        let snap = |source: &str| crate::model::tracker::Snapshot {
             params_extra: serde_json::from_value(json!({"sprint_source": source})).unwrap(),
             ..Default::default()
         };
@@ -1157,13 +1158,13 @@ mod tests {
         let live = session_with(&pg, Some(repo_in(&pg, p).await), &[], &[]).await;
         let row = pg.tracker_by_id(t).await.unwrap().unwrap();
         let snapshot = JiraAdapter
-            .fetch_snapshot(&FakeBoard::standard(), &BoardScope::of(&row), &Default::default())
+            .fetch_snapshot(&FakeBoard::standard(), &row.board_scope(), &Default::default())
             .await
             .unwrap();
-        let to = |s| crate::tracker::Link {
+        let to = |s| crate::model::tracker::Link {
             session_id: s,
             task_external_id: "10002".into(),
-            source: crate::tracker::LinkSource::Prompt,
+            source: crate::model::tracker::LinkSource::Prompt,
             matched_key: "AUTH-2".into(),
             mentions: 1,
         };

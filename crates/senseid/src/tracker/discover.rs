@@ -10,15 +10,14 @@ use std::time::{Duration, Instant};
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::ApplyError;
+use crate::model::tracker::link::known_tasks;
+use crate::model::tracker::{
+    Discovered, GetTransport, KnownTask, Link, SessionText, TrackerAdapter, TrackerError,
+};
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
-use crate::tracker::link::known_tasks;
 use crate::tracker::runtime::discover_stored;
 use crate::tracker::sync::{TrackerLocks, links_to, scan_sessions};
-use crate::tracker::{
-    BoardScope, Discovered, GetTransport, KnownTask, Link, SessionText, TrackerAdapter,
-    TrackerError,
-};
 
 /// A key the board does not have is not asked for again within this.
 pub const UNKNOWN_KEY_TTL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -155,7 +154,7 @@ async fn run(
     }
 
     // 4. Fetch, board-scoped, under the deadline; no DB connection held.
-    let board = BoardScope::of(&row);
+    let board = row.board_scope();
     let fetched = match tokio::time::timeout(
         DISCOVER_DEADLINE,
         adapter.fetch_tasks(transport, &board, &asked),

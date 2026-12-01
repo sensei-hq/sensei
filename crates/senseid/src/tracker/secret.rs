@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::gateway_keys::KeychainError;
-use crate::tracker::{ApiToken, TrackerError};
+use crate::model::tracker::{ApiToken, TrackerError};
 
 /// How long one keyring call may take before it counts as `credential_store`.
 pub const KEYRING_TIMEOUT: Duration = Duration::from_secs(5);

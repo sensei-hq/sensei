@@ -1930,8 +1930,8 @@ pub struct RuleAcceptance<'a> {
 /// applies it. Applied only while `secret_service` is still the tracker's.
 pub struct DiscoveryApply<'a> {
     pub secret_service: &'a str,
-    pub discovered: &'a crate::tracker::Discovered,
-    pub links: &'a [crate::tracker::Link],
+    pub discovered: &'a crate::model::tracker::Discovered,
+    pub links: &'a [crate::model::tracker::Link],
     /// Keys the tracker said do not exist.
     pub not_found: &'a [String],
     pub watermark: Option<chrono::DateTime<chrono::Utc>>,
@@ -2119,9 +2119,9 @@ pub struct LibNodeRow<'a> {
 /// One tracker sync's result, as [`PgStore::apply_tracker_snapshot`] applies it (only while `secret_service` is still the tracker's).
 pub struct TrackerSnapshotApply<'a> {
     pub secret_service: &'a str,
-    pub snapshot: &'a crate::tracker::Snapshot,
+    pub snapshot: &'a crate::model::tracker::Snapshot,
     pub params_patch: &'a serde_json::Value,
-    pub links: &'a [crate::tracker::Link],
+    pub links: &'a [crate::model::tracker::Link],
 }
 
 // Read by `governance.rs`.

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::tracker_usage::{SessionBrief, StoredSprint};
-use crate::tracker::sprint::SprintState;
+use crate::model::tracker::sprint::SprintState;
 
 /// Sessions with at least one link of each source to the counted tasks.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

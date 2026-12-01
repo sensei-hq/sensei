@@ -83,7 +83,7 @@ pub fn writeback_state<'a>(f: &WritebackFacts<'a>) -> (WritebackState, Option<&'
         (W::Disabled, None)
     } else if let Some(code) = f.writeback_error {
         (W::PassFailed, Some(code))
-    } else if f.owner_state == Some(crate::tracker::TrackerOwnerState::NotAPerson.as_str()) {
+    } else if f.owner_state == Some(crate::model::tracker::TrackerOwnerState::NotAPerson.as_str()) {
         (W::OwnerNotAPerson, None)
     } else if !f.owner_known && f.owner_error.is_some() {
         (W::OwnerLookupFailed, f.owner_error)

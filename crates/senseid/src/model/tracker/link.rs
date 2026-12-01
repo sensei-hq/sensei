@@ -1,7 +1,7 @@
 //! Provider-neutral linking inputs (spec R5 step 3): which keys can link, and to
 //! which task. Matching text against them is the adapter's `match_links`.
 
-use crate::tracker::{KnownTask, Link, LinkSource, SessionText, TaskRow};
+use crate::model::tracker::{KnownTask, Link, LinkSource, SessionText, TaskRow};
 
 /// One stored key alias of a task, with what the tie-break needs.
 #[derive(Debug, Clone, PartialEq, Eq)]

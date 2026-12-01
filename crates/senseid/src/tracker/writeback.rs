@@ -4,17 +4,18 @@
 //! [`Report`] into its own format and sends it; every SQL statement lives in
 //! `db::pg_store`.
 
+use crate::model::tracker::Report;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::{WriteTarget, WritebackTask};
+use crate::model::tracker::{
+    AccountRef, GetTransport, TaskRef, TrackerAdapter, TrackerError, WriteTransport,
+};
 use crate::tracker::runtime::{SYNC_RETRIES, TransportFactory};
 use crate::tracker::secret::{KEYRING_TIMEOUT, SecretStore, bounded};
 use crate::tracker::usage::Usage;
-use crate::tracker::{
-    AccountRef, GetTransport, TaskRef, TrackerAdapter, TrackerError, WriteTransport,
-};
 
 /// The whole pass, 429 sleeps included (W2).
 pub const WRITEBACK_DEADLINE: Duration = Duration::from_secs(5 * 60);
@@ -283,8 +284,8 @@ pub struct TicketFigures<'a> {
 /// What a field mapped to `metric` is written (W3, S9): the comment's numbers and
 /// the SDLC figures, as numbers. Percents and costs round as W3's amounts; times
 /// round from their millisecond span with the division last, as W3's hours do.
-pub fn metric_value(metric: TrackerMetric, f: &TicketFigures) -> crate::tracker::FieldValue {
-    use crate::tracker::FieldValue as V;
+pub fn metric_value(metric: TrackerMetric, f: &TicketFigures) -> crate::model::tracker::FieldValue {
+    use crate::model::tracker::FieldValue as V;
     let (u, s) = (f.usage, f.sdlc);
     let h = |secs: Option<f64>| secs.and_then(hours).map_or(V::Null, V::Dec);
     let n = |x: Option<i64>| x.map_or(V::Null, V::Int);
@@ -338,7 +339,7 @@ pub fn awaits_derivation(metric: TrackerMetric, f: &TicketFigures) -> bool {
 }
 
 /// The fields surface's change key (W4): the pairs as written, in metric order.
-pub fn fields_hash(pairs: &[(String, crate::tracker::FieldValue)]) -> String {
+pub fn fields_hash(pairs: &[(String, crate::model::tracker::FieldValue)]) -> String {
     use sha2::Digest;
     let lines = pairs.iter().map(|(r, v)| format!("{r}={}", v.canonical()));
     let payload: Vec<String> = std::iter::once("fields".to_string()).chain(lines).collect();
@@ -347,13 +348,6 @@ pub fn fields_hash(pairs: &[(String, crate::tracker::FieldValue)]) -> String {
 
 /// How every report's title starts: what marks a comment as sensei's (W5 adoption).
 pub const REPORT_TITLE_PREFIX: &str = "Sensei · AI usage";
-
-/// What the comment surface writes: a title and its lines, provider-neutral.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Report {
-    pub title: String,
-    pub lines: Vec<String>,
-}
 
 /// Hours to 2 dp, half away from zero with the division last (W3); a negative
 /// span is no value.
@@ -722,7 +716,7 @@ impl Pass<'_> {
         // One visibility read per repository per pass (F7), its failure included.
         let mut audiences: std::collections::HashMap<
             String,
-            Result<crate::tracker::Audience, TrackerError>,
+            Result<crate::model::tracker::Audience, TrackerError>,
         > = std::collections::HashMap::new();
         for task in tasks {
             let status = task.status.as_deref().and_then(WritebackStatus::parse);
@@ -739,12 +733,12 @@ impl Pass<'_> {
             if usage.sessions == 0 && task.written_at.is_none() {
                 continue;
             }
-            let clears: Vec<(String, crate::tracker::FieldValue)> = retired
+            let clears: Vec<(String, crate::model::tracker::FieldValue)> = retired
                 .iter()
                 .filter(|(_, retired_at)| clear_pending(&task, *retired_at))
-                .map(|(r, _)| (r.clone(), crate::tracker::FieldValue::Null))
+                .map(|(r, _)| (r.clone(), crate::model::tracker::FieldValue::Null))
                 .collect();
-            let pairs: Vec<(String, crate::tracker::FieldValue)> = if on_fields {
+            let pairs: Vec<(String, crate::model::tracker::FieldValue)> = if on_fields {
                 let Some(sdlc) = figures.remove(&task.id) else {
                     return self.stop(TrackerError::Db.code()).await;
                 };
@@ -787,8 +781,10 @@ impl Pass<'_> {
                     }
                 };
                 let held = match audience {
-                    Ok(crate::tracker::Audience::Private) => None,
-                    Ok(crate::tracker::Audience::Visible) => Some(WritebackStatus::NotPrivate),
+                    Ok(crate::model::tracker::Audience::Private) => None,
+                    Ok(crate::model::tracker::Audience::Visible) => {
+                        Some(WritebackStatus::NotPrivate)
+                    }
                     Err(e) => Some(status_for(WriteOp::Audience, e)),
                 };
                 if let Some(status) = held {
@@ -817,7 +813,7 @@ impl Pass<'_> {
             }
             *in_flight.lock().unwrap() = Some(task.id);
             let clear_refs: Vec<String> = clears.iter().map(|(r, _)| r.clone()).collect();
-            let write_fields = |fields: Vec<(String, crate::tracker::FieldValue)>| {
+            let write_fields = |fields: Vec<(String, crate::model::tracker::FieldValue)>| {
                 let (write, ext) = (write.as_ref(), task.external_id.as_str());
                 async move { self.adapter.write_fields(write, ext, &fields).await }
             };
@@ -1257,7 +1253,7 @@ mod tests {
 
     #[test]
     fn a_field_carries_the_comments_number_as_a_number() {
-        use crate::tracker::FieldValue as V;
+        use crate::model::tracker::FieldValue as V;
         let u = golden_1();
         let dec = |s: &str| V::Dec(s.into());
         let want = [
@@ -1295,7 +1291,7 @@ mod tests {
     /// S9 under fixed figures: integers as integers, everything else to 2 dp.
     #[test]
     fn each_sdlc_key_writes_its_figure_as_its_kind_implies() {
-        use crate::tracker::FieldValue as V;
+        use crate::model::tracker::FieldValue as V;
         use TrackerMetric as M;
         let dec = |s: &str| V::Dec(s.into());
         let sdlc = crate::sdlc::ticket::TicketSdlc {
@@ -1365,7 +1361,7 @@ mod tests {
     /// `cycle_hours` does, never down through an early division.
     #[test]
     fn sdlc_times_round_with_the_division_last() {
-        use crate::tracker::FieldValue as V;
+        use crate::model::tracker::FieldValue as V;
         let sdlc = crate::sdlc::ticket::TicketSdlc {
             execution_hours: Some(3_618_000.0 / 3_600_000.0),
             worked_minutes: Some(60_300.0 / 60_000.0),
@@ -1399,7 +1395,7 @@ mod tests {
 
     #[test]
     fn the_fields_hash_is_the_pairs_as_written() {
-        use crate::tracker::FieldValue as V;
+        use crate::model::tracker::FieldValue as V;
         let pairs = |v: V| vec![("customfield_10050".to_string(), v)];
         use sha2::Digest;
         let expected = hex::encode(sha2::Sha256::digest("fields\ncustomfield_10050=2.05"));
@@ -1429,7 +1425,7 @@ mod tests {
         let sdlc = crate::sdlc::ticket::TicketSdlc::default();
         assert_eq!(
             metric_value(TrackerMetric::CycleHours, &TicketFigures { usage: &u, sdlc: &sdlc }),
-            crate::tracker::FieldValue::Null
+            crate::model::tracker::FieldValue::Null
         );
         let same = Usage { last_at: Some(t), ..u };
         assert_eq!(cycle_secs(&same), Some(0.0));
@@ -1446,6 +1442,7 @@ mod tests {
 #[cfg(test)]
 mod pass_tests {
     use super::*;
+    use crate::model::tracker::{ApiToken, ConnectParams, TrackerLevel, WriteMethod};
     use crate::tracker::connect::connect;
     use crate::tracker::connect::tests::workspace;
     use crate::tracker::jira::{JiraAdapter, adf};
@@ -1456,7 +1453,6 @@ mod pass_tests {
     use crate::tracker::test_support::{
         FakeBoard, RecordingWrites, forget_owner, repo_in, session_with,
     };
-    use crate::tracker::{ApiToken, ConnectParams, TrackerLevel, WriteMethod};
     use serde_json::json;
 
     /// A connected, synced board with one session linked to all three tickets.
@@ -1745,7 +1741,7 @@ mod pass_tests {
     /// every ticket of the repository in a pass; the next pass checks again.
     #[tokio::test]
     async fn a_ticket_in_a_visible_repository_gets_no_comment() {
-        use crate::tracker::Audience;
+        use crate::model::tracker::Audience;
         use crate::tracker::test_support::{AudienceScript, JiraDelegate};
         let f = fixture([Some("A1"), Some("A1"), None]).await;
         let w = f.writes(RecordingWrites::default());
@@ -1891,7 +1887,7 @@ mod pass_tests {
     /// to a public one in the same pass.
     #[tokio::test]
     async fn each_repository_is_read_and_answered_on_its_own() {
-        use crate::tracker::Audience;
+        use crate::model::tracker::Audience;
         use crate::tracker::test_support::{AudienceScript, JiraDelegate};
         let f = fixture([Some("A1"), Some("A1"), None]).await;
         let w = f.writes(RecordingWrites::default());
@@ -1912,7 +1908,7 @@ mod pass_tests {
     /// F7: a comment already written stops being edited once its repository goes public.
     #[tokio::test]
     async fn a_comment_whose_repository_went_public_is_no_longer_edited() {
-        use crate::tracker::Audience;
+        use crate::model::tracker::Audience;
         use crate::tracker::test_support::{AudienceScript, JiraDelegate};
         let f = fixture([Some("A1"), None, None]).await;
         let w = f.writes(RecordingWrites::default());
@@ -3037,7 +3033,11 @@ mod pass_tests {
         let pass = |comment: bool, fields: bool| {
             let adapter =
                 crate::tracker::test_support::leak(crate::tracker::test_support::FakeAdapter {
-                    capabilities: crate::tracker::Capabilities { history: false, comment, fields },
+                    capabilities: crate::model::tracker::Capabilities {
+                        history: false,
+                        comment,
+                        fields,
+                    },
                     ..crate::tracker::test_support::FakeAdapter::gitlab_like()
                 });
             let (pg, io, service, locks) = (pg.clone(), io.clone(), service.clone(), &locks);

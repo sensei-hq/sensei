@@ -5,8 +5,8 @@ use super::*;
 use crate::db::pg_store::TrackerSnapshotApply;
 use crate::db::pg_store::trackers::schema_tests::insert_tracker;
 use crate::db::pg_store::trackers::{PinScope, pin_ticket_frameworks};
+use crate::model::tracker::{Link, LinkSource, Snapshot, TaskRow};
 use crate::tracker::test_support::repo_in;
-use crate::tracker::{Link, LinkSource, Snapshot, TaskRow};
 use serde_json::json;
 use std::time::Duration;
 
