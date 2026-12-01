@@ -208,6 +208,15 @@ pub fn active_branches(common_dir: &Path) -> Result<Vec<ActiveBranch>, String> {
     Ok(pick_active_branches(&refs, Some((branch, commit))))
 }
 
+/// Extract the tree of `commit` from the store at `common_dir` into `dest`, a
+/// directory that does not exist yet or is empty: `git archive | tar -x`, which
+/// reads objects only — no worktree registered, no index lock taken (overlay
+/// design D3). A git or tar that fails is an `Err` naming it.
+pub fn extract_tree(common_dir: &Path, commit: &str, dest: &Path) -> Result<(), String> {
+    let _ = (common_dir, commit, dest);
+    Err("extract_tree: not built".to_string())
+}
+
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
 /// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
 /// `start` itself cannot be resolved.
@@ -957,6 +966,41 @@ mod active_branch_tests {
         git(&empty, &["init", "-q"]);
         assert!(active_branches(&empty.join(".git")).unwrap().is_empty(), "no commit, no core");
         assert!(active_branches(&t.path().join("nope")).is_err(), "no store is an error");
+    }
+
+    /// A core's tree is the commit's, read from the store without touching the
+    /// repository: tracked files only, at that commit's content, and the
+    /// repository's worktree list unchanged. A missing commit or a destination
+    /// already holding files is an error, never a partial tree.
+    ///
+    /// Breaking mutations: check out instead of archive (registers a worktree);
+    /// extract over existing files.
+    #[test]
+    fn a_commit_extracts_into_an_empty_directory_and_nowhere_else() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "user.email", "t@example.com"]);
+        git(&repo, &["config", "user.name", "t"]);
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::write(repo.join("src/a.rs"), "fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "a"]);
+        let first = git(&repo, &["rev-parse", "HEAD"]);
+        std::fs::write(repo.join("src/a.rs"), "fn a() { b() }\n").unwrap();
+        std::fs::write(repo.join("untracked.txt"), "not in git\n").unwrap();
+        let worktrees = git(&repo, &["worktree", "list"]);
+
+        let dest = t.path().join("cores/main");
+        extract_tree(&repo.join(".git"), &first, &dest).unwrap();
+        assert_eq!(std::fs::read_to_string(dest.join("src/a.rs")).unwrap(), "fn a() {}\n");
+        assert!(!dest.join("untracked.txt").exists(), "tracked files only");
+        assert_eq!(git(&repo, &["worktree", "list"]), worktrees, "the repository is untouched");
+
+        assert!(extract_tree(&repo.join(".git"), &first, &dest).is_err(), "never over files");
+        let other = t.path().join("cores/other");
+        assert!(extract_tree(&repo.join(".git"), "deadbeef", &other).is_err(), "no such commit");
     }
 
     /// Breaking mutation: return nothing for a store with neither branch — it
