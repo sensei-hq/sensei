@@ -83,6 +83,65 @@ describe('ShellScreen', () => {
     expect(side?.getAttribute('tabindex')).toBe('0');
   });
 
+  // The shell's body scroller (rokkit's `data-screen-body`) has no attrs
+  // passthrough, so a page whose body holds no focusable content trips axe
+  // scrollable-region-focusable (zz-a11y, /upgrades empty states). The wrapper
+  // lends the region tabindex="0" exactly while it scrolls with nothing
+  // focusable inside — until rokkit exposes the region itself.
+  describe('body keyboard reachability', () => {
+    const RealRO = globalThis.ResizeObserver;
+    let fires: Array<() => void> = [];
+    beforeEach(() => {
+      fires = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(cb: () => void) {
+            fires.push(cb);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => {
+      vi.stubGlobal('ResizeObserver', RealRO);
+    });
+
+    const regionOf = (container: HTMLElement) =>
+      container.querySelector('[data-screen-body]') as HTMLElement;
+
+    it('lends a scrolling body with static content tabindex, and takes it back when content arrives', async () => {
+      const m = mountComponent(Harness, { viewId: 'test.view', glyphs: 'kanji' });
+      cleanup.push(m.destroy);
+      await tick();
+      const region = regionOf(m.container);
+      // jsdom has no layout: fake a scroller with static content.
+      Object.defineProperty(region, 'scrollHeight', { value: 500, configurable: true });
+      Object.defineProperty(region, 'clientHeight', { value: 200, configurable: true });
+      fires.forEach((f) => f());
+      await tick();
+      expect(region.getAttribute('tabindex')).toBe('0');
+      // A focusable descendant takes it back off (the MutationObserver half).
+      region.appendChild(document.createElement('button'));
+      await new Promise((r) => setTimeout(r, 0));
+      await tick();
+      expect(region.hasAttribute('tabindex')).toBe(false);
+    });
+
+    it('leaves a non-scrolling body alone', async () => {
+      const m = mountComponent(Harness, { viewId: 'test.view', glyphs: 'kanji' });
+      cleanup.push(m.destroy);
+      await tick();
+      const region = regionOf(m.container);
+      Object.defineProperty(region, 'scrollHeight', { value: 200, configurable: true });
+      Object.defineProperty(region, 'clientHeight', { value: 200, configurable: true });
+      fires.forEach((f) => f());
+      await tick();
+      expect(region.hasAttribute('tabindex')).toBe(false);
+    });
+  });
+
   it('draws the kanji in kanji mode', () => {
     const m = mountComponent(Harness, { glyphs: 'kanji' });
     cleanup.push(m.destroy);

@@ -5,7 +5,7 @@
   // PRESENTATIONAL: the numbers, words and requests are tickets-state's; this
   // renders them and reports clicks.
   import { Select } from '@rokkit/ui';
-  import { PageHeader, Screen } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import { replayHref } from '$lib/sessions-digest.js';
   import type { SdlcFigure } from '$lib/sdlc-figures.js';
   import { usageCells, type TicketsState } from './tickets-state.svelte.js';
@@ -40,16 +40,16 @@
   {/each}
 {/snippet}
 
-<Screen>
-  {#snippet header()}
-    <PageHeader
-      kanji="札"
-      icon="i-solar-ticket-bold-duotone"
-      eyebrow="Tickets"
-      title={screen.boardTitle || 'Tickets'}
-      description="Active AI time and tokens per ticket and sprint, from AI sessions whose branch or prompt names the ticket. Read from the connected tracker. On tickets assigned to you, sensei writes these numbers back, as set on Integrations."
-    />
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow/description are
+     the shell's; the boards move in unchanged. -->
+<ShellScreen
+  viewId="workspace.tickets"
+  mark={{ kanji: '札', icon: 'i-solar-ticket-bold-duotone' }}
+  title={screen.boardTitle || 'Tickets'}
+  context="Tickets"
+  description="Active AI time and tokens per ticket and sprint, from AI sessions whose branch or prompt names the ticket. Read from the connected tracker. On tickets assigned to you, sensei writes these numbers back, as set on Integrations."
+  search={false}
+>
 <section data-screen="tickets" class="flex flex-col">
 
   <div class="px-6 py-6">
@@ -263,4 +263,4 @@
     {/if}
   </div>
 </section>
-</Screen>
+</ShellScreen>

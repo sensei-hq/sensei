@@ -49,11 +49,15 @@ pub async fn enqueue_manifest_gate(
     repo_path: &str,
     manifests: &[String],
     force: bool,
+    live: bool,
 ) -> u64 {
     let mut manifest_ids = Vec::with_capacity(manifests.len());
     for rel in manifests {
-        manifest_ids
-            .push(ctx.queue.enqueue(Task::new(TaskKind::ProcessManifest, repo_path, rel)).await);
+        manifest_ids.push(
+            ctx.queue
+                .enqueue(Task::new(TaskKind::ProcessManifest, repo_path, rel).live(live))
+                .await,
+        );
     }
     ctx.queue
         .enqueue({
@@ -64,6 +68,7 @@ pub async fn enqueue_manifest_gate(
             let mut t =
                 Task::new(TaskKind::ProcessRepoFiles, repo_path, "").blocked_by(manifest_ids);
             t.force = force;
+            t.live = live;
             t
         })
         .await
@@ -273,7 +278,9 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
     } else {
         Some(
             ctx.queue
-                .enqueue_covered(Task::new(TaskKind::CompileProjects, &task.folder_path, ""))
+                .enqueue_covered(
+                    Task::new(TaskKind::CompileProjects, &task.folder_path, "").live(task.live),
+                )
                 .await,
         )
     };
@@ -296,6 +303,7 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
             .queue
             .enqueue_unique(
                 Task::for_file(TaskKind::ProcessFile, &task.folder_path, &abs.to_string_lossy())
+                    .live(task.live)
                     .blocked_by(compile.into_iter().collect()),
             )
             .await
@@ -402,7 +410,7 @@ mod tests {
         let ctx = make_ctx().await;
         let manifests = vec!["Cargo.toml".to_string(), "app/package.json".to_string()];
 
-        let gate = super::enqueue_manifest_gate(&ctx, "/repo", &manifests, false).await;
+        let gate = super::enqueue_manifest_gate(&ctx, "/repo", &manifests, false, false).await;
 
         let status = ctx.queue.status().await;
         assert_eq!(status.blocked, 1, "the gate must be BLOCKED on its manifests");
@@ -718,6 +726,12 @@ async fn write_file_rows(
 /// FAILS rather than fabricating: minting a synthetic `p-<name>` id here once
 /// pushed a phantom workspace into the UI that matched no row and never
 /// reconciled. An error aborts this repo and the scan retries next tick.
+///
+/// Reuse is by NAME only when the grouping is certain: an explicit README
+/// `workspace:` (opt-in) or a subtree inheriting its parent's workspace.
+/// The default folder-name path reuses only a same-name workspace the new
+/// repo nests with — otherwise it mints a distinct row, so unrelated
+/// same-named repos never merge (#541).
 pub(crate) async fn resolve_workspace(
     pg: &crate::db::pg_store::PgStore,
     repo_path: &Path,
@@ -725,7 +739,7 @@ pub(crate) async fn resolve_workspace(
 ) -> Result<(uuid::Uuid, bool), String> {
     crate::tasks::processors::metadata::migrate_readme_workspace_key(repo_path)?;
     let fm = crate::tasks::processors::metadata::read_frontmatter(repo_path).unwrap_or_default();
-    let name: String = match folder_name.split_once(':') {
+    let (name, reuse_by_name): (String, bool) = match folder_name.split_once(':') {
         Some((parent_repo, _)) if fm.workspace.is_none() => {
             let parent_workspace = pg
                 .get_repo_by_name(parent_repo)
@@ -733,7 +747,7 @@ pub(crate) async fn resolve_workspace(
                 .ok()
                 .flatten()
                 .and_then(|f| crate::api::util::json_uuid(&f["workspace_id"]));
-            match parent_workspace {
+            let parent_name = match parent_workspace {
                 Some(pid) => pg
                     .get_workspace(&pid)
                     .await
@@ -742,11 +756,19 @@ pub(crate) async fn resolve_workspace(
                     .and_then(|p| p["name"].as_str().map(String::from))
                     .unwrap_or_else(|| parent_repo.to_string()),
                 None => parent_repo.to_string(),
-            }
+            };
+            (parent_name, true)
         }
-        _ => fm.workspace.clone().unwrap_or_else(|| folder_name.to_string()),
+        _ => (
+            fm.workspace.clone().unwrap_or_else(|| folder_name.to_string()),
+            fm.workspace.is_some(),
+        ),
     };
-    pg.get_or_create_workspace_by_name(&name).await
+    if reuse_by_name {
+        pg.get_or_create_workspace_by_name(&name).await
+    } else {
+        pg.get_or_create_workspace_for_repo(&name, &repo_path.to_string_lossy()).await
+    }
 }
 
 /// THE REPO SCAN. `ScanRoot` enqueues one of these per repository it found.
@@ -869,12 +891,39 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     }
 
     // The indexed git branch, in the TYPED column. Preferred from the
-    // `BranchSwitch` task that triggered this re-index, else read from
-    // `.git/HEAD`. `folders.branch` is a real partition key — one folder per
-    // checkout — not a label.
-    let branch = task.branch.clone().or_else(|| {
-        crate::watcher::root_watcher::read_git_head(&format!("{}/.git/HEAD", task.folder_path))
-    });
+    // `BranchSwitch` task that triggered this re-index, else read from the
+    // HEAD its gitlink names (`<gitdir>/HEAD` for a linked worktree, whose
+    // `.git` is a file). `folders.branch` is a real partition key — one folder
+    // per checkout — not a label.
+    //
+    // The same gitlink names the checkout's repository store
+    // (`folders.git_common_dir`): a main checkout and its worktrees share one.
+    let gitlink = match super::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
+        Ok(g) => g,
+        Err(e) => {
+            tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: gitlink unreadable");
+            None
+        }
+    };
+    if let Some(link) = &gitlink
+        && let Err(e) = ctx
+            .pg()
+            .set_folder_git_common_dir(&folder_id, &link.common_dir().to_string_lossy())
+            .await
+    {
+        tracing::warn!(folder_id = %folder_id, error = %e, "process_git_folder: set_folder_git_common_dir failed");
+    }
+    let branch = match (task.branch.clone(), &gitlink) {
+        (Some(b), _) => Some(b),
+        (None, Some(link)) => match link.branch() {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: branch unreadable");
+                None
+            }
+        },
+        (None, None) => None,
+    };
     if let Some(br) = branch
         && let Err(e) = ctx.pg().set_folder_branch(&folder_id, &br).await
     {
@@ -1050,7 +1099,8 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         }
     }
     emit(ActivityLevel::Info, msg::repo_manifests_processed_message(&name, manifests.len()));
-    let gate = enqueue_manifest_gate(ctx, &task.folder_path, &manifests, task.force).await;
+    let gate =
+        enqueue_manifest_gate(ctx, &task.folder_path, &manifests, task.force, task.live).await;
 
     // The terminal barrier, blocked on the GATE rather than on the file tasks:
     // the gate has not fanned them out yet, so their ids do not exist to depend
@@ -1153,6 +1203,105 @@ mod scan_tests {
             1,
             "the folder must resolve to exactly one workspace; repository={rid}"
         );
+    }
+
+    /// A linked worktree's branch reaches `folders.branch`.
+    ///
+    /// Mutation that must break this test: read `<folder>/.git/HEAD` — a
+    /// worktree's `.git` is a FILE, so the branch stays NULL (live, before the
+    /// fix: all 9 `lanes/` worktrees had branch NULL).
+    #[tokio::test]
+    async fn a_worktree_folder_records_its_own_branch() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let repo = base.join("main");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out =
+                std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        let wt = base.join("lane");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&base.to_string_lossy(), "wt-branch", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "lane", &wt.to_string_lossy())
+            .await
+            .unwrap();
+
+        let task = Task::new(TaskKind::ProcessGitFolder, &wt.to_string_lossy(), "");
+        super::process_git_folder(&ctx, &task).await.unwrap();
+
+        let (branch,): (Option<String>,) =
+            sqlx_core::query_as::query_as("SELECT branch FROM sensei.folders WHERE id = $1")
+                .bind(fid)
+                .fetch_one(ctx.pg().pool())
+                .await
+                .unwrap();
+        assert_eq!(branch.as_deref(), Some("fix/x"));
+    }
+
+    /// A main checkout and its linked worktree record ONE repository store, so
+    /// later phases can give them one core. A separate clone of the same remote
+    /// records its own.
+    ///
+    /// Mutation that must break this test: store the checkout's own `.git` path
+    /// — the worktree's is a file, so the two would never match.
+    #[tokio::test]
+    async fn a_checkout_and_its_worktree_record_one_repository_store() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let repo = base.join("main");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out =
+                std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        let wt = base.join("lane");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&base.to_string_lossy(), "wt-store", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let mut stores = Vec::new();
+        for (name, path) in [("main", &repo), ("lane", &wt)] {
+            let fid = ctx
+                .pg()
+                .upsert_repo_kind(&root_id, "git", name, &path.to_string_lossy())
+                .await
+                .unwrap();
+            let task = Task::new(TaskKind::ProcessGitFolder, &path.to_string_lossy(), "");
+            super::process_git_folder(&ctx, &task).await.unwrap();
+            let (store,): (Option<String>,) = sqlx_core::query_as::query_as(
+                "SELECT git_common_dir FROM sensei.folders WHERE id = $1",
+            )
+            .bind(fid)
+            .fetch_one(ctx.pg().pool())
+            .await
+            .unwrap();
+            stores.push(store);
+        }
+        let expected = repo.join(".git").to_string_lossy().into_owned();
+        assert_eq!(stores, vec![Some(expected.clone()), Some(expected)]);
     }
 
     /// D31: a README still on `project: X` is rewritten to `workspace: X` by the
@@ -2289,6 +2438,70 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         );
     }
 
+    /// `live` rides the index chain the way `force` does: a live repository
+    /// scan hands it to its manifests and gate, and the gate to every file and
+    /// compile it fans out. A hop that drops it sends an agent's edit to the
+    /// back of the bulk band.
+    ///
+    /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
+    /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    #[tokio::test]
+    async fn a_live_repository_scan_hands_live_to_every_task_it_fans_out() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("livechain");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"livechain\"\n").unwrap();
+        std::fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "lc", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "livechain", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "livechain")
+            .await
+            .unwrap();
+        let repo_path = repo.to_string_lossy().to_string();
+
+        super::process_git_folder(
+            &ctx,
+            &Task::new(TaskKind::ProcessGitFolder, &repo_path, "").live(true),
+        )
+        .await
+        .unwrap();
+        let queued = |kind: TaskKind| {
+            let ctx = &ctx;
+            let repo_path = repo_path.clone();
+            async move {
+                ctx.queue
+                    .snapshot_tasks()
+                    .await
+                    .into_iter()
+                    .filter(|t| t.kind == kind && t.folder_path == repo_path)
+                    .collect::<Vec<_>>()
+            }
+        };
+        let gate = queued(TaskKind::ProcessRepoFiles).await;
+        assert_eq!(gate.len(), 1);
+        assert!(gate[0].live, "the gate is live");
+        let manifests = queued(TaskKind::ProcessManifest).await;
+        assert!(!manifests.is_empty() && manifests.iter().all(|t| t.live), "manifests are live");
+
+        super::process_repo_files(&ctx, &gate[0]).await.unwrap();
+        let files = queued(TaskKind::ProcessFile).await;
+        assert!(!files.is_empty() && files.iter().all(|t| t.live), "file parses are live");
+        let compile = queued(TaskKind::CompileProjects).await;
+        assert!(compile.iter().all(|t| t.live), "the compile they wait on is live");
+
+        ctx.pg().remove_watch_root(&root_id).await.ok();
+    }
+
     /// `--force` must reach `mark_folder_unparsed` THROUGH THE WHOLE CHAIN.
     ///
     /// Every link was verified in isolation and the force still never fired on the
@@ -2462,5 +2675,101 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             "a CHANGED file was not reopened for parsing — its declarations are now \
              stale but counted as decided: {unparsed:?}"
         );
+    }
+
+    /// #541 fix 3: the DEFAULT (folder-name) path mints a distinct workspace
+    /// for a same-name repo at a non-nested path — the accident that merged
+    /// unrelated repos is no longer representable through the scan. A re-scan
+    /// still finds its own workspace by path equality.
+    #[tokio::test]
+    async fn resolve_workspace_mints_distinct_workspace_for_non_nested_same_name_repo() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("ztest-split-{uniq}");
+        // Two real dirs, same leaf name, non-nested, no README (default path).
+        let repo_a = t.path().join("a").join(&name);
+        let repo_b = t.path().join("b").join(&name);
+        std::fs::create_dir_all(&repo_a).unwrap();
+        std::fs::create_dir_all(&repo_b).unwrap();
+
+        let (w1, created1) = super::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
+        assert!(created1, "first repo mints its workspace");
+        // The scan links the repo after resolving; mirror that so the second
+        // resolve sees the anchor it must not reuse.
+        let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
+            ctx.pg(),
+            &name,
+            &repo_a.to_string_lossy(),
+            &format!("test/scan541-{uniq}/a"),
+            "git",
+        )
+        .await;
+        ctx.pg().set_folder_workspace(&fa, &w1, "root", None).await.unwrap();
+
+        let (w2, created2) = super::resolve_workspace(ctx.pg(), &repo_b, &name).await.unwrap();
+        assert!(created2, "non-nested same-name repo must mint, not reuse");
+        assert_ne!(w1, w2, "distinct rows for distinct paths");
+
+        let (again, created3) = super::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
+        assert_eq!((again, created3), (w1, false), "re-scan finds its own workspace");
+
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
+            .bind(fa)
+            .execute(ctx.pg().pool())
+            .await
+            .unwrap();
+        for w in [w1, w2] {
+            sqlx_core::query::query("DELETE FROM sensei.workspaces WHERE id = $1")
+                .bind(w)
+                .execute(ctx.pg().pool())
+                .await
+                .unwrap();
+        }
+    }
+
+    /// #541 fix 3 negative: explicit README `workspace:` is OPT-IN grouping —
+    /// non-nested repos that DECLARE the same workspace still share it.
+    #[tokio::test]
+    async fn resolve_workspace_explicit_frontmatter_still_groups_non_nested_repos() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let group = format!("ztest-group-{uniq}");
+        let leaf = format!("proj-{uniq}");
+        let repo_a = t.path().join("a").join(&leaf);
+        let repo_b = t.path().join("b").join(&leaf);
+        std::fs::create_dir_all(&repo_a).unwrap();
+        std::fs::create_dir_all(&repo_b).unwrap();
+        std::fs::write(repo_a.join("README.md"), format!("---\nworkspace: {group}\n---\n# a\n"))
+            .unwrap();
+        std::fs::write(repo_b.join("README.md"), format!("---\nworkspace: {group}\n---\n# b\n"))
+            .unwrap();
+
+        let (w1, _) = super::resolve_workspace(ctx.pg(), &repo_a, &leaf).await.unwrap();
+        let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
+            ctx.pg(),
+            &leaf,
+            &repo_a.to_string_lossy(),
+            &format!("test/scan541-{uniq}/a"),
+            "git",
+        )
+        .await;
+        ctx.pg().set_folder_workspace(&fa, &w1, "root", None).await.unwrap();
+
+        let (w2, created2) = super::resolve_workspace(ctx.pg(), &repo_b, &leaf).await.unwrap();
+        assert_eq!(w1, w2, "opt-in grouping survives fix 3");
+        assert!(!created2, "the declared workspace is reused, not minted");
+
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
+            .bind(fa)
+            .execute(ctx.pg().pool())
+            .await
+            .unwrap();
+        sqlx_core::query::query("DELETE FROM sensei.workspaces WHERE id = $1")
+            .bind(w1)
+            .execute(ctx.pg().pool())
+            .await
+            .unwrap();
     }
 }

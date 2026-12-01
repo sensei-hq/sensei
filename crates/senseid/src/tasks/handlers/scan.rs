@@ -148,6 +148,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
                     // the machine. The flag therefore rides only the repos at or
                     // under the requested path.
                     .forced(task.force && under(&path_str, &task.path))
+                    .live(task.live)
                     .with_parent(task.id)
                     // Each repository gets the slice of the batch that lies
                     // under it — and, with it, whether its own file walk may
@@ -835,6 +836,7 @@ mod tests {
             gateway,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -862,6 +864,7 @@ mod tests {
             gateway,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -929,6 +932,32 @@ mod tests {
 
         let status = ctx.queue.status().await;
         assert_eq!(status.pending, 2, "only git folders should be enqueued");
+    }
+
+    /// A watcher batch is work for files changing now, and so is every
+    /// repository scan it fans out to; a boot or reconcile scan is not.
+    ///
+    /// Breaking mutation: drop `.live(task.live)` on the `ProcessGitFolder`.
+    #[tokio::test]
+    async fn a_live_scan_root_hands_live_to_each_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("alpha/.git")).unwrap();
+        let root = tmp.path().to_string_lossy().to_string();
+
+        for live in [true, false] {
+            let ctx = make_ctx().await;
+            let task = Task::new(TaskKind::ScanRoot, "", &root).live(live);
+            scan_root(&ctx, &task).await.unwrap();
+            let repos: Vec<Task> = ctx
+                .queue
+                .snapshot_tasks()
+                .await
+                .into_iter()
+                .filter(|t| t.kind == TaskKind::ProcessGitFolder)
+                .collect();
+            assert_eq!(repos.len(), 1);
+            assert_eq!(repos[0].live, live, "the repository scan inherits live={live}");
+        }
     }
 
     #[tokio::test]

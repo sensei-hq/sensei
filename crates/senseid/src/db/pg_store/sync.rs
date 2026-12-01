@@ -843,6 +843,20 @@ impl PgStore {
         Ok(r.rows_affected())
     }
 
+    /// Whether this database has scanned a repository with this `repo_key`.
+    ///
+    /// The sync switch asks before it asks the dōjō: a key the scanner never saw
+    /// is a 404 here, and the person's session is not spent on it.
+    pub async fn has_repository_key(&self, repo_key: &str) -> Result<bool, String> {
+        sqlx_core::query_scalar::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sensei.repositories WHERE repo_key = $1)",
+        )
+        .bind(repo_key)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| format!("has_repository_key({repo_key}): {e}"))
+    }
+
     /// **THE OFFER SET** — every locally-scanned repository with a cross-install
     /// identity, i.e. every repository the user CLONED.
     ///

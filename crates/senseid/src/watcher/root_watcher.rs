@@ -97,6 +97,9 @@ pub struct WatcherHealth {
     /// Watchdog verdict — the single "is the watcher OK?" flag the status API
     /// exposes. Also gates warn-once-per-episode so a stall doesn't spam logs.
     healthy: AtomicBool,
+    /// Changes the watch thread has seen and not yet handed to the queue (the
+    /// debounce window). A code read reports them as pending.
+    unflushed: Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 impl WatcherHealth {
@@ -108,6 +111,7 @@ impl WatcherHealth {
             stream_healthy: AtomicBool::new(true),
             thread_alive: AtomicBool::new(false),
             healthy: AtomicBool::new(false),
+            unflushed: Mutex::new(std::collections::BTreeSet::new()),
         }
     }
 
@@ -162,6 +166,46 @@ impl WatcherHealth {
     pub fn set_healthy(&self, v: bool) {
         self.healthy.store(v, Ordering::Relaxed);
     }
+
+    /// The watch thread saw a change to `path`; no task exists for it yet.
+    fn note_unflushed(&self, path: &Path) {
+        self.unflushed_set().insert(path.to_path_buf());
+    }
+
+    /// These paths were handed to the queue.
+    fn forget_unflushed<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) {
+        let mut set = self.unflushed_set();
+        for p in paths {
+            set.remove(p);
+        }
+    }
+
+    /// Changes under `dir` still in the debounce window, sorted.
+    pub fn unflushed_under(&self, dir: &Path) -> Vec<String> {
+        self.unflushed_set()
+            .iter()
+            .filter(|p| p.starts_with(dir) && p.as_path() != dir)
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// The set survives a panic elsewhere: it holds paths, never a half-made
+    /// invariant, so a poisoned lock's data is still the truth.
+    fn unflushed_set(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<PathBuf>> {
+        self.unflushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Whether the watcher keeps a checkout's index current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchState {
+    /// A code root covers it and the watch thread is healthy.
+    Watching,
+    /// A code root covers it, but the watch thread is not running or unhealthy.
+    Stopped,
+    /// No code root covers it.
+    Unwatched,
 }
 
 /// Flips `thread_alive` false whenever the watch thread unwinds — break, return,
@@ -232,6 +276,9 @@ pub(crate) fn branch_switch_reconcile_target(
         return None;
     }
     let git_dir = head_path.parent()?;
+    if is_worktree_head(head_path) {
+        return worktree_of_gitdir(git_dir).filter(|wt| watch_root_for_path(wt, roots).is_some());
+    }
     if git_dir.file_name()? != ".git" {
         return None;
     }
@@ -239,6 +286,30 @@ pub(crate) fn branch_switch_reconcile_target(
     // Must be inside a watch root — the repo itself being the root is fine, and
     // is then the narrowest scope available.
     watch_root_for_path(repo, roots).map(|_| repo.to_path_buf())
+}
+
+/// `<store>/worktrees/<name>/HEAD`: a linked worktree's HEAD, kept in the main
+/// repository's store rather than in the worktree.
+fn is_worktree_head(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n == "HEAD")
+        && path
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|n| n == "worktrees")
+}
+
+/// The worktree a `<store>/worktrees/<name>` gitdir belongs to, from the
+/// `gitdir` file git keeps there (the absolute path of the worktree's `.git`).
+fn worktree_of_gitdir(gitdir: &Path) -> Option<PathBuf> {
+    let file = gitdir.join("gitdir");
+    match std::fs::read_to_string(&file) {
+        Ok(content) => Path::new(content.trim()).parent().map(Path::to_path_buf),
+        Err(e) => {
+            tracing::warn!(file = %file.display(), error = %e, "worktree HEAD: gitdir file unreadable — not reconciling");
+            None
+        }
+    }
 }
 
 /// Given an FSEvents rescan/overflow event's paths and the watch roots, return
@@ -438,6 +509,22 @@ impl RootWatcher {
         &self.roots
     }
 
+    /// Whether edits under `path` reach the index.
+    pub fn watch_state_of(&self, path: &Path) -> WatchState {
+        let covered =
+            self.roots.iter().any(|(root, r)| r.kind == WatchKind::Code && path.starts_with(root));
+        if !covered {
+            WatchState::Unwatched
+        } else if self.status == WatcherStatus::Watching
+            && self.health.thread_alive()
+            && self.health.healthy()
+        {
+            WatchState::Watching
+        } else {
+            WatchState::Stopped
+        }
+    }
+
     pub fn start(&mut self) -> Result<(), String> {
         // Stop existing thread if restarting
         self.stop();
@@ -626,6 +713,7 @@ impl RootWatcher {
                                 continue;
                             }
 
+                            health.note_unflushed(&event_path);
                             pending.insert(event_path, change_kind);
                             last_event = std::time::Instant::now();
                         }
@@ -638,8 +726,11 @@ impl RootWatcher {
                             let q = queue.clone();
                             // The thread's OWN roots — the ones it is watching.
                             let r = roots.clone();
+                            let h = health.clone();
                             rt.spawn(async move {
+                                let handed: Vec<PathBuf> = batch.keys().cloned().collect();
                                 RootWatcher::process_batch(batch, &q, &r).await;
+                                h.forget_unflushed(handed.iter());
                             });
                         }
                     }
@@ -737,7 +828,7 @@ impl RootWatcher {
 
     pub(crate) fn is_branch_switch(path: &Path) -> bool {
         let s = path.to_string_lossy();
-        s.ends_with(".git/HEAD") || s.ends_with(".git\\HEAD")
+        s.ends_with(".git/HEAD") || s.ends_with(".git\\HEAD") || is_worktree_head(path)
     }
 
     /// Turn a debounced batch of filesystem events into ONE scoped `ScanRoot`
@@ -829,7 +920,8 @@ impl RootWatcher {
         queue
             .enqueue(
                 Task::new(TaskKind::ScanRoot, "", &path)
-                    .with_scope(crate::tasks::Scope::Events { changed, deleted }),
+                    .with_scope(crate::tasks::Scope::Events { changed, deleted })
+                    .live(true),
             )
             .await;
     }
@@ -905,12 +997,7 @@ fn canonical_root(root: &Path) -> PathBuf {
 /// Read current branch from .git/HEAD file.
 pub(crate) fn read_git_head(head_path: &str) -> Option<String> {
     let content = std::fs::read_to_string(head_path).ok()?;
-    let trimmed = content.trim();
-    if trimmed.starts_with("ref: refs/heads/") {
-        Some(trimmed.strip_prefix("ref: refs/heads/")?.to_string())
-    } else {
-        None
-    }
+    crate::tasks::handlers::scan_logic::branch_from_head(&content)
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────
@@ -1156,6 +1243,22 @@ mod tests {
         assert!(RootWatcher::is_branch_switch(&PathBuf::from("/workspace/.git/HEAD")));
     }
 
+    /// A linked worktree's HEAD lives in the main repository's store. Its
+    /// reflog (`logs/HEAD`) and `ORIG_HEAD` are not switches.
+    #[test]
+    fn a_worktree_head_is_a_branch_switch() {
+        assert!(RootWatcher::is_branch_switch(&PathBuf::from(
+            "/dev/sensei/.git/worktrees/wt/HEAD"
+        )));
+        assert!(!RootWatcher::is_branch_switch(&PathBuf::from(
+            "/dev/sensei/.git/worktrees/wt/logs/HEAD"
+        )));
+        assert!(!RootWatcher::is_branch_switch(&PathBuf::from(
+            "/dev/sensei/.git/worktrees/wt/ORIG_HEAD"
+        )));
+        assert!(!RootWatcher::is_branch_switch(&PathBuf::from("/dev/sensei/.git/logs/HEAD")));
+    }
+
     #[test]
     fn non_git_file_is_not_branch_switch() {
         assert!(!RootWatcher::is_branch_switch(&PathBuf::from("/workspace/src/main.rs")));
@@ -1297,6 +1400,30 @@ mod tests {
     fn resolve_event_path_returns_none_outside_every_root() {
         let roots = vec![(PathBuf::from("/_test/watch/r"), WatchKind::Code)];
         assert_eq!(resolve_event_path(&PathBuf::from("/elsewhere/x.rs"), &roots), None);
+    }
+
+    /// A worktree's HEAD write reconciles the WORKTREE, found through the
+    /// `gitdir` file git keeps beside that HEAD — not the main checkout whose
+    /// store holds it.
+    ///
+    /// Mutation that must break this test: drop the worktree shape — the
+    /// switch is never seen and the worktree keeps the old branch's graph.
+    #[test]
+    fn a_worktree_head_reconciles_the_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let store = base.join("sensei/.git/worktrees/wt");
+        std::fs::create_dir_all(&store).unwrap();
+        let wt = base.join("lanes/wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(store.join("gitdir"), format!("{}\n", wt.join(".git").display())).unwrap();
+
+        let roots = vec![base.clone()];
+        assert_eq!(branch_switch_reconcile_target(&store.join("HEAD"), &roots), Some(wt.clone()));
+
+        // A worktree outside every watch root pulls no scan in.
+        let only_main = vec![base.join("sensei")];
+        assert_eq!(branch_switch_reconcile_target(&store.join("HEAD"), &only_main), None);
     }
 
     #[test]
@@ -1652,6 +1779,7 @@ mod tests {
             }
             other => panic!("a watcher batch must be an Events scope, got {other:?}"),
         }
+        assert!(task.live, "a watcher batch is work for files changing now");
 
         cleanup_watch_repo(&pg, &root_id).await;
     }
@@ -1759,6 +1887,73 @@ mod tests {
         watcher.start().unwrap();
         assert_eq!(*watcher.status(), WatcherStatus::Watching);
         watcher.stop();
+    }
+
+    // ── what a code read can learn from the watcher ─────────────────────────
+
+    /// An edit sits in the debounce window before any task exists for it; a
+    /// read must still see it as pending, and stop seeing it once handed on.
+    ///
+    /// Breaking mutation: forget every path on flush rather than the batch's —
+    /// an edit landing during a flush would vanish from both lists.
+    #[test]
+    fn unflushed_paths_show_under_their_checkout_until_their_batch_is_handed_on() {
+        let h = WatcherHealth::new();
+        h.note_unflushed(Path::new("/w/lane/src/a.rs"));
+        h.note_unflushed(Path::new("/w/lane/src/b.rs"));
+        h.note_unflushed(Path::new("/w/other/c.rs"));
+        assert_eq!(
+            h.unflushed_under(Path::new("/w/lane")),
+            ["/w/lane/src/a.rs", "/w/lane/src/b.rs"]
+        );
+        h.forget_unflushed([PathBuf::from("/w/lane/src/a.rs")].iter());
+        assert_eq!(h.unflushed_under(Path::new("/w/lane")), ["/w/lane/src/b.rs"]);
+        assert!(h.unflushed_under(Path::new("/w/lan")).is_empty(), "a sibling prefix is not under");
+    }
+
+    #[test]
+    fn watch_state_of_a_checkout() {
+        let mut w = make_watcher();
+        w.register(PathBuf::from("/w"), vec![]);
+        w.register_transcript(PathBuf::from("/t"), "claude", TranscriptGranularity::PerFile);
+        assert_eq!(w.watch_state_of(Path::new("/w/lane")), WatchState::Stopped, "not started");
+        assert_eq!(w.watch_state_of(Path::new("/t/x")), WatchState::Unwatched, "transcripts only");
+        assert_eq!(w.watch_state_of(Path::new("/elsewhere")), WatchState::Unwatched);
+        w.status = WatcherStatus::Watching;
+        w.health.on_thread_start(1, 1);
+        assert_eq!(w.watch_state_of(Path::new("/w/lane")), WatchState::Watching);
+        w.health.on_thread_exit();
+        assert_eq!(w.watch_state_of(Path::new("/w/lane")), WatchState::Stopped, "thread died");
+    }
+
+    /// The live thread records an edit as unflushed and hands it to the queue.
+    #[tokio::test]
+    async fn a_live_edit_reaches_the_queue_and_leaves_the_unflushed_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let q = Arc::new(TaskQueue::new());
+        let mut watcher = RootWatcher::new(q.clone());
+        watcher.register(root.clone(), vec![]);
+        watcher.start().unwrap();
+        let file = root.join("lib.rs");
+        let want = file.to_string_lossy().into_owned();
+        let prefix = vec![root.to_string_lossy().into_owned()];
+        let mut queued = false;
+        // Re-touched each second: under a loaded suite the watch can arm after
+        // a single early write, and that edit is then never observed.
+        for i in 0..100 {
+            if i % 10 == 0 {
+                std::fs::write(&file, format!("fn a() {{}} // {i}")).unwrap();
+            }
+            if q.pending_index_paths(&prefix).await.contains(&want) {
+                queued = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        watcher.stop();
+        assert!(queued, "the edit reached the queue");
+        assert!(watcher.health.unflushed_under(&root).is_empty(), "and left the unflushed set");
     }
 
     // ── overflow cooldown ───────────────────────────────────────────────────

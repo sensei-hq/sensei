@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { Kanji, Eyebrow, PageHeader, Screen } from '$lib/components';
+    import { Kanji, Eyebrow } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
     import { emptyMetricsNotice } from '$lib/metrics/empty-notice';
     import {
         buildSignals,
@@ -53,25 +54,20 @@
     const sparks = $derived(metrics.sparks);
 </script>
 
-<Screen>
-    {#snippet header()}
-        <!-- Header names the screen; the card below carries the reading. Per the
-             mockups (01-metrics-check.png, 02-ev.png) the title is the signal COUNT
-             with the section glyph, and the narrative sentence lives in a bordered
-             card beside the health readout. With no signals the screen is still
-             named. -->
-        <div data-component="metrics-header">
-            <PageHeader
-                kanji="測"
-                icon="i-solar-chart-2-bold-duotone"
-                eyebrow="Workspace · metrics · this week"
-                title={grid.status === 'ready' && signals.length > 0
-                    ? `${signals.length} ${signals.length === 1 ? 'signal' : 'signals'}`
-                    : 'Metrics'}
-                size="lg"
-            />
-        </div>
-    {/snippet}
+<!-- On the ScreenShell (D87 §9): the count-or-Metrics title is the shell's
+     (same expression, so its h1 still reads "N signals"); the
+     metrics-header hook rides the shell root so specs and e2e keep finding
+     the h1 through it; the grid moves in unchanged. -->
+<ShellScreen
+    viewId="workspace.metrics"
+    mark={{ kanji: '測', icon: 'i-solar-chart-2-bold-duotone' }}
+    title={grid.status === 'ready' && signals.length > 0
+        ? `${signals.length} ${signals.length === 1 ? 'signal' : 'signals'}`
+        : 'Metrics'}
+    context="Workspace · metrics · this week"
+    search={false}
+    data-component="metrics-header"
+>
     <div class="pt-6 px-6 md:px-10 pb-12 max-w-[1040px]">
         {#if metrics.history}
             <div
@@ -233,4 +229,4 @@
         {/if}
         <MetricSettingsPanel panel={settings} />
     </div>
-</Screen>
+</ShellScreen>

@@ -15,7 +15,117 @@ are marked **BREAKING**.
 
 ## [Unreleased]
 
-## [0.28.0] — 2026-11-24
+### Added
+
+- **The `karpathy-guidelines` rule pack, and design and review that apply it.** Andrej Karpathy's notes on agent
+  coding (2026-01-26) name the failures: wrong assumptions made silently and run with, no pushback, drive-by edits,
+  bloat, no checks. The pack holds nine rules for the gaps Ponytail and TDD discipline leave, in the library and
+  opt-in. Two are adapted to this codebase: stop-and-ask yields to an agreed plan, and real failures are never
+  replaced by a default.
+  - `/sensei:design` writes an assumptions ledger (each marked verified, asked or defaulted), the interpretations
+    considered, and the simpler alternative.
+  - The plan-depth reviewer has a seventh check: a feature with unmarked assumptions fails.
+  - A new `sensei-scope-discipline-reviewer` traces every hunk to the request (drive-by edits, orphans, dead code
+    deleted unasked, speculative surface) and joins the `/sensei:review` swarm.
+- **A code read says which checkout answered it, and what the index has not seen yet.** `search`, `context_pack`,
+  `get_symbol`, `get_callers`, `get_callees` and `get_impact` each return an `index` block:
+  - `scope`: the checkout asked for, the one served, and its branch. When they differ, `match` is false, with the
+    reason and the fix.
+  - `state`: `complete`, `indexing`, `stale` or `unindexed`.
+  - `pending`: the files not indexed yet, from the task queue, the watcher, and files awaiting a parse.
+  - `stale`: returned files changed on disk since indexing.
+
+  Every row names its `checkout` and `branch`. An empty answer while files are pending sets `absent_is_unproven`.
+
+  Before this, a worktree the daemon had not registered silently read the main checkout. A checkout still indexing
+  (309 of 3,149 files parsed, live) answered "not found" for code it had not reached.
+- **A read waits briefly for a file just saved.** When 50 or fewer files are pending, a read waits up to 1.5 s for
+  them to be indexed. `wait_ms` sets the wait (up to 10 s; `0` turns it off), and `index.waited_ms` reports it.
+- **The MCP server puts a `NOTE:` line on top** when a read is incomplete, stale, or served from another checkout.
+  It sends the session's cwd, so the daemon finds the real checkout, even one it has not registered. An
+  undiscovered checkout under a watch root gets a scan queued. `openspec/changes/add-code-read-provenance`.
+- **An agent can say which checkout it is working in.** The MCP server's directory is fixed when the assistant starts
+  it, so moving into a worktree or another repository used to change nothing.
+  - Every code read takes optional `path` (a directory in the checkout) and `branch`. A `path` also picks that
+    checkout's workspace, so one call can read `rokkit` while the session works on `sensei`.
+  - `use_checkout(path?, branch?)` pins them for the session; with no arguments it clears the pin.
+  - A `branch` is read through the checkout that has it checked out. When none or several do, the answer says so
+    (`branch_not_checked_out`, `branch_ambiguous`) and lists the checkouts to pick from.
+  - Every `fix`, and the NOTE line, names the remedy: pass `path`/`branch`/`workspace`, or call
+    `use_checkout`/`use_workspace`. A session in a folder of several repositories (no checkout, no workspace) now
+    says nothing was searched (`no_checkout`) instead of "unindexed".
+
+### Fixed
+
+- **The daily community refresh no longer floods the task queue.** It queued a `detect_communities` task for every
+  indexed folder, subfolders included: 14,569 tasks live, though only checkouts own files and nodes. Index work
+  queued behind them; one lane's manifests waited 52 minutes. It now queues checkouts only, and only those changed
+  since their last detection (22 of 71 live). Changed means a file parsed since then or a community member deleted;
+  the member count reads a new partial index on `nodes(folder_id, community_id)`. Ordering index work ahead of
+  derived work is #584.
+- **Files being edited are indexed first (#584).** The task queue now runs work in three bands: files changing now
+  (a watcher batch and every task it fans out to), then the rest of indexing, then everything else. Metrics moved
+  from the top band to the last: they held all 16 workers for 2–3 minutes a task while index work waited behind
+  derived work. A live edit to a file a bulk re-index already queued lifts that task instead of queuing a second.
+  `/api/tasks/kinds` reports `indexing` in place of `highPriority`.
+- **A restart re-queues only the tasks that restart interrupted.** The boot sweep for crash-orphaned tasks had no
+  time bound, so every restart revived every orphan ever recorded: 7,019 rows live, back to September, 1,374 of
+  them already retried to completion. An orphan is now re-queued once, by the boot that marked it.
+- **A code read names a whole-checkout pending entry.** A queued folder-wide task on the checkout showed in
+  `pending.files` as a bare `**`; it now reads "(the whole checkout: a folder-wide re-index is queued)".
+- **Removing a folder's index takes minutes, not most of an hour (#545).** `call_sites.from_node_id` cascades from
+  `nodes` but had no index, so each deleted node scanned all of `call_sites`: 47 minutes for one deleted worktree.
+  It and six smaller cascading keys are now indexed, and a test fails on any cascading key left without one.
+- **A git worktree reports its branch, and a branch switch inside it is noticed.** A linked worktree's `.git` is a
+  file pointing into the main repository, so its branch was read from a path that does not exist (all 9 worktrees
+  here showed none) and its HEAD writes were never seen. The scan now follows the gitlink, records which repository
+  store each checkout shares (`folders.git_common_dir`), and the watcher reconciles a worktree when its HEAD moves.
+  First step of `openspec/changes/add-worktree-overlay-index`.
+- **A code search returns each symbol once, not once per worktree.** Every linked worktree shares its repository,
+  so `search`, `get_callers`, `get_callees` and `get_impact` read the main checkout and every worktree (one function
+  came back 9 times). A workspace now reads the main checkout; a session whose cwd is inside a worktree reads that
+  worktree, and naming a worktree by path or folder name reads it.
+- **An upgrade rescans once, not on every boot (#544).** The daemon recorded its version only after the whole task
+  queue went idle, which a machine with file watchers never reaches. It now records it once every root's per-file
+  gate is cleared and its rescan queued.
+
+## [0.28.2] — 2026-11-27
+
+### Fixed
+
+- **Sensei installs for people outside the org (#538).** Release binaries, the DMG and the `.deb` were published
+  only to the private `sensei` repo, so the website's download link, `brew install` and the cask all hit a 404.
+  They now publish to the public `sensei-hq/sensei-releases`, and the tap is rendered only after an anonymous
+  download of each asset succeeds. "Report an issue" links point there too.
+- **A fresh install creates its database with no network.** The schema ships inside the binary and is written to
+  `~/.sensei/schema/v{version}/` on first run, instead of being fetched from the private repo. `SENSEI_DDL_DIR`
+  still overrides it.
+
+- **The daemon answers requests while it boots.** Boot's database work (schema deploy, startup reconciles, the
+  version rescan, scan resume) ran before the HTTP server started, so when one step waited on database locks every
+  request, `/health` included, hung with it — for 40+ minutes on one machine. Boot now runs in the background.
+- **A query from a daemon that has exited no longer keeps running.** Postgres only noticed a vanished client when
+  it next wrote to it, so a long statement kept its locks after a restart. The daemon's connections now ask Postgres
+  to check every 5 seconds (`client_connection_check_interval`) and abort statements whose client is gone.
+- **The relay janitor only cleans repositories the relay worked in (#543).** Its hourly scratch scavenge and
+  manifest cleans (`make clean-temp`, `pnpm store prune`, …) ran in every repository sensei had indexed. They now
+  run only in checkouts of a repository a relay task names.
+
+## [0.28.1] — 2026-11-27
+
+### Fixed
+
+- **The relay janitor no longer deletes worktrees it did not create.**
+  0.28.0's janitor (#444 §10.2) ran `git worktree remove --force` on every
+  linked worktree no live lane held, in every indexed repository, so a
+  person's own worktrees were deleted with their uncommitted changes. It now
+  removes only a worktree the relay recorded for a lane that has since
+  unregistered (absolute paths only), and never forces: git refuses a tree
+  with changes, so uncommitted work survives. **Upgrade from 0.28.0
+  immediately**; until then, stop the daemon (`sensei stop`) if you keep
+  worktrees outside the relay.
+
+## [0.28.0] — 2026-11-26
 
 ### Added
 
@@ -46,11 +156,25 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **Workspaces no longer merge unrelated same-named repos** (#541). The scan
+  mints a distinct workspace when a same-named repo is not nested with the
+  existing one (explicit README `workspace:` grouping is unchanged);
+  `get_rules` resolves by the caller's folder instead of the workspace name;
+  resolving rules by a workspace name spanning repositories is a 409 with
+  candidates; and the index audit heals already-merged workspaces (one per
+  repository), reported by `sensei index doctor`.
+
 - **First-run setup installs pgvector.** The desktop app's health check
   started PostgreSQL 17 but never installed pgvector, so `CREATE EXTENSION
   vector` failed on a fresh machine. The postgres step now runs `brew install
   pgvector` once postgres is up, and the database step's remedy names it
   (instead of `createdb`) when the extension is missing.
+
+### Removed
+
+- **CodeQL workflow.** The repository is private without GitHub Advanced
+  Security, so every run failed at the upload step. Restore
+  `.github/workflows/codeql.yml` from git history if code scanning returns.
 
 ## [0.27.1] — 2026-11-23
 

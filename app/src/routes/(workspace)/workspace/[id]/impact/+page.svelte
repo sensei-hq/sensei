@@ -5,7 +5,9 @@
   import { senseiApi } from '$lib/api.js';
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
-  import { MoeReasoningPanel, PageHeader, Screen } from '$lib/components';
+  import { MoeReasoningPanel } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
+  import { KANJI_ICONS } from '$lib/glyph-vocabulary';
   import { Button } from '@rokkit/ui';
   import {
     deltaView,
@@ -37,13 +39,16 @@
   const decide = (id: string, outcome: ImpactOutcome) => st.decide(api, workspaceId, id, outcome, invalidateAll);
 </script>
 
-<Screen>
-  {#snippet header()}
-    <PageHeader
-      title="Impact"
-      description="Each accepted recommendation gets a measurement window. FTR baseline vs current tells you whether it worked. The MOE panel writes the reasoning."
-    />
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the title/description are the shell's (mark
+     from the rail's Impact entry — the old header had none); the counts and
+     rows move in unchanged. -->
+<ShellScreen
+  viewId="workspace.impact"
+  mark={{ kanji: '響', icon: KANJI_ICONS['響'] }}
+  title="Impact"
+  description="Each accepted recommendation gets a measurement window. FTR baseline vs current tells you whether it worked. The MOE panel writes the reasoning."
+  search={false}
+>
   <div class="px-6 py-6">
     {#if data.error}
       <StateView status="error" error={data.error} onretry={() => invalidateAll()} />
@@ -268,4 +273,4 @@
     </section>
     {/if}
   </div>
-</Screen>
+</ShellScreen>

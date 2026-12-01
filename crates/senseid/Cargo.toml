@@ -1,6 +1,6 @@
 [package]
 name = "senseid"
-version = "0.28.0"
+version = "0.28.2"
 edition = "2024"
 description = "Sensei indexer daemon — graph-based code intelligence"
 
@@ -151,6 +151,7 @@ sensei-bootstrap = { workspace = true }
 sensei-logger = { path = "../logger" }
 scip = "0.10"
 protobuf = "3.7"
+ed25519-dalek = "3"
 
 [build-dependencies]
 cc = "1"

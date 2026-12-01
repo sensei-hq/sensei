@@ -1,6 +1,6 @@
 [package]
 name = "sensei-cli"
-version = "0.28.0"
+version = "0.28.2"
 edition = "2024"
 description = "Sensei CLI — initialize and manage sensei for AI coding"
 
@@ -17,6 +17,7 @@ reqwest = { workspace = true, features = ["blocking"] }
 sensei-bootstrap = { workspace = true }
 tracing = { workspace = true }
 owo-colors = { version = "4", features = ["supports-colors"] }
+ed25519-dalek = "3"
 
 [dev-dependencies]
 tempfile = { workspace = true }

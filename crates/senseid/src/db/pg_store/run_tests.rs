@@ -51,6 +51,7 @@ async fn create_with_fields() {
             plan_graph: Some(serde_json::json!({
                 "phases": [{ "title": "P", "tasks": [{ "id": "t1", "title": "x" }] }]
             })),
+            assistant: None,
         })
         .await
         .unwrap();

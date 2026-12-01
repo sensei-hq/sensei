@@ -402,3 +402,78 @@ async fn the_repository_rung_resolves_on_first_use() {
     .await
     .unwrap();
 }
+
+/// The `karpathy-guidelines` pack ships in every install's library, ready to
+/// adopt: the failure modes Karpathy named after months of agent coding
+/// (2026-01-26) — silent wrong assumptions, no pushback, drive-by edits, bloat,
+/// no checks. It is opt-in like Ponytail, so it governs nothing until adopted.
+/// Two rules are adapted so they cannot contradict this codebase: "ask rather
+/// than guess" is scoped to understanding the request (an agreed plan is then
+/// executed), and "no error handling for impossible cases" keeps every real
+/// failure surfaced.
+///
+/// Breaking mutations: drop the pack from the seed; adopt it by default; lose
+/// either adaptation from its rule.
+#[tokio::test]
+async fn the_karpathy_guidelines_pack_ships_in_the_library_unadopted() {
+    let pg = PgStore::test_store().await;
+    let pool = pg.pool();
+    sqlx_core::query::query(
+        "INSERT INTO sensei.scopes(key, name, level, shareable)
+             VALUES ('general', 'General', 0, false) ON CONFLICT (key) DO NOTHING",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for (table, jsonl) in [
+        ("rule_packs", include_str!("../../../../../database/import/staging/rule_packs.jsonl")),
+        (
+            "rule_pack_rules",
+            include_str!("../../../../../database/import/staging/rule_pack_rules.jsonl"),
+        ),
+        (
+            "rule_pack_adoptions",
+            include_str!("../../../../../database/import/staging/rule_pack_adoptions.jsonl"),
+        ),
+    ] {
+        load_staging(pool, table, jsonl).await;
+    }
+    sqlx_core::query::query("CALL staging.import_rule_packs()").execute(pool).await.unwrap();
+
+    let rules: Vec<(String, String, String)> = sqlx_core::query_as::query_as(
+        "SELECT r.statement, r.body, r.enforcement::text
+           FROM sensei.rule_pack_rules r JOIN sensei.rule_packs p ON p.id = r.pack_id
+          WHERE p.slug = 'karpathy-guidelines' ORDER BY r.ordinal",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let titles: Vec<&str> = rules.iter().map(|(t, _, _)| t.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "State your assumptions before you build on them",
+            "When a request reads two ways, show both and say which you would pick",
+            "Push back when a simpler approach exists",
+            "Stop and name what is unclear instead of guessing",
+            "Every changed line traces to the request",
+            "Do not rewrite adjacent code, comments or formatting you were not asked to touch",
+            "Clean up only the orphans your change made",
+            "Give the work a check, not just steps",
+            "Handle the failures the code can meet, not the ones its types rule out",
+        ],
+    );
+    assert!(rules.iter().all(|(_, _, e)| e == "recommended"), "advice, not a gate: {rules:?}");
+    let body = |n: usize| rules[n].1.as_str();
+    assert!(body(3).contains("agreed plan"), "stop-and-ask yields to an agreed plan: {}", body(3));
+    assert!(body(8).contains("never replaced by a default"), "real failures stay surfaced");
+
+    let (adopted,): (i64,) = sqlx_core::query_as::query_as(
+        "SELECT count(*) FROM sensei.rule_pack_adoptions a
+           JOIN sensei.rule_packs p ON p.id = a.pack_id WHERE p.slug = 'karpathy-guidelines'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(adopted, 0, "in the library, opt-in: adopting it is the user's choice");
+}

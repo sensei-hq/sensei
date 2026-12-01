@@ -173,6 +173,8 @@ pub async fn tick(
     pg: Arc<PgStore>,
     trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
     tx: &tokio::sync::broadcast::Sender<crate::tasks::progress::TaskEvent>,
+    toggles: std::sync::Arc<crate::toggles::ToggleState>,
+    key: ed25519_dalek::VerifyingKey,
 ) -> Result<(), String> {
     // Once: backfill props.authored_at onto per-commit user rows pushed before
     // the key existed, so the next pushes carry it. A failure retries on the
@@ -183,7 +185,7 @@ pub async fn tick(
         Err(e) => tracing::warn!(error = %e, "dojo_sync: authored_at backfill failed"),
     }
     let personas = pg.signed_in_personas().await?;
-    run_pass(&pg, &trackers, tx, personas).await
+    run_pass(&pg, &trackers, tx, personas, &toggles, &key).await
 }
 
 /// One sync pass over an explicit persona list: wave totals up front, one
@@ -197,6 +199,8 @@ async fn run_pass(
     trackers: &Arc<crate::tracker::runtime::TrackerRuntime>,
     tx: &tokio::sync::broadcast::Sender<crate::tasks::progress::TaskEvent>,
     personas: Vec<String>,
+    toggles: &std::sync::Arc<crate::toggles::ToggleState>,
+    key: &ed25519_dalek::VerifyingKey,
 ) -> Result<(), String> {
     use crate::tasks::progress::{StageEvents, TaskEvent};
     let events = StageEvents::to(tx);
@@ -241,7 +245,9 @@ async fn run_pass(
                 if let Err(e) = crate::dojo_client::glyph_sync::sync(pg, &token, &plane).await {
                     tracing::warn!(persona, error = %e, "dojo_sync: glyph choice not synced");
                 }
-                plan_persona(pg, persona, &token, &plane).await.map(|p| p.map(|p| (token, p)))
+                plan_persona(pg, persona, &token, &plane, toggles, key)
+                    .await
+                    .map(|p| p.map(|p| (token, p)))
             }
             Err(e) => Err(e),
         };
@@ -344,6 +350,8 @@ pub(crate) async fn join_memberships(
     token: &str,
     plane: &dyn UserPlane,
     registry_url: &str,
+    toggles: &std::sync::Arc<crate::toggles::ToggleState>,
+    key: &ed25519_dalek::VerifyingKey,
 ) -> Result<usize, String> {
     let persona = pg
         .persona_id_for_slot(slot)
@@ -359,12 +367,81 @@ pub(crate) async fn join_memberships(
             }
         }
         pg.set_membership_persona(&m.id, &persona).await?;
+        refresh_tenant_overrides(pg, plane, token, &m.tenant_key, toggles, key).await;
         joined += 1;
     }
     if joined > 0 {
         tracing::info!(persona = slot, joined, "dojo_sync: memberships joined");
     }
     Ok(joined)
+}
+
+/// Fetch one tenant's signed overrides and layer them over the manifest
+/// states (#549 early access). Best-effort by design: any failure (fetch,
+/// tenant mismatch, bad signature, expired) is logged and skipped — sync
+/// must never fail, and the manifest stands alone, when push-down is down.
+async fn refresh_tenant_overrides(
+    pg: &PgStore,
+    plane: &dyn UserPlane,
+    token: &str,
+    tenant_key: &str,
+    toggles: &std::sync::Arc<crate::toggles::ToggleState>,
+    key: &ed25519_dalek::VerifyingKey,
+) {
+    let blob = match plane.toggle_overrides(token, tenant_key).await {
+        Ok(b) if b.trim().is_empty() => return,
+        Ok(b) => b,
+        Err(e) => return log_refresh_skip(tenant_key, &e),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    match crate::toggles::verify_overrides(&blob, key, now) {
+        Ok((tenant, modules)) if tenant == tenant_key => {
+            if !modules.is_empty() {
+                tracing::info!(
+                    tenant = tenant_key,
+                    n = modules.len(),
+                    "toggles: applied tenant overrides"
+                );
+            }
+            toggles.apply_overrides(&modules);
+            store_pushed_blob(pg, tenant_key, &blob).await;
+        }
+        Ok((tenant, _)) => {
+            tracing::warn!(want = tenant_key, got = tenant, "toggles: overrides tenant mismatch");
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, tenant = tenant_key, "toggles: overrides rejected");
+        }
+    }
+}
+
+/// File a verified blob under its tenant for the offline restore
+/// (last-known-good). Best-effort: a store failure is logged and the
+/// in-memory apply stands — sync must never fail for persistence.
+async fn store_pushed_blob(pg: &PgStore, tenant_key: &str, blob: &str) {
+    let mut map: std::collections::BTreeMap<String, String> =
+        match pg.get_config(crate::toggles::PUSHED_OVERRIDES_KEY).await {
+            Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "toggles: stored push-down map corrupt — starting over");
+                std::collections::BTreeMap::new()
+            }),
+            _ => std::collections::BTreeMap::new(),
+        };
+    map.insert(tenant_key.to_string(), blob.to_string());
+    let text = serde_json::to_string(&map).unwrap_or_default();
+    if let Err(e) = pg.set_config(crate::toggles::PUSHED_OVERRIDES_KEY, &text).await {
+        tracing::warn!(error = %e, tenant = tenant_key, "toggles: pushed blob store failed");
+    }
+}
+
+/// Record a skipped overrides refresh. A named action, never a silent
+/// literal: push-down is best-effort (the manifest stands alone), but the
+/// skip is always said, so a chronically dark tenant is diagnosable.
+fn log_refresh_skip(tenant_key: &str, error: &str) {
+    tracing::debug!(tenant = tenant_key, error, "toggles: overrides fetch failed");
 }
 
 /// A listed membership as the local connection it becomes. Pure.
@@ -449,11 +526,13 @@ async fn plan_persona(
     persona: &str,
     token: &str,
     plane: &dyn UserPlane,
+    toggles: &std::sync::Arc<crate::toggles::ToggleState>,
+    key: &ed25519_dalek::VerifyingKey,
 ) -> Result<Option<Planned>, String> {
     // #236 step 4e: join every dōjō this persona belongs to, so its tenant
     // calls present this session. A failure here leaves the memberships for the
     // next pass and does not stop the cycle — but it is said, never swallowed.
-    if let Err(e) = join_memberships(pg, persona, token, plane, &dojo_url()).await {
+    if let Err(e) = join_memberships(pg, persona, token, plane, &dojo_url(), toggles, key).await {
         tracing::warn!(persona, error = %e, "dojo_sync: joining memberships skipped");
     }
 
@@ -931,8 +1010,10 @@ async fn sync_persona(
     persona: &str,
     token: &str,
     plane: &dyn UserPlane,
+    toggles: &std::sync::Arc<crate::toggles::ToggleState>,
+    key: &ed25519_dalek::VerifyingKey,
 ) -> Result<(), String> {
-    let Some(planned) = plan_persona(pg, persona, token, plane).await? else {
+    let Some(planned) = plan_persona(pg, persona, token, plane, toggles, key).await? else {
         return Ok(());
     };
     let exclusive = exclusive_repos(&[(persona.to_string(), planned.plan.clone())])
@@ -1341,6 +1422,8 @@ pub fn spawn(
     pg: Arc<PgStore>,
     trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
     queue: Arc<crate::tasks::queue::TaskQueue>,
+    toggles: std::sync::Arc<crate::toggles::ToggleState>,
+    key: ed25519_dalek::VerifyingKey,
 ) {
     tokio::spawn(async move {
         let store = pg.clone();
@@ -1352,7 +1435,8 @@ pub fn spawn(
                 let pg = store.clone();
                 let trackers = trackers.clone();
                 let queue = queue.clone();
-                async move { tick(pg, trackers, queue.sender()).await }
+                let toggles = toggles.clone();
+                async move { tick(pg, trackers, queue.sender(), toggles, key).await }
             },
         )
         .await;
@@ -1624,6 +1708,8 @@ mod tests {
         /// What `GET /v1/you/memberships` answers — `None` is an empty list.
         memberships: Option<Result<Vec<MyMembership>, String>>,
         membership_calls: Mutex<usize>,
+        /// What the overrides endpoint answers — `None` is no overrides.
+        overrides: Option<Result<String, String>>,
         /// What the dōjō holds of the glyph choice; `None`: never chosen.
         glyphs: Mutex<Option<crate::dojo_client::glyph_sync::GlyphPref>>,
         /// What `GET /v1/you/graph` answers, per (repo_key, branch); absent → {}.
@@ -1675,6 +1761,9 @@ mod tests {
         async fn my_memberships(&self, _t: &str) -> Result<Vec<MyMembership>, String> {
             *self.membership_calls.lock().unwrap() += 1;
             self.memberships.clone().unwrap_or(Ok(vec![]))
+        }
+        async fn toggle_overrides(&self, _t: &str, _tenant: &str) -> Result<String, String> {
+            self.overrides.clone().unwrap_or(Ok(String::new()))
         }
         async fn preferences(
             &self,
@@ -2172,7 +2261,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, &slot, "tok", &plane).await;
+        let out = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
         let state = plan_state(&pg, &slot).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         let _ = sqlx_core::query::query("DELETE FROM sensei.sync_state WHERE entity_key = $1")
@@ -2205,7 +2294,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, &slot, "tok", &plane).await;
+        let out = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
         let state = plan_state(&pg, &slot).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         let _ = sqlx_core::query::query("DELETE FROM sensei.sync_state WHERE entity_key = $1")
@@ -2235,7 +2324,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, &slot, "tok", &plane).await;
+        let out = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         let _ = sqlx_core::query::query("DELETE FROM sensei.sync_state WHERE entity_key = $1")
             .bind(&slot)
@@ -2263,7 +2352,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let state = push_state(&pg, &key).await;
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -2299,7 +2388,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let state = push_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -2338,7 +2427,7 @@ mod tests {
             ..Default::default()
         };
 
-        let _ = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let _ = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let shared = shared_count(&pg, &key).await;
         let state = push_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -2380,7 +2469,7 @@ mod tests {
             ..Default::default()
         };
 
-        let _ = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let _ = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let a = push_state(&pg, &key_a).await;
         let b = push_state(&pg, &key_b).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
@@ -2464,7 +2553,9 @@ mod tests {
                     push: Some(Ok(IngestResult { accepted: 1, rejected: vec![], stored: None })),
                     ..Default::default()
                 };
-                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane).await.unwrap();
+                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane, &toggles(), &test_key())
+                    .await
+                    .unwrap();
                 crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
             })
         });
@@ -2489,7 +2580,7 @@ mod tests {
             push: Some(Ok(IngestResult { accepted: 0, rejected: vec![], stored: None })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert_eq!(shared, 0, "0 accepted must mark nothing, not the complement");
@@ -2509,7 +2600,9 @@ mod tests {
                     push: Some(Ok(IngestResult { accepted: 0, rejected: vec![], stored: None })),
                     ..Default::default()
                 };
-                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane).await.unwrap();
+                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane, &toggles(), &test_key())
+                    .await
+                    .unwrap();
                 crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
             })
         });
@@ -2552,7 +2645,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared_a = shared_count(&pg, &key_a).await;
         let shared_b = shared_count(&pg, &key_b).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
@@ -2590,7 +2683,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let first = shared_on(&pg, &key, seed_day).await;
         let second = shared_on(&pg, &key, other_day).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -2622,7 +2715,16 @@ mod tests {
         for i in 0..3 {
             let logs = captured_logs(|| {
                 rt.block_on(async {
-                    sync_persona(&pg, "ztest-slot", SECRET_TOK, &shortfall_plane()).await.unwrap();
+                    sync_persona(
+                        &pg,
+                        "ztest-slot",
+                        SECRET_TOK,
+                        &shortfall_plane(),
+                        &toggles(),
+                        &test_key(),
+                    )
+                    .await
+                    .unwrap();
                 })
             });
             loud.push(!error_lines_with(&logs, "stored confirmation missing").is_empty());
@@ -2676,7 +2778,16 @@ mod tests {
         for _ in 0..2 {
             let logs = captured_logs(|| {
                 rt.block_on(async {
-                    sync_persona(&pg, "ztest-slot", SECRET_TOK, &short_plane()).await.unwrap();
+                    sync_persona(
+                        &pg,
+                        "ztest-slot",
+                        SECRET_TOK,
+                        &short_plane(),
+                        &toggles(),
+                        &test_key(),
+                    )
+                    .await
+                    .unwrap();
                 })
             });
             loud.push(!error_lines_with(&logs, "stored confirmation missing").is_empty());
@@ -2701,7 +2812,9 @@ mod tests {
                     })),
                     ..Default::default()
                 };
-                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane).await.unwrap();
+                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane, &toggles(), &test_key())
+                    .await
+                    .unwrap();
                 // Recompute re-queues the same (repo, metric): the mark is
                 // older than the row again.
                 sqlx_core::query::query(
@@ -2721,7 +2834,16 @@ mod tests {
         for _ in 0..3 {
             let logs = captured_logs(|| {
                 rt.block_on(async {
-                    sync_persona(&pg, "ztest-slot", SECRET_TOK, &short_plane()).await.unwrap();
+                    sync_persona(
+                        &pg,
+                        "ztest-slot",
+                        SECRET_TOK,
+                        &short_plane(),
+                        &toggles(),
+                        &test_key(),
+                    )
+                    .await
+                    .unwrap();
                 })
             });
             loud.push(!error_lines_with(&logs, "stored confirmation missing").is_empty());
@@ -2764,7 +2886,16 @@ mod tests {
         for _ in 0..2 {
             let logs = captured_logs(|| {
                 rt.block_on(async {
-                    sync_persona(&pg, "ztest-slot", SECRET_TOK, &short_plane()).await.unwrap();
+                    sync_persona(
+                        &pg,
+                        "ztest-slot",
+                        SECRET_TOK,
+                        &short_plane(),
+                        &toggles(),
+                        &test_key(),
+                    )
+                    .await
+                    .unwrap();
                 })
             });
             loud.push(!error_lines_with(&logs, "stored confirmation missing").is_empty());
@@ -2777,7 +2908,9 @@ mod tests {
                     plan: Some(SyncPlan { allowed: vec![], denied: vec![] }),
                     ..Default::default()
                 };
-                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane).await.unwrap();
+                sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane, &toggles(), &test_key())
+                    .await
+                    .unwrap();
             })
         });
         loud.push(!error_lines_with(&logs, "stored confirmation missing").is_empty());
@@ -2785,7 +2918,16 @@ mod tests {
         // Third shortfall: loud, because the gap did not reset.
         let logs = captured_logs(|| {
             rt.block_on(async {
-                sync_persona(&pg, "ztest-slot", SECRET_TOK, &short_plane()).await.unwrap();
+                sync_persona(
+                    &pg,
+                    "ztest-slot",
+                    SECRET_TOK,
+                    &short_plane(),
+                    &toggles(),
+                    &test_key(),
+                )
+                .await
+                .unwrap();
             })
         });
         loud.push(!error_lines_with(&logs, "stored confirmation missing").is_empty());
@@ -2838,7 +2980,16 @@ mod tests {
         for _ in 0..3 {
             let logs = captured_logs(|| {
                 rt.block_on(async {
-                    sync_persona(&pg, "ztest-slot", SECRET_TOK, &confirming_plane()).await.unwrap();
+                    sync_persona(
+                        &pg,
+                        "ztest-slot",
+                        SECRET_TOK,
+                        &confirming_plane(),
+                        &toggles(),
+                        &test_key(),
+                    )
+                    .await
+                    .unwrap();
                     // Recompute the confirmed date so it is offered — and
                     // confirmed — again next cycle.
                     sqlx_core::query::query(
@@ -2893,7 +3044,15 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            rt.block_on(sync_persona(&pg, "ztest-slot", "tok", &short_plane())).unwrap();
+            rt.block_on(sync_persona(
+                &pg,
+                "ztest-slot",
+                "tok",
+                &short_plane(),
+                &toggles(),
+                &test_key(),
+            ))
+            .unwrap();
         }
         // Still queued — never confirmed, never marked. (Pre-implementation
         // this is where the test fails: the complement marks it in cycle 1,
@@ -2902,7 +3061,8 @@ mod tests {
         assert_eq!(pending, 1, "the unconfirmed row stays queued through the loud cycles");
         // Fourth cycle: the loud row waits.
         let waiting = short_plane();
-        rt.block_on(sync_persona(&pg, "ztest-slot", "tok", &waiting)).unwrap();
+        rt.block_on(sync_persona(&pg, "ztest-slot", "tok", &waiting, &toggles(), &test_key()))
+            .unwrap();
         let waited = waiting.pushed_rows.lock().unwrap().clone();
         // The backoff elapses: the row is offered again.
         rt.block_on(async {
@@ -2917,7 +3077,8 @@ mod tests {
             .unwrap();
         });
         let reoffered = short_plane();
-        rt.block_on(sync_persona(&pg, "ztest-slot", "tok", &reoffered)).unwrap();
+        rt.block_on(sync_persona(&pg, "ztest-slot", "tok", &reoffered, &toggles(), &test_key()))
+            .unwrap();
         let offered_again = reoffered.pushed_rows.lock().unwrap().clone();
         rt.block_on(async {
             crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -2942,7 +3103,7 @@ mod tests {
             push: Some(Ok(IngestResult { accepted: 1, rejected: vec![], stored: None })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert_eq!(shared, 1, "legacy shape still marks the complement");
@@ -2977,7 +3138,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert_eq!(shared, 0, "rejected wins");
@@ -3009,7 +3170,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared_a = shared_count(&pg, &key_a).await;
         let shared_b = shared_count(&pg, &key_b).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
@@ -3036,7 +3197,7 @@ mod tests {
             push: Some(Ok(IngestResult { accepted: 1, rejected: vec![], stored: None })),
             ..Default::default()
         };
-        sync_persona(&pg, "ztest-slot", "tok", &plane).await.unwrap();
+        sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared_a = shared_count(&pg, &key_a).await;
         let shared_b = shared_count(&pg, &key_b).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
@@ -3081,7 +3242,15 @@ mod tests {
                 ..Default::default()
             };
             let logs = captured_logs(|| {
-                rt.block_on(sync_persona(pg, "ztest-slot", SECRET_TOK, &plane)).unwrap();
+                rt.block_on(sync_persona(
+                    pg,
+                    "ztest-slot",
+                    SECRET_TOK,
+                    &plane,
+                    &toggles(),
+                    &test_key(),
+                ))
+                .unwrap();
             });
             rt.block_on(async {
                 crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid_a, None, &[]).await;
@@ -3129,7 +3298,15 @@ mod tests {
             ..Default::default()
         };
         let logs = captured_logs(|| {
-            rt.block_on(sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane)).unwrap();
+            rt.block_on(sync_persona(
+                &pg,
+                "ztest-slot",
+                SECRET_TOK,
+                &plane,
+                &toggles(),
+                &test_key(),
+            ))
+            .unwrap();
         });
         let (shared_a, shared_b) = rt
             .block_on(async { (shared_count(&pg, &key_a).await, shared_count(&pg, &key_b).await) });
@@ -3162,7 +3339,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let calls = *plane.push_calls.lock().unwrap();
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -3190,7 +3367,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let offered = plane.offered.lock().unwrap().clone();
         let plans = *plane.plan_calls.lock().unwrap();
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -3222,7 +3399,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let stored: (Option<uuid::Uuid>,) = sqlx_core::query_as::query_as(
             "SELECT tenant_id FROM sensei.repositories WHERE repo_key = $1",
         )
@@ -3248,7 +3425,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let shared = shared_count(&pg, &key).await;
         let state = push_state(&pg, &key).await;
@@ -3278,7 +3455,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -3311,7 +3488,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let shared = shared_count(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
@@ -3343,7 +3520,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let offered = plane.offered.lock().unwrap().clone();
         let excluded_shared = shared_count(&pg, &excluded_key).await;
@@ -3383,7 +3560,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3410,7 +3587,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3442,7 +3619,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3465,7 +3642,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3491,7 +3668,7 @@ mod tests {
             ..Default::default()
         };
 
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3529,9 +3706,9 @@ mod tests {
             ..Default::default()
         };
 
-        let first = sync_persona(&pg, "ztest-slot", "tok", &before).await;
+        let first = sync_persona(&pg, "ztest-slot", "tok", &before, &toggles(), &test_key()).await;
         let was = repository_state(&pg, &key).await;
-        let second = sync_persona(&pg, "ztest-slot", "tok", &after).await;
+        let second = sync_persona(&pg, "ztest-slot", "tok", &after, &toggles(), &test_key()).await;
         let now = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3572,7 +3749,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert!(out.is_ok(), "{out:?}");
@@ -3598,7 +3775,7 @@ mod tests {
             plan: Some(SyncPlan { allowed: vec![], denied: vec![] }),
             ..Default::default()
         };
-        let out = sync_persona(&pg, "ztest-slot", "tok", &plane).await;
+        let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert!(out.is_ok(), "{out:?}");
     }
@@ -3621,10 +3798,10 @@ mod tests {
             ..Default::default()
         };
 
-        let first = sync_persona(&pg, "ztest-slot", "tok", &good).await;
+        let first = sync_persona(&pg, "ztest-slot", "tok", &good, &toggles(), &test_key()).await;
         assert!(first.is_ok(), "{first:?}");
         let before = repository_state(&pg, &key).await;
-        let second = sync_persona(&pg, "ztest-slot", "tok", &bad).await;
+        let second = sync_persona(&pg, "ztest-slot", "tok", &bad, &toggles(), &test_key()).await;
         let after = repository_state(&pg, &key).await;
         crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
@@ -3660,6 +3837,8 @@ mod tests {
             pg,
             Arc::new(crate::tracker::runtime::TrackerRuntime::default()),
             &tokio::sync::broadcast::channel(16).0,
+            toggles(),
+            test_key(),
         )
         .await;
         if personas.is_empty() {
@@ -3687,6 +3866,8 @@ mod tests {
             &Arc::new(crate::tracker::runtime::TrackerRuntime::default()),
             &tx,
             vec!["ghost-a".to_string(), "ghost-b".to_string()],
+            &toggles(),
+            &test_key(),
         )
         .await;
         assert!(out.is_err(), "all-failed must report, got {out:?}");
@@ -3803,6 +3984,202 @@ mod tests {
         }
     }
 
+    /// A signed overrides blob for `tenant_key`, via the shared canonical
+    /// form — the same bytes the dojo signer emits.
+    fn signed_overrides(
+        sk: &ed25519_dalek::SigningKey,
+        tenant_key: &str,
+        modules: &[(&str, &str)],
+    ) -> String {
+        use ed25519_dalek::Signer;
+        let map: std::collections::BTreeMap<String, String> =
+            modules.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let canonical =
+            crate::toggles::canonical_overrides(tenant_key, &map, "2999-01-01T00:00:00Z");
+        let sig = sk.sign(canonical.as_bytes());
+        use base64::Engine;
+        serde_json::json!({
+            "tenant": tenant_key,
+            "modules": map,
+            "expires_at": "2999-01-01T00:00:00Z",
+            "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes()),
+            "key_id": "test-1",
+        })
+        .to_string()
+    }
+
+    /// Joining applies the tenant's signed overrides onto the toggle state
+    /// (#549 early access); a bad signature leaves the state untouched and
+    /// the join still succeeds.
+    #[tokio::test]
+    async fn join_applies_signed_tenant_overrides() {
+        let pg = PgStore::connect_test().await.unwrap();
+        let (slot, persona, mine, _) = binding_fixture(&pg).await;
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        // Manifest state starts with trackers OFF; the tenant blob flips it.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("toggles.json");
+        let manifest = sensei_bootstrap::toggles::ToggleManifest {
+            release: "v1".to_string(),
+            modules: [(
+                "trackers".to_string(),
+                sensei_bootstrap::toggles::ModuleState { state: "off".to_string() },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let signed = sensei_bootstrap::toggles::sign_manifest(&manifest, &sk, "k1");
+        std::fs::write(&path, serde_json::to_string(&signed).unwrap()).unwrap();
+        let toggles =
+            std::sync::Arc::new(crate::toggles::ToggleState::load(&path, &sk.verifying_key()));
+        assert!(!toggles.is_on("trackers"));
+        let plane = StubPlane {
+            memberships: Some(Ok(vec![listed(mine)])),
+            overrides: Some(Ok(signed_overrides(&sk, "organization/acme", &[("trackers", "on")]))),
+            ..Default::default()
+        };
+        let bound = join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles,
+            &sk.verifying_key(),
+        )
+        .await
+        .expect("join runs");
+        assert_eq!(bound, 1);
+        assert!(toggles.is_on("trackers"), "tenant override must apply");
+        drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    #[tokio::test]
+    async fn join_ignores_rejected_overrides_and_still_binds() {
+        let pg = PgStore::connect_test().await.unwrap();
+        let (slot, persona, mine, _) = binding_fixture(&pg).await;
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[22u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        // Signed by the WRONG key: rejected, join unaffected.
+        let plane = StubPlane {
+            memberships: Some(Ok(vec![listed(mine)])),
+            overrides: Some(Ok(signed_overrides(
+                &other,
+                "organization/acme",
+                &[("trackers", "off")],
+            ))),
+            ..Default::default()
+        };
+        let bound = join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles,
+            &sk.verifying_key(),
+        )
+        .await
+        .expect("join runs");
+        assert_eq!(bound, 1);
+        drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    /// A verified blob persists under its tenant for the offline restore
+    /// (#549 last-known-good); a rejected blob persists nothing.
+    #[tokio::test]
+    async fn join_persists_the_verified_blob_for_offline_restore() {
+        use crate::toggles::PUSHED_OVERRIDES_KEY;
+        let pg = PgStore::connect_test().await.unwrap();
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        let (slot, persona, mine, _) = binding_fixture(&pg).await;
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        let plane = StubPlane {
+            memberships: Some(Ok(vec![listed(mine)])),
+            overrides: Some(Ok(signed_overrides(&sk, "organization/acme", &[("trackers", "on")]))),
+            ..Default::default()
+        };
+        join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles,
+            &sk.verifying_key(),
+        )
+        .await
+        .expect("join runs");
+        let stored = pg.get_config(PUSHED_OVERRIDES_KEY).await.unwrap().expect("blob persisted");
+        let map: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&stored).unwrap();
+        let blob = map.get("organization/acme").expect("filed under its tenant");
+        let (tenant, modules) =
+            crate::toggles::verify_overrides(blob, &sk.verifying_key(), 1_700_000_000).unwrap();
+        assert_eq!(tenant, "organization/acme");
+        assert_eq!(modules.get("trackers").map(String::as_str), Some("on"));
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    #[tokio::test]
+    async fn rejected_blobs_persist_nothing() {
+        use crate::toggles::PUSHED_OVERRIDES_KEY;
+        let pg = PgStore::connect_test().await.unwrap();
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        let (slot, persona, mine, _) = binding_fixture(&pg).await;
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[22u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        let plane = StubPlane {
+            memberships: Some(Ok(vec![listed(mine)])),
+            overrides: Some(Ok(signed_overrides(
+                &other,
+                "organization/acme",
+                &[("trackers", "off")],
+            ))),
+            ..Default::default()
+        };
+        join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles,
+            &sk.verifying_key(),
+        )
+        .await
+        .expect("join runs");
+        assert!(pg.get_config(PUSHED_OVERRIDES_KEY).await.unwrap().is_none());
+        drop_binding_fixture(&pg, persona, &[mine]).await;
+    }
+
+    #[tokio::test]
+    async fn two_tenants_persist_side_by_side() {
+        use crate::toggles::PUSHED_OVERRIDES_KEY;
+        let pg = PgStore::connect_test().await.unwrap();
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let toggles = std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests());
+        for tenant in ["organization/acme", "person/zoe"] {
+            let plane = StubPlane {
+                overrides: Some(Ok(signed_overrides(&sk, tenant, &[("trackers", "on")]))),
+                ..Default::default()
+            };
+            refresh_tenant_overrides(&pg, &plane, "jwt", tenant, &toggles, &sk.verifying_key())
+                .await;
+        }
+        let stored = pg.get_config(PUSHED_OVERRIDES_KEY).await.unwrap().expect("map persisted");
+        let map: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&stored).unwrap();
+        assert_eq!(map.len(), 2);
+        assert!(map.contains_key("organization/acme") && map.contains_key("person/zoe"));
+        pg.delete_config(PUSHED_OVERRIDES_KEY).await.unwrap();
+    }
+
     // A persona binds exactly the memberships the dōjō lists under it: a local
     // membership it does not list stays unbound.
     #[tokio::test]
@@ -3811,9 +4188,17 @@ mod tests {
         let (slot, persona, mine, not_listed) = binding_fixture(&pg).await;
         let plane = StubPlane { memberships: Some(Ok(vec![listed(mine)])), ..Default::default() };
 
-        let bound = join_memberships(&pg, &slot, "jwt", &plane, "http://localhost:7755")
-            .await
-            .expect("binding runs");
+        let bound = join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles(),
+            &test_key(),
+        )
+        .await
+        .expect("binding runs");
 
         assert_eq!(bound, 1);
         assert_eq!(
@@ -3822,6 +4207,14 @@ mod tests {
         );
         assert_eq!(pg.membership_persona(&not_listed).await.unwrap(), None);
         drop_binding_fixture(&pg, persona, &[mine, not_listed]).await;
+    }
+
+    fn toggles() -> std::sync::Arc<crate::toggles::ToggleState> {
+        std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests())
+    }
+
+    fn test_key() -> ed25519_dalek::VerifyingKey {
+        ed25519_dalek::SigningKey::from_bytes(&[13u8; 32]).verifying_key()
     }
 
     /// A signed-in persona holding `slot`, with no memberships of its own yet.
@@ -3862,7 +4255,16 @@ mod tests {
         let plane =
             StubPlane { memberships: Some(Ok(vec![listing.clone()])), ..Default::default() };
 
-        let joined = join_memberships(&pg, &slot, "jwt", &plane, "https://dojo.example").await;
+        let joined = join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "https://dojo.example",
+            &toggles(),
+            &test_key(),
+        )
+        .await;
 
         assert_eq!(joined, Ok(1));
         let m = pg.get_dojo_membership(&id).await.unwrap().expect("the membership is local");
@@ -3879,7 +4281,16 @@ mod tests {
 
         // Joining again creates nothing: the membership is already here.
         assert_eq!(
-            join_memberships(&pg, &slot, "jwt", &plane, "https://dojo.example").await,
+            join_memberships(
+                &pg,
+                &slot,
+                "jwt",
+                &plane,
+                "https://dojo.example",
+                &toggles(),
+                &test_key()
+            )
+            .await,
             Ok(0)
         );
         drop_binding_fixture(&pg, persona, &[id]).await;
@@ -3950,7 +4361,16 @@ mod tests {
             ..Default::default()
         };
 
-        let out = join_memberships(&pg, &slot, "jwt", &plane, "http://localhost:7755").await;
+        let out = join_memberships(
+            &pg,
+            &slot,
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles(),
+            &test_key(),
+        )
+        .await;
 
         assert!(out.as_ref().is_err_and(|e| e.contains("503")), "got {out:?}");
         assert_eq!(pg.membership_persona(&m1).await.unwrap(), None);
@@ -3963,8 +4383,16 @@ mod tests {
         let (_slot, persona, m1, m2) = binding_fixture(&pg).await;
         let plane = StubPlane { memberships: Some(Ok(vec![listed(m1)])), ..Default::default() };
 
-        let out =
-            join_memberships(&pg, "no-such-slot", "jwt", &plane, "http://localhost:7755").await;
+        let out = join_memberships(
+            &pg,
+            "no-such-slot",
+            "jwt",
+            &plane,
+            "http://localhost:7755",
+            &toggles(),
+            &test_key(),
+        )
+        .await;
 
         assert!(out.is_err(), "got {out:?}");
         assert_eq!(pg.membership_persona(&m1).await.unwrap(), None);
@@ -3979,7 +4407,7 @@ mod tests {
         let (slot, persona, mine, other) = binding_fixture(&pg).await;
         let plane = StubPlane { memberships: Some(Ok(vec![listed(mine)])), ..Default::default() };
 
-        let _ = sync_persona(&pg, &slot, "tok", &plane).await;
+        let _ = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
 
         assert_eq!(*plane.membership_calls.lock().unwrap(), 1);
         assert_eq!(
@@ -3995,7 +4423,7 @@ mod tests {
         let (slot, persona, m1, m2) = binding_fixture(&pg).await;
         let plane = StubPlane { memberships: Some(Err("down".into())), ..Default::default() };
 
-        let _ = sync_persona(&pg, &slot, "tok", &plane).await;
+        let _ = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
 
         assert_eq!(*plane.plan_calls.lock().unwrap(), 1, "the plan is still read");
         drop_binding_fixture(&pg, persona, &[m1, m2]).await;
@@ -4278,7 +4706,7 @@ mod tests {
                 plan: Some(plan_tracking(&c.repo_key, &["main"])),
                 ..Default::default()
             };
-            sync_persona(&pg, "p", "tok", &plane).await.unwrap();
+            sync_persona(&pg, "p", "tok", &plane, &toggles(), &test_key()).await.unwrap();
             assert!(
                 plane.graph_pushes.lock().unwrap().iter().any(|p| p.repo_key == c.repo_key),
                 "the pass never pushed the tracked checkout's graph"
@@ -4704,7 +5132,7 @@ mod tests {
                 plan: Some(plan(vec![mapped(&key, &uuid::Uuid::new_v4().to_string())])),
                 ..Default::default()
             };
-            sync_persona(&pg, SLOT, "tok", &plane).await.unwrap();
+            sync_persona(&pg, SLOT, "tok", &plane, &toggles(), &test_key()).await.unwrap();
             assert_eq!(plane.delivered.lock().unwrap().len(), 1);
         }
 

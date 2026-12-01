@@ -84,3 +84,20 @@ describe("SettingsSidebar glyphs", () => {
     expect(c.querySelector("[data-item-icon-literal]")).toBeNull();
   });
 });
+
+// #549: release-toggle gating. An off module hides its entries; the other
+// groups stay; an unloaded ({}) states map shows everything.
+describe("SettingsSidebar toggle gating", () => {
+  it("hides entries whose module is off", () => {
+    const m = mountComponent(SettingsSidebar, {
+      pathname: "/settings/general",
+      toggleStates: { "inference-gateway": false },
+    });
+    cleanup.push(m.destroy);
+    flushSync();
+    const t = m.container.textContent ?? "";
+    expect(t).not.toContain("Inference");
+    expect(t).not.toContain("Providers");
+    expect(t).toContain("General");
+  });
+});

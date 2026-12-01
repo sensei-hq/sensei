@@ -416,7 +416,7 @@ pub(crate) async fn context_pack(
             .unwrap_or_default();
         packed_files.insert(file_path.clone());
         items.push(serde_json::json!({
-            "name": name, "kind": kind, "file": file_path,
+            "id": id, "name": name, "kind": kind, "file": file_path,
             "lines": format!("{ls}-{le}"), "signature": sig, "snippet": snippet, "via": "symbol",
         }));
     }

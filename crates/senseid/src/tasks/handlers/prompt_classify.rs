@@ -104,7 +104,8 @@ pub struct TurnIntent {
 // not a phrase list — decides whether it corrects that reply. Two stages, chosen
 // by measurement (openspec `update-correction-detection-intent`, design.md):
 // stage 1 labels a batch with the end of the agent's previous reply beside each
-// message; stage 2 asks one strict yes/no per stage-1 correction.
+// message; stage 2 confirms each stage-1 correction with one yes/no (#485:
+// a soft check — mild pushback counts).
 
 /// A chat model the intent classifier asks. `None` = unavailable, timed out or
 /// empty: the caller labels those turns by the phrase list, marked as such.
@@ -131,10 +132,14 @@ pub const INTENT_SYSTEM: &str = "You classify a developer's messages to an AI co
 - \"neither\": the message moves forward without rejecting the reply — approval, a next step, a new or follow-up change, a question, or a fix for something the agent did not do. \"go ahead\", \"rename the button\", \"now add Y\", \"can we handle null here?\" are \"neither\" when the reply did not do the thing being changed.\n\
 Reply with ONLY a JSON array of strings, one label per item in order. No prose, no code fences.";
 
-/// Stage 2's strict check, asked once per stage-1 correction.
+/// Stage 2's check, asked once per stage-1 correction (#485 v3: the soft
+/// triggers keep mild pushback, and a doubt rule plus a restated agent-work
+/// anchor stop change-requests for fresh work from counting — the v2 shape
+/// overfired on "add tests", "remove X from the table", "wait before
+/// shipping" (6 false alarms on set 1 alone).
 pub const VERIFY_SYSTEM: &str = "You judge one message a developer sent to an AI coding agent, right after the agent's reply.\n\
-Answer \"yes\" only if the message rejects or pushes back on the agent's OWN work in that reply or just before it: it says something the agent did, wrote, chose or claimed is wrong, broken, unwanted or not what was asked, or asks why the agent did it.\n\
-Answer \"no\" if the message approves, continues, asks a question, gives the next step, or asks for a new change to something the agent's reply did not touch.\n\
+Answer \"yes\" if the message pushes back on, corrects, or asks to change, redo, clean up or reconsider something the agent itself did, wrote, chose, proposed or claimed in that reply or its recent work — even mildly (\"wouldn't it be easier\", \"can be cleaned up further\", \"maybe use X instead\"), even as a question that challenges an outcome or choice (\"why do we still have…\", \"do we really need…\"), even as an error report about the agent's own output. The target must be the agent's own past work.\n\
+Answer \"no\" otherwise — including approval, follow-up steps, new tests or features to add, values to configure, sequencing, questions seeking new information, and failures outside the agent's work (environment, commands, services). When the target could equally be fresh work rather than the agent's own past work, answer \"no\".\n\
 Answer with one word: yes or no.";
 
 /// How much of the agent's reply each stage sees (its end), and of the message.
@@ -451,7 +456,11 @@ mod tests {
     fn the_prompts_carry_the_measured_definitions() {
         assert!(INTENT_SYSTEM.contains("comparing the message with the reply"));
         assert!(INTENT_SYSTEM.contains("a fix for something the agent did not do"));
-        assert!(VERIFY_SYSTEM.contains("the agent's OWN work"));
+        // #485 v3: mild pushback counts, the target must be the agent's own
+        // past work, and doubt resolves to "no".
+        assert!(VERIFY_SYSTEM.contains("even mildly"));
+        assert!(VERIFY_SYSTEM.contains("The target must be the agent's own past work."));
+        assert!(VERIFY_SYSTEM.contains("When the target could equally be fresh work"));
         assert!(VERIFY_SYSTEM.ends_with("Answer with one word: yes or no."));
     }
 

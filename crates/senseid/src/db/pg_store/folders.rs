@@ -272,6 +272,25 @@ impl PgStore {
         }))
     }
 
+    /// Record the git common dir a checkout reads from (`scan_logic::Gitlink`).
+    /// Guarded so a re-scan of the same checkout changes 0 rows.
+    pub async fn set_folder_git_common_dir(
+        &self,
+        folder_id: &uuid::Uuid,
+        common_dir: &str,
+    ) -> Result<u64, String> {
+        let res = sqlx_core::query::query(
+            "UPDATE sensei.folders SET git_common_dir = $2, modified_at = now()
+              WHERE id = $1 AND git_common_dir IS DISTINCT FROM $2",
+        )
+        .bind(folder_id)
+        .bind(common_dir)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("set_folder_git_common_dir: {e}"))?;
+        Ok(res.rows_affected())
+    }
+
     /// Record the checked-out branch in the TYPED column.
     ///
     /// `folders.branch` was declared and never written — NULL in all 7,772 rows —
@@ -484,11 +503,16 @@ impl PgStore {
         self.query_folders_by_workspace(workspace_id, true).await
     }
 
-    /// Return the absolute paths of a workspace's indexed folders — the input the
-    /// analyzer scheduler needs to enqueue `DetectCommunities` per folder. Only
-    /// `indexed` folders are worth running community detection on (others have
-    /// no code nodes yet).
-    pub async fn get_indexed_folder_paths_for_workspace(
+    /// The absolute paths of a workspace's indexed checkouts (`git` and
+    /// `standalone` folders) whose communities are due: the input the analyzer
+    /// scheduler needs to enqueue `DetectCommunities` per checkout. Files and
+    /// nodes hang off the checkout row, so a subfolder row has nothing to detect.
+    /// Only `indexed` checkouts are listed (others have no code nodes yet).
+    ///
+    /// A checkout is due when it has no communities, when a file was parsed
+    /// after its last detection, or when the communities count more members
+    /// than nodes still carry one (a deleted file leaves no `parsed_at` behind).
+    pub async fn checkouts_due_for_community_refresh(
         &self,
         workspace_id: &uuid::Uuid,
     ) -> Result<Vec<String>, String> {
@@ -496,7 +520,17 @@ impl PgStore {
             "SELECT f.abs_path
              FROM sensei.folders f
              JOIN sensei.folder_workspaces fp ON fp.folder_id = f.id
+             LEFT JOIN LATERAL (
+                 SELECT min(computed_at) AS detected_at, sum(node_count) AS members
+                   FROM inference.communities WHERE folder_id = f.id
+             ) c ON true
              WHERE fp.workspace_id = $1 AND f.status = 'indexed'::sensei.folder_status
+               AND f.kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+               AND (c.detected_at IS NULL
+                    OR EXISTS (SELECT 1 FROM sensei.files fi
+                                WHERE fi.folder_id = f.id AND fi.parsed_at > c.detected_at)
+                    OR c.members <> (SELECT count(*) FROM sensei.nodes n
+                                      WHERE n.folder_id = f.id AND n.community_id IS NOT NULL))
              ORDER BY f.abs_path",
         )
         .bind(workspace_id)
@@ -2379,6 +2413,201 @@ impl PgStore {
         Ok(row.and_then(|(pid,)| pid))
     }
 
+    /// The pending set of a scope: files in `folder_ids` discovered but with no
+    /// parse outcome yet (not skipped), united with `extra` (paths the queue and
+    /// the watcher hold). How many, each counted once, and the first `limit`
+    /// paths, sorted.
+    pub async fn pending_files_in_scope(
+        &self,
+        folder_ids: &[uuid::Uuid],
+        extra: &[String],
+        limit: i64,
+    ) -> Result<(i64, Vec<String>), String> {
+        let rows: Vec<(i64, String)> = sqlx_core::query_as::query_as(
+            "WITH pending AS (
+                 SELECT f.abs_path || '/' || fi.file_path AS path
+                   FROM sensei.files fi
+                   JOIN sensei.folders f ON f.id = fi.folder_id
+                  WHERE fi.folder_id = ANY($1)
+                    AND fi.parsed_at IS NULL AND fi.skip_reason IS NULL
+                 UNION
+                 SELECT unnest($2::text[])
+             )
+             SELECT count(*) OVER (), path FROM pending ORDER BY path LIMIT $3",
+        )
+        .bind(folder_ids)
+        .bind(extra)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("unparsed_files_in_scope: {e}"))?;
+        let count = rows.first().map_or(0, |(n, _)| *n);
+        Ok((count, rows.into_iter().map(|(_, p)| p).collect()))
+    }
+
+    /// The checkout roots (git or standalone folders) among `folder_ids`.
+    pub async fn checkout_roots(&self, folder_ids: &[uuid::Uuid]) -> Result<Vec<String>, String> {
+        let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
+            "SELECT abs_path FROM sensei.folders
+              WHERE id = ANY($1)
+                AND kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+              ORDER BY abs_path",
+        )
+        .bind(folder_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_roots: {e}"))?;
+        Ok(rows.into_iter().map(|(p,)| p).collect())
+    }
+
+    /// Files with a parse outcome in `folder_ids`, and when the latest file was
+    /// examined.
+    pub async fn scope_index_summary(
+        &self,
+        folder_ids: &[uuid::Uuid],
+    ) -> Result<(i64, Option<chrono::DateTime<chrono::Utc>>), String> {
+        sqlx_core::query_as::query_as(
+            "SELECT count(*) FILTER (WHERE parsed_at IS NOT NULL), max(indexed_at)
+               FROM sensei.files WHERE folder_id = ANY($1)",
+        )
+        .bind(folder_ids)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| format!("scope_index_summary: {e}"))
+    }
+
+    /// Where each of `node_ids` lives: its checkout root, branch, absolute file
+    /// and indexed mtime. Ids with no file are absent.
+    pub async fn node_provenance(
+        &self,
+        node_ids: &[uuid::Uuid],
+    ) -> Result<
+        std::collections::HashMap<uuid::Uuid, crate::code_read::provenance::Provenance>,
+        String,
+    > {
+        type Row = (uuid::Uuid, String, Option<String>, String, i64);
+        // The checkout is the deepest git (or standalone) folder at or above the
+        // file's folder — the one that carries the branch.
+        let rows: Vec<Row> = sqlx_core::query_as::query_as(
+            "SELECT n.id, r.abs_path, r.branch, f.abs_path || '/' || fi.file_path, fi.mtime
+               FROM sensei.nodes n
+               JOIN sensei.files fi ON fi.id = n.file_id
+               JOIN sensei.folders f ON f.id = fi.folder_id
+               JOIN LATERAL (
+                    SELECT abs_path, branch FROM sensei.folders r
+                     WHERE r.kind IN ('git'::sensei.folder_kind, 'standalone'::sensei.folder_kind)
+                       AND (f.abs_path = r.abs_path OR starts_with(f.abs_path, r.abs_path || '/'))
+                     ORDER BY length(r.abs_path) DESC LIMIT 1
+               ) r ON true
+              WHERE n.id = ANY($1)",
+        )
+        .bind(node_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("node_provenance: {e}"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, checkout, branch, file, indexed_mtime)| {
+                (
+                    id,
+                    crate::code_read::provenance::Provenance {
+                        checkout,
+                        branch,
+                        file,
+                        indexed_mtime,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// The registered checkout (a repo-root folder) at `abs_path`: its id and branch.
+    pub async fn checkout_folder_by_path(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<(uuid::Uuid, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, branch FROM sensei.folders
+              WHERE abs_path = $1 AND kind <> 'folder'::sensei.folder_kind
+              ORDER BY modified_at DESC LIMIT 1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_folder_by_path: {e}"))
+    }
+
+    /// The checkouts (main and linked) that share a repository store with any
+    /// of `folder_ids`, each with its branch, sorted by path.
+    pub async fn sibling_checkouts(
+        &self,
+        folder_ids: &[uuid::Uuid],
+    ) -> Result<Vec<(String, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT abs_path, branch FROM sensei.folders
+              WHERE git_common_dir IN (
+                  SELECT git_common_dir FROM sensei.folders
+                   WHERE id = ANY($1) AND git_common_dir IS NOT NULL)
+              ORDER BY abs_path",
+        )
+        .bind(folder_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("sibling_checkouts: {e}"))
+    }
+
+    /// The main checkout of the repository store at `common_dir`: its id,
+    /// abs_path and branch. `None` when that checkout is not registered.
+    pub async fn main_checkout_of_store(
+        &self,
+        common_dir: &str,
+    ) -> Result<Option<(uuid::Uuid, String, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, abs_path, branch FROM sensei.folders
+              WHERE git_common_dir = $1 AND git_common_dir = abs_path || '/.git'
+              ORDER BY modified_at DESC LIMIT 1",
+        )
+        .bind(common_dir)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("main_checkout_of_store: {e}"))
+    }
+
+    /// The root folder of the linked worktree at `abs_path`, when it is one
+    /// whose main checkout is indexed (`sensei.linked_worktree_folders`).
+    pub async fn linked_worktree_by_path(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<uuid::Uuid>, String> {
+        let row: Option<(uuid::Uuid,)> = sqlx_core::query_as::query_as(
+            "SELECT DISTINCT l.worktree_id
+               FROM sensei.linked_worktree_folders l
+               JOIN sensei.folders w ON w.id = l.worktree_id
+              WHERE w.abs_path = $1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("linked_worktree_by_path: {e}"))?;
+        Ok(row.map(|(id,)| id))
+    }
+
+    /// Every folder of the linked worktree rooted at `worktree_id`, root included.
+    /// Empty when `worktree_id` is not a linked worktree root.
+    pub async fn linked_worktree_folder_ids(
+        &self,
+        worktree_id: &uuid::Uuid,
+    ) -> Result<Vec<uuid::Uuid>, String> {
+        let rows: Vec<(uuid::Uuid,)> = sqlx_core::query_as::query_as(
+            "SELECT folder_id FROM sensei.linked_worktree_folders WHERE worktree_id = $1",
+        )
+        .bind(worktree_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| format!("linked_worktree_folder_ids: {e}"))?;
+        Ok(rows.into_iter().map(|(id,)| id).collect())
+    }
+
     /// Resolve a scope identifier (workspace name, workspace UUID, or folder name)
     /// to the set of folder ids to query.  A workspace expands to ALL its folders
     /// (children included).  A bare folder name that has a workspace expands to
@@ -2386,6 +2615,7 @@ impl PgStore {
     /// itself.  Returns an empty Vec if nothing matches.
     ///
     /// Resolution order:
+    ///   0. `ident` is the abs_path of a linked worktree → that worktree's folders.
     ///   1. `ident` matches a workspace by name → all that workspace's folder ids.
     ///   2. `ident` is a valid UUID + workspace with that id exists → its folders.
     ///   3. `ident` matches a repo/folder by name → if folder has a workspace_id,
@@ -2396,6 +2626,13 @@ impl PgStore {
     /// `get_repo_by_name` only matches git/subtree/standalone roots — so it falls
     /// through to the empty Vec. Callers pass a workspace name/UUID or a repo name.
     pub async fn scope_folder_ids(&self, ident: &str) -> Result<Vec<uuid::Uuid>, String> {
+        // (0) A linked worktree, named by its path: that worktree alone.
+        if ident.starts_with('/')
+            && let Some(wt) = self.linked_worktree_by_path(ident).await?
+        {
+            return self.linked_worktree_folder_ids(&wt).await;
+        }
+
         // (1) Try workspace name lookup first.
         if let Some(proj) = self.get_workspace_by_name(ident).await? {
             let pid = crate::api::util::json_uuid(&proj["id"]).ok_or_else(|| {
@@ -2416,6 +2653,11 @@ impl PgStore {
             let fid = crate::api::util::json_uuid(&folder["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: folder row missing id for '{}'", ident)
             })?;
+            // A linked worktree named by its folder name: that worktree alone.
+            let worktree = self.linked_worktree_folder_ids(&fid).await?;
+            if !worktree.is_empty() {
+                return Ok(worktree);
+            }
             if let Some(pid) = crate::api::util::json_uuid(&folder["workspace_id"]) {
                 return self.folder_ids_for_workspace(&pid).await;
             }

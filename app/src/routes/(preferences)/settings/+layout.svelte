@@ -15,7 +15,7 @@
 <div class="relative flex h-full min-h-0" data-component="settings-shell">
     <!-- Below md the Rail is a drawer (#420): the menu that opens it. -->
     <div class="md:hidden absolute top-2 left-2 z-20"><RailMenuButton /></div>
-    <SettingsSidebar pathname={page.url.pathname} glyphs={glyphMode(appState.config)} />
+    <SettingsSidebar pathname={page.url.pathname} glyphs={glyphMode(appState.config)} toggleStates={appState.toggleStates} />
     <!-- Each settings page is a Screen and owns its one scroll (#293). -->
     <main data-component="settings-main" class="flex-1 min-w-0 min-h-0 overflow-hidden">
         {@render children()}

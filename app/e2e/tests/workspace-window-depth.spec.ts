@@ -119,23 +119,37 @@ test.describe('Workspace window — Traceability diff', () => {
     ], { encoding: 'utf8' }).trim();
 
     // Seed a drift row with expected + actual signatures. Requires a
-    // folder + a doc node + a code node for the FK constraints. Use
+    // folder + files + a doc node + a code node for the FK constraints. Use
     // the workspace's first folder; upsert two nodes as scratch.
     // A workspace reaches its folders through its repositories (folders lost
     // workspace_id in 0.12); sensei.folder_workspaces is that join.
+    // R13 re-keyed nodes.file_path to nodes.file_id, so the files rows come
+    // first (no-op upsert: a killed run's leftovers must not fail the next).
     const folderId = psql(`
       SELECT folder_id FROM sensei.folder_workspaces
        WHERE workspace_id = '${workspace.id}'::uuid ORDER BY folder_abs_path LIMIT 1
     `);
     if (!folderId) { test.skip(true, 'workspace has no folders for drift seed'); return; }
+    const docFileId = psql(`
+      INSERT INTO sensei.files (folder_id, file_path, mtime, content_hash)
+      VALUES ('${folderId}'::uuid, 'DOCS.md', 0, '_test:seed')
+      ON CONFLICT (folder_id, file_path) DO UPDATE SET file_path = EXCLUDED.file_path
+      RETURNING id
+    `);
+    const codeFileId = psql(`
+      INSERT INTO sensei.files (folder_id, file_path, mtime, content_hash)
+      VALUES ('${folderId}'::uuid, 'src/foo.ts', 0, '_test:seed')
+      ON CONFLICT (folder_id, file_path) DO UPDATE SET file_path = EXCLUDED.file_path
+      RETURNING id
+    `);
     const docNodeId = psql(`
-      INSERT INTO sensei.nodes (folder_id, kind, name, file_path)
-      VALUES ('${folderId}'::uuid, 'doc'::sensei.node_kind, '_test:doc', 'DOCS.md')
+      INSERT INTO sensei.nodes (folder_id, kind, name, file_id)
+      VALUES ('${folderId}'::uuid, 'doc'::sensei.node_kind, '_test:doc', '${docFileId}'::uuid)
       RETURNING id
     `);
     const codeNodeId = psql(`
-      INSERT INTO sensei.nodes (folder_id, kind, name, file_path)
-      VALUES ('${folderId}'::uuid, 'function'::sensei.node_kind, 'foo', 'src/foo.ts')
+      INSERT INTO sensei.nodes (folder_id, kind, name, file_id)
+      VALUES ('${folderId}'::uuid, 'function'::sensei.node_kind, 'foo', '${codeFileId}'::uuid)
       RETURNING id
     `);
     const driftId = psql(`
@@ -166,6 +180,7 @@ test.describe('Workspace window — Traceability diff', () => {
       try {
         psql(`DELETE FROM inference.drift_items WHERE id = '${driftId}'::uuid`);
         psql(`DELETE FROM sensei.nodes WHERE id IN ('${docNodeId}'::uuid, '${codeNodeId}'::uuid)`);
+        psql(`DELETE FROM sensei.files WHERE id IN ('${docFileId}'::uuid, '${codeFileId}'::uuid)`);
       } catch {}
     }
   });

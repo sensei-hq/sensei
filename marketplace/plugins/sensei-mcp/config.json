@@ -6,11 +6,15 @@
     "args": [],
     "env": {}
   },
-  "supported_acps": ["claude-code", "cursor", "windsurf", "kiro", "opencode", "zed"],
+  "supported_acps": ["claude-code", "cursor", "windsurf", "kiro", "opencode", "zed", "muse"],
   "acp_configs": {
     "claude-code": {
       "config_path": ".claude/plugins/sensei/plugin.json",
       "format": "claude-plugin"
+    },
+    "muse": {
+      "config_path": ".config/muse/settings.json",
+      "format": "muse-plugin"
     },
     "cursor": {
       "config_path": ".cursor/mcp.json",

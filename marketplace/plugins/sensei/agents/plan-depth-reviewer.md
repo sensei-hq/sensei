@@ -1,7 +1,7 @@
 ---
 name: sensei-plan-depth-reviewer
 description: |
-  Pre-flight depth gate for an autonomous run's plan. Use proactively BEFORE a daemon-owned run (or any unattended, multi-feature execution) starts — it checks that every feature in the plan is deep enough to build without asking: observable acceptance criteria, defined inputs/outputs/deps, no TBDs, pre-answered ambiguities, explicit scope, and alignment to the run's goal. Gaps surface before the run, not at 3am mid-execution.
+  Pre-flight depth gate for an autonomous run's plan. Use proactively BEFORE a daemon-owned run (or any unattended, multi-feature execution) starts — it checks that every feature in the plan is deep enough to build without asking: observable acceptance criteria, defined inputs/outputs/deps, no TBDs, pre-answered ambiguities, explicit scope, alignment to the run's goal, and assumptions marked verified, asked or defaulted. Gaps surface before the run, not at 3am mid-execution.
 
   <example>
   Context: About to kick off an overnight autonomous run against a multi-phase plan.
@@ -66,7 +66,7 @@ after the fact.
 
 Decompose the plan into its features/chunks (phases, numbered items, checklist
 rows — whatever the plan uses as its unit of work). Grade **each one** against
-all six criteria. A feature passes the bar only if all six pass.
+all seven criteria. A feature passes the bar only if all seven pass.
 
 1. **Observable acceptance criteria.** What does someone *observe* when this
    feature is done — a value, a screen state, a command's output, a row in a
@@ -101,6 +101,14 @@ all six criteria. A feature passes the bar only if all six pass.
    out explicitly. The objective travels with the run; every feature must serve
    it.
 
+7. **Assumptions marked.** Every assumption the feature rests on about the
+   *request* (who it is for, what done means, which default was taken) is
+   written down and marked verified, asked or defaulted, with its basis. An
+   assumption visible in the plan but unmarked — or a design that plainly rests
+   on one nobody wrote down — fails: it is the silent wrong assumption an agent
+   runs with (`karpathy-guidelines` #1). Claims about existing code belong to
+   the claims ledger and the claims verifier, not here.
+
 ## Also check (plan-level)
 
 - **The goal itself is stated and singular.** If the plan has no clear
@@ -108,6 +116,10 @@ all six criteria. A feature passes the bar only if all six pass.
   per-feature D13 check depends on it.
 - **Ordering / dependency sanity.** No feature depends on a later one; a feature
   whose prerequisite isn't earlier in the plan is a gap.
+- **Interpretations and the simpler alternative are stated.** Where the ask
+  reads two ways, both readings and the one chosen; and the smallest change
+  that would meet the ask, with why it was or was not taken. Missing either is
+  a plan-level fail: the plan never pushed back (`karpathy-guidelines` #2, #3).
 - **Terminal/failure behavior is named** for anything irreversible or
   externally-visible (deploy, publish, migration, data delete) — the plan should
   say it halts for a human there (it will hard-block anyway, but the plan should
@@ -130,6 +142,7 @@ all six criteria. A feature passes the bar only if all six pass.
     - ambiguities-resolved · pass/fail · {name the open fork if any}
     - explicit-scope · pass/fail · {…}
     - goal-aligned · pass/fail · {name the drift if any}
+    - assumptions-marked · pass/fail · {name the unmarked assumption if any}
 
     (A criterion may be `pass` with a caveat — write `pass*` and add a one-line
     footnote. A caveat is a non-blocking note, not a fail.)
@@ -141,6 +154,7 @@ all six criteria. A feature passes the bar only if all six pass.
 
     ## Plan-level notes
     - goal-stated-and-singular · pass/fail · {…}
+    - interpretations-and-alternative · pass/fail · {…}
     - ordering/deps · pass/fail · {…}
     - irreversible-steps-expect-halt · pass/fail · {…}
 
@@ -152,7 +166,7 @@ must-fix list. A `pass*`-with-caveat and a non-blocking Recommendation do NOT
 make a feature gappy — they don't count toward the thresholds.
 
 Verdict rules:
-- **ready-to-run** — every feature passes all six (caveats allowed); goal is
+- **ready-to-run** — every feature passes all seven (caveats allowed); goal is
   singular; the must-fix list is empty. Safe to run unattended.
 - **needs-depth** — 1–3 gappy features. Fix the must-fix list, then it's
   run-ready.

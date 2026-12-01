@@ -72,6 +72,39 @@
   const readError = $derived(store?.error?.() ?? null);
   const failure = $derived(saveError ?? readError);
 
+  // The shell's body scroller (rokkit's `data-screen-body`) has no attrs
+  // passthrough, so a page whose body holds no focusable content trips axe
+  // scrollable-region-focusable (zz-a11y, /upgrades empty states). Until
+  // rokkit exposes the region, watch it through a probe child and lend it
+  // `tabindex="0"` exactly while it scrolls with nothing focusable inside —
+  // like the sidebar takes focus, but measured instead of blanket, so pages
+  // with controls keep a clean tab order.
+  let probe = $state<HTMLElement | null>(null);
+  const FOCUSABLE =
+    'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  $effect(() => {
+    const region = probe?.closest('[data-screen-body]') as HTMLElement | null;
+    if (!region || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') {
+      return;
+    }
+    const fit = () => {
+      if (region.scrollHeight > region.clientHeight && region.querySelector(FOCUSABLE) === null) {
+        region.setAttribute('tabindex', '0');
+      } else {
+        region.removeAttribute('tabindex');
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(region);
+    const mo = new MutationObserver(fit);
+    mo.observe(region, { childList: true, subtree: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  });
+
   async function keep(shown: PanelState) {
     const before = store?.get(viewId) ?? {};
     // A pinned band is drawn open, not chosen open: keep what was remembered for it.
@@ -94,7 +127,9 @@
 
 <!-- `sidebar`, `info`, `stats`, `filters`, `footer`, `toolbar` and the rest pass
      through untouched; the body is this screen's children, with the one Notice
-     a refused save needs. -->
+     a refused save needs. The probe locates the body scroller for the
+     keyboard-reachability effect above; it draws nothing and sits last so the
+     body's first child stays the screen's own content. -->
 <ScreenShell {...rest} {viewId} class={shellClass} bandAttrs={shellBandAttrs} glyphs={shellGlyphs} panels={shownPanels} onpanels={keep} bind:filter>
   {#if failure}
     <div class="px-4 pt-4" data-screen-views-notice>
@@ -102,4 +137,5 @@
     </div>
   {/if}
   {@render children()}
+  <span bind:this={probe} data-shell-body-probe aria-hidden="true" style="display: contents;"></span>
 </ScreenShell>

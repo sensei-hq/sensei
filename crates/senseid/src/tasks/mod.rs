@@ -311,9 +311,6 @@ pub struct KindInfo {
     /// Watchdog budget. A wedged handler would otherwise hold its worker forever,
     /// keep its task `running`, and block the folder's barrier — freezing the pool.
     pub budget_secs: u64,
-    /// Preempts bulk work in the queue. Reserved for the metrics chain, so a
-    /// compute wave is not starved behind a boot re-index.
-    pub high_priority: bool,
     /// Whether a failure is worth re-driving. False for kinds that fail for
     /// permanent reasons (a missing URL, a bad id, a deleted root) — retrying
     /// those just burns cycles.
@@ -380,7 +377,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Discover,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::ScanGitHistory => KindInfo {
@@ -392,7 +388,6 @@ impl TaskKind {
                 // transient and the walk is idempotent, so a repeat inserts
                 // nothing rather than duplicating.
                 budget_secs: 900,
-                high_priority: false,
                 retryable: true,
             },
             Self::ProcessGitFolder => KindInfo {
@@ -400,7 +395,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Discover,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: true,
             },
             Self::ProcessFolder => KindInfo {
@@ -408,7 +402,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Discover,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: true,
             },
             Self::ProcessFile => KindInfo {
@@ -416,7 +409,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Ingest,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: true,
             },
             Self::ProcessManifest => KindInfo {
@@ -424,7 +416,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Ingest,
                 budget_secs: 60,
-                high_priority: false,
                 retryable: true,
             },
             Self::ProcessRepoFiles => KindInfo {
@@ -434,7 +425,6 @@ impl TaskKind {
                 // A gate that only fans out. Its own work is one query plus an
                 // enqueue loop; the budget belongs to the tasks it creates.
                 budget_secs: 60,
-                high_priority: false,
                 retryable: true,
             },
             Self::CompileProjects => KindInfo {
@@ -446,7 +436,6 @@ impl TaskKind {
                 // load. Bounded, so a compiler that never returns cannot hold
                 // the repository's files for ever.
                 budget_secs: 1800,
-                high_priority: false,
                 // A project that does not compile stays so until it is edited;
                 // its files then say engine_not_run.
                 retryable: false,
@@ -456,7 +445,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Ingest,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::DeleteFolder => KindInfo {
@@ -464,7 +452,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Ingest,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::BranchSwitch => KindInfo {
@@ -472,7 +459,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Ingest,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::ExtractDeps => KindInfo {
@@ -480,7 +466,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Derive,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::EmbedNodes => KindInfo {
@@ -488,7 +473,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::ImportDbdSchema => KindInfo {
@@ -496,7 +480,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Ingest,
                 budget_secs: 300,
-                high_priority: false,
                 // A design that does not parse stays broken until it is edited.
                 retryable: false,
             },
@@ -505,7 +488,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Derive,
                 budget_secs: 300,
-                high_priority: false,
                 retryable: false,
             },
             Self::DetectCommunities => KindInfo {
@@ -513,7 +495,6 @@ impl TaskKind {
                 pipeline: Pipeline::Index,
                 stage: Stage::Aggregate,
                 budget_secs: 1800,
-                high_priority: false,
                 retryable: true,
             },
             Self::ResolveLibs => KindInfo {
@@ -521,7 +502,6 @@ impl TaskKind {
                 pipeline: Pipeline::Library,
                 stage: Stage::Discover,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::ImportLib => KindInfo {
@@ -529,7 +509,6 @@ impl TaskKind {
                 pipeline: Pipeline::Library,
                 stage: Stage::Ingest,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::IndexLibrary => KindInfo {
@@ -537,7 +516,6 @@ impl TaskKind {
                 pipeline: Pipeline::Library,
                 stage: Stage::Ingest,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::IndexLibraryPage => KindInfo {
@@ -545,7 +523,6 @@ impl TaskKind {
                 pipeline: Pipeline::Library,
                 stage: Stage::Ingest,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::IngestCaptures => KindInfo {
@@ -553,7 +530,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Coordinate,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::IngestCapture => KindInfo {
@@ -561,7 +537,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Ingest,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::FinalizeTranscriptWave => KindInfo {
@@ -569,7 +544,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Aggregate,
                 budget_secs: 60,
-                high_priority: false,
                 retryable: true,
             },
             Self::AnalyzeWorkspace => KindInfo {
@@ -577,7 +551,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: true,
                 retryable: false,
             },
             Self::AnalyzeSessionProcess => KindInfo {
@@ -585,7 +558,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::ReconcileRepoMetadata => KindInfo {
@@ -593,7 +565,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Derive,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::ComputeWorkspaceMetrics => KindInfo {
@@ -601,7 +572,6 @@ impl TaskKind {
                 pipeline: Pipeline::Metrics,
                 stage: Stage::Coordinate,
                 budget_secs: 180,
-                high_priority: true,
                 retryable: false,
             },
             Self::ComputeGroupMetrics => KindInfo {
@@ -609,7 +579,6 @@ impl TaskKind {
                 pipeline: Pipeline::Metrics,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: true,
                 retryable: true,
             },
             Self::ComputeHealth => KindInfo {
@@ -617,7 +586,6 @@ impl TaskKind {
                 pipeline: Pipeline::Metrics,
                 stage: Stage::Aggregate,
                 budget_secs: 600,
-                high_priority: true,
                 retryable: true,
             },
             Self::BackfillCoverage => KindInfo {
@@ -625,7 +593,6 @@ impl TaskKind {
                 pipeline: Pipeline::Metrics,
                 stage: Stage::Ingest,
                 budget_secs: 7200,
-                high_priority: false,
                 retryable: false,
             },
             Self::TrackerDiscover => KindInfo {
@@ -633,7 +600,6 @@ impl TaskKind {
                 pipeline: Pipeline::Activity,
                 stage: Stage::Ingest,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::DiscoverLibrary => KindInfo {
@@ -641,7 +607,6 @@ impl TaskKind {
                 pipeline: Pipeline::Library,
                 stage: Stage::Ingest,
                 budget_secs: 300,
-                high_priority: false,
                 retryable: false,
             },
             Self::MeasureComplexity => KindInfo {
@@ -650,7 +615,6 @@ impl TaskKind {
                 stage: Stage::Derive,
                 // 9.4s for sensei's 912 files; a large repository takes longer.
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::MeasureVerdicts => KindInfo {
@@ -658,7 +622,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Derive,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::ClassifyPendingVerdicts => KindInfo {
@@ -666,7 +629,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::AggregateCorrections => KindInfo {
@@ -674,7 +636,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Aggregate,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::ClassifyTurnIntent => KindInfo {
@@ -682,7 +643,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Aggregate,
                 budget_secs: 1800,
-                high_priority: false,
                 retryable: false,
             },
             Self::AggregateToolInsights => KindInfo {
@@ -690,7 +650,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Aggregate,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::ConsolidateGovernance => KindInfo {
@@ -698,7 +657,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Aggregate,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::WarmInsightCopy => KindInfo {
@@ -706,7 +664,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::LearnPlaybooks => KindInfo {
@@ -714,7 +671,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Derive,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::ScanDocDrift => KindInfo {
@@ -722,7 +678,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Derive,
                 budget_secs: 600,
-                high_priority: false,
                 retryable: false,
             },
             Self::PublishRelaySegments => KindInfo {
@@ -730,7 +685,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Publish,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::AdvanceRun => KindInfo {
@@ -738,7 +692,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Publish,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
             Self::PublishRun => KindInfo {
@@ -746,7 +699,6 @@ impl TaskKind {
                 pipeline: Pipeline::Inference,
                 stage: Stage::Publish,
                 budget_secs: 180,
-                high_priority: false,
                 retryable: false,
             },
         }
@@ -760,9 +712,6 @@ impl TaskKind {
     }
     pub const fn is_retryable(&self) -> bool {
         self.info().retryable
-    }
-    pub const fn is_high_priority(&self) -> bool {
-        self.info().high_priority
     }
 
     /// Watchdog cap for this kind.
@@ -860,6 +809,10 @@ pub struct Task {
     /// `indexer::structure::scan_baseline`. Deleting `files` rows by hand was
     /// the only way before, and that takes the nodes and edges with it.
     pub force: bool,
+    /// Work for files changing now (a watcher batch, and every task it fans out
+    /// to): the queue runs it ahead of all other work. Carried down the index
+    /// chain like `force`.
+    pub live: bool,
     pub status: TaskStatus,
     pub depends_on: Vec<u64>, // won't run until these complete
     /// What this scan may look at, and whether that set is exhaustive.
@@ -889,6 +842,7 @@ impl Task {
             url: None,
             as_of: None,
             force: false,
+            live: false,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -1023,6 +977,7 @@ impl Task {
             url: self.url.clone(),
             as_of: self.as_of,
             force: false,
+            live: self.live,
             status: TaskStatus::Pending,
             depends_on: Vec::new(),
             scope: Scope::default(),
@@ -1081,6 +1036,12 @@ impl Task {
     /// that does not care writes nothing.
     pub fn forced(mut self, force: bool) -> Self {
         self.force = force;
+        self
+    }
+
+    /// Mark this task as work for files changing now (see [`Task::live`]).
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
         self
     }
 
@@ -1226,13 +1187,6 @@ mod tests {
                     i.budget_secs
                 );
             }
-        }
-        // The metrics chain is what preempts a boot re-index; nothing else should.
-        for k in TaskKind::ALL.iter().filter(|k| k.is_high_priority()) {
-            assert!(
-                matches!(k.pipeline(), Pipeline::Metrics | Pipeline::Activity),
-                "{k} claims high priority outside the metrics chain"
-            );
         }
     }
 

@@ -3,14 +3,43 @@
   // every line is decided in dojo-connection.ts.
   import { Card } from '@rokkit/ui';
   import { Notice } from '@sensei/ui';
-  import { Kanji } from '$lib/components';
+  import { Kanji, Switch } from '$lib/components';
   import type { DojoGroup } from './dojo-connection.js';
+  import type { ScreenNoticeProps } from './dojo-connection-state.svelte.js';
 
-  let { dojos }: { dojos: DojoGroup[] } = $props();
+  let {
+    dojos,
+    ontoggle,
+    electionNotice = null,
+    electionsError = null,
+    busy = null,
+    revision = 0,
+  }: {
+    dojos: DojoGroup[];
+    /** Turn a repository's sync on or off (only rows with a `toggle` offer it). */
+    ontoggle?: (key: string, elected: boolean) => void;
+    /** What the last change could not do, and why. */
+    electionNotice?: ScreenNoticeProps | null;
+    /** Why the dōjō's rulings could not be read: no switch can be shown. */
+    electionsError?: string | null;
+    /** The repository whose change is in flight. */
+    busy?: string | null;
+    /** Bumped after every change, so a refused one remounts its switch at the ruled value. */
+    revision?: number;
+  } = $props();
   const DOT = { syncing: 'bg-success', off: 'border border-ink-faint', failing: 'bg-danger' } as const;
 </script>
 
 <div class="flex flex-col gap-3">
+  {#if electionsError}
+    <div data-elections-error>
+      <Notice size="panel" tone="fault" title="Couldn’t read which repositories you can change" detail={electionsError}
+              remedy="Select this identity again to retry." code="elections" />
+    </div>
+  {/if}
+  {#if electionNotice}
+    <div data-election-notice><Notice size="panel" {...electionNotice} /></div>
+  {/if}
   {#each dojos as d (d.id)}
     <section data-dojo={d.id} aria-label={d.name}>
       <Card>
@@ -23,7 +52,7 @@
           </div>
         {/snippet}
         {#if d.isOrg}
-          <p class="m-0 mb-2 text-xs text-ink-mute">Sync for this organization's repositories is set by its admin in the dōjō. Everything is on unless they turn it off.</p>
+          <p class="m-0 mb-2 text-xs text-ink-mute">Sync for this organization's repositories is set by its admin. Everything is on unless they turn it off.</p>
         {/if}
         {#if d.empty}
           <p class="m-0 text-sm text-ink-mute" data-dojo-empty>Nothing in this view.</p>
@@ -36,6 +65,19 @@
                   <span class="flex items-center gap-1.5 text-xs text-ink-mute whitespace-nowrap">
                     <span aria-hidden="true" class="inline-block w-2 h-2 rounded-full {DOT[r.category]}"></span>{r.status}
                   </span>
+                  {#if r.toggle}
+                    {@const on = r.toggle.on}
+                    <span data-repo-toggle>
+                      {#key `${r.key}:${on}:${revision}`}
+                        <Switch
+                          value={on}
+                          label={`Sync ${r.name}`}
+                          disabled={busy === r.key}
+                          onchange={() => ontoggle?.(r.key, !on)}
+                        />
+                      {/key}
+                    </span>
+                  {/if}
                 </div>
                 {#if r.notice}<Notice size="inline" bare {...r.notice} />{/if}
               </li>

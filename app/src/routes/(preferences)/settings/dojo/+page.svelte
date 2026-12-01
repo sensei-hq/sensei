@@ -6,10 +6,14 @@
   import { railIcon } from '../settings-nav';
   import { Toggle } from '@rokkit/ui';
   import { Notice } from '@sensei/ui';
-  import { PageHeader, Screen, SignInPending } from '$lib/components';
+  import { SignInPending } from '$lib/components';
+  import { ShellScreen } from '@sensei/ui';
   import { personaList } from '$lib/personas.svelte.js';
-  import { TRAVELS, type RepoFilter } from './dojo-connection.js';
+  import { senseiApi } from '$lib/api.js';
+  import { appState } from '$lib/appstate.svelte.js';
+  import { isConnected, TRAVELS, type RepoFilter } from './dojo-connection.js';
   import { DojoConnectionScreen } from './dojo-connection-state.svelte.js';
+  import { RepoElections } from './repo-elections-state.svelte.js';
   import TravelsPanel from './TravelsPanel.svelte';
   import IdentityCards from './IdentityCards.svelte';
   import IdentityHeader from './IdentityHeader.svelte';
@@ -34,6 +38,7 @@
       membershipsError: data.membershipsError ?? null,
       sync: data.sync?.entities ?? null,
       syncError: data.error ?? null,
+      elections: elections.rows,
     }),
     {
       act: (id) => personaList.act(id),
@@ -43,19 +48,32 @@
     },
   );
 
+  // The dōjō's rulings for the selected, connected identity — who may change
+  // each repository's sync (WP8, D46).
+  // Read again whenever the slot changes — not on every tick of the identity clock.
+  const electionSlot: string | null = $derived.by((): string | null => {
+    const i = screen.selected;
+    return i && isConnected(i) ? i.sessionSlot : null;
+  });
+  const elections: RepoElections = new RepoElections(senseiApi(appState.port), () => electionSlot);
+  $effect(() => {
+    void electionSlot;
+    void elections.load();
+  });
+
   const filterOptions = $derived(screen.filters.map((f) => ({ value: f.key, label: f.label, count: f.count })));
 </script>
 
-<Screen>
-  {#snippet header()}
-    <PageHeader
-      eyebrow="Settings"
-      kanji="結"
-      icon={railIcon('/settings/dojo')}
-      title="Dōjō connection"
-      description="Connect each of your GitHub identities to its dōjōs. Once connected, you'll see which repositories sync and why."
-    />
-  {/snippet}
+<!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow/description are
+     the shell's; the identities move in unchanged. -->
+<ShellScreen
+  viewId="settings.dojo"
+  mark={{ kanji: '結', icon: railIcon('/settings/dojo') }}
+  title="Dōjō connection"
+  context="Settings"
+  description="Connect each of your GitHub identities to its dōjōs. Once connected, you'll see which repositories sync and why."
+  search={false}
+>
 
   <div class="max-w-[1100px] mx-auto px-6 md:px-12 pt-8 pb-16 flex flex-col gap-6" data-screen="settings-dojo">
     <TravelsPanel travels={TRAVELS} />
@@ -123,7 +141,16 @@
                   </Toggle>
                 </div>
               {/if}
-              {#if screen.dojos.length > 0}<DojoRepos dojos={screen.dojos} />{/if}
+              {#if screen.dojos.length > 0}
+                <DojoRepos
+                  dojos={screen.dojos}
+                  ontoggle={(key, elected) => void elections.toggle(key, elected)}
+                  electionNotice={elections.notice}
+                  electionsError={elections.error}
+                  busy={elections.busy}
+                  revision={elections.revision}
+                />
+              {/if}
             {/if}
             {#if screen.activity.length > 0}
               <details class="text-sm text-ink-mute" data-activity>
@@ -140,4 +167,4 @@
       </div>
     {/if}
   </div>
-</Screen>
+</ShellScreen>

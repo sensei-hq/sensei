@@ -214,7 +214,7 @@ pub struct RepoWorkspaceInput<'a> {
     pub name: &'a str,
 }
 
-fn endpoint(dojo_url: &str, path: &str) -> String {
+pub(crate) fn endpoint(dojo_url: &str, path: &str) -> String {
     format!("{dojo_url}/v1/you/{path}")
 }
 
@@ -318,6 +318,11 @@ pub trait UserPlane: Send + Sync {
 
     /// The person's own memberships (`GET /v1/you/memberships`).
     async fn my_memberships(&self, token: &str) -> Result<Vec<MyMembership>, String>;
+
+    /// The tenant's signed toggle overrides, raw (`GET
+    /// /v1/t/{tenant_key}/relay/toggles/overrides`, #549). Raw JSON text —
+    /// verification + application stay in `toggles.rs`, next to the key.
+    async fn toggle_overrides(&self, token: &str, tenant_key: &str) -> Result<String, String>;
 
     /// The person's glyph choice and when it was made (`GET /v1/you/preferences`, #133).
     async fn preferences(&self, token: &str) -> Result<super::glyph_sync::GlyphPref, String>;
@@ -550,6 +555,11 @@ impl UserPlane for HttpUserPlane {
     }
     async fn my_memberships(&self, token: &str) -> Result<Vec<MyMembership>, String> {
         my_memberships(&self.dojo_url, token).await
+    }
+    async fn toggle_overrides(&self, token: &str, tenant_key: &str) -> Result<String, String> {
+        let req = crate::federation::http_client()
+            .get(format!("{}/v1/t/{}/relay/toggles/overrides", self.dojo_url, tenant_key));
+        send(req, token, "toggle overrides").await
     }
     async fn preferences(&self, token: &str) -> Result<super::glyph_sync::GlyphPref, String> {
         let req = crate::federation::http_client().get(endpoint(&self.dojo_url, "preferences"));

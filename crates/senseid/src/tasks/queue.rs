@@ -84,6 +84,19 @@ fn covering_twin(state: &QueueState, task: &Task, twins: Twins) -> Option<u64> {
         .map(|t| t.id)
 }
 
+/// A live request covered by a queued twin lifts that twin into the live band:
+/// the work is the same, but it is now for a file changing now. A running twin
+/// is left alone; it already holds a worker.
+fn lift_if_live(state: &mut QueueState, twin: u64, task: &Task) {
+    if !task.live {
+        return;
+    }
+    if let Some(t) = state.pending.iter_mut().chain(state.blocked.iter_mut()).find(|t| t.id == twin)
+    {
+        t.live = true;
+    }
+}
+
 impl TaskQueue {
     pub fn new() -> Self {
         Self::with_max_repos(DEFAULT_MAX_CONCURRENT_REPOS)
@@ -204,7 +217,8 @@ impl TaskQueue {
             t.kind == task.kind && t.folder_path == task.folder_path && t.path == task.path
         };
 
-        if covering_twin(&state, &task, Twins::InFlight).is_some() {
+        if let Some(twin) = covering_twin(&state, &task, Twins::InFlight) {
+            lift_if_live(&mut state, twin, &task);
             return None; // covered; the guard drops the lock on return
         }
 
@@ -214,6 +228,7 @@ impl TaskQueue {
         let st = &mut *state;
         if let Some(t) = st.pending.iter_mut().chain(st.blocked.iter_mut()).find(|t| matches(t)) {
             t.force = true;
+            t.live |= task.live;
             return Some(t.id);
         }
 
@@ -234,6 +249,7 @@ impl TaskQueue {
     pub async fn enqueue_covered(&self, task: Task) -> u64 {
         let mut state = self.inner.lock().await;
         if let Some(twin) = covering_twin(&state, &task, Twins::Queued) {
+            lift_if_live(&mut state, twin, &task);
             return twin;
         }
         let id = self.enqueue_locked(&mut state, task);
@@ -352,9 +368,8 @@ impl TaskQueue {
                     continue;
                 }
                 // Among the pending tasks whose repo isn't at the concurrency
-                // limit, pick the one with the best (lowest) `kind_priority` so
-                // the light metric-backfill chain preempts a bulk boot re-index
-                // instead of starving behind it. The per-repo cap
+                // limit, pick the one with the best (lowest) `task_priority` so
+                // live edits and indexing run ahead of derived work. The per-repo cap
                 // (`count < max_repos`) is the SAME gate as before — priority
                 // only reorders selection among already-startable tasks, it
                 // never bypasses the cap. Tie-break by index so FIFO order is
@@ -369,7 +384,7 @@ impl TaskQueue {
                             state.folder_running_count.get(&t.folder_path).copied().unwrap_or(0);
                         count < max_repos
                     })
-                    .min_by_key(|(idx, t)| (kind_priority(&t.kind), *idx))
+                    .min_by_key(|(idx, t)| (task_priority(t), *idx))
                     .map(|(idx, _)| idx);
 
                 if let Some(idx) = pos {
@@ -641,6 +656,53 @@ impl TaskQueue {
         );
     }
 
+    /// The paths under `prefixes` that index work has not finished with: every
+    /// pending, blocked, running or backed-off task that changes the code
+    /// graph. A folder-wide task is reported as `<folder>/**`.
+    pub async fn pending_index_paths(
+        &self,
+        prefixes: &[String],
+    ) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut note = |path: &str, tree: bool| {
+            for prefix in prefixes {
+                let under = path == prefix.as_str() || is_under(path, prefix);
+                if under {
+                    out.insert(if tree { format!("{path}/**") } else { path.to_string() });
+                } else if tree && is_under(prefix, path) {
+                    // A folder-wide task above the checkout covers all of it.
+                    out.insert(format!("{prefix}/**"));
+                }
+            }
+        };
+        {
+            let state = self.inner.lock().await;
+            let tasks =
+                state.pending.iter().chain(state.blocked.iter()).chain(state.running.values());
+            for task in tasks {
+                match (&task.kind, &task.scope) {
+                    (super::TaskKind::ScanRoot, super::Scope::Events { changed, deleted }) => {
+                        for p in changed.iter().chain(deleted.iter()) {
+                            note(&p.to_string_lossy(), false);
+                        }
+                    }
+                    (kind, _) => {
+                        if let Some(tree) = index_work_shape(kind) {
+                            note(&task.path, tree);
+                        }
+                    }
+                }
+            }
+        }
+        for entry in self.backoffs.lock().await.values() {
+            let shape = INDEX_KINDS.iter().find(|k| k.to_string() == entry.kind);
+            if let Some(tree) = shape.and_then(index_work_shape) {
+                note(&entry.path, tree);
+            }
+        }
+        out
+    }
+
     /// Drop a backoff record once its retry re-enqueues (or is abandoned).
     pub async fn clear_backoff(&self, task_id: u64) {
         self.backoffs.lock().await.remove(&task_id);
@@ -827,6 +889,36 @@ pub struct QueueListing {
     pub truncated: bool,
 }
 
+/// The task kinds that change what a code-graph read returns.
+const INDEX_KINDS: &[super::TaskKind] = &[
+    super::TaskKind::ScanRoot,
+    super::TaskKind::ProcessGitFolder,
+    super::TaskKind::ProcessFolder,
+    super::TaskKind::ProcessManifest,
+    super::TaskKind::ProcessRepoFiles,
+    super::TaskKind::CompileProjects,
+    super::TaskKind::ProcessFile,
+    super::TaskKind::DeleteFile,
+    super::TaskKind::DeleteFolder,
+    super::TaskKind::BranchSwitch,
+];
+
+/// For an index kind, whether its `path` names a folder it covers whole
+/// (`Some(true)`) or one file (`Some(false)`); `None` for any other kind.
+fn index_work_shape(kind: &super::TaskKind) -> Option<bool> {
+    use super::TaskKind as K;
+    match kind {
+        K::ProcessFile | K::DeleteFile | K::ProcessManifest => Some(false),
+        k if INDEX_KINDS.contains(k) => Some(true),
+        _ => None,
+    }
+}
+
+/// `path` lies strictly below `dir`.
+fn is_under(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
+}
+
 struct BackoffEntry {
     kind: String,
     path: String,
@@ -835,20 +927,29 @@ struct BackoffEntry {
     not_before: std::time::Instant,
 }
 
-/// Scheduling priority of a task kind for [`TaskQueue::next_task`] — LOWER runs
-/// first. The metric-backfill chain (`AnalyzeWorkspace` → `ComputeWorkspaceMetrics` →
-/// `ComputeGroupMetrics` → `ComputeHealth`) is HIGH priority (`0`) so a light metric
-/// compute preempts a bulk boot re-index (heavy per-file / graph tasks) that
-/// would otherwise saturate the small worker pool and leave the backfill
-/// `pending` indefinitely. Everything else is NORMAL (`1`). Kept as a small,
-/// explicit, pure match so the HIGH set is obvious and unit-testable. This only
-/// reorders *selection among already-startable tasks*; it never bypasses the
-/// per-repo concurrency cap (that gate is applied first in `next_task`).
-fn kind_priority(kind: &super::TaskKind) -> u8 {
-    // Reads the kind descriptor rather than re-listing the HIGH set here.
-    // The list lived in two places (this match and the watchdog tiering) and
-    // nothing kept them agreeing.
-    if kind.is_high_priority() { 0 } else { 1 }
+/// Whether `kind` is index work: what a code read's freshness waits on, and
+/// the band the scheduler runs ahead of derived work.
+pub(crate) fn is_index_kind(kind: &super::TaskKind) -> bool {
+    INDEX_KINDS.contains(kind)
+}
+
+/// Scheduling band of a task for [`TaskQueue::next_task`]; lower runs first.
+///
+/// 0. Work for files changing now ([`Task::live`]): what an agent's next read
+///    waits on.
+/// 1. The rest of indexing ([`INDEX_KINDS`]): what every read's freshness waits on.
+/// 2. Everything else, metrics and derived index work (communities, embeddings)
+///    included: it consumes what indexing produces.
+///
+/// First in, first out within a band. This only reorders selection among
+/// startable tasks; it never bypasses the per-repo concurrency cap (that gate
+/// is applied first in `next_task`).
+fn task_priority(task: &Task) -> u8 {
+    match (is_index_kind(&task.kind), task.live) {
+        (true, true) => 0,
+        (true, false) => 1,
+        (false, _) => 2,
+    }
 }
 
 /// Best-effort resolver: for each unmet-dependency id, produce a
@@ -1388,59 +1489,61 @@ mod tests {
         assert_eq!(progress[&t.folder_path].running, 1);
     }
 
-    #[test]
-    fn kind_priority_ranks_metric_backfill_above_everything_else() {
-        // Lock the exact HIGH-priority set (the metric-backfill chain) so a
-        // future edit can't silently drop a member into the NORMAL band.
-        for k in [
-            TaskKind::AnalyzeWorkspace,
-            TaskKind::ComputeWorkspaceMetrics,
-            TaskKind::ComputeGroupMetrics,
-            TaskKind::ComputeHealth,
-        ] {
-            assert_eq!(kind_priority(&k), 0, "{k} is high priority (metric backfill)");
+    /// The bands, highest first: work for files changing now, then the rest
+    /// of indexing, then everything else, metrics included, first in first out.
+    /// Live 2026-11-30: a lane's manifests waited 52 minutes behind 14,568
+    /// community tasks, while the metric chain (then the top band) held all 16
+    /// workers for 2-3 minutes a task.
+    ///
+    /// Breaking mutations: rank metrics first again; drop the live band; put
+    /// derived index kinds (communities, embeddings) in the indexing band.
+    #[tokio::test]
+    async fn next_task_runs_live_edits_then_indexing_then_everything_else() {
+        let q = TaskQueue::new();
+        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "B", "group1")).await;
+        q.enqueue(Task::new(TaskKind::DetectCommunities, "C", "")).await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "A", "A/a.rs")).await;
+        q.enqueue(Task::new(TaskKind::ScanRoot, "D", "D")).await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "E", "E/e.rs").live(true)).await;
+        q.enqueue(Task::new(TaskKind::EmbedNodes, "F", "")).await;
+
+        let mut order = vec![];
+        for _ in 0..6 {
+            let t = q.next_task().await;
+            order.push(format!("{}:{}", t.kind, t.folder_path));
         }
-        // A representative spread of the bulk / barrier / global kinds are NORMAL.
-        for k in [
-            TaskKind::ScanRoot,
-            TaskKind::ProcessGitFolder,
-            TaskKind::ProcessFile,
-            TaskKind::DetectCommunities,
-            TaskKind::DetectCommunities,
-            TaskKind::EmbedNodes,
-            TaskKind::AggregateCorrections,
-        ] {
-            assert_eq!(kind_priority(&k), 1, "{k} is normal priority");
-        }
+        assert_eq!(
+            order,
+            [
+                "process_file:E",
+                "process_file:A",
+                "scan_root:D",
+                "compute_group_metrics:B",
+                "detect_communities:C",
+                "embed_nodes:F",
+            ],
+        );
     }
 
+    /// A live edit to a file already queued by a bulk re-index must not wait
+    /// in the bulk band: the waiting twin is marked live in place, not queued
+    /// twice and not left behind thousands of files.
+    ///
+    /// Breaking mutation: let a non-live queued twin cover a live request
+    /// unchanged.
     #[tokio::test]
-    async fn next_task_prioritizes_metric_backfill_over_bulk_indexing() {
-        // Root cause (live): a boot re-index (heavy per-file / graph tasks)
-        // saturates the small worker pool, so the light metric-backfill chain
-        // sits `pending` indefinitely under pure FIFO. `next_task` must let a
-        // high-priority metric compute PREEMPT a bulk index that was enqueued
-        // earlier — while preserving FIFO *within* a priority band.
+    async fn a_live_edit_lifts_its_waiting_twin() {
         let q = TaskQueue::new();
+        q.enqueue_unique(Task::new(TaskKind::ProcessFile, "A", "A/x.rs")).await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "B", "B/y.rs")).await;
+        let again =
+            q.enqueue_unique(Task::new(TaskKind::ProcessFile, "A", "A/x.rs").live(true)).await;
 
-        // A bulk re-index task lands FIRST (folder A) …
-        q.enqueue(Task::new(TaskKind::ScanRoot, "A", "A")).await;
-        // … then two metric computes for folder B (the backfill chain).
-        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "B", "group1")).await;
-        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "B", "group2")).await;
-
-        // Priority preempts FIFO: both ComputeGroupMetrics come out before the
-        // earlier-enqueued ScanRoot, and the two computes keep enqueue order
-        // (FIFO tie-break within the high-priority band).
-        let t1 = q.next_task().await;
-        assert_eq!(t1.kind, TaskKind::ComputeGroupMetrics);
-        assert_eq!(t1.path, "group1", "FIFO preserved within the high-priority band");
-        let t2 = q.next_task().await;
-        assert_eq!(t2.kind, TaskKind::ComputeGroupMetrics);
-        assert_eq!(t2.path, "group2", "second ComputeGroupMetrics keeps enqueue order");
-        // … and only then the bulk index.
-        let t3 = q.next_task().await;
-        assert_eq!(t3.kind, TaskKind::ScanRoot);
+        assert_eq!(again, None, "covered by the waiting twin, not queued twice");
+        assert_eq!(q.status().await.pending, 2);
+        let first = q.next_task().await;
+        assert_eq!(first.path, "A/x.rs", "the twin now runs in the live band");
+        assert!(first.live);
     }
 
     /// `is_shutting_down` is the observable half of the flag: false on a fresh
@@ -1633,5 +1736,61 @@ mod tests {
         let next = q.next_task().await;
         assert_eq!(next.folder_path, "B");
         assert_eq!(next.kind, TaskKind::ProcessFile);
+    }
+
+    /// What a code read in checkout `/w/lane` has not seen yet: every queued,
+    /// blocked, running or backed-off index task touching it, and nothing else.
+    ///
+    /// Breaking mutation: skip `running` (or the backoffs) — a file mid-parse
+    /// reads as complete, and a search answers "not found" for it.
+    #[tokio::test]
+    async fn pending_index_paths_cover_every_stage_and_only_the_checkout() {
+        let q = TaskQueue::new();
+        let lane = vec!["/w/lane".to_string()];
+        // Running: one file mid-parse.
+        q.enqueue(Task::new(TaskKind::ProcessFile, "/w/lane", "/w/lane/src/run.rs")).await;
+        let _running = q.next_task().await;
+        // Pending: a watcher batch, a file elsewhere, and a non-index task.
+        q.enqueue(Task::new(TaskKind::ScanRoot, "/w", "/w").with_scope(
+            crate::tasks::Scope::Events {
+                changed: vec!["/w/lane/src/new.rs".into(), "/w/other/x.rs".into()],
+                deleted: vec!["/w/lane/src/gone.rs".into()],
+            },
+        ))
+        .await;
+        q.enqueue(Task::new(TaskKind::ProcessFile, "/w/other", "/w/other/y.rs")).await;
+        q.enqueue(Task::new(TaskKind::ComputeGroupMetrics, "/w/lane", "/w/lane")).await;
+        // Backing off: a failed file waiting to retry.
+        q.register_backoff(
+            99,
+            TaskKind::ProcessFile,
+            "/w/lane",
+            "/w/lane/src/retry.rs",
+            1,
+            std::time::Duration::from_secs(30),
+        )
+        .await;
+
+        let got: Vec<String> = q.pending_index_paths(&lane).await.into_iter().collect();
+        assert_eq!(
+            got,
+            [
+                "/w/lane/src/gone.rs",
+                "/w/lane/src/new.rs",
+                "/w/lane/src/retry.rs",
+                "/w/lane/src/run.rs"
+            ]
+        );
+    }
+
+    /// A full scan of an ancestor covers the whole checkout, reported as `/**`.
+    #[tokio::test]
+    async fn a_full_scan_of_an_ancestor_marks_the_whole_checkout_pending() {
+        let q = TaskQueue::new();
+        q.enqueue(Task::new(TaskKind::ScanRoot, "/w", "/w")).await;
+        q.enqueue(Task::new(TaskKind::ProcessGitFolder, "/w/lane", "/w/lane/sub")).await;
+        let got: Vec<String> =
+            q.pending_index_paths(&["/w/lane".to_string()]).await.into_iter().collect();
+        assert_eq!(got, ["/w/lane/**", "/w/lane/sub/**"]);
     }
 }

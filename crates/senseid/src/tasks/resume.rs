@@ -79,7 +79,8 @@ fn sweep_skips_kind(kind: &TaskKind) -> bool {
 /// layer at boot, after wave re-drive and folder resume: whatever those
 /// fan-outs did not already cover — one-offs, retries, embeds — returns
 /// here, each with its retry number carried forward and lineage to the exact
-/// prior attempt row. Bounds: orphan marker only (legit failures already got
+/// prior attempt row. Bounds: orphans this boot marked only (an older one was
+/// offered to the boot that marked it), orphan marker only (legit failures already got
 /// bounded in-session retries), unparented only (wave/folder children belong
 /// to their re-drive), retryable kinds under MAX (poison terminates; this
 /// also excludes both dispatchers), never barriers (see
@@ -87,7 +88,8 @@ fn sweep_skips_kind(kind: &TaskKind) -> bool {
 /// nothing runs twice. Returns tasks admitted (covers don't count). Safe to
 /// call when nothing is orphaned — returns 0.
 pub async fn resume_orphaned_tasks(queue: &TaskQueue, pg: &PgStore) -> u32 {
-    let rows = match pg.orphaned_task_rows(crate::tasks::retry::MAX_RETRIES as i32).await {
+    let since = queue.session_start();
+    let rows = match pg.orphaned_task_rows(crate::tasks::retry::MAX_RETRIES as i32, since).await {
         Ok(rows) => rows,
         Err(e) => {
             tracing::warn!("resume_orphaned_tasks: orphaned_task_rows failed: {}", e);
@@ -451,6 +453,40 @@ mod tests {
         let tasks = drain(&queue).await;
         let ours: Vec<&Task> = tasks.iter().filter(|t| t.folder_path.contains(&tag)).collect();
         assert!(ours.is_empty(), "nothing swept: {ours:?}");
+    }
+
+    /// An orphan is owed one re-queue: by the boot whose reconcile marked it.
+    /// The sweep had no bound, so every boot revived every orphan row ever
+    /// marked. Live 2026-11-30: 7,019 eligible rows back to 2026-09-02, 1,374
+    /// of them already retried to completion (2,087 `detect_communities` among
+    /// them, queued ahead of index work on each restart).
+    ///
+    /// Breaking mutation: drop the `completed_at >= session start` bound.
+    #[tokio::test]
+    async fn sweep_requeues_only_what_this_boot_marked_orphaned() {
+        let pg = PgStore::connect_test().await.unwrap();
+        let queue = TaskQueue::new();
+        let old_tag = uuid::Uuid::new_v4().to_string();
+        let new_tag = uuid::Uuid::new_v4().to_string();
+        let orphaned = "orphaned: daemon restarted while task was running";
+        let old = seed_orphan(&pg, &old_tag, "process_file", None, 0, orphaned).await;
+        // Marked by an earlier boot's reconcile, and offered to that boot's sweep.
+        sqlx_core::query::query(
+            "UPDATE activity.task_executions SET completed_at = now() - interval '1 day' \
+              WHERE id = $1",
+        )
+        .bind(old)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+        seed_orphan(&pg, &new_tag, "process_file", None, 0, orphaned).await;
+
+        super::resume_orphaned_tasks(&queue, &pg).await;
+
+        let tasks = drain(&queue).await;
+        let mine = |tag: &str| tasks.iter().filter(|t| t.folder_path.contains(tag)).count();
+        assert_eq!(mine(&new_tag), 1, "this boot's orphan returns");
+        assert_eq!(mine(&old_tag), 0, "an earlier boot's orphan does not");
     }
 
     #[tokio::test]

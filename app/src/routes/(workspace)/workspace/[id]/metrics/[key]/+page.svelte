@@ -1,6 +1,7 @@
 <script lang="ts">
     import { grainUnit } from '$lib/metrics/metric-view';
-    import { Kanji, Eyebrow, Screen } from '$lib/components';
+    import { Kanji, Eyebrow } from '$lib/components';
+    import { ShellScreen } from '@sensei/ui';
     import {
         chartKindForType,
         formatMetricValue,
@@ -55,8 +56,17 @@
 <!-- A list-and-detail screen: the signal rail and the detail column scroll
      INDEPENDENTLY inside a `fill` body, so a long evidence panel never drags the
      rail off-screen (#293). -->
-<Screen fill>
-    {#snippet header()}
+<!-- On the ScreenShell (D87 §9): the selected signal names the shell (with a
+     fallback until the read lands); the back link + breadcrumb trail stay at
+     the body top with hooks intact; the detail moves in unchanged. -->
+<ShellScreen
+    viewId="workspace.metrics-detail"
+    mark={{ kanji: '測', icon: 'i-solar-chart-2-bold-duotone' }}
+    title={selected?.name ?? 'Metric'}
+    context={selected ? `metrics · ${selected.familyLabel}` : 'metrics'}
+    search={false}
+>
+    <div>
         <!-- Back link + the trail that tells you where in the signal set you are
              (mockup: "metrics · quality · churn concentration"). Lowercased in CSS,
              not in the data, so the family/metric names stay as the registry has them. -->
@@ -71,7 +81,7 @@
                 </div>
             {/if}
         </div>
-    {/snippet}
+    </div>
     <div class="flex-1 min-h-0 flex flex-col px-6 md:px-10 pb-6 max-w-[1040px]">
         {#if grid.status === 'error'}
             <div data-component="metrics-error" class="bg-paper-soft border border-paper-edge rounded-lg px-4 py-6 text-sm text-ink-soft">
@@ -214,4 +224,4 @@
             </div>
         {/if}
     </div>
-</Screen>
+</ShellScreen>

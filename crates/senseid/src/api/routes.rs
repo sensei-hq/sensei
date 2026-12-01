@@ -85,7 +85,10 @@ fn metric_settings_routes() -> Router<AppState> {
 }
 
 pub fn create_router(state: AppState) -> Router {
+    let toggles = state.toggles.clone();
     Router::new()
+        // Toggle states for nav gating (ungated itself — see toggles.rs).
+        .route("/api/toggles/effective", get(crate::toggles::effective))
         // Health
         .route("/health", get(health::health))
         .route("/api/watcher/status", get(health::watcher_status))
@@ -391,10 +394,9 @@ pub fn create_router(state: AppState) -> Router {
             "/api/tasks/scheduled/{name}/log",
             get(crate::api::handlers::scheduled_tasks::scheduled_log),
         )
-        // Repository sharing (gate 1) — the surface that turns it on/off. Until
-        // this existed nothing could set `visibility`, so gate 1 was unreachable.
-        // `{*repo_key}` is a WILDCARD: a repo_key is `host/org/repo`, which a
-        // single dynamic segment cannot match.
+        // Repository sync (WP8, D46) — the app's switch, carried to the dōjō's
+        // election. `{*repo_key}` is a WILDCARD: a repo_key is `host/org/repo`,
+        // which a single dynamic segment cannot match.
         .route(
             "/api/repositories/{*repo_key}",
             axum::routing::patch(crate::api::handlers::repositories::patch_repository),
@@ -470,6 +472,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/query", post(query::unified_query))
         // MCP tool proxy
         .route("/api/mcp/call", post(mcp::mcp_call_tool))
+        .route("/api/code-scope", post(mcp::code_scope))
         // Marketplace install (legacy — prefer /api/install endpoints)
         .route("/api/marketplace/install", post(config::marketplace_install))
         // Assistants detection & configuration
@@ -622,6 +625,9 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/dojo/memberships", get(dojo::list_memberships))
         .route("/api/dojo/memberships/{id}/orgs", put(dojo::set_membership_orgs))
         .route("/api/dojo/metric-activation", patch(dojo::set_metric_activation))
+        // The person's repositories as the dōjō rules on them (who may change each
+        // one's sync) — what shows or hides the app's switch (WP8).
+        .route("/api/dojo/repositories", get(crate::api::handlers::repositories::dojo_repositories))
         // When each entity last AGREED with the dōjō, and what went wrong where it
         // has not. `sensei.sync_state` had three writers and no reader.
         .route("/api/dojo/sync-state", get(dojo::sync_state))
@@ -644,6 +650,16 @@ pub fn create_router(state: AppState) -> Router {
         .merge(metric_settings_routes())
         .with_state(state)
         .layer(axum::middleware::from_fn(crate::api::origin_guard::caller_guard))
+        // Outermost: the cheapest fail-closed check runs first (#549). The
+        // degraded router deliberately has no toggle layer — it serves only
+        // the health probes, which are ungated by design.
+        .layer(axum::middleware::from_fn({
+            let toggles = toggles.clone();
+            move |req, next| {
+                let toggles = toggles.clone();
+                crate::toggles::run_guard(toggles, req, next)
+            }
+        }))
 }
 
 /// Build the **degraded-mode** router used when the daemon can boot but
@@ -702,6 +718,13 @@ mod tests {
     use tower::ServiceExt;
 
     async fn test_app() -> (Router, AppState) {
+        test_app_with_toggles(std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()))
+            .await
+    }
+
+    async fn test_app_with_toggles(
+        toggles: std::sync::Arc<crate::toggles::ToggleState>,
+    ) -> (Router, AppState) {
         let gateway = crate::api::gateway_init::init_gateway_test().await;
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         let state = Arc::new(SharedState {
@@ -710,6 +733,7 @@ mod tests {
             gateway,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles,
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -719,6 +743,274 @@ mod tests {
         });
         let router = create_router(state.clone());
         (router, state)
+    }
+
+    /// Toggle enforcement end to end (#549): with delivery-trackers off in
+    /// a signed manifest, a tickets route 404s with the feature_disabled
+    /// code while an ungated route serves.
+    #[tokio::test]
+    async fn off_module_routes_404_with_code_through_the_router() {
+        use sensei_bootstrap::toggles::{ModuleState, ToggleManifest, sign_manifest};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("toggles.json");
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
+        let manifest = ToggleManifest {
+            release: "v1".to_string(),
+            modules: [("delivery-trackers".to_string(), ModuleState { state: "off".to_string() })]
+                .into_iter()
+                .collect(),
+        };
+        let signed = sign_manifest(&manifest, &sk, "k1");
+        std::fs::write(&path, serde_json::to_string(&signed).unwrap()).unwrap();
+        let toggles =
+            std::sync::Arc::new(crate::toggles::ToggleState::load(&path, &sk.verifying_key()));
+        let (app, _) = test_app_with_toggles(toggles).await;
+        let (status, body) = req(app.clone(), "GET", "/api/tickets/ABC-1/fetch", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["code"], "feature_disabled");
+        assert_eq!(body["module"], "delivery-trackers");
+        assert_eq!(body["upgrade"], "pro");
+    }
+
+    /// Worktree overlay phase 2, end to end through `/api/mcp/call`: a symbol
+    /// in the main checkout and in a linked worktree comes back ONCE — from the
+    /// main checkout by default, from the worktree when the request's checkout
+    /// is that worktree.
+    ///
+    /// Mutation that must break this test: ignore `params.checkout` in
+    /// `mcp_call_tool` — the worktree session reads the main checkout's copy.
+    #[tokio::test]
+    async fn a_code_search_reads_one_checkout_and_follows_a_worktree_cwd() {
+        use crate::tasks::test_support::{seed_node, seed_repo_folder};
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+        let workspace = format!("_test:wtsearch:{uid}");
+        let wid = pg.create_workspace(&workspace, None, None).await.unwrap();
+        let base = format!("/_test/wtsearch_{uid}");
+        let watch = pg
+            .add_watch_root(&base, &format!("wtsearch_{uid}"), &serde_json::json!([]))
+            .await
+            .unwrap();
+        let store = format!("{base}/main/.git");
+        let main = seed_repo_folder(pg, &watch, &format!("wsmain_{uid}"), &format!("{base}/main"))
+            .await
+            .unwrap();
+        pg.set_folder_workspace(&main, &wid, "main", None).await.unwrap();
+        pg.set_folder_git_common_dir(&main, &store).await.unwrap();
+        let repository = pg.repository_id_for_folder(&main).await.unwrap().unwrap();
+        let lane_abs = format!("{base}/lanes/lane");
+        let lane = pg.upsert_repo(&watch, &format!("wslane_{uid}"), &lane_abs).await.unwrap();
+        pg.link_folder_to_repository(&lane, &repository).await.unwrap();
+        pg.set_folder_git_common_dir(&lane, &store).await.unwrap();
+
+        let symbol = format!("wtprobe_{uid}");
+        seed_node(pg, &main, "function", &symbol, "src/main_side.rs", None, None, Some(1), Some(2))
+            .await
+            .unwrap();
+        seed_node(pg, &lane, "function", &symbol, "src/lane_side.rs", None, None, Some(1), Some(2))
+            .await
+            .unwrap();
+
+        let call = |checkout: Option<&str>| {
+            let mut params = serde_json::json!({"repoId": workspace, "query": symbol, "q": symbol});
+            if let Some(c) = checkout {
+                params["checkout"] = serde_json::json!(c);
+            }
+            serde_json::json!({"tool": "search", "params": params})
+        };
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(call(None))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let text = body.to_string();
+        assert!(
+            text.contains("main_side.rs") && !text.contains("lane_side.rs"),
+            "default reads the main checkout: {text}"
+        );
+
+        let (st, body) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call(Some(&lane_abs)))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let text = body.to_string();
+        assert!(
+            text.contains("lane_side.rs") && !text.contains("main_side.rs"),
+            "worktree cwd reads the worktree: {text}"
+        );
+
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
+            .bind(watch)
+            .execute(pg.pool())
+            .await
+            .ok();
+        pg.delete_workspace(&wid).await.ok();
+    }
+
+    /// `add-code-read-provenance`: every code-graph tool says which checkout and
+    /// branch answered, what the index has not processed, and tags each row.
+    ///
+    /// Mutation that must break this test: drop the `index` block from any one
+    /// tool arm, or skip `annotate` — that tool's rows go back to a bare path.
+    #[tokio::test]
+    async fn every_code_read_names_its_checkout_branch_and_pending_files() {
+        use crate::tasks::test_support::{seed_file, seed_node, seed_repo_folder};
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+        let workspace = format!("_test:prov:{uid}");
+        let wid = pg.create_workspace(&workspace, None, None).await.unwrap();
+        let base = format!("/_test/prov_{uid}");
+        let watch =
+            pg.add_watch_root(&base, &format!("prov_{uid}"), &serde_json::json!([])).await.unwrap();
+        let store = format!("{base}/main/.git");
+        let main = seed_repo_folder(pg, &watch, &format!("pvmain_{uid}"), &format!("{base}/main"))
+            .await
+            .unwrap();
+        pg.set_folder_workspace(&main, &wid, "main", None).await.unwrap();
+        pg.set_folder_git_common_dir(&main, &store).await.unwrap();
+        let repository = pg.repository_id_for_folder(&main).await.unwrap().unwrap();
+        let lane_abs = format!("{base}/lanes/lane");
+        let lane = pg.upsert_repo(&watch, &format!("pvlane_{uid}"), &lane_abs).await.unwrap();
+        pg.link_folder_to_repository(&lane, &repository).await.unwrap();
+        pg.set_folder_git_common_dir(&lane, &store).await.unwrap();
+        pg.set_folder_branch(&lane, "fix/x").await.unwrap();
+
+        let symbol = format!("provprobe_{uid}");
+        seed_node(pg, &lane, "function", &symbol, "src/lane.rs", None, None, Some(1), Some(2))
+            .await
+            .unwrap();
+        pg.mark_file_parsed(&lane, "src/lane.rs").await.unwrap();
+        seed_file(pg, &lane, "src/waiting.rs").await.unwrap();
+
+        let call = |tool: &str, query: &str, checkout: &str| {
+            serde_json::json!({"tool": tool, "params": {
+                "repoId": workspace, "query": query, "q": query, "name": query, "checkout": checkout,
+                "wait_ms": 0,
+            }})
+        };
+        for tool in sensei_bootstrap::tools::CODE_GRAPH_TOOLS {
+            let (st, body) =
+                req(app.clone(), "POST", "/api/mcp/call", Some(call(tool, &symbol, &lane_abs)))
+                    .await;
+            assert_eq!(st, StatusCode::OK, "{tool}: {body}");
+            let index = &body["index"];
+            assert_eq!(index["scope"]["checkout"], lane_abs.as_str(), "{tool}: {body}");
+            assert_eq!(index["scope"]["branch"], "fix/x", "{tool}");
+            assert_eq!(index["scope"]["match"], true, "{tool}");
+            assert_eq!(index["state"], "indexing", "{tool}: one file awaits a parse");
+            assert_eq!(index["pending"]["files"], serde_json::json!(["src/waiting.rs"]), "{tool}");
+            assert!(index["waited_ms"].is_u64(), "{tool}: how long it waited is reported");
+        }
+
+        let (_, search) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call("search", &symbol, &lane_abs)))
+                .await;
+        assert_eq!(search["found"], true);
+        assert_eq!(search["functions"][0]["checkout"], lane_abs.as_str(), "{search}");
+        assert_eq!(search["functions"][0]["branch"], "fix/x");
+        let (_, impact) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call("get_impact", &symbol, &lane_abs)))
+                .await;
+        assert_eq!(impact["symbol"]["defined_at"][0]["branch"], "fix/x", "{impact}");
+
+        let (_, missing) = req(
+            app.clone(),
+            "POST",
+            "/api/mcp/call",
+            Some(call("search", &format!("nothing_{uid}"), &lane_abs)),
+        )
+        .await;
+        assert_eq!(missing["found"], false);
+        assert_eq!(missing["index"]["absent_is_unproven"], true, "{missing}");
+
+        // A checkout under the watch root that no scan registered yet: labelled,
+        // and a scan of it is queued.
+        let fresh = format!("{base}/lanes/fresh");
+        let (st, body) =
+            req(app.clone(), "POST", "/api/mcp/call", Some(call("search", &symbol, &fresh))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["index"]["scope"]["match"], false, "{body}");
+        assert_eq!(body["index"]["scope"]["reason"], "checkout_not_discovered");
+        assert!(
+            state.task_queue.has_pending_kind_path(crate::tasks::TaskKind::ScanRoot, &fresh).await,
+            "a scan of the undiscovered checkout is queued"
+        );
+
+        // A cwd that is gone (a worktree removed mid-session) still reads,
+        // labelled — never a 400 that takes every code read down with it.
+        let gone = serde_json::json!({"tool": "search", "params": {
+            "repoId": workspace, "query": symbol, "q": symbol, "wait_ms": 0,
+            "cwd": format!("{base}/lanes/removed/src"),
+        }});
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(gone)).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["index"]["scope"]["match"], false, "{body}");
+        assert_eq!(body["index"]["scope"]["reason"], "cwd_unreadable");
+        assert_eq!(body["index"]["scope"]["asked"], format!("{base}/lanes/removed/src"));
+
+        // A `branch` reads the checkout that has it, wherever the caller is.
+        let on_branch = |branch: &str| {
+            serde_json::json!({"tool": "search", "params": {
+                "repoId": workspace, "query": symbol, "q": symbol, "wait_ms": 0, "branch": branch,
+            }})
+        };
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(on_branch("fix/x"))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["index"]["scope"]["checkout"], lane_abs.as_str(), "{body}");
+        assert_eq!(body["index"]["scope"]["match"], true, "{body}");
+        assert_eq!(body["found"], true, "the symbol only the worktree has");
+
+        let (st, body) = req(app.clone(), "POST", "/api/mcp/call", Some(on_branch("nope"))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let scope = &body["index"]["scope"];
+        assert_eq!(scope["match"], false, "{body}");
+        assert_eq!(scope["reason"], "branch_not_checked_out", "{body}");
+        assert_eq!(scope["asked_branch"], "nope");
+        let listed: Vec<&str> = scope["checkouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["path"].as_str())
+            .collect();
+        assert!(listed.contains(&lane_abs.as_str()), "{body}");
+
+        // The scope alone, without a read: what `use_checkout` pins.
+        let ask = serde_json::json!({ "repoId": workspace, "branch": "fix/x" });
+        let (st, body) = req(app.clone(), "POST", "/api/code-scope", Some(ask)).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["scope"]["checkout"], lane_abs.as_str(), "{body}");
+        assert_eq!(body["scope"]["branch"], "fix/x");
+        assert_eq!(body["scope"]["match"], true);
+
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE root_id = $1")
+            .bind(watch)
+            .execute(pg.pool())
+            .await
+            .ok();
+        pg.remove_watch_root(&watch).await.ok();
+        pg.delete_workspace(&wid).await.ok();
+    }
+
+    /// A session started in a folder that is no checkout (a parent of several
+    /// repositories) with no workspace named: nothing is searched, and the
+    /// answer says so and why, instead of calling a blank scope "unindexed".
+    ///
+    /// Mutation that must break this test: drop the `no_checkout` labelling —
+    /// the block goes back to `asked: ""`, `match: true`, `state: unindexed`.
+    #[tokio::test]
+    async fn a_cwd_in_no_checkout_with_no_workspace_says_nothing_was_searched() {
+        let (app, _state) = test_app().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let cwd = std::fs::canonicalize(tmp.path()).unwrap().to_string_lossy().into_owned();
+        let call = serde_json::json!({"tool": "search", "params": {
+            "query": "anything", "q": "anything", "wait_ms": 0, "cwd": cwd,
+        }});
+        let (st, body) = req(app, "POST", "/api/mcp/call", Some(call)).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let scope = &body["index"]["scope"];
+        assert_eq!(scope["asked"], cwd.as_str(), "{body}");
+        assert_eq!(scope["match"], false, "{body}");
+        assert_eq!(scope["reason"], "no_checkout", "{body}");
+        assert!(scope["fix"].as_str().unwrap().contains("workspace"), "{body}");
+        assert_eq!(body["index"]["absent_is_unproven"], true);
     }
 
     /// #188: the watchdog's abandonments are readable as a class — per day and
@@ -2755,6 +3047,32 @@ mod tests {
     ///    distinguishable — the distinction `sensei.sync_state` was built for.
     /// 4. **A success CLEARS the error.** A stale message beside a `synced` state
     ///    reads as "it failed".
+    /// `GET /api/dojo/repositories?persona=` is routed (WP8): the app's sync toggle
+    /// reads the dōjō's rulings through it. Without a persona it is a 400 that
+    /// names the field — never a 404 (unrouted) or an empty list.
+    #[tokio::test]
+    async fn get_dojo_repositories_is_routed_and_needs_a_persona() {
+        let (app, _state) = test_app().await;
+        let (st, body) = req(app, "GET", "/api/dojo/repositories", None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap_or_default().contains("persona"), "{body}");
+    }
+
+    /// The rulings list the person's repositories and spend their session: a page
+    /// on a foreign origin must not read them through the daemon.
+    #[tokio::test]
+    async fn get_dojo_repositories_refuses_a_foreign_origin() {
+        let (app, _state) = test_app().await;
+        let request = local_request()
+            .method("GET")
+            .uri("/api/dojo/repositories?persona=slot-1")
+            .header("origin", "https://evil.example")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
     #[tokio::test]
     async fn get_dojo_sync_state_endpoint() {
         use crate::db::pg_store::sync::SyncMark;

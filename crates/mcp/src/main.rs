@@ -3,9 +3,9 @@ use std::io::{BufRead, Write};
 
 use sensei_mcp::{
     ActiveWorkspace, DaemonRequest, HttpMethod, NEEDS_WORKSPACE, WORKSPACES_FOR_RESOLUTION,
-    WorkspaceResolution, build_log_event_body, build_relay_wait_request, daemon_request_for,
+    WorkspaceResolution, build_log_event_body, build_relay_wait_request, daemon_request_for_cwd,
     detect_host, handle_initialize, handle_list_tools, record_outcome_body,
-    resolve_active_workspace_in, resolve_default_workspace, resolve_from_cwd_in,
+    resolve_active_workspace_in, resolve_cwd_match_in, resolve_default_workspace,
     resolve_workspace_in,
 };
 
@@ -16,6 +16,12 @@ use sensei_mcp::{
 /// There is no `~/.sensei/active-workspace`, so a pin can never leak across
 /// sessions or repos — the #109 stale-pin misroute is unrepresentable.
 static ACTIVE_PIN: std::sync::Mutex<Option<ActiveWorkspace>> = std::sync::Mutex::new(None);
+
+/// The checkout pinned by `use_checkout` for THIS session, held in memory like
+/// [`ACTIVE_PIN`]: the server's own cwd is fixed at launch and does not follow
+/// the agent into a worktree or another repository.
+static ACTIVE_CHECKOUT: std::sync::Mutex<Option<sensei_mcp::CheckoutPin>> =
+    std::sync::Mutex::new(None);
 
 /// Prepend a note (as its own text block) to a tool result's `content` — used to surface a
 /// stale-pin workspace override so a mis-resolution is visible, not silent.
@@ -52,10 +58,23 @@ fn parse_daemon_url_flag(args: &[String]) -> Option<String> {
 
 /// Convert a daemon HTTP result to an MCP content response.
 fn daemon_result(result: reqwest::Result<reqwest::blocking::Response>) -> Value {
+    daemon_result_noted(result, |_| None)
+}
+
+/// [`daemon_result`], with a line `note` derives from the daemon's data put
+/// above it (a code read's index notice).
+fn daemon_result_noted(
+    result: reqwest::Result<reqwest::blocking::Response>,
+    note: impl Fn(&Value) -> Option<String>,
+) -> Value {
     match result {
         Ok(resp) if resp.status().is_success() => match resp.json::<Value>() {
             Ok(data) => {
-                json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(&data).unwrap_or_default()}]})
+                let mut out = json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(&data).unwrap_or_default()}]});
+                if let Some(line) = note(&data) {
+                    prepend_note(&mut out, &line);
+                }
+                out
             }
             // A 2xx with an unreadable body is a real failure — surface it, don't
             // hand the LLM a fabricated empty `{}` that reads as a genuine result.
@@ -224,6 +243,17 @@ fn handle_call_tool(
     } else {
         args
     };
+    // Where this call works: a code read's own `path`/`branch`, else the
+    // `use_checkout` pin, else the server's cwd. Other tools take only the
+    // pinned path, which picks their workspace; their own args are untouched.
+    let pinned = ACTIVE_CHECKOUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let (args, located) = if sensei_bootstrap::tools::CODE_GRAPH_TOOLS.contains(&tool_name) {
+        sensei_mcp::locate(&args, pinned.as_ref(), cwd)
+    } else {
+        let at = pinned.and_then(|p| p.path).unwrap_or_else(|| cwd.to_string());
+        (args, at)
+    };
+    let cwd = located.as_str();
 
     // A required argument that is missing is the caller's mistake, said as one —
     // sent on as an empty value it came back as an empty, plausible answer.
@@ -241,6 +271,9 @@ fn handle_call_tool(
     // not a scoping hint, so handle it before the generic resolution below.
     if tool_name == "use_workspace" {
         return handle_use_workspace(&args, client, base);
+    }
+    if tool_name == "use_checkout" {
+        return handle_use_checkout(&args, client, base);
     }
 
     // Resolve the workspace for scoping. `repo_id` is the resolved workspace NAME
@@ -276,10 +309,14 @@ fn handle_call_tool(
         }
     };
     // Only read the pin + resolve cwd when there's no explicit arg (explicit wins).
-    let (pin, cwd_name) = if explicit.is_some() {
-        (None, String::default())
+    // The cwd match carries BOTH the workspace name and the matched folder's
+    // abs_path (#541) from a SINGLE workspace-list fetch.
+    let (pin, cwd_name, cwd_folder) = if explicit.is_some() {
+        (None, String::default(), String::default())
     } else {
-        (ACTIVE_PIN.lock().unwrap().clone(), resolve_workspace_from_cwd(cwd, client, base))
+        let pin = ACTIVE_PIN.lock().unwrap().clone();
+        let (name, folder) = resolve_cwd_from_daemon(cwd, client, base);
+        (pin, name, folder)
     };
     // A resolved cwd beats a conflicting (stale) pin; the override is surfaced, not silent.
     let (repo_id, resolution_note) =
@@ -293,8 +330,11 @@ fn handle_call_tool(
     // / patterns / workflow / mcp-proxy). Send it here and pipe through the
     // standard response conversion — prepending a stale-pin note so a mis-resolution
     // is visible to the caller instead of silently returning the wrong workspace's state.
-    if let Some(req) = daemon_request_for(tool_name, &args, cwd, resolved) {
-        let mut result = daemon_result(send_daemon_request(client, &req, base));
+    if let Some(req) = daemon_request_for_cwd(tool_name, &args, cwd, resolved, &cwd_folder) {
+        let code_read = sensei_bootstrap::tools::CODE_GRAPH_TOOLS.contains(&tool_name);
+        let mut result = daemon_result_noted(send_daemon_request(client, &req, base), |data| {
+            code_read.then(|| sensei_mcp::index_notice(data)).flatten()
+        });
         if let Some(note) = resolution_note {
             prepend_note(&mut result, &format!("⟦workspace: {repo_id} — {note}⟧"));
         }
@@ -577,6 +617,53 @@ fn relay_wait_tool(args: &Value, client: &reqwest::blocking::Client, base: &str)
 /// process-global (this MCP process == one session), so it never outlives the
 /// session or leaks to another repo. The resolve logic lives in the lib
 /// (unit-tested); this only drives the daemon fetch and the in-memory set.
+/// `use_checkout`: resolve `path`/`branch` through the daemon (the scope a code
+/// read would get), pin it when it names a checkout, and say what was done.
+/// No arguments clears the pin.
+fn handle_use_checkout(args: &Value, client: &reqwest::blocking::Client, base: &str) -> Value {
+    let given = |k: &str| args[k].as_str().filter(|v| !v.is_empty()).map(str::to_string);
+    let (path, branch) = (given("path"), given("branch"));
+    let mut slot = ACTIVE_CHECKOUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if path.is_none() && branch.is_none() {
+        *slot = None;
+        return json!({"content": [{"type": "text", "text":
+            "Cleared the checkout pin; code reads follow the server's working directory again."}]});
+    }
+    // The workspace a code read from `path` would resolve, so a branch is
+    // looked for among that repository's checkouts.
+    let at = path.clone().unwrap_or_default();
+    let (workspace, _) = if at.is_empty() {
+        (String::new(), String::new())
+    } else {
+        resolve_cwd_from_daemon(&at, client, base)
+    };
+    let req = sensei_mcp::code_scope_request(&workspace, &at, branch.as_deref().unwrap_or(""));
+    let fail = |why: String| {
+        json!({"content": [{"type": "text", "text": format!(
+            "use_checkout: {why}; nothing was pinned. The daemon may be starting — retry shortly."
+        )}], "isError": true})
+    };
+    let data = match send_daemon_request(client, &req, base) {
+        Ok(resp) if resp.status().is_success() => match resp.json::<Value>() {
+            Ok(v) => v,
+            Err(e) => return fail(format!("the daemon's answer could not be read ({e})")),
+        },
+        Ok(resp) => return fail(format!("the daemon returned HTTP {}", resp.status())),
+        Err(e) => return fail(format!("cannot reach senseid daemon ({e})")),
+    };
+    let (pin, text) = sensei_mcp::use_checkout_reply(&data);
+    if pin {
+        // Pin the checkout the daemon found, so a branch resolves once.
+        let checkout = data["scope"]["checkout"].as_str().filter(|c| !c.is_empty());
+        let asked = data["scope"]["asked"].as_str().filter(|c| !c.is_empty());
+        *slot = Some(sensei_mcp::CheckoutPin {
+            path: asked.or(checkout).map(str::to_string).or(path),
+            branch,
+        });
+    }
+    json!({"content": [{"type": "text", "text": text}], "isError": !pin})
+}
+
 fn handle_use_workspace(args: &Value, client: &reqwest::blocking::Client, base: &str) -> Value {
     let hint = args["workspace"].as_str().unwrap_or("");
     if hint.is_empty() {
@@ -626,15 +713,21 @@ fn resolve_workspace(
     Ok(resolve_workspace_in(&get_workspaces(client, base)?, hint))
 }
 
-/// Resolve current workspace name from CWD by matching against registered workspace
-/// folder paths. Best-effort: a daemon error yields "" (→ Unresolved, handled by
-/// the caller), logged to stderr — never a fabricated match.
-fn resolve_workspace_from_cwd(cwd: &str, client: &reqwest::blocking::Client, base: &str) -> String {
+/// Resolve current workspace (name, folder) from CWD by matching against
+/// registered workspace folder paths. Best-effort: a daemon error yields
+/// ("", "") (→ Unresolved, handled by the caller), logged to stderr — never a
+/// fabricated match. One fetch serves both halves (#541 needs the folder's
+/// abs_path as well as the name).
+fn resolve_cwd_from_daemon(
+    cwd: &str,
+    client: &reqwest::blocking::Client,
+    base: &str,
+) -> (String, String) {
     match get_workspaces(client, base) {
-        Ok(workspaces) => resolve_from_cwd_in(&workspaces, cwd),
+        Ok(workspaces) => resolve_cwd_match_in(&workspaces, cwd),
         Err(e) => {
             eprintln!("sensei-mcp: cwd workspace resolution skipped — {e}");
-            String::default()
+            (String::default(), String::default())
         }
     }
 }

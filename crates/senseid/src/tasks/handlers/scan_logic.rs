@@ -29,6 +29,210 @@ pub fn is_checkout(path: &Path) -> bool {
     g.is_dir() || g.is_file()
 }
 
+/// What a checkout's `.git` says about where its git data lives.
+///
+/// - `Main`: `.git` is a directory — the repository store itself.
+/// - `Worktree`: `.git` is a file naming a gitdir that holds a `commondir`, so
+///   the checkout is a linked worktree sharing `common_dir` with its main
+///   checkout and every other worktree of it.
+/// - `Submodule`: `.git` is a file naming a gitdir with no `commondir` — a
+///   submodule (or any other bare gitlink); it shares no store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gitlink {
+    Main { common_dir: PathBuf },
+    Worktree { gitdir: PathBuf, common_dir: PathBuf },
+    Submodule { gitdir: PathBuf },
+}
+
+impl Gitlink {
+    /// The repository store this checkout belongs to: the common dir for a main
+    /// checkout or a worktree, the gitdir for a submodule.
+    pub fn common_dir(&self) -> &Path {
+        match self {
+            Gitlink::Main { common_dir } | Gitlink::Worktree { common_dir, .. } => common_dir,
+            Gitlink::Submodule { gitdir } => gitdir,
+        }
+    }
+
+    /// The branch this checkout has checked out; `None` when HEAD is detached.
+    pub fn branch(&self) -> Result<Option<String>, String> {
+        let head = self.head_file();
+        let content = std::fs::read_to_string(&head)
+            .map_err(|e| format!("gitlink: read {}: {e}", head.display()))?;
+        Ok(branch_from_head(&content))
+    }
+
+    /// The `HEAD` file that names this checkout's branch.
+    pub fn head_file(&self) -> PathBuf {
+        match self {
+            Gitlink::Main { common_dir } => common_dir.join("HEAD"),
+            Gitlink::Worktree { gitdir, .. } | Gitlink::Submodule { gitdir } => gitdir.join("HEAD"),
+        }
+    }
+}
+
+/// Read `checkout/.git` and classify it. Paths are canonical.
+///
+/// `Ok(None)` only when there is no `.git` at all. A `.git` file that names no
+/// gitdir, or a gitdir/commondir that cannot be resolved, is an `Err`: a broken
+/// gitlink is not the same thing as "not a checkout".
+pub fn parse_gitlink(checkout: &Path) -> Result<Option<Gitlink>, String> {
+    let dot_git = checkout.join(".git");
+    let canonical = |p: PathBuf| {
+        std::fs::canonicalize(&p).map_err(|e| format!("gitlink: resolve {}: {e}", p.display()))
+    };
+    if dot_git.is_dir() {
+        return Ok(Some(Gitlink::Main { common_dir: canonical(dot_git)? }));
+    }
+    if !dot_git.exists() {
+        return Ok(None);
+    }
+    let content = std::fs::read_to_string(&dot_git)
+        .map_err(|e| format!("gitlink: read {}: {e}", dot_git.display()))?;
+    let named = content
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .ok_or_else(|| format!("gitlink: {} has no `gitdir:` line", dot_git.display()))?
+        .trim();
+    let gitdir = canonical(checkout.join(named))?;
+    let commondir = gitdir.join("commondir");
+    if !commondir.exists() {
+        return Ok(Some(Gitlink::Submodule { gitdir }));
+    }
+    let common = std::fs::read_to_string(&commondir)
+        .map_err(|e| format!("gitlink: read {}: {e}", commondir.display()))?;
+    let common_dir = canonical(gitdir.join(common.trim()))?;
+    Ok(Some(Gitlink::Worktree { gitdir, common_dir }))
+}
+
+/// A branch sensei keeps a core for (overlay design D2): its name, the ref it
+/// was read from, and that ref's commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveBranch {
+    pub branch: String,
+    pub refname: String,
+    pub commit: String,
+}
+
+/// The active branches among a store's `refs` (`(refname, commit)` pairs),
+/// bottom core first: `main` (else `master`), then `develop`. Each is read from
+/// `refs/remotes/origin/<name>` when present, else `refs/heads/<name>`: the
+/// remote-tracking ref is the shared trunk and only moves on a fetch. A store
+/// with neither falls back to `head`, the main checkout's `(branch, commit)`.
+pub fn pick_active_branches(
+    refs: &[(String, String)],
+    head: Option<(Option<String>, String)>,
+) -> Vec<ActiveBranch> {
+    let commit_of = |refname: &str| refs.iter().find(|(r, _)| r == refname).map(|(_, c)| c);
+    let resolve = |name: &str| {
+        [format!("refs/remotes/origin/{name}"), format!("refs/heads/{name}")].into_iter().find_map(
+            |refname| {
+                commit_of(&refname).map(|commit| ActiveBranch {
+                    branch: name.to_string(),
+                    commit: commit.clone(),
+                    refname,
+                })
+            },
+        )
+    };
+    let picked: Vec<ActiveBranch> = [&["main", "master"][..], &["develop"][..]]
+        .iter()
+        .filter_map(|names| names.iter().find_map(|n| resolve(n)))
+        .collect();
+    if !picked.is_empty() {
+        return picked;
+    }
+    head.map(|(branch, commit)| ActiveBranch {
+        branch: branch.unwrap_or_else(|| "HEAD".to_string()),
+        refname: "HEAD".to_string(),
+        commit,
+    })
+    .into_iter()
+    .collect()
+}
+
+/// The active branches of the store at `common_dir` (see
+/// [`pick_active_branches`]), read with `git for-each-ref`, which sees loose
+/// and packed refs alike. A store with no commit at all has none. A git that
+/// cannot run or answers with an error is an `Err`, never an empty list.
+pub fn active_branches(common_dir: &Path) -> Result<Vec<ActiveBranch>, String> {
+    let git_bin = sensei_bootstrap::util::which_binary("git")
+        .ok_or("active_branches: git is not installed")?;
+    let git = |args: &[&str]| {
+        std::process::Command::new(&git_bin)
+            .arg("--git-dir")
+            .arg(common_dir)
+            .args(args)
+            .output()
+            .map_err(|e| format!("active_branches: git {args:?}: {e}"))
+    };
+    let out = git(&[
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        "refs/heads",
+        "refs/remotes/origin",
+    ])?;
+    if !out.status.success() {
+        return Err(format!(
+            "active_branches: {}: {}",
+            common_dir.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let refs: Vec<(String, String)> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(' ').map(|(r, c)| (r.to_string(), c.to_string())))
+        .collect();
+    let picked = pick_active_branches(&refs, None);
+    if !picked.is_empty() {
+        return Ok(picked);
+    }
+    // Neither branch: the main checkout's HEAD. `--verify --quiet` exits 1 with
+    // no output when there is no commit yet: an honest "no core", not a failure.
+    let head = git(&["rev-parse", "--verify", "--quiet", "HEAD"])?;
+    match head.status.code() {
+        Some(0) => {}
+        Some(1) => return Ok(Vec::new()),
+        _ => {
+            return Err(format!(
+                "active_branches: {} HEAD: {}",
+                common_dir.display(),
+                String::from_utf8_lossy(&head.stderr).trim()
+            ));
+        }
+    }
+    let commit = String::from_utf8_lossy(&head.stdout).trim().to_string();
+    let named = git(&["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+    let branch = Some(String::from_utf8_lossy(&named.stdout).trim().to_string())
+        .filter(|b| named.status.success() && !b.is_empty());
+    Ok(pick_active_branches(&refs, Some((branch, commit))))
+}
+
+/// The checkout `start` sits in: the nearest ancestor (itself included) holding
+/// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
+/// `start` itself cannot be resolved.
+pub fn checkout_root(start: &Path) -> Result<Option<PathBuf>, String> {
+    let start = std::fs::canonicalize(start)
+        .map_err(|e| format!("checkout_root: resolve {}: {e}", start.display()))?;
+    Ok(start.ancestors().find(|dir| dir.join(".git").exists()).map(Path::to_path_buf))
+}
+
+/// The branch checked out in `checkout`, read from the `HEAD` its gitlink names
+/// (`<gitdir>/HEAD` for a linked worktree, `.git/HEAD` otherwise). `Ok(None)`
+/// for no `.git` or a detached HEAD.
+pub fn checkout_branch(checkout: &Path) -> Result<Option<String>, String> {
+    match parse_gitlink(checkout)? {
+        Some(link) => link.branch(),
+        None => Ok(None),
+    }
+}
+
+/// The branch a `HEAD` file's content names: `ref: refs/heads/<branch>`.
+/// `None` for a detached HEAD (a bare commit id).
+pub fn branch_from_head(content: &str) -> Option<String> {
+    content.trim().strip_prefix("ref: refs/heads/").map(str::to_string)
+}
+
 /// True if `path` is at or under any exclusion. THE one owner of that rule —
 /// [`crate::watcher::root_watcher::RootWatcher::should_watch_path`] calls this
 /// rather than keeping its own copy.
@@ -646,7 +850,266 @@ pub fn classify_scan_target(
 }
 
 #[cfg(test)]
+mod active_branch_tests {
+    use super::*;
+
+    fn refs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(r, c)| (r.to_string(), c.to_string())).collect()
+    }
+
+    fn names(picked: &[ActiveBranch]) -> Vec<(&str, &str, &str)> {
+        picked.iter().map(|b| (b.branch.as_str(), b.refname.as_str(), b.commit.as_str())).collect()
+    }
+
+    /// Breaking mutation: prefer the local branch, which moves with every
+    /// commit made on it, over the shared trunk a fetch moves.
+    #[test]
+    fn the_remote_tracking_ref_wins_over_the_local_branch() {
+        let r = refs(&[("refs/heads/main", "l1"), ("refs/remotes/origin/main", "r1")]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [("main", "refs/remotes/origin/main", "r1")]
+        );
+    }
+
+    /// Breaking mutation: return develop first — the bottom core must be main.
+    #[test]
+    fn main_is_the_bottom_core_and_develop_sits_on_it() {
+        let r = refs(&[
+            ("refs/heads/develop", "d1"),
+            ("refs/heads/feat/x", "f1"),
+            ("refs/remotes/origin/main", "m1"),
+        ]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [("main", "refs/remotes/origin/main", "m1"), ("develop", "refs/heads/develop", "d1")],
+        );
+    }
+
+    #[test]
+    fn master_stands_in_for_a_missing_main() {
+        let r = refs(&[("refs/heads/master", "x1"), ("refs/remotes/origin/develop", "d1")]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [
+                ("master", "refs/heads/master", "x1"),
+                ("develop", "refs/remotes/origin/develop", "d1")
+            ],
+        );
+    }
+
+    #[test]
+    fn main_wins_over_master_when_a_store_has_both() {
+        let r = refs(&[("refs/remotes/origin/master", "x1"), ("refs/heads/main", "m1")]);
+        assert_eq!(names(&pick_active_branches(&r, None)), [("main", "refs/heads/main", "m1")]);
+    }
+
+    #[test]
+    fn a_develop_only_store_has_one_core() {
+        let r = refs(&[("refs/heads/develop", "d1")]);
+        assert_eq!(
+            names(&pick_active_branches(&r, None)),
+            [("develop", "refs/heads/develop", "d1")]
+        );
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// Read from a real store: a commit on `main`, `develop` one commit ahead,
+    /// a feature branch ignored, and a linked worktree resolving to the same
+    /// store. Breaking mutation: read only loose refs (a packed `main` vanishes).
+    #[test]
+    fn a_real_store_lists_main_then_develop() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "user.email", "t@example.com"]);
+        git(&repo, &["config", "user.name", "t"]);
+        std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "a"]);
+        let main = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["pack-refs", "--all"]);
+        git(&repo, &["checkout", "-q", "-b", "develop"]);
+        std::fs::write(repo.join("b.rs"), "fn b() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "b"]);
+        let develop = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["branch", "feat/x"]);
+        let lane = t.path().join("lane");
+        git(&repo, &["worktree", "add", "-q", lane.to_str().unwrap(), "feat/x"]);
+
+        let store = parse_gitlink(&lane).unwrap().unwrap();
+        let picked = active_branches(store.common_dir()).unwrap();
+        assert_eq!(
+            picked.iter().map(|b| (b.branch.as_str(), b.commit.as_str())).collect::<Vec<_>>(),
+            [("main", main.as_str()), ("develop", develop.as_str())],
+        );
+        assert_eq!(picked[0].refname, "refs/heads/main", "read from packed-refs");
+
+        let empty = t.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        git(&empty, &["init", "-q"]);
+        assert!(active_branches(&empty.join(".git")).unwrap().is_empty(), "no commit, no core");
+        assert!(active_branches(&t.path().join("nope")).is_err(), "no store is an error");
+    }
+
+    /// Breaking mutation: return nothing for a store with neither branch — it
+    /// still needs a core, the main checkout's HEAD.
+    #[test]
+    fn a_store_with_neither_falls_back_to_head() {
+        let r = refs(&[("refs/heads/trunk", "t1")]);
+        let head = Some((Some("trunk".to_string()), "t1".to_string()));
+        assert_eq!(names(&pick_active_branches(&r, head)), [("trunk", "HEAD", "t1")]);
+        let detached = Some((None, "c1".to_string()));
+        assert_eq!(names(&pick_active_branches(&r, detached)), [("HEAD", "HEAD", "c1")]);
+        assert!(pick_active_branches(&r, None).is_empty(), "no refs and no HEAD: no core");
+    }
+}
+
+#[cfg(test)]
 mod tests {
+
+    // ── Gitlink: main checkout, linked worktree, submodule ───────────────
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// A real repository with one commit, and a linked worktree of it made by
+    /// `git worktree add`.
+    fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let repo = base.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        );
+        let wt = base.join("lanes/wt");
+        git(&repo, &["worktree", "add", "-q", "-b", "fix/x", wt.to_str().unwrap()]);
+        (tmp, repo, wt)
+    }
+
+    /// Breaking mutation: treat every `.git` file as a submodule — the worktree
+    /// loses its store and can never share a core with its main checkout.
+    #[test]
+    fn a_linked_worktree_shares_its_main_checkouts_store() {
+        let (_tmp, repo, wt) = repo_with_worktree();
+        let main = parse_gitlink(&repo).unwrap().expect("main checkout");
+        assert_eq!(main, Gitlink::Main { common_dir: repo.join(".git") });
+        assert_eq!(main.head_file(), repo.join(".git/HEAD"));
+
+        let linked = parse_gitlink(&wt).unwrap().expect("worktree");
+        assert_eq!(
+            linked,
+            Gitlink::Worktree {
+                gitdir: repo.join(".git/worktrees/wt"),
+                common_dir: repo.join(".git"),
+            }
+        );
+        assert_eq!(linked.common_dir(), main.common_dir(), "one store for both");
+        assert_eq!(linked.head_file(), repo.join(".git/worktrees/wt/HEAD"));
+    }
+
+    /// A relative `gitdir:` (and a relative `commondir`) resolve against the
+    /// file that holds them, not the process cwd.
+    #[test]
+    fn relative_gitdir_and_commondir_resolve_against_their_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let gitdir = base.join("repo/.git/worktrees/rel");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        let wt = base.join("rel");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: ../repo/.git/worktrees/rel\n").unwrap();
+
+        assert_eq!(
+            parse_gitlink(&wt),
+            Ok(Some(Gitlink::Worktree {
+                gitdir: gitdir.clone(),
+                common_dir: base.join("repo/.git")
+            }))
+        );
+    }
+
+    /// A gitdir with no `commondir` is a submodule: it shares no store.
+    #[test]
+    fn a_gitlink_without_commondir_is_a_submodule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let gitdir = base.join("super/.git/modules/sub");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        let sub = base.join("super/sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+
+        let link = parse_gitlink(&sub).unwrap().expect("submodule");
+        assert_eq!(link, Gitlink::Submodule { gitdir: gitdir.clone() });
+        assert_eq!(link.head_file(), gitdir.join("HEAD"));
+    }
+
+    /// Breaking mutation: read `<checkout>/.git/HEAD` — a worktree's `.git` is a
+    /// file, so its branch reads as None (live: all 9 lanes had branch NULL).
+    #[test]
+    fn a_worktree_reports_its_own_branch() {
+        let (_tmp, repo, wt) = repo_with_worktree();
+        assert_eq!(checkout_branch(&repo), Ok(Some("main".to_string())));
+        assert_eq!(checkout_branch(&wt), Ok(Some("fix/x".to_string())));
+        let plain = repo.parent().unwrap().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(checkout_branch(&plain), Ok(None));
+    }
+
+    /// Breaking mutation: return `start` itself — a cwd in `src/` would be
+    /// reported as a checkout of its own and never match a registered folder.
+    #[test]
+    fn checkout_root_is_the_nearest_ancestor_with_a_git_entry() {
+        let (tmp, repo, wt) = repo_with_worktree();
+        std::fs::create_dir_all(wt.join("src/deep")).unwrap();
+        assert_eq!(checkout_root(&wt.join("src/deep")), Ok(Some(wt.clone())), "worktree .git file");
+        assert_eq!(checkout_root(&repo), Ok(Some(repo.clone())), ".git directory");
+        let outside = tempfile::tempdir().unwrap();
+        assert_eq!(checkout_root(outside.path()), Ok(None), "no ancestor has .git");
+        assert!(checkout_root(&tmp.path().join("missing")).is_err(), "an unresolvable cwd");
+    }
+
+    #[test]
+    fn no_git_is_none_and_a_broken_gitlink_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plain = tmp.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(parse_gitlink(&plain), Ok(None), "no .git");
+
+        let garbage = tmp.path().join("garbage");
+        std::fs::create_dir_all(&garbage).unwrap();
+        std::fs::write(garbage.join(".git"), "not a gitlink\n").unwrap();
+        assert!(parse_gitlink(&garbage).is_err(), "no gitdir: line");
+
+        let dangling = tmp.path().join("dangling");
+        std::fs::create_dir_all(&dangling).unwrap();
+        std::fs::write(dangling.join(".git"), "gitdir: /nowhere/at/all\n").unwrap();
+        assert!(parse_gitlink(&dangling).is_err(), "gitdir does not exist");
+    }
 
     /// A SYMLINKED checkout adopts the repository of the directory it points at.
     ///

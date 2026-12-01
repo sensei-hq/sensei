@@ -29,6 +29,7 @@ import type {
   SprintUsageRow, TrackerTaskRow, TrackerTaskDetail, UnlinkedSession, BacklogUsage,
   MetricSettings, MetricReason,
   TrackerFieldMapping,
+  DojoRepositoryRow,
 } from './types.js';
 import type {
   MemoryListResponse, MemoryDetail, ContextResponse,
@@ -53,6 +54,13 @@ import type { PersonaWire } from './personas.svelte.js';
 import { failureFrom, failureReason, type ApiError, type ApiResult } from '@sensei/state';
 import { daemonBaseUrl } from './daemon-port.js';
 export { failureReason, type ApiError, type ApiResult };
+
+/** `GET /api/toggles/effective` (#549): nav states + the locally
+ *  overridden ids behind the "modified toggles" badge. */
+export interface ToggleStatesPayload {
+  states: Record<string, boolean>;
+  local_overrides: string[];
+}
 
 /** What accepting a recommendation would write (`…/recommendations/{id}/preview`). */
 export interface RecommendationPreview {
@@ -266,6 +274,10 @@ export function senseiApi(port: number) {
     // One read of the list, typed as the wire carries it: the settings and
     // setup view (`DaemonWorkspace`) and the workspaces-index view (`WorkspaceListItem`).
     tryListWorkspaces: () => tryGet<Array<DaemonWorkspace & WorkspaceListItem>>('/api/workspaces'),
+    /** Effective release-toggle payload for nav gating (#549): the states
+     *  plus the locally overridden ids (for the "modified toggles" badge).
+     *  Fails loud like every try- read — callers fail open to full nav. */
+    tryGetToggleStates: () => tryGet<ToggleStatesPayload>('/api/toggles/effective'),
     /** One workspace exactly as the list gives it (folders and icon included). */
     tryGetWorkspace: (id: string) => tryGet<DaemonWorkspace & WorkspaceListItem>(`/api/workspaces/${enc(id)}`),
     /** The workspaces under a watched root — the ones whose code is current, so
@@ -1291,6 +1303,19 @@ export function senseiApi(port: number) {
      *  registry slot. `ok` is false, with `errors`, when either half failed. */
     trySignOut: (persona: string) =>
       tryPost<{ ok: boolean; errors?: string[] }>(`/api/auth/signout?persona=${encodeURIComponent(persona)}`, {}),
+
+    // ── Repository sync elections (WP8, D46) ─────────────────────────────
+    /** One identity's repositories as its dōjō rules on them — who may change
+     *  each one's sync (`configurable_by_me`). A failed read is an error, never []. */
+    tryGetDojoRepositories: (persona: string) =>
+      tryJson<{ repositories: DojoRepositoryRow[] }>('GET', `/api/dojo/repositories?persona=${enc(persona)}`),
+    /** Turn one repository's sync on or off in its dōjō. A refusal carries the
+     *  daemon's code (`not_yours_to_change`, `not_registered`, `not_decidable_yet`,
+     *  `session_rejected`, `dojo_unavailable`) and the dōjō's reason. */
+    tryPatchRepositoryElection: (repoKey: string, persona: string, elected: boolean) =>
+      tryPatchJson<{ repo_key: string; elected: boolean; sync_enabled: boolean }>(
+        `/api/repositories/${enc(repoKey)}`, { persona, elected },
+      ),
   };
 }
 

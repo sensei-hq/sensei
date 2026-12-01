@@ -17,9 +17,6 @@
 //!   workspace via the existing daily-refresh path, rather than duplicating the
 //!   per-workspace `AnalyzeWorkspace` enqueue loop.
 
-use std::sync::Arc;
-use std::time::Duration;
-
 use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
@@ -43,19 +40,21 @@ pub fn version_changed(stored: Option<&str>, current: &str) -> bool {
 }
 
 /// Boot hook: if the binary version changed since this DB was last scanned,
-/// re-scan all indexed roots and force a full re-analysis. Returns `true` when
-/// it triggered a rebuild — the caller then arms [`spawn_version_commit_watcher`]
-/// to record the new version once the rescan actually completes.
+/// re-scan all indexed roots, force a full re-analysis, and record the new
+/// version. Returns `true` when it triggered a rebuild.
 ///
-/// - **Non-fatal**: every DB/enqueue failure is logged and swallowed — a
-///   version-rescan hiccup must never block daemon boot.
-/// - **Crash-safe**: it deliberately does NOT write `daemon.last_version` here.
-///   The version is committed only after the enqueued rescan has drained (see
-///   [`spawn_version_commit_watcher`]). If the daemon aborts mid-rescan (e.g.
-///   an embed GGML abort), the version stays unwritten and the next boot
-///   re-triggers the rebuild instead of silently skipping it.
-/// - **Idempotent** for the completed case: once the watcher records the
-///   version, a restart on the same version is a no-op.
+/// - **Non-fatal**: every DB/enqueue failure is logged — a version-rescan
+///   hiccup must never block daemon boot.
+/// - **Crash-safe through the cleared gate** (#544): each root's `files` rows
+///   are deleted before the version is recorded, and a file regains its row
+///   only once it has been re-indexed. A daemon that dies mid-rescan therefore
+///   leaves the undone files gate-less, and the next scan of the root (boot or
+///   the reconcile tick) re-derives them. Waiting for the task queue to go idle
+///   before recording — the previous design — never happened on a machine whose
+///   watchers keep the queue busy, so every boot re-ran the whole rescan.
+/// - **Recorded only when every root was handled**: listing the roots, clearing
+///   each gate and recording are all-or-nothing. Any failure leaves the version
+///   unrecorded, so the next boot tries again rather than keeping an old graph.
 ///
 /// Structured as a free async fn (not inlined into boot) so it is DB-testable
 /// without standing up the whole daemon.
@@ -81,6 +80,7 @@ pub async fn maybe_rescan_on_version_change(
     let old = stored.as_deref().unwrap_or("(none)");
     tracing::info!("sensei upgraded {old}→{current_version}: re-scanning + re-analyzing");
 
+    let mut every_root_handled = true;
     // Re-scan: one ScanRoot per watch root (the trigger `scan_folder` uses).
     // Bounded — one task per root, not per file.
     match pg.list_watch_roots_to_sync().await {
@@ -88,112 +88,69 @@ pub async fn maybe_rescan_on_version_change(
             let mut enqueued = 0u32;
             for r in &roots {
                 let Some(path) = r["path"].as_str().filter(|p| !p.is_empty()) else { continue };
+                // CLEAR THE PER-FILE GATE, or no scan rebuilds anything.
+                // `plan_reindex` skips a file whose (mtime, hash) is unchanged
+                // and knows nothing about the indexer version, so a new binary
+                // that parses code differently was silently served the old
+                // graph. Observed before this: "0 changed files, 9822
+                // unchanged" immediately after a fresh install. Cleared even
+                // for a root whose scan is already queued: that scan, or the
+                // next, then re-derives every file it has not yet indexed.
+                match crate::api::util::json_uuid(&r["id"]) {
+                    Some(rid) => match pg.clear_scan_state_for_root(&rid).await {
+                        Ok(n) if n > 0 => tracing::info!(
+                            root = %path,
+                            "version rescan: cleared {n} files rows so the graph re-derives"
+                        ),
+                        Ok(_) => {}
+                        Err(e) => {
+                            every_root_handled = false;
+                            tracing::warn!(error = %e, root = %path,
+                                "version rescan: clearing files rows failed; the version stays unrecorded so the next boot retries");
+                        }
+                    },
+                    None => {
+                        every_root_handled = false;
+                        tracing::warn!(root = %path, "version rescan: watch root has no id; the version stays unrecorded");
+                    }
+                }
                 // Single-writer (D6e/W5): a version-bump rescan must not race the
                 // reconcile scheduler's tick — skip a root that already has a
                 // ScanRoot pending/running.
                 if queue.enqueue_unique(Task::new(TaskKind::ScanRoot, "", path)).await.is_some() {
                     enqueued += 1;
-                    // CLEAR THE PER-FILE GATE, or the ScanRoot below rebuilds
-                    // nothing. `plan_reindex` skips a file whose (mtime, hash) is
-                    // unchanged and knows nothing about the indexer version, so a
-                    // new binary that parses code differently was silently served
-                    // the old graph — the exact thing this function claims to
-                    // prevent. Observed before this: "0 changed files, 9822
-                    // unchanged" immediately after a fresh install.
-                    //
-                    // Best-effort: a failure here leaves the stat gate in place,
-                    // so the rescan degrades to today's no-op rather than
-                    // stranding the root.
-                    if let Some(rid) = crate::api::util::json_uuid(&r["id"]) {
-                        match pg.clear_scan_state_for_root(&rid).await {
-                            Ok(n) if n > 0 => tracing::info!(
-                                root = %path,
-                                "version rescan: cleared {n} files rows so the graph re-derives"
-                            ),
-                            Ok(_) => {}
-                            Err(e) => tracing::warn!(error = %e, root = %path,
-                                "version rescan: clearing files rows failed; the rescan will skip unchanged files"),
-                        }
-                    }
                 }
             }
             tracing::info!("version rescan: enqueued {enqueued} ScanRoot task(s)");
         }
         Err(e) => {
+            every_root_handled = false;
             tracing::warn!(error = %e, "version rescan: list_watch_roots failed; no roots re-scanned");
         }
     }
 
     // Re-analyze: reset the scheduler's full-refresh watermark so its next tick
     // re-analyzes every active workspace. delete is idempotent (absent ⇒ no-op).
-    // Safe to clear eagerly — re-clearing on a re-triggered boot is a no-op.
     if let Err(e) = pg.delete_config(ANALYZER_LAST_REFRESH_KEY).await {
         tracing::warn!(error = %e, "version rescan: clearing analyzer full-refresh watermark failed; re-analysis waits for the daily cadence");
     }
 
-    // NOTE: `daemon.last_version` is intentionally NOT written here. It is
-    // committed by `spawn_version_commit_watcher` only after the rescan drains,
-    // so an aborted rescan re-triggers next boot instead of being skipped.
-    true
-}
-
-/// Arm the crash-safe version commit. After a rescan is triggered, this waits
-/// (off the boot path) for the task queue to fully drain — the observable
-/// signal that the enqueued rescan fan-out has completed — and only then writes
-/// `daemon.last_version`.
-///
-/// Because the queue is in-memory, a daemon abort before the drain simply
-/// leaves the version unwritten, so the next boot re-runs the rebuild. On a
-/// clean completion the version is recorded and future boots on the same
-/// version are no-ops. Returns the spawned handle so tests can await it.
-pub fn spawn_version_commit_watcher(
-    pg: Arc<PgStore>,
-    queue: Arc<TaskQueue>,
-    version: String,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        wait_for_scan_drain(&queue).await;
-        match pg.set_config(LAST_VERSION_KEY, &version).await {
-            Ok(_) => tracing::info!(
-                "version rescan: scan drained — recorded {LAST_VERSION_KEY}={version}"
-            ),
-            Err(e) => {
-                tracing::warn!(error = %e, "version rescan: recording {LAST_VERSION_KEY} after drain failed; rebuild may re-trigger next boot")
+    if every_root_handled {
+        match pg.set_config(LAST_VERSION_KEY, current_version).await {
+            Ok(_) => {
+                tracing::info!("version rescan: recorded {LAST_VERSION_KEY}={current_version}")
             }
+            Err(e) => tracing::warn!(error = %e,
+                "version rescan: recording {LAST_VERSION_KEY} failed; the rebuild re-runs next boot"),
         }
-    })
-}
-
-/// True when the queue holds no pending, blocked, or running tasks.
-async fn queue_idle(queue: &TaskQueue) -> bool {
-    let s = queue.status().await;
-    s.pending == 0 && s.blocked == 0 && s.running == 0
-}
-
-/// Poll until the queue has stayed idle across a short debounce window. The
-/// debounce guards against a momentary gap between fan-out levels being
-/// mistaken for completion (a barrier sits in `blocked` while its file tasks
-/// run, so a live scan is never fully idle — but the debounce is cheap
-/// insurance). Committing after the whole queue drains is safe: the rescan has
-/// certainly finished by then, and committing late only risks a cheap redundant
-/// ScanRoot on an intervening boot, never data loss.
-async fn wait_for_scan_drain(queue: &TaskQueue) {
-    const POLL: Duration = Duration::from_secs(2);
-    const DEBOUNCE: Duration = Duration::from_millis(750);
-    loop {
-        if queue_idle(queue).await {
-            tokio::time::sleep(DEBOUNCE).await;
-            if queue_idle(queue).await {
-                return;
-            }
-        }
-        tokio::time::sleep(POLL).await;
     }
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use std::time::Duration;
 
     #[test]
@@ -226,102 +183,64 @@ mod tests {
         tasks.iter().filter(|t| t.kind == TaskKind::ScanRoot && t.path == root_path).collect()
     }
 
-    /// End-to-end D2 contract: a version change re-scans WITHOUT committing the
-    /// version; an aborted (never-committed) rescan re-triggers next boot; the
-    /// commit watcher records the version only once the queue drains; and once
-    /// committed the same version is a no-op. Each "boot" uses a fresh queue,
-    /// mirroring the in-memory queue being recreated on every daemon start.
+    /// #544: the version is recorded once every root's per-file gate is cleared
+    /// and its rescan queued, whatever else the queue holds. It used to wait for
+    /// the WHOLE queue to go idle, which a machine with file watchers and steady
+    /// background work never reaches, so every boot re-ran the full rescan of
+    /// every root. Crash safety comes from the cleared gate, not from waiting:
+    /// a file regains its `files` row only once it is re-indexed, so any later
+    /// scan of the root re-derives whatever an aborted rescan left undone.
     #[tokio::test]
-    async fn rescan_is_crash_safe_then_commits_and_is_idempotent() {
+    async fn the_version_is_recorded_once_every_root_is_queued_even_while_the_queue_is_busy() {
         // DATABASE-WIDE: this sweeps every watch root and deletes their `files`
         // rows. Excludes the tests that depend on their own scan state.
         let pg = PgStore::connect_test().await.unwrap();
-
-        // A watch root we can assert a ScanRoot targets. The shared test DB may
-        // hold other roots, so we always filter observations to this path.
         let tmp = tempfile::tempdir().unwrap();
         let root_path = tmp.path().to_string_lossy().to_string();
         let rid = pg
             .add_watch_root(&root_path, "version_rescan_root", &serde_json::json!([]))
             .await
             .unwrap();
-
-        // Simulate an old binary having scanned this DB, and a stale analyzer
-        // full-refresh watermark that a rebuild must clear.
         pg.set_config(LAST_VERSION_KEY, "0.0.0-old").await.unwrap();
         pg.set_config(ANALYZER_LAST_REFRESH_KEY, "1234567890").await.unwrap();
-
         let current = "9.9.9-new";
 
-        // ── Boot 1: version change triggers a rescan but does NOT record it ──
+        // Unrelated work that never finishes during this boot: the queue is
+        // never idle, as on a machine whose watchers keep feeding it.
         let q1 = Arc::new(TaskQueue::with_max_repos(4096));
+        q1.enqueue(Task::new(TaskKind::ScanRoot, "", "/busy-elsewhere")).await;
+
         assert!(
             maybe_rescan_on_version_change(&pg, &q1, current).await,
-            "version change must trigger a rebuild",
-        );
-        assert_eq!(
-            scanroots_for(&drain_all(&q1).await, &root_path).len(),
-            1,
-            "one ScanRoot for our root"
+            "a version change triggers a rebuild",
         );
         assert_eq!(
             pg.get_config(LAST_VERSION_KEY).await.unwrap().as_deref(),
-            Some("0.0.0-old"),
-            "version must NOT be recorded before the rescan completes (crash-safety)",
+            Some(current),
+            "the version is recorded once every root is cleared and queued, busy queue or not",
         );
         assert_eq!(
             pg.get_config(ANALYZER_LAST_REFRESH_KEY).await.unwrap(),
             None,
             "analyzer full-refresh watermark cleared to force re-analysis",
         );
+        assert_eq!(
+            scanroots_for(&drain_all(&q1).await, &root_path).len(),
+            1,
+            "one ScanRoot for our root"
+        );
 
-        // ── Boot 2: the daemon 'aborted' before commit (fresh queue) → version
-        //    still old → the rescan MUST re-trigger, not be silently skipped. ──
+        // The next boot on the same version does nothing.
         let q2 = Arc::new(TaskQueue::with_max_repos(4096));
         assert!(
-            maybe_rescan_on_version_change(&pg, &q2, current).await,
-            "an uncommitted (aborted) rescan must re-trigger next boot",
-        );
-        assert_eq!(
-            scanroots_for(&drain_all(&q2).await, &root_path).len(),
-            1,
-            "ScanRoot re-enqueued after abort"
-        );
-
-        // The commit watcher must hold off while work is in flight, then record
-        // the version once the queue drains. Drive it with a controlled task so
-        // the transition idle→busy→idle is deterministic.
-        let busy = q2.enqueue(Task::new(TaskKind::ScanRoot, "", "/probe")).await;
-        let _running = q2.next_task().await; // → `running`, queue not idle
-        let handle =
-            spawn_version_commit_watcher(Arc::new(pg.clone()), q2.clone(), current.to_string());
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(!handle.is_finished(), "watcher must block while the rescan is in-flight");
-        assert_eq!(
-            pg.get_config(LAST_VERSION_KEY).await.unwrap().as_deref(),
-            Some("0.0.0-old"),
-            "version must stay uncommitted while work is in-flight",
-        );
-        q2.complete(busy).await; // queue idle → watcher wakes, debounces, commits
-        handle.await.unwrap();
-        assert_eq!(
-            pg.get_config(LAST_VERSION_KEY).await.unwrap().as_deref(),
-            Some(current),
-            "version recorded once the rescan drained",
-        );
-
-        // ── Boot 3: same version, now committed → no-op (idempotent). ──
-        let q3 = Arc::new(TaskQueue::with_max_repos(4096));
-        assert!(
-            !maybe_rescan_on_version_change(&pg, &q3, current).await,
-            "same version must not re-trigger once committed",
+            !maybe_rescan_on_version_change(&pg, &q2, current).await,
+            "the same version must not re-trigger the rebuild",
         );
         assert!(
-            scanroots_for(&drain_all(&q3).await, &root_path).is_empty(),
-            "no rescan on a committed version"
+            scanroots_for(&drain_all(&q2).await, &root_path).is_empty(),
+            "no rescan on a recorded version"
         );
 
-        // Cleanup shared-DB state.
         pg.remove_watch_root(&rid).await.unwrap();
         pg.delete_config(LAST_VERSION_KEY).await.unwrap();
     }
@@ -412,6 +331,22 @@ mod tests {
             .add_watch_root(&root_path, "version_rescan_dedup_root", &serde_json::json!([]))
             .await
             .unwrap();
+        let fid = crate::tasks::test_support::seed_repo_folder(
+            &pg,
+            &rid,
+            "dedup-repo",
+            &format!("{root_path}/repo"),
+        )
+        .await
+        .unwrap();
+        pg.upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            folder_id: &fid,
+            file_path: "src/lib.rs",
+            mtime: 1,
+            content_hash: "hash-unchanged",
+        })
+        .await
+        .unwrap();
         pg.set_config(LAST_VERSION_KEY, "0.0.0-old").await.unwrap();
 
         let q = Arc::new(TaskQueue::with_max_repos(4096));
@@ -427,6 +362,17 @@ mod tests {
             scanroots_for(&drain_all(&q).await, &root_path).len(),
             1,
             "an in-flight ScanRoot is not stacked by the version rescan",
+        );
+        let gate: (i64,) =
+            sqlx_core::query_as::query_as("SELECT count(*) FROM sensei.files WHERE folder_id = $1")
+                .bind(fid)
+                .fetch_one(pg.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            gate.0, 0,
+            "a root already scanning still has its gate cleared, or the version is \
+             recorded over a graph the old binary built"
         );
 
         pg.remove_watch_root(&rid).await.unwrap();

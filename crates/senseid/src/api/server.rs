@@ -403,7 +403,37 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
     };
     let (gateway, provisioning) = super::gateway_init::init_gateway(db_config).await;
 
+    // One toggle-config read at boot. A read FAILURE is not absence: it is
+    // said (warn) and the manifest stands for that layer — never a silent
+    // default (D83).
+    async fn boot_toggle_config(pg: &crate::db::pg_store::PgStore, key: &str) -> Option<String> {
+        match pg.get_config(key).await {
+            Ok(v) => v,
+            Err(e) => boot_config_skip(key, e),
+        }
+    }
+    fn boot_config_skip(key: &str, e: String) -> Option<String> {
+        tracing::warn!(key, error = %e, "toggles: config read failed — manifest stands");
+        None
+    }
+
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);
+    // Release toggles (#549): the signed manifest, then the stored
+    // push-down (offline last-known-good) and the explicit local overrides
+    // on top. Every skip is logged inside the restore; the manifest stands
+    // alone when both are absent or rejected.
+    // Bound once: every `release_pubkey` use site dangles in the indexer
+    // (a re-export it cannot follow), so two calls would spend the
+    // dangling-references ratchet for nothing.
+    let release_key = crate::toggles::release_pubkey();
+    let toggles = crate::toggles::ToggleState::load(&crate::toggles::manifest_path(), &release_key);
+    let pushed = boot_toggle_config(&pg, crate::toggles::PUSHED_OVERRIDES_KEY).await;
+    let local = boot_toggle_config(&pg, crate::toggles::LOCAL_OVERRIDES_KEY).await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    toggles.restore_overrides(pushed.as_deref(), local.as_deref(), &release_key, now);
     let state = Arc::new(SharedState {
         pg,
         task_queue: task_queue.clone(),
@@ -416,7 +446,14 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
         )),
         trackers: Default::default(),
         streams: crate::api::stream::StreamHub::new(),
+        toggles: std::sync::Arc::new(toggles),
     });
+    // Dev-key loudness lives at the callers (bootstrap holds no logger).
+    if crate::toggles::using_dev_key() {
+        tracing::warn!(
+            "toggles: SENSEI_RELEASE_PUBKEY unset — using the DEV key; release builds must set it"
+        );
+    }
 
     let task_logger = sensei_logger::Logger::new(
         sensei_logger::LogWriter::pg(state.pg.pool().clone()),
@@ -431,6 +468,20 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
         logger: task_logger,
         notifier: Arc::new(crate::notifications::DesktopNotifier),
     });
+    // The router needs only `state`, so it serves while boot runs. Boot's steps
+    // wait on the database (schema deploy, startup reconciles, the version
+    // rescan, scan resume), and any of them can stall behind another session's
+    // locks; awaited here, they held `axum::serve` — every request, `/health`
+    // included — for as long (40+ minutes on 2026-11-27).
+    let router = create_router(state.clone());
+    tokio::spawn(boot(state, task_queue.clone(), task_ctx));
+    (router, task_queue)
+}
+
+/// Boot's ordered work: schema, startup reconciles, task workers, schedulers,
+/// the version rescan and scan resume. Runs in its own task, off the serving
+/// path (see [`build_full_app`]); its steps keep their order.
+async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc<TaskContext>) {
     // Schema first (#260): a new binary deploys its release's schema before any
     // worker touches the database — `brew upgrade` neither deploys nor restarts.
     crate::tasks::schema_deploy::on_boot(&state.pg).await;
@@ -509,23 +560,14 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
     // so the cleared watermark is observed on its first (immediate) tick.
     // Non-fatal: internal failures are logged, never propagated.
     //
-    // Crash-safe: the new version is recorded only after the enqueued rescan
-    // has drained (arm the commit watcher on trigger). If the daemon aborts
-    // mid-rescan — e.g. an over-long embed input tripping a GGML abort — the
-    // version stays unrecorded and the next boot re-runs the rebuild.
-    if crate::tasks::version_rescan::maybe_rescan_on_version_change(
+    // Crash-safe through the cleared per-file gate; the version is recorded as
+    // soon as every root is cleared and queued (#544).
+    crate::tasks::version_rescan::maybe_rescan_on_version_change(
         &state.pg,
         &task_queue,
         env!("CARGO_PKG_VERSION"),
     )
-    .await
-    {
-        crate::tasks::version_rescan::spawn_version_commit_watcher(
-            Arc::new(state.pg.clone()),
-            task_queue.clone(),
-            env!("CARGO_PKG_VERSION").to_string(),
-        );
-    }
+    .await;
 
     // Periodically enrich/analyze workspaces whose sessions changed (#67). First
     // tick fires immediately, so a freshly-started daemon backfills enrichment.
@@ -832,6 +874,8 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
         Arc::new(state.pg.clone()),
         state.trackers.clone(),
         task_queue.clone(),
+        state.toggles.clone(),
+        crate::toggles::release_pubkey(),
     );
 
     // Capture watchdog: hourly sweep over configured ACP adapters. Auto-resolves
@@ -860,8 +904,6 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
             }
         });
     }
-
-    (create_router(state), task_queue)
 }
 
 /// Start root watchers for persisted scanned roots.
@@ -1045,5 +1087,47 @@ mod worker_count_tests {
         for remedy in ["dbd reset", "dropdb", "sensei bootstrap"] {
             assert!(!msg.contains(remedy), "provisioning is not actionable: `{remedy}`");
         }
+    }
+}
+
+#[cfg(test)]
+mod serve_while_booting_tests {
+    use tower::ServiceExt;
+
+    /// The HTTP surface answers while boot's database work is still blocked.
+    ///
+    /// On 2026-11-27 boot's version rescan waited 40+ minutes on another
+    /// session's locks, and because `axum::serve` only started after
+    /// `build_full_app` returned, every request — `/health` included — hung
+    /// for as long. Here a held lock on `activity.task_executions` (written by
+    /// boot's orphan reconcile) stands in for that contention.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_router_is_ready_while_boot_waits_on_a_lock() {
+        use sqlx_core::connection::Connection;
+        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let mut locker = pg.pool().acquire().await.unwrap().detach();
+        sqlx_core::query::query("begin").execute(&mut locker).await.unwrap();
+        sqlx_core::query::query("lock table activity.task_executions in access exclusive mode")
+            .execute(&mut locker)
+            .await
+            .unwrap();
+
+        let built =
+            tokio::time::timeout(std::time::Duration::from_secs(30), super::build_full_app(pg))
+                .await;
+
+        sqlx_core::query::query("rollback").execute(&mut locker).await.unwrap();
+        let _ = locker.close().await;
+        let (router, _queue) = built.expect("build_full_app waited on boot's database work");
+        let res = router
+            .oneshot(
+                axum::http::Request::get("/health")
+                    .header(axum::http::header::HOST, "127.0.0.1:7744")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), axum::http::StatusCode::OK);
     }
 }

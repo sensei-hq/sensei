@@ -30,6 +30,8 @@
         ftrError?: string | null;
         /** Kanji or icons (#133), as the other rails. */
         glyphs?: GlyphMode;
+        /** Release-toggle states; omit until loaded ({} shows everything, #549). */
+        toggleStates?: Record<string, boolean>;
     }
     let {
         workspaceId,
@@ -42,9 +44,10 @@
         sessions7d = null,
         ftrError = null,
         glyphs = 'kanji',
+        toggleStates = {},
     }: Props = $props();
 
-    const items = $derived(buildWorkspaceNav(workspaceId));
+    const items = $derived(buildWorkspaceNav(workspaceId, toggleStates));
     const activeHref = $derived(workspaceActiveHref(page.url.pathname, workspaceId));
 
     // FTR leads the Health readout below (a spark + delta), matching the mock; the

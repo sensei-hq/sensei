@@ -1,6 +1,6 @@
 [package]
 name = "sensei-bootstrap"
-version = "0.28.0"
+version = "0.28.2"
 edition = "2024"
 description = "Prerequisite detection, installation, and hardware profiling for sensei"
 
@@ -16,6 +16,8 @@ uuid = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["fmt", "ansi", "registry"] }
 tracing-appender = "0.2.5"
+ed25519-dalek = "3"
+base64 = "0.22"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

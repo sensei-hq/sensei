@@ -5,55 +5,91 @@
 import { ftrPctLabel, ftrBandView, type FtrBandView } from '$lib/ftr.js';
 import { KANJI_ICONS } from '$lib/glyph-vocabulary';
 import { resolveActiveHref } from '$lib/rail';
+import { filterNavByModule } from '$lib/toggles.js';
 import { DIAGRAM_VIEWS } from './diagrams/diagrams-nav.js';
 
 export interface SidebarSection {
     id: string;
     kanji: string;
     label: string;
+    /** Release-toggle module owning the section (#549); absent = core, always shown. */
+    module?: string;
 }
 
 /** The workspace window's sections, in nav order. */
 export const SECTIONS: SidebarSection[] = [
     // Relay took Intake's place (D90): 継 (to pass on) where 門 (the gate) was — the
     // work still enters here, but it enters as a hand-off to a crew.
-    { id: 'relay', kanji: '継', label: 'Relay' },
-    { id: 'overview', kanji: '見', label: 'Overview' },
-    { id: 'metrics', kanji: '計', label: 'Metrics' },
-    { id: 'sessions', kanji: '録', label: 'Sessions' },
-    { id: 'memories', kanji: '憶', label: 'Memories' },
-    { id: 'traceability', kanji: '跡', label: 'Traceability' },
-    { id: 'libraries', kanji: '蔵', label: 'Libraries' },
-    { id: 'instruments', kanji: '器', label: 'Instruments' },
-    { id: 'patterns', kanji: '型', label: 'Patterns' },
-    { id: 'impact', kanji: '響', label: 'Impact' },
-    { id: 'tickets', kanji: '札', label: 'Tickets' },
-    { id: 'delivery', kanji: '納', label: 'Delivery Metrics' },
-    { id: 'integrations', kanji: '繋', label: 'Integrations' },
+    { id: 'relay', kanji: '継', label: 'Relay', module: 'relay-runs-autonomy' },
+    { id: 'overview', kanji: '見', label: 'Overview', module: 'observatory-home' },
+    { id: 'metrics', kanji: '計', label: 'Metrics', module: 'metrics-impact' },
+    { id: 'sessions', kanji: '録', label: 'Sessions', module: 'sessions-analysis' },
+    { id: 'memories', kanji: '憶', label: 'Memories', module: 'learnings-knowledge' },
+    { id: 'traceability', kanji: '跡', label: 'Traceability', module: 'code-intelligence' },
+    { id: 'libraries', kanji: '蔵', label: 'Libraries', module: 'libraries-docs' },
+    { id: 'instruments', kanji: '器', label: 'Instruments', module: 'instruments-marketplace' },
+    { id: 'patterns', kanji: '型', label: 'Patterns', module: 'code-intelligence' },
+    { id: 'impact', kanji: '響', label: 'Impact', module: 'metrics-impact' },
+    { id: 'tickets', kanji: '札', label: 'Tickets', module: 'delivery-trackers' },
+    { id: 'delivery', kanji: '納', label: 'Delivery Metrics', module: 'delivery-trackers' },
+    { id: 'integrations', kanji: '繋', label: 'Integrations', module: 'delivery-trackers' },
     { id: 'about', kanji: '情', label: 'About' },
 ];
+
+/** A workspace-rail link: section entries plus the Diagrams entries (which
+ *  carry a hint beneath as `subtext`). */
+export interface WorkspaceNavLink {
+    kanji: string;
+    icon: string;
+    text: string;
+    href: string;
+    value: string;
+    subtext?: string;
+    module?: string;
+}
+
+/** A workspace-rail group (`This workspace`, `Diagrams`). */
+export interface WorkspaceNavGroup {
+    text: string;
+    children: WorkspaceNavLink[];
+    module?: string;
+}
 
 /** The workspace window's rail (user, 2026-10-28: the same Rail and List as the
  *  main and settings windows): the section links, each with its kanji and — for
  *  icon mode (#133) — the vocabulary's icon for that kanji; then the Diagrams
  *  subsection, one entry per diagram with its hint beneath (M16 mockup). */
-export function buildWorkspaceNav(workspaceId: string) {
-    return [
-        {
-            text: 'This workspace',
-            children: SECTIONS.map((s) => {
-                const href = `/workspace/${workspaceId}/${s.id}`;
-                return { kanji: s.kanji, icon: KANJI_ICONS[s.kanji], text: s.label, href, value: href };
-            }),
-        },
-        {
-            text: 'Diagrams',
-            children: DIAGRAM_VIEWS.map((d) => {
-                const href = diagramHref(workspaceId, d.id);
-                return { kanji: d.kanji, icon: d.icon, text: d.label, subtext: d.hint, href, value: href };
-            }),
-        },
-    ];
+export function buildWorkspaceNav(
+    workspaceId: string,
+    states: Record<string, boolean> = {},
+): WorkspaceNavGroup[] {
+    return filterNavByModule(
+        [
+            {
+                text: 'This workspace',
+                children: SECTIONS.map((s) => {
+                    const href = `/workspace/${workspaceId}/${s.id}`;
+                    return {
+                        kanji: s.kanji,
+                        icon: KANJI_ICONS[s.kanji],
+                        text: s.label,
+                        href,
+                        value: href,
+                        ...(s.module === undefined ? {} : { module: s.module }),
+                    };
+                }),
+            },
+            {
+                text: 'Diagrams',
+                module: 'diagrams-codemap',
+                children: DIAGRAM_VIEWS.map((d) => {
+                    const href = diagramHref(workspaceId, d.id);
+                    return { kanji: d.kanji, icon: d.icon, text: d.label, subtext: d.hint, href, value: href };
+                }),
+            },
+        ],
+        states,
+    ) as WorkspaceNavGroup[];
 }
 
 const diagramHref = (workspaceId: string, id: string) => `/workspace/${workspaceId}/diagrams/${id}`;

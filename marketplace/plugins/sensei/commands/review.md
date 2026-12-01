@@ -104,7 +104,7 @@ slice get wrong that each part got right?** It is the post-implementation counte
 spec audit `/sensei:build` runs at Step 4.5.
 
 Dispatch **in parallel — one message, multiple Agent calls**, each blind to the others.
-Independence is the point; a shared draft collapses five perspectives into one:
+Independence is the point; a shared draft collapses six perspectives into one:
 
 - `sensei-failure-mode-reviewer` — unbounded waits, poison pills, partial application reported as
   success, discarded rollback/cleanup errors.
@@ -114,6 +114,9 @@ Independence is the point; a shared draft collapses five perspectives into one:
 - `sensei-security-reviewer` — secrets escaping to a second sink, injection, data exposure.
 - `sensei-test-reviewer` — tests asserting the wrong property (already dispatched by Check 4; do
   not dispatch it twice — fold its findings in here).
+- `sensei-scope-discipline-reviewer` — every hunk traced to the request: drive-by edits, orphans
+  left behind, dead code deleted unasked, speculative surface (`karpathy-guidelines`). Give it the
+  request the slice answers (issue, spec, task) alongside the bundle — scope is judged against it.
 
 Give each the **same evidence bundle** from Step 0a, the repo path, and this instruction verbatim:
 

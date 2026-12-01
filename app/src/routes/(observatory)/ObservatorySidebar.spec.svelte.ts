@@ -102,6 +102,27 @@ describe("ObservatorySidebar", () => {
     expect(t).toContain("daemon · running");
     expect(t).toContain("7744");
   });
+
+  it("says nothing about toggles when nothing is overridden", () => {
+    const { container } = mount("/");
+    expect(container.querySelector("[data-toggles-modified]")).toBeNull();
+  });
+});
+
+// #549: the local override is never silent — the footer badges it.
+describe("ObservatorySidebar modified-toggles badge", () => {
+  it("badges the overridden modules while a local override is active", () => {
+    const m = mountComponent(ObservatorySidebar, {
+      port: 7744,
+      pathname: "/",
+      localOverrides: ["delivery-trackers"],
+    });
+    cleanup.push(m.destroy);
+    flushSync();
+    const badge = m.container.querySelector("[data-toggles-modified]");
+    expect(badge?.textContent).toContain("modified toggles");
+    expect(badge?.getAttribute("title")).toContain("delivery-trackers");
+  });
 });
 
 // #133: the rail follows the one preference — kanji as literal text, or the
@@ -151,5 +172,28 @@ describe("ObservatorySidebar — attention in the footer", () => {
   it("shows nothing when nothing needs you", () => {
     const { container } = mount("/");
     expect(container.querySelector("[data-attention]")).toBeNull();
+  });
+});
+
+// #549: release-toggle gating. An off module hides its entries; the untagged
+// core (Settings) stays; an unloaded ({}) states map shows everything.
+describe("ObservatorySidebar toggle gating", () => {
+  const mountGated = (toggleStates: Record<string, boolean>) => {
+    const m = mountComponent(ObservatorySidebar, { port: 7744, pathname: "/", toggleStates });
+    cleanup.push(m.destroy);
+    flushSync();
+    return m.container;
+  };
+
+  it("hides entries whose module is off", () => {
+    const c = mountGated({ "metrics-impact": false });
+    expect(c.textContent).not.toContain("Impact");
+  });
+
+  it("keeps the untagged core and sibling modules", () => {
+    const c = mountGated({ "metrics-impact": false });
+    const t = c.textContent ?? "";
+    expect(t).toContain("Settings");
+    expect(t).toContain("Insights");
   });
 });

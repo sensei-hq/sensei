@@ -11,6 +11,7 @@ use sensei_bootstrap::{
 mod auth;
 mod doctor;
 mod managed;
+mod release;
 mod scaffold;
 mod tracker;
 
@@ -196,6 +197,33 @@ enum Commands {
         #[arg(long)]
         acp: Option<String>,
     },
+
+    /// Release tooling (signing lives here, never in the daemon)
+    Release {
+        #[command(subcommand)]
+        cmd: ReleaseCommands,
+    },
+}
+
+/// `sensei release <cmd>` — release pipeline helpers.
+#[derive(Subcommand)]
+enum ReleaseCommands {
+    /// Sign an unsigned toggle manifest with a hex ed25519 secret key.
+    /// The key NEVER lives in the repo — release CI holds it as a secret.
+    SignManifest {
+        /// Path to the file holding the 64-hex-char secret key.
+        #[arg(long)]
+        key_file: String,
+        /// Unsigned manifest JSON (`{release, modules}`).
+        #[arg(long)]
+        unsigned: String,
+        /// Where to write the signed manifest JSON.
+        #[arg(long)]
+        out: String,
+        /// Key id recorded on the signature.
+        #[arg(long)]
+        key_id: String,
+    },
 }
 
 /// `sensei scaffold <what>` targets. Absent = the repository-level doc structure.
@@ -360,6 +388,11 @@ fn main() -> ExitCode {
         Some(Commands::AddLib { name, url }) => add_lib(&name, url.as_deref()),
         Some(Commands::Doctor { fix }) => return ExitCode::from(doctor::run(fix) as u8),
         Some(Commands::Upgrade { acp }) => upgrade_cmd(acp.as_deref()),
+        Some(Commands::Release { cmd }) => match cmd {
+            ReleaseCommands::SignManifest { key_file, unsigned, out, key_id } => {
+                return sign_manifest_cmd(&key_file, &unsigned, &out, &key_id);
+            }
+        },
     }
     ExitCode::SUCCESS
 }
@@ -966,6 +999,41 @@ fn remove_all(purge: bool) {
     }
 }
 
+// ── Release ───────────────────────────────────────────────────────────────
+
+/// Sign an unsigned toggle manifest. Reads the secret key + unsigned JSON,
+/// writes the signed manifest. Exits non-zero with the reason on stderr on
+/// any failure — release CI must fail loudly, never ship unsigned.
+fn sign_manifest_cmd(key_file: &str, unsigned: &str, out: &str, key_id: &str) -> ExitCode {
+    let key = match std::fs::read_to_string(key_file) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("sign-manifest: cannot read key file: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let manifest = match std::fs::read_to_string(unsigned) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("sign-manifest: cannot read manifest: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let signed = match release::sign_text(&manifest, &key, key_id) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("sign-manifest: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(e) = std::fs::write(out, signed) {
+        eprintln!("sign-manifest: cannot write output: {e}");
+        return ExitCode::from(2);
+    }
+    println!("signed {unsigned} -> {out} (key {key_id})");
+    ExitCode::SUCCESS
+}
+
 // ── Upgrade ───────────────────────────────────────────────────────────────
 
 /// Refresh assistant integrations after a sensei upgrade. POSTs
@@ -1445,6 +1513,11 @@ fn print_index_doctor(r: &serde_json::Value) {
         ("ghost folders (directory gone)", "ghost_folders", "ghost_folders"),
         ("nested standalone (mis-scoped in a repo)", "nested_standalone", "nested_standalone"),
         ("duplicate-name workspaces", "duplicate_name_workspaces", "duplicate_name_workspaces"),
+        (
+            "merged workspaces (same-named repos sharing one)",
+            "merged_workspaces",
+            "merged_workspaces",
+        ),
     ];
     let total: u64 = classes.iter().map(|(_, count_key, _)| n(count_key)).sum();
     // Advisory classes — surfaced separately below because the daemon does NOT
@@ -2052,8 +2125,11 @@ mod tests {
         print_index_doctor(&serde_json::json!({
             "roots_checked": 2, "roots_present": 1, "roots_absent": 1,
             "orphan_files": 2, "ghost_folders": 1, "nested_standalone": 0,
-            "duplicate_name_workspaces": 0,
-            "samples": { "orphan_files": ["/a/b.rs", "/a/c.rs"], "ghost_folders": ["/a/gone"] }
+            "duplicate_name_workspaces": 0, "merged_workspaces": 1,
+            "samples": {
+                "orphan_files": ["/a/b.rs", "/a/c.rs"], "ghost_folders": ["/a/gone"],
+                "merged_workspaces": ["website (4 repos)"]
+            }
         }));
     }
 

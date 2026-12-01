@@ -86,6 +86,15 @@ export class AppState {
    *  render. `null` until loaded → the badge stays hidden. */
   workspaceCount = $state<number | null>(null);
 
+  /** Module toggle states (`{}` until loaded → nav fails open; #549).
+   *  Fetched once (on layout mount via loadToggleStates) and passed into
+   *  the nav-rail builders; unknown modules stay visible. */
+  toggleStates = $state<Record<string, boolean>>({});
+  /** Locally overridden module ids (`[]` until loaded; #549). Non-empty →
+   *  the observatory footer badges "modified toggles" — a local override
+   *  is never silent. */
+  toggleLocalOverrides = $state<string[]>([]);
+
   /** Every view's remembered panels, read once from `ui.views` and kept whole —
    *  a save writes the entire map back, so this cache must never be written
    *  from before the daemon's map has been read. */
@@ -334,10 +343,27 @@ export class AppState {
     if (read.ok) this.workspaceCount = read.data.length;
   }
 
+  /**
+   * Fetch + cache the effective toggle payload for nav gating. No-op
+   * without Tauri (browser dev). A failed read leaves states empty ({} —
+   * full nav, never gating everything off); enforcement lives in the
+   * daemon (#549).
+   */
+  async loadToggleStates(): Promise<void> {
+    if (!hasTauri()) return;
+    const read = await senseiApi(this.port).tryGetToggleStates();
+    if (read.ok) {
+      this.toggleStates = read.data.states;
+      this.toggleLocalOverrides = read.data.local_overrides;
+    }
+  }
+
   async reset() {
     this.config = {};
     this.loaded = false;
     this.workspaceCount = null;
+    this.toggleStates = {};
+    this.toggleLocalOverrides = [];
 
     // sensei:health is owned by HealthState — do not touch it here.
     // sensei:app-version is owned by the upgrader so an in-flight staged

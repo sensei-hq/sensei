@@ -161,6 +161,7 @@ You MUST use sensei MCP tools instead of grep/glob for code navigation — they 
 **Find code (use instead of grep/glob — populated and reliable):**
 - \`search(query, workspace?)\` — find functions/types by name or concept (replaces grep for symbol search).
 - \`get_callers(name)\` / \`get_callees(name)\` — caller/callee tracing over the indexed call graph.
+- Every code read carries an \`index\` block: the checkout and branch it read, files not indexed yet, files changed since indexing. If \`scope.match\` is false or \`absent_is_unproven\` is true, check the files directly before concluding. Pass \`wait_ms\` right after saving a file. When you work in a worktree or another repository, pass \`path\` (and \`branch\`) on code reads, or call \`use_checkout\` once: the server's own directory does not follow you.
 - \`get_duplicates(limit?)\` — code qlty found duplicated, as groups of copies; reuse before adding.
 - \`get_communities()\` — code architecture clusters.
 

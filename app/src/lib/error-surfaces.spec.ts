@@ -18,7 +18,6 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   'lib/components/SignalCard.svelte': { count: 2, why: "the 'warn' signal tone map (fill and edge)" },
   'routes/(workspace)/workspace/[id]/metrics/HealthRadar.svelte': { count: 1, why: 'a danger-toned axis label' },
   'routes/(workspace)/workspace/[id]/metrics/ActionItems.svelte': { count: 1, why: 'the high-priority chip tone' },
-  'routes/(workspace)/workspace/[id]/traceability/+page.svelte': { count: 1, why: 'the "N broken" count' },
   'routes/(observatory)/traceability/+page.svelte': { count: 1, why: 'the "N broken" count' },
   'routes/(workspace)/workspace/[id]/integrations/IntegrationsScreen.svelte': { count: 1, why: "a tracker's error status dot" },
   'routes/(workspace)/workspace/[id]/impact/+page.svelte': { count: 2, why: 'the Failure verdict button and verdict colour (rokkit Button has no success/warning variant)' },

@@ -947,6 +947,7 @@ mod tests {
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -1085,6 +1086,7 @@ mod hook_gate_tests {
             author_name: None,
             author_email: None,
             plan_graph: None,
+            assistant: None,
         };
         let id = ctx.app_state.pg.create_run(&new).await.expect("a run");
         (ctx, id)
