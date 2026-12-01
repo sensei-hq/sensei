@@ -1563,6 +1563,15 @@ impl<'a> McpManifestRow<'a> {
     }
 }
 
+/// One impact verdict, as [`PgStore::create_impact_verdict`] writes it.
+pub struct NewImpactVerdict<'a> {
+    pub workspace_id: &'a uuid::Uuid,
+    pub title: &'a str,
+    pub note: Option<&'a str>,
+    pub session_id: Option<&'a uuid::Uuid>,
+    pub memory_id: Option<&'a uuid::Uuid>,
+}
+
 // Written by `mcp.rs`.
 /// One discovered MCP server, as [`PgStore::upsert_mcp_server`] writes it.
 pub struct McpServerRow<'a> {
