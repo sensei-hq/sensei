@@ -1525,6 +1525,36 @@ mod tests {
         );
     }
 
+    /// A kind at its cap waits in the QUEUE, not inside a running task: a
+    /// compile that waited for the machine's two compile slots inside its task
+    /// spent its 30-minute budget queued and was abandoned (#586: 2.2 compiles
+    /// on average already running when each slow one started, up to 8). Other
+    /// kinds are not held back, and a freed slot starts the next compile.
+    ///
+    /// Breaking mutation: start a capped kind whatever is running.
+    #[tokio::test]
+    async fn a_kind_at_its_cap_waits_in_the_queue() {
+        let q = TaskQueue::new();
+        let cap = TaskKind::CompileProjects.info().max_running.expect("compiles are capped");
+        for i in 0..=cap {
+            q.enqueue(Task::new(TaskKind::CompileProjects, &format!("repo{i}"), "")).await;
+        }
+        q.enqueue(Task::new(TaskKind::ProcessFile, "other", "other/x.rs")).await;
+        let mut running = vec![];
+        for _ in 0..cap {
+            let t = q.next_task().await;
+            assert_eq!(t.kind, TaskKind::CompileProjects);
+            running.push(t.id);
+        }
+        let next = q.next_task().await;
+        assert_eq!(next.kind, TaskKind::ProcessFile, "the extra compile waits; others still run");
+        q.complete(running[0]).await;
+        let freed = tokio::time::timeout(std::time::Duration::from_secs(2), q.next_task())
+            .await
+            .expect("a freed slot starts the waiting compile");
+        assert_eq!(freed.kind, TaskKind::CompileProjects);
+    }
+
     /// A live edit to a file already queued by a bulk re-index must not wait
     /// in the bulk band: the waiting twin is marked live in place, not queued
     /// twice and not left behind thousands of files.
