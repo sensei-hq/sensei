@@ -241,10 +241,13 @@ mod tests {
     /// gate (both store-free) and delivery's push-mark state moved to
     /// `model::dojo`.
     ///
+    /// Lowered 75 -> 72 on 2026-12-01: `libraries`' docs-route choice, semver
+    /// parsing and the registry URL type moved to `model::libraries`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 75;
+        const CEILING: usize = 72;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
