@@ -4,6 +4,7 @@
 pub mod analysis;
 pub mod catalogue;
 pub mod code_graph;
+pub mod collective;
 pub mod sdlc;
 pub mod tracker;
 pub mod transcript;

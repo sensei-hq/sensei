@@ -1112,7 +1112,7 @@ impl PgStore {
             Option<String>,
             String,
         ),
-    ) -> crate::collective::inbox::InboxItem {
+    ) -> crate::model::collective::inbox::InboxItem {
         let (
             id,
             membership_id,
@@ -1139,7 +1139,7 @@ impl PgStore {
                 author: None, org: None, anonymous_id: None,
             }
         });
-        crate::collective::inbox::InboxItem {
+        crate::model::collective::inbox::InboxItem {
             id,
             membership_id,
             kind,
