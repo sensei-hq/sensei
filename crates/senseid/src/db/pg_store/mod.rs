@@ -727,24 +727,25 @@ impl PgStore {
     /// That is not hypothetical — 80 of 223 pg_store tests failed to connect at
     /// default parallelism while they were still calling [`connect`](Self::connect).
     ///
-    /// Defaults to `sensei_test`, the throwaway DB the monorepo convention reserves
-    /// for `cargo test` and CI. NEVER default this to `sensei`: every test that
-    /// inserts (e.g. `create_test_folder`) would leak into the user's production
-    /// data — stray `/_test` rows showing up in the UI is a real example of how
-    /// that surfaces. Override with `TEST_DATABASE_URL` for ad-hoc targets (e.g. a
-    /// forked snapshot for debugging).
+    /// Defaults to the lane's template (`sensei_test_<lane>`), the throwaway DB
+    /// the monorepo convention reserves for `cargo test` and CI. NEVER default
+    /// this to `sensei`: every test that inserts (e.g. `create_test_folder`)
+    /// would leak into the user's production data — stray `/_test` rows showing
+    /// up in the UI is a real example of how that surfaces. Override with
+    /// `TEST_DATABASE_URL` for ad-hoc targets (e.g. a forked snapshot for
+    /// debugging).
     pub async fn connect_test() -> Result<Self, String> {
-        // Its own clone of `sensei_test`, one per test (#183) — see `test_db`.
+        // Its own clone of the lane template, one per test (#183) — see `test_db`.
         let url = test_db::url().await?;
         Self::connect_with(&url, 0, TEST_POOL_MAX_CONNECTIONS).await
     }
 
     /// The test database, or a failed test (#204).
     ///
-    /// For a test that needs `sensei_test`: every place the suite runs has the
-    /// database, so a connect failure is a fault to report, never a reason to
-    /// pass having run nothing. Its most likely cause on a dev machine is the
-    /// connection budget — the suite's pools plus the daemon's against
+    /// For a test that needs the lane template: every place the suite runs has
+    /// the database, so a connect failure is a fault to report, never a reason
+    /// to pass having run nothing. Its most likely cause on a dev machine is
+    /// the connection budget — the suite's pools plus the daemon's against
     /// Postgres's `max_connections` — so the message says so.
     #[cfg(test)]
     pub async fn test_store() -> Self {

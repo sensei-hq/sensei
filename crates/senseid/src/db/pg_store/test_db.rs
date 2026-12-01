@@ -8,16 +8,19 @@
 //! a test's database is now its own.
 //!
 //! Now the first [`PgStore::connect_test`](super::PgStore::connect_test) on a
-//! test's thread clones `sensei_test` (`STRATEGY FILE_COPY`, ~0.2s) into a
-//! database of its own, and every later connect on that thread reuses it.
-//! Libtest runs each test on its own thread, so a thread is a test. The clone
-//! is dropped when the thread exits; a crashed run's clones are swept, by age,
-//! at the start of the next.
+//! test's thread clones the lane's template (`STRATEGY FILE_COPY`, ~0.2s)
+//! into a database of its own, and every later connect on that thread reuses
+//! it. Libtest runs each test on its own thread, so a thread is a test. The
+//! clone is dropped when the thread exits; a crashed run's clones are swept,
+//! by age, at the start of the next.
 //!
-//! `sensei_test` itself becomes the TEMPLATE: converged by `dbd`, written by no
-//! test. Set `SENSEI_TEST_SHARED_DB=1` to run against it directly instead — for
-//! one test at a time: with no gates left, a whole suite on one database
-//! collides again.
+//! The template is per lane — `sensei_test_<lane>`, printed by
+//! `scripts/lane-db-url.sh` — so parallel lanes stamp and clone their own
+//! instead of fighting over one shared `sensei_test`. It is converged by
+//! `make test-template` and written by no test. Set
+//! `SENSEI_TEST_SHARED_DB=1` to run against it directly instead — for one
+//! test at a time: with no gates left, a whole suite on one database
+//! collides again. An explicit `TEST_DATABASE_URL` still wins everywhere.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -36,6 +39,9 @@ static SEQ: AtomicU32 = AtomicU32::new(0);
 static SWEPT: OnceLock<()> = OnceLock::new();
 /// Whether the template matches the DDL tree — checked once per run (#142).
 static CURRENT: OnceLock<Result<(), String>> = OnceLock::new();
+/// The default base URL when `TEST_DATABASE_URL` is unset — resolved once
+/// per run, so a suite of thousands of threads shells out to git exactly once.
+static DEFAULT_BASE: OnceLock<String> = OnceLock::new();
 
 thread_local! {
     static OWN: RefCell<Option<Owned>> = const { RefCell::new(None) };
@@ -59,9 +65,7 @@ impl Drop for Owned {
 /// The URL a test connects to: its own clone, or the shared database when
 /// `SENSEI_TEST_SHARED_DB` is set.
 pub(super) async fn url() -> Result<String, String> {
-    let base = std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| {
-        format!("postgresql://localhost:{}/sensei_test", sensei_bootstrap::POSTGRES_PORT)
-    });
+    let base = std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| default_base());
     let template = database_of(&base).ok_or_else(|| format!("no database in {base}"))?;
     let admin_url = with_database(&base, "postgres");
     CURRENT.get_or_init(|| check_template(&admin_url, &template)).clone()?;
@@ -173,6 +177,7 @@ fn check_template(admin_url: &str, template: &str) -> Result<(), String> {
         ));
     }
     let current = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let template_name = template;
     let (admin_url, template) = (admin_url.to_string(), template.to_string());
     let stamp = std::thread::spawn(move || -> Result<Option<String>, String> {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -193,20 +198,49 @@ fn check_template(admin_url: &str, template: &str) -> Result<(), String> {
     })
     .join()
     .map_err(|_| "test_db: template check panicked".to_string())??;
-    template_is_current(stamp.as_deref(), &current)
+    template_is_current(template_name, stamp.as_deref(), &current)
+}
+
+/// The base URL when `TEST_DATABASE_URL` is unset: this checkout's lane
+/// template. A checkout that cannot run the lane script falls back to the
+/// shared `sensei_test` — today's behavior, unchanged for those flows.
+fn default_base() -> String {
+    DEFAULT_BASE
+        .get_or_init(|| {
+            let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/lane-db-url.sh");
+            lane_template_url(&script).unwrap_or_else(|| {
+                format!("postgresql://localhost:{}/sensei_test", sensei_bootstrap::POSTGRES_PORT)
+            })
+        })
+        .clone()
+}
+
+/// The lane's template URL from the lane script — `None` when the script
+/// fails or prints nothing, so the caller falls back instead of connecting
+/// somewhere unchosen.
+fn lane_template_url(script: &std::path::Path) -> Option<String> {
+    let out = std::process::Command::new(script).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let first = String::from_utf8_lossy(&out.stdout);
+    let first = first.lines().next().map(str::trim).unwrap_or("");
+    (!first.is_empty()).then(|| first.to_string())
 }
 
 /// Whether a template's stamp names the current DDL fingerprint.
-fn template_is_current(stamp: Option<&str>, current: &str) -> Result<(), String> {
+fn template_is_current(template: &str, stamp: Option<&str>, current: &str) -> Result<(), String> {
     match stamp.and_then(|s| s.strip_prefix("ddl-fingerprint:")) {
         Some(stamped) if stamped == current => Ok(()),
         Some(stamped) => Err(format!(
-            "sensei_test is behind the DDL tree (stamped {stamped}, tree is {current}): \
+            "{template} is behind the DDL tree (stamped {stamped}, tree is {current}): \
              run `make test-template` (#142)"
         )),
-        None => Err("sensei_test carries no DDL fingerprint, so it may be behind the DDL tree: \
+        None => Err(format!(
+            "{template} carries no DDL fingerprint, so it may be behind the DDL tree: \
              run `make test-template` (#142)"
-            .to_string()),
+        )),
     }
 }
 
@@ -328,12 +362,8 @@ mod tests {
             unstamped.contains(template) && unstamped.contains("make test-template"),
             "{unstamped}"
         );
-        let foreign =
-            template_is_current(template, Some("some other comment"), "new").unwrap_err();
-        assert!(
-            foreign.contains(template) && foreign.contains("make test-template"),
-            "{foreign}"
-        );
+        let foreign = template_is_current(template, Some("some other comment"), "new").unwrap_err();
+        assert!(foreign.contains(template) && foreign.contains("make test-template"), "{foreign}");
     }
 
     /// The default template URL comes from the lane script — a stub printing

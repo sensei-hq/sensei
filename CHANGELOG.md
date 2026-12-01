@@ -65,6 +65,11 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **Each lane gets its own Rust test-template database.** `make test-template` and the suite defaulted to one
+  shared `sensei_test`, so two lanes stamping alternately failed each other with behind-the-tree refusals. Both now
+  default to a branch-derived `sensei_test_<lane>` (the same lane `run.sh` derives, via
+  `scripts/lane-db-url.sh`); an explicit `TEST_DATABASE_URL` still wins everywhere, and stamp refusals name the
+  template they checked. Checkouts on no branch keep the shared `sensei_test`.
 - **The daily community refresh no longer floods the task queue.** It queued a `detect_communities` task for every
   indexed folder, subfolders included: 14,569 tasks live, though only checkouts own files and nodes. Index work
   queued behind them; one lane's manifests waited 52 minutes. It now queues checkouts only, and only those changed

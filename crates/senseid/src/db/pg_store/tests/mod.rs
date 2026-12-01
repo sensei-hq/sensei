@@ -163,7 +163,7 @@ async fn create_test_workspace_and_folder(s: &PgStore, suffix: &str) -> (uuid::U
     (pid, fid)
 }
 
-/// #204: a test that needs `sensei_test` and cannot connect FAILS; it never
+/// #204: a test that needs the lane template and cannot connect FAILS; it never
 /// passes by returning early.
 ///
 /// 198 tests opened with `let Ok(pg) = PgStore::connect_test().await else {
@@ -244,7 +244,7 @@ async fn the_test_suite_fits_postgres_connection_budget() {
 /// Every DB test shared one `sensei_test`, so a database-wide operation in one
 /// test (a heal, a prune, a rescan sweep) destroyed a sibling's fixture
 /// mid-flight. Five gates were added after five confusing failures, each by
-/// convention. Each test now gets its own database, cloned from `sensei_test`.
+/// convention. Each test now gets its own database, cloned from the lane template.
 ///
 /// Libtest runs each test on its own thread, so "another test" is modelled as
 /// another thread: a row written there must not be visible here.
