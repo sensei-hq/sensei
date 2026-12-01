@@ -222,10 +222,14 @@ mod tests {
     /// Lowered 119 -> 106 on 2026-12-01: the assistant catalogue (names, tool
     /// installs, word usage) moved from `assistants` to `model::catalogue`.
     ///
+    /// Lowered 106 -> 93 on 2026-12-01: `transcript`'s pure half (turn,
+    /// message and session types, the per-assistant parsers, their source
+    /// paths) and the prompt-intent types moved to `model::transcript`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 106;
+        const CEILING: usize = 93;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
