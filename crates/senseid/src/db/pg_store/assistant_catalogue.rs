@@ -1,6 +1,6 @@
 //! The seeded catalogue of supported tools and this machine's installs (#455).
 use super::{AssistantInstallRow, PgStore};
-use crate::assistants::catalogue::CatalogueWordRow;
+use crate::model::catalogue::CatalogueWordRow;
 
 impl PgStore {
     /// Every spelling of every supported tool (`sensei.assistant_catalogue_words`),
@@ -27,11 +27,9 @@ impl PgStore {
             .collect())
     }
 
-    /// The catalogue's words as [`crate::assistants::catalogue::CatalogueNames`].
-    pub async fn catalogue_names(
-        &self,
-    ) -> Result<crate::assistants::catalogue::CatalogueNames, String> {
-        Ok(crate::assistants::catalogue::CatalogueNames::from_rows(self.catalogue_words().await?))
+    /// The catalogue's words as [`crate::model::catalogue::CatalogueNames`].
+    pub async fn catalogue_names(&self) -> Result<crate::model::catalogue::CatalogueNames, String> {
+        Ok(crate::model::catalogue::CatalogueNames::from_rows(self.catalogue_words().await?))
     }
 
     /// Upsert one install row per probed tool, resolving each registry id through
@@ -119,7 +117,7 @@ impl PgStore {
     }
 
     /// `GET /relay/catalogue` (#455): the catalogue, this machine's installs and
-    /// what sessions named, shaped by [`crate::assistants::catalogue::assemble_catalogue`].
+    /// what sessions named, shaped by [`crate::model::catalogue::assemble_catalogue`].
     /// Reads only the database, never the filesystem; any failed read is an error.
     /// `repo` is the local path launch templates resolve against (#513).
     pub async fn relay_catalogue(&self, repo: Option<&str>) -> Result<serde_json::Value, String> {
@@ -130,12 +128,13 @@ impl PgStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| format!("read the assistant installs: {e}"))?;
-        let installs: Vec<crate::assistants::catalogue::ToolInstall> = installs
-            .into_iter()
-            .map(|(id, installed, configured, config_path)| {
-                crate::assistants::catalogue::ToolInstall { id, installed, configured, config_path }
-            })
-            .collect();
+        let installs: Vec<crate::model::catalogue::ToolInstall> =
+            installs
+                .into_iter()
+                .map(|(id, installed, configured, config_path)| {
+                    crate::model::catalogue::ToolInstall { id, installed, configured, config_path }
+                })
+                .collect();
         // A session names its assistant (acp_id) and, when it ran in one, its
         // editor (host); a host equal to the acp_id is the same tool, counted once.
         let usage: Vec<(String, Option<chrono::DateTime<chrono::Utc>>, i64)> =
@@ -151,13 +150,14 @@ impl PgStore {
             .fetch_all(&self.pool)
             .await
             .map_err(|e| format!("read session usage: {e}"))?;
-        let usage: Vec<crate::assistants::catalogue::WordUsage> =
-            usage
-                .into_iter()
-                .map(|(word, last_used_at, sessions_week)| {
-                    crate::assistants::catalogue::WordUsage { word, last_used_at, sessions_week }
-                })
-                .collect();
+        let usage: Vec<crate::model::catalogue::WordUsage> = usage
+            .into_iter()
+            .map(|(word, last_used_at, sessions_week)| crate::model::catalogue::WordUsage {
+                word,
+                last_used_at,
+                sessions_week,
+            })
+            .collect();
         let models: Vec<(String, String)> = sqlx_core::query_as::query_as(
             "select word, model
                from (select acp_id as word, model, started_at from activity.sessions
@@ -171,9 +171,7 @@ impl PgStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| format!("read session models: {e}"))?;
-        Ok(crate::assistants::catalogue::assemble_catalogue(
-            &names, &installs, &usage, &models, repo,
-        ))
+        Ok(crate::model::catalogue::assemble_catalogue(&names, &installs, &usage, &models, repo))
     }
 
     /// The local path launch templates resolve against (#513): the crew's

@@ -1,4 +1,3 @@
-pub(crate) mod catalogue;
 mod claude_code;
 pub(crate) mod health;
 mod helpers;
@@ -6,10 +5,6 @@ mod mcp_file;
 mod muse;
 mod trait_def;
 pub(crate) mod watchdog;
-pub use catalogue::{
-    CatalogueNames, CatalogueWordRow, ToolInstall, UNKNOWN_KIND, WordUsage, assemble_catalogue,
-    readable,
-};
 pub use health::{
     AdapterCheck, AdapterHealth, AdapterResolveReport, CheckStatus, business_elapsed_hours,
     capture_freshness,
@@ -17,6 +12,7 @@ pub use health::{
 pub use watchdog::{BreakerMap, CaptureWindow, health_report, resolve_adapter, run_sweep};
 
 use crate::api::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
+use crate::model::catalogue::CatalogueNames;
 use claude_code::ClaudeCodeAssistant;
 use helpers::find_mcp_binary;
 use mcp_file::{McpEntryFormat, McpFileAssistant};
@@ -597,6 +593,7 @@ pub fn installed_mcp_keys() -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::catalogue::CatalogueWordRow;
     use helpers::{remove_sensei_from_json, upsert_sensei_in_json};
     use sensei_bootstrap::MCP_REGISTRY_KEY;
 

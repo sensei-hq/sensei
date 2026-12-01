@@ -49,7 +49,7 @@ impl PgStore {
         let detected = crate::relay::host::given(input.host_detected.as_deref());
         let names = match detected {
             Some(_) => self.relay_catalogue_names().await?,
-            None => crate::assistants::catalogue::CatalogueNames::default(),
+            None => crate::model::catalogue::CatalogueNames::default(),
         };
         let token = Uuid::new_v4().simple().to_string();
         let token_hash = hash_lane_token(&token);
