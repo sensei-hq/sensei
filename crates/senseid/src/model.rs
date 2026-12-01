@@ -2,6 +2,7 @@
 //! the logic that needs no store. Each submodule is a future pure crate.
 
 pub mod catalogue;
+pub mod code_graph;
 pub mod sdlc;
 pub mod tracker;
 pub mod transcript;

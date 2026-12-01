@@ -27,9 +27,9 @@ mod types;
 mod walk;
 
 use super::{LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::{self, Form, FqnError, Reach};
 use crate::indexer::resolve::{Grammar, Root};
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach};
 
 /// Rust, as the registry sees it.
 ///
@@ -60,14 +60,14 @@ impl LanguageAdapter for RustAdapter {
     /// and not a fault.
     fn settle_imports(
         &self,
-        facts: &crate::indexer::facts::FileFacts,
+        facts: &crate::model::code_graph::facts::FileFacts,
         declared: &std::collections::BTreeSet<Fqn>,
-    ) -> Vec<crate::indexer::facts::Reference> {
-        use crate::indexer::facts::{
+    ) -> Vec<crate::model::code_graph::facts::Reference> {
+        use crate::indexer::lang::common::specifier_names_a_module;
+        use crate::model::code_graph::facts::{
             Binding, Evidence, Reason, RefKind, Reference, Resolution, Rung,
         };
-        use crate::indexer::fqn::{Form, Reach, refer};
-        use crate::indexer::lang::common::specifier_names_a_module;
+        use crate::model::code_graph::fqn::{Form, Reach, refer};
 
         let Ok(from) = self.file_fqn(&facts.package, &facts.module, &facts.path) else {
             return Vec::new();
@@ -430,7 +430,7 @@ pub fn file_fqn(package: &str, module: &str, path: &str) -> Result<Fqn, FqnError
 
 /// A file's crate-relative MODULE PATH, from its path alone — Rust's
 /// file-as-module rule (09 S5, and the missing producer for
-/// [`Source::module`](crate::indexer::facts::Source)).
+/// [`Source::module`](crate::model::code_graph::facts::Source)).
 ///
 /// Relative to `<crate_root>/src` (or the crate root itself), drop the
 /// extension, drop a trailing `mod`/`lib`/`main`:
@@ -541,20 +541,23 @@ mod tests {
             .iter()
             .map(|r| {
                 let shown = match &r.target {
-                    crate::indexer::facts::Resolution::Resolved { fqn: f, .. } => {
+                    crate::model::code_graph::facts::Resolution::Resolved { fqn: f, .. } => {
                         f.as_str().to_string()
                     }
-                    crate::indexer::facts::Resolution::Unresolved { reason, evidence } => {
+                    crate::model::code_graph::facts::Resolution::Unresolved {
+                        reason,
+                        evidence,
+                    } => {
                         format!("UNRESOLVED({reason:?}) {}", evidence.name)
                     }
                 };
                 let name = match &r.target {
-                    crate::indexer::facts::Resolution::Resolved { fqn: f, .. } => {
+                    crate::model::code_graph::facts::Resolution::Resolved { fqn: f, .. } => {
                         f.as_str().rsplit('\u{00B7}').nth(1).unwrap_or("").to_string()
                     }
-                    crate::indexer::facts::Resolution::Unresolved { evidence, .. } => {
-                        evidence.name.clone()
-                    }
+                    crate::model::code_graph::facts::Resolution::Unresolved {
+                        evidence, ..
+                    } => evidence.name.clone(),
                 };
                 (name, shown)
             })
@@ -1266,7 +1269,7 @@ mod tests {
         );
     }
 
-    use crate::indexer::facts::{
+    use crate::model::code_graph::facts::{
         Binding, DeclaredType, Evidence, Fqn, ImportOrigin, Observation, Reason, RefKind,
         RelationKind, Resolution, Symbol, SymbolKind, Visibility,
     };
@@ -2875,7 +2878,7 @@ pub fn free(w: &Widget) -> u32 { w.width }
         // because a form that silently read as a trait member would flatten
         // the arm onto the callable in `resolve`'s residual and hide itself.
         let arm = "rust·p·w·LogWriter·cfg:feature=pg·pg·item";
-        let parsed = crate::indexer::fqn::parse(arm).expect("the arm is an fqn");
+        let parsed = crate::model::code_graph::fqn::parse(arm).expect("the arm is an fqn");
         assert_eq!(
             parsed.tail,
             vec!["w", "LogWriter", "cfg:feature=pg", "pg"],
@@ -2999,7 +3002,7 @@ pub fn free(w: &Widget) -> u32 { w.width }
                 })
                 .unwrap_or_else(|| panic!("no miss named `wide` in {:?}", facts.references));
             let named_the_type = evidence.saw.iter().any(|o| {
-                matches!(o, crate::indexer::facts::Observation::UnplacedType(t) if t == "Widget")
+                matches!(o, crate::model::code_graph::facts::Observation::UnplacedType(t) if t == "Widget")
             });
             (format!("{reason:?}"), named_the_type)
         };
@@ -3084,7 +3087,7 @@ pub fn free(w: &Widget) -> u32 { w.width }
             .expect("well formed"),
             kind: SymbolKind::Struct,
             name: "Config".to_string(),
-            span: crate::indexer::facts::Span {
+            span: crate::model::code_graph::facts::Span {
                 start_line: 1,
                 start_col: 0,
                 end_line: 1,
@@ -3446,7 +3449,7 @@ fn helper() -> u32 { 0 }
     /// file says which. Emitting either at `Reach::Mod` is right half the time.
     #[test]
     fn a_glob_import_references_the_module_it_globs_and_a_named_import_does_not() {
-        use crate::indexer::facts::RefKind;
+        use crate::model::code_graph::facts::RefKind;
 
         let facts = facts(
             "m",

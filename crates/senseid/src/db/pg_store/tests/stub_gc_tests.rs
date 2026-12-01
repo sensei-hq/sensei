@@ -608,8 +608,8 @@ fn both_callee_paths_report_the_same_shape() {
 /// (what the deleted v1 `languages::fqn::item` did).
 #[test]
 fn the_receiver_chase_probes_the_identity_the_walk_minted() {
-    use crate::indexer::facts::Language;
-    use crate::indexer::fqn::{Form, Reach, refer};
+    use crate::model::code_graph::facts::Language;
+    use crate::model::code_graph::fqn::{Form, Reach, refer};
 
     let declared = refer(&Form::Item {
         lang: Language::Rust,

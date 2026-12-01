@@ -28,14 +28,14 @@
 //! scan declares. That is strictly more than JavaScript (which has the
 //! constructor case and little else) and strictly less than Java (which states
 //! a type at nearly every binding). The walk records what it read and codes the
-//! rest as [`Reason::ReceiverTypeUnknown`](crate::indexer::facts::Reason) — it
+//! rest as [`Reason::ReceiverTypeUnknown`](crate::model::code_graph::facts::Reason) — it
 //! does not guess, because a wrong edge outranks a missing one (R4).
 
 mod walk;
 
 use super::{Grammar, LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::{self, Form, FqnError, Reach, Segment};
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 /// Python, from `.py` and `.pyi`.
 pub struct PythonAdapter;
@@ -365,8 +365,8 @@ pub fn file_fqn(package: &str, module: &str, path: &str) -> Result<Fqn, FqnError
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::{RefKind, Resolution};
     use crate::indexer::index::{Placed, index_repo};
+    use crate::model::code_graph::facts::{RefKind, Resolution};
 
     /// A LOCAL inside a method is not an attribute of the class.
     ///
@@ -434,7 +434,7 @@ mod tests {
     }
 
     /// One file, read the way the corpus reads it.
-    fn one(text: &str) -> crate::indexer::facts::FileFacts {
+    fn one(text: &str) -> crate::model::code_graph::facts::FileFacts {
         let placed = Placed { path: "pkg/m.py", package: "p", module: "pkg.m", text };
         index_repo(&[placed], &["p".to_string()].into_iter().collect())
             .into_iter()
@@ -788,8 +788,8 @@ mod tests {
 #[cfg(test)]
 mod corpus {
     use super::*;
-    use crate::indexer::facts::Resolution;
     use crate::indexer::placement;
+    use crate::model::code_graph::facts::Resolution;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 

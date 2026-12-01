@@ -187,7 +187,7 @@ mod tests {
     fn the_external_marker_agrees_with_the_builder() {
         assert_eq!(LIB_PREFIX, format!("lib{SEP}"), "the prefix must be `lib` + SEP");
         // The builder is the one encoder, `indexer::fqn` (#201).
-        use crate::indexer::fqn::{Form, refer};
+        use crate::model::code_graph::fqn::{Form, refer};
         let lib = |package, member| refer(&Form::Lib { package, member }).unwrap().to_string();
         assert!(is_external(&lib("serde", "Deserialize")));
         assert!(is_external(&lib("node:fs", "")));

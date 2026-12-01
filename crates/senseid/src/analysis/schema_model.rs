@@ -181,7 +181,7 @@ pub fn assemble(
 mod tests {
     use super::*;
     use crate::db::pg_store::StoredSchemaRef;
-    use crate::indexer::facts::{SchemaColumn, SchemaIndex};
+    use crate::model::code_graph::facts::{SchemaColumn, SchemaIndex};
 
     fn entity(schema: &str, name: &str, kind: &str) -> StoredSchemaEntity {
         StoredSchemaEntity {

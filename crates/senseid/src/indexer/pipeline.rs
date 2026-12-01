@@ -965,9 +965,9 @@ pub async fn index_and_persist(
 pub struct TellFile {
     first_party: std::collections::BTreeSet<String>,
     members: std::collections::BTreeSet<String>,
-    declared: std::collections::BTreeSet<crate::indexer::facts::Fqn>,
-    returns: std::collections::BTreeMap<crate::indexer::facts::Fqn, String>,
-    scanned: std::collections::BTreeSet<crate::indexer::facts::Fqn>,
+    declared: std::collections::BTreeSet<crate::model::code_graph::facts::Fqn>,
+    returns: std::collections::BTreeMap<crate::model::code_graph::facts::Fqn, String>,
+    scanned: std::collections::BTreeSet<crate::model::code_graph::facts::Fqn>,
 }
 
 /// Per-repo world cache. See [`TellFile::shared`] for why it exists and
@@ -1021,15 +1021,15 @@ impl TellFile {
         let (members, declared_names, returns_by_name) =
             pg.world_sets_for_folder(folder_id).await?;
 
-        // `from_encoded`, because these strings came OUT of the graph, where the
+        // `from_stored`, because these strings came OUT of the graph, where the
         // encoder put them. Re-deriving them here would be a second minting site
         // and the two would drift — which is the whole reason fqn minting has one
         // owner.
         let declared =
-            declared_names.into_iter().map(crate::indexer::facts::Fqn::from_encoded).collect();
+            declared_names.into_iter().map(crate::model::code_graph::fqn::from_stored).collect();
         let returns = returns_by_name
             .into_iter()
-            .map(|(f, t)| (crate::indexer::facts::Fqn::from_encoded(f), t))
+            .map(|(f, t)| (crate::model::code_graph::fqn::from_stored(f), t))
             .collect();
 
         let built = std::sync::Arc::new(Self {
@@ -1119,7 +1119,7 @@ impl TellFile {
 pub fn placement_on_disk(
     file: &std::path::Path,
     repo_root: &std::path::Path,
-    language: crate::indexer::facts::Language,
+    language: crate::model::code_graph::facts::Language,
 ) -> Option<crate::indexer::placement::Placement> {
     let (dir, package) = owning_manifest_on_disk(file, repo_root, language)?;
     Some(crate::indexer::placement::placement_of(file, &package, &dir, language))
@@ -1132,7 +1132,7 @@ pub fn placement_on_disk(
 pub fn owning_manifest_on_disk(
     file: &std::path::Path,
     repo_root: &std::path::Path,
-    language: crate::indexer::facts::Language,
+    language: crate::model::code_graph::facts::Language,
 ) -> Option<(std::path::PathBuf, String)> {
     let mut dir = file.parent()?;
     loop {
@@ -1177,7 +1177,7 @@ pub fn owning_manifest_on_disk(
 #[cfg(test)]
 mod placement_on_disk_tests {
     use super::placement_on_disk;
-    use crate::indexer::facts::Language;
+    use crate::model::code_graph::facts::Language;
 
     /// **A C# FILE IS PLACED BY ITS `.csproj`.** The walk up used to try only
     /// the FIXED manifest filenames, so an extension-named manifest was never
@@ -1417,7 +1417,7 @@ mod parse_task {
                 matches!(
                     &r.target,
                     crate::indexer::persist::TargetRow::Unresolved {
-                        reason: crate::indexer::facts::Reason::Unplaced,
+                        reason: crate::model::code_graph::facts::Reason::Unplaced,
                         ..
                     }
                 )

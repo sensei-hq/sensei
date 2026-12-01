@@ -32,9 +32,9 @@
 
 use super::javascript::{self, Markup};
 use super::{LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::FqnError;
 use crate::indexer::resolve::Grammar;
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::FqnError;
 
 /// Vue, as the registry sees it. It DELEGATES to TypeScript rather than
 /// inheriting from it — see [`LanguageAdapter::host`] — which is why a `.vue`
@@ -115,7 +115,7 @@ pub fn read(source: &Source<'_>, types: &TypeHomes) -> Result<FileFacts, ReadErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::{Observation, RefKind, Resolution};
+    use crate::model::code_graph::facts::{Observation, RefKind, Resolution};
 
     fn facts(text: &str) -> FileFacts {
         read(

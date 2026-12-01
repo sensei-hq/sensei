@@ -337,7 +337,7 @@ async fn walk(
 /// one fqn decoder, so a card's tint says which crate or package it lives in —
 /// the first thing a reader wants to know about a call crossing a boundary.
 fn card(n: &crate::db::pg_store::NeighbourNode) -> serde_json::Value {
-    let parsed = n.fqn.as_deref().and_then(|f| crate::indexer::fqn::parse(f).ok());
+    let parsed = n.fqn.as_deref().and_then(|f| crate::model::code_graph::fqn::parse(f).ok());
     serde_json::json!({
         "id": n.id,
         "label": n.name,

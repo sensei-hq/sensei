@@ -304,6 +304,13 @@ pub fn refer(form: &Form<'_>) -> Result<Fqn, FqnError> {
     encode(form)
 }
 
+/// An fqn read back out of the code graph, where [`define`] or [`refer`] wrote
+/// it. Not a third way to mint one: the string was encoded when it was stored,
+/// and re-deriving it here would be a second minting site that could drift.
+pub fn from_stored(encoded: String) -> Fqn {
+    Fqn::from_encoded(encoded)
+}
+
 /// The single encoder. Both doors lead here; nothing else does.
 fn encode(form: &Form<'_>) -> Result<Fqn, FqnError> {
     let segments: Vec<&str> = match form {
@@ -475,7 +482,7 @@ pub fn parse(encoded: &str) -> Result<Parsed<'_>, FqnError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::Language;
+    use crate::model::code_graph::facts::Language;
 
     /// The merge contract, as a table.
     ///

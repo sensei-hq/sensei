@@ -37,10 +37,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::adapters::manifest;
-use crate::indexer::facts::Language;
 use crate::indexer::incremental::owning_root;
 use crate::indexer::lang;
 use crate::indexer::search::{EntryKind, Kinds, SearchSpec, Unreadable, search};
+use crate::model::code_graph::facts::Language;
 
 /// The always-on prunes, as globs (see [`search`] for why globs).
 ///

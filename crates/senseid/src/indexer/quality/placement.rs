@@ -19,10 +19,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::indexer::compiler_session::{CompilerSessions, canonical};
-use crate::indexer::facts::{RefKind, Resolution};
 use crate::indexer::index::{FileInput, Indexed, Mode, index_file};
 use crate::indexer::lang::compiler::Compiled;
 use crate::indexer::repo::EntryClass;
+use crate::model::code_graph::facts::{RefKind, Resolution};
 
 /// Nothing placed by a compiler engine may fall below this share.
 const FLOOR: f64 = 0.90;

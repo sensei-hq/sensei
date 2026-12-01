@@ -41,7 +41,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::facts::{FileFacts, Fqn, Reason, RefKind, Reference, Resolution, Span, Symbol};
+use crate::model::code_graph::facts::{
+    FileFacts, Fqn, Reason, RefKind, Reference, Resolution, Span, Symbol,
+};
 
 /// A caller the ladder placed, and how far it sits from the change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,8 +368,8 @@ impl<'a> Graph<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::{Language, SymbolKind};
     use crate::indexer::walked_rust;
+    use crate::model::code_graph::facts::{Language, SymbolKind};
 
     /// A four-deep chain in one module. Free functions calling free functions
     /// is the simplest thing the ladder places, which is what a traversal test
@@ -403,7 +405,7 @@ pub fn top() { upper(); }
     /// `item` for every one of these — the reach, not the name — which is what
     /// the first run of these tests asserted against.
     fn last_segment(fqn: &Fqn) -> String {
-        crate::indexer::fqn::parse(fqn.as_str())
+        crate::model::code_graph::fqn::parse(fqn.as_str())
             .expect("an fqn the walk minted parses")
             .tail
             .last()

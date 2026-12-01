@@ -54,7 +54,8 @@ pub struct Fqn(String);
 impl Fqn {
     /// Wrap an already-encoded fqn. `pub(super)` and named for what the caller
     /// must have done first: `fqn.rs` calls this after the grammar has checked
-    /// the segments, and nothing else calls it at all — see the guard test
+    /// the segments (or for a string read back from the graph, via
+    /// `fqn::from_stored`), and nothing else calls it at all — see the guard test
     /// `no_fqn_is_built_by_string_formatting_outside_this_file`.
     pub(super) fn from_encoded(encoded: String) -> Self {
         Self(encoded)
@@ -1279,7 +1280,7 @@ pub struct FileFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::fqn::{self, Form};
+    use crate::model::code_graph::fqn::{self, Form};
 
     fn a_span() -> Span {
         Span { start_line: 12, start_col: 4, end_line: 12, end_col: 9 }
@@ -1844,7 +1845,7 @@ mod tests {
     #[test]
     fn every_rung_is_explained_by_a_seeded_reason_code() {
         const DOMAIN: &str = "code_graph_rung";
-        let seed = include_str!("../../../../database/import/staging/reason_codes.jsonl");
+        let seed = include_str!("../../../../../database/import/staging/reason_codes.jsonl");
         let rows: Vec<serde_json::Value> = seed
             .lines()
             .filter(|line| !line.trim().is_empty())
@@ -1907,7 +1908,7 @@ mod tests {
     #[test]
     fn every_reason_is_explained_by_a_seeded_reason_code() {
         const DOMAIN: &str = "code_graph";
-        let seed = include_str!("../../../../database/import/staging/reason_codes.jsonl");
+        let seed = include_str!("../../../../../database/import/staging/reason_codes.jsonl");
 
         let rows: Vec<serde_json::Value> = seed
             .lines()

@@ -84,13 +84,13 @@ use crate::db::pg_store::{
 };
 use crate::graph_facts::{EdgeFact, OnMiss, TargetRef};
 
-use super::facts::{
+use crate::model::code_graph::facts::{
     Binding, CallArg, CallSite, DeclaredType, Evidence, FileFacts, FkAction, Import, ImportOrigin,
     Language, Naming, Observation, Param, Reason, Receiver, RefKind, Reference, Relation,
     RelationKind, Resolution, Rung, SchemaColumn, SchemaFact, SchemaIndex, SchemaKind,
     SchemaSource, Span, Symbol, SymbolKind, Visibility,
 };
-use super::fqn::{self, Origin, Reach};
+use crate::model::code_graph::fqn::{self, Origin, Reach};
 
 // ── the wire format (R3, R9) ─────────────────────────────────────────────────
 
@@ -101,7 +101,7 @@ use super::fqn::{self, Origin, Reach};
 /// the round-trip test could then compare two values that agree with each other
 /// and with nothing the walk produced.
 ///
-/// Identity is a `String` and not an [`super::facts::Fqn`]. `fqn::parse`'s own
+/// Identity is a `String` and not an [`crate::model::code_graph::facts::Fqn`]. `fqn::parse`'s own
 /// documentation says the form is not recoverable from the encoding — the empty
 /// module segment is dropped, so a package-root method and a module-level item
 /// encode alike — so re-minting one here would be a second, weaker door onto
@@ -159,7 +159,7 @@ impl SymbolRow {
 }
 
 /// Where a use site points, as the database holds it. Mirrors
-/// [`super::facts::Resolution`] and is total for the same reason (R2): there is
+/// [`crate::model::code_graph::facts::Resolution`] and is total for the same reason (R2): there is
 /// no shape here meaning "nothing", so a miss cannot be written as an absence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetRow {
@@ -167,8 +167,8 @@ pub enum TargetRow {
     Unresolved { reason: Reason, evidence: EvidenceRow },
 }
 
-/// [`super::facts::Evidence`], with any identity it mentions as the string the
-/// database holds — see [`SymbolRow`] for why an [`super::facts::Fqn`] is not
+/// [`crate::model::code_graph::facts::Evidence`], with any identity it mentions as the string the
+/// database holds — see [`SymbolRow`] for why an [`crate::model::code_graph::facts::Fqn`] is not
 /// re-minted on the way out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EvidenceRow {
@@ -1960,7 +1960,7 @@ fn visibility_from_props(props: &serde_json::Value) -> Option<Visibility> {
 /// The two are told apart by the JSON type and not by emptiness: a language may
 /// state the empty string, and collapsing that onto "stated nothing" would put a
 /// value the walk read into the bucket that licenses
-/// [`super::facts::Reason::NoDeclaredType`].
+/// [`crate::model::code_graph::facts::Reason::NoDeclaredType`].
 fn declared_type_prop(declared: &DeclaredType) -> serde_json::Value {
     match declared {
         DeclaredType::Stated(text) => serde_json::Value::String(text.clone()),
@@ -2016,14 +2016,14 @@ mod tests {
 
     use crate::db::pg_store::PgStore;
     use crate::db::pg_store::tests::create_test_folder;
-    use crate::indexer::facts::{
-        DeclaredType, FileFacts, Language, Param, Reason, RelationKind, Rung, SchemaFact,
-        SchemaSource, Symbol,
-    };
     use crate::indexer::lang::Source;
     use crate::indexer::lang::rust;
     use crate::indexer::persist;
     use crate::indexer::resolve::{World, resolve};
+    use crate::model::code_graph::facts::{
+        DeclaredType, FileFacts, Language, Param, Reason, RelationKind, Rung, SchemaFact,
+        SchemaSource, Symbol,
+    };
 
     /// One file carrying one of everything the round-trip has to preserve: a
     /// stated return type, a stated field type, a doc comment, three
@@ -2374,7 +2374,7 @@ pub fn widest(a: u32) -> u32 {
     /// last-write-wins passes one and fails the other.
     #[test]
     fn a_child_named_by_both_owns_and_contains_takes_the_owns_parent() {
-        use crate::indexer::facts::{Relation, Resolution, Rung, Span};
+        use crate::model::code_graph::facts::{Relation, Resolution, Rung, Span};
 
         let base = walk_of("gadget", "src/gadget.rs", "pub struct Gadget { pub w: u32 }");
         // The FIELD, its TYPE, and the FILE-MODULE — three distinct identities,
@@ -2385,7 +2385,7 @@ pub fn widest(a: u32) -> u32 {
         let a_module = base.symbols[0].fqn.clone();
         assert_ne!(a_type, a_module, "the fixture must offer two DIFFERENT parents");
         let at = Span { start_line: 1, start_col: 1, end_line: 1, end_col: 1 };
-        let relation = |kind, parent: &crate::indexer::facts::Fqn| Relation {
+        let relation = |kind, parent: &crate::model::code_graph::facts::Fqn| Relation {
             kind,
             child: child.clone(),
             parent: Resolution::Resolved { fqn: parent.clone(), via: Rung::DeclaredHere },
@@ -2429,7 +2429,7 @@ pub fn widest(a: u32) -> u32 {
     /// would also pass if the whole function had stopped working.
     #[test]
     fn a_contains_relation_is_not_an_edge_and_an_owns_relation_still_is() {
-        use crate::indexer::facts::{Relation, Resolution, Rung, Span};
+        use crate::model::code_graph::facts::{Relation, Resolution, Rung, Span};
 
         let mut facts = walk_of("gadget", "src/gadget.rs", "pub struct Gadget { pub w: u32 }");
         let owns = facts.relations.iter().filter(|r| r.kind == RelationKind::Owns).count();
@@ -2578,7 +2578,7 @@ public class ShopContext : DbContext {
     /// DDL walked by the real SQL walker, plus the schema detail the dbd importer
     /// attaches to the same tables, keyed by the fqns the walk minted.
     fn schema_walked() -> FileFacts {
-        use crate::indexer::facts::{
+        use crate::model::code_graph::facts::{
             FkAction, Naming, SchemaColumn, SchemaFact, SchemaIndex, SchemaKind, SchemaRef,
             SchemaSource,
         };
@@ -2721,7 +2721,7 @@ public class ShopContext : DbContext {
         let mut facts = schema_walked();
         // orders first, so its key to customers precedes customers' entity row.
         facts.schema.reverse();
-        let elsewhere = crate::indexer::facts::SchemaRef {
+        let elsewhere = crate::model::code_graph::facts::SchemaRef {
             from_column: "customer_id".into(),
             to: facts.schema[1].fqn.clone(),
             to_column: "id".into(),
@@ -3798,7 +3798,7 @@ public class ShopContext : DbContext {
     /// that stops being parented fails here.
     #[tokio::test]
     async fn every_ownership_relation_the_walk_read_is_a_parent_id_in_the_database() {
-        use crate::indexer::facts::Resolution;
+        use crate::model::code_graph::facts::Resolution;
 
         let facts = walked();
         let store = PgStore::connect_test().await.expect("the test database must be reachable");

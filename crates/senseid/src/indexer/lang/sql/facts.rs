@@ -46,12 +46,12 @@
 use dbd_core::entity::{Entity, EntityType, RefKind as DbdRefKind};
 
 use super::SqlAdapter;
-use crate::indexer::facts::{
+use crate::indexer::lang::{LanguageAdapter, ReadError, Source, TypeHomes};
+use crate::model::code_graph::facts::{
     DeclaredType, Evidence, FileFacts, Fqn, Language, Reason, RefKind, Reference, Relation,
     RelationKind, Resolution, Rung, Span, Symbol, SymbolKind, Visibility,
 };
-use crate::indexer::fqn::{self, Form, FqnError, Reach};
-use crate::indexer::lang::{LanguageAdapter, ReadError, Source, TypeHomes};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach};
 
 /// What each dbd entity type is in the shared vocabulary.
 ///

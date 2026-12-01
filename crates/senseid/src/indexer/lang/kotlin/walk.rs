@@ -29,12 +29,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::Node;
 
 use super::super::{Home, ReadError, Source, TypeHomes};
-use crate::indexer::facts::{
+use crate::model::code_graph::facts::{
     Binding, DeclaredType, Evidence, FileFacts, Fqn, Import, ImportOrigin, Language, Param, Reason,
     RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, Symbol, SymbolKind,
     Visibility,
 };
-use crate::indexer::fqn::{self, Form, FqnError, Reach};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach};
 
 /// Read one Kotlin file.
 pub fn read(source: &Source<'_>, types: &TypeHomes) -> Result<FileFacts, ReadError> {
@@ -781,7 +781,7 @@ impl<'a> Walk<'a> {
                 name: member.to_string(),
                 node_kind: at.kind().to_string(),
                 reach: Reach::Item,
-                saw: vec![crate::indexer::facts::Observation::UnplacedType(format!(
+                saw: vec![crate::model::code_graph::facts::Observation::UnplacedType(format!(
                     "{ty}.{member}"
                 ))],
             },

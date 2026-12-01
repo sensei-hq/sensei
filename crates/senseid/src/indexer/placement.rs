@@ -22,8 +22,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::facts::Language;
 use crate::adapters::manifest::manifest_adapter_for_filename;
+use crate::model::code_graph::facts::Language;
 
 /// Where a file sits: the package that owns it and its module path inside that
 /// package.

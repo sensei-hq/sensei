@@ -13,8 +13,10 @@ use std::collections::HashMap;
 
 use protobuf::Message;
 
-use crate::indexer::facts::{Evidence, Fqn, Reason, RefKind, Reference, Resolution, Rung, Span};
-use crate::indexer::fqn::{self, Origin, Reach};
+use crate::model::code_graph::facts::{
+    Evidence, Fqn, Reason, RefKind, Reference, Resolution, Rung, Span,
+};
+use crate::model::code_graph::fqn::{self, Origin, Reach};
 
 /// One name the compiler resolved, at its position in a file.
 ///
@@ -583,7 +585,7 @@ fn evidence_of(reference: &Reference) -> Evidence {
             name: callee_name(fqn),
             node_kind: "call".to_string(),
             reach: Reach::Item,
-            saw: vec![crate::indexer::facts::Observation::Named(fqn.clone())],
+            saw: vec![crate::model::code_graph::facts::Observation::Named(fqn.clone())],
         },
     }
 }
@@ -759,8 +761,10 @@ mod tests {
 #[cfg(test)]
 mod placement_tests {
     use super::*;
-    use crate::indexer::facts::{Evidence, Fqn, Language, RefKind, Reference, Resolution, Rung};
-    use crate::indexer::fqn::{self, Form, Reach};
+    use crate::model::code_graph::facts::{
+        Evidence, Fqn, Language, RefKind, Reference, Resolution, Rung,
+    };
+    use crate::model::code_graph::fqn::{self, Form, Reach};
 
     fn item(name: &str) -> Fqn {
         fqn::refer(&Form::Item {

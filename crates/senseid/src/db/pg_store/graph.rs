@@ -90,8 +90,8 @@ pub enum CallDirection {
 /// `None` when the parts do not form a nameable identity; the caller treats
 /// that as "not placeable", which is what it is.
 pub(super) fn receiver_type_fqn(package: &str, module: &str, name: &str) -> Option<String> {
-    use crate::indexer::facts::Language;
-    use crate::indexer::fqn::{Form, Reach, refer};
+    use crate::model::code_graph::facts::Language;
+    use crate::model::code_graph::fqn::{Form, Reach, refer};
 
     refer(&Form::Item { lang: Language::Rust, package, module, name, reach: Reach::Item })
         .ok()
@@ -477,9 +477,9 @@ impl PgStore {
     ) -> Result<Vec<Option<uuid::Uuid>>, String> {
         use std::collections::{HashMap, HashSet};
 
-        use crate::indexer::facts::Language;
         use crate::indexer::lang::rust::receiver::ReceiverType;
         use crate::languages::fqn::{ReceiverHint, SEP};
+        use crate::model::code_graph::facts::Language;
 
         // The language's own label, from the enum that owns it — not a `const
         // RUST_LANG` in a legacy walker, which is a second place for the string
