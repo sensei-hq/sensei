@@ -63,6 +63,12 @@ are marked **BREAKING**.
   since their last detection (22 of 71 live). Changed means a file parsed since then or a community member deleted;
   the member count reads a new partial index on `nodes(folder_id, community_id)`. Ordering index work ahead of
   derived work is #584.
+- **A Rust function you just wrote is searchable in seconds, not minutes.** A file in a compiled language was
+  parsed only after a full recompile of its project, and at most two compiles run at once: live, a new file waited
+  more than 8 minutes. An edit now indexes the file's symbols at once and labels its calls `placement_pending`; a
+  placement pass re-parses it once the fresh compile lands, and the compiler places the calls. Nothing is guessed
+  from syntax, so a compiled language's placed edges are still the compiler's. Scans still wait for the compile, so
+  no file is parsed twice. `openspec/changes/add-two-phase-placement`.
 - **Files being edited are indexed first (#584).** The task queue now runs work in three bands: files changing now
   (a watcher batch and every task it fans out to), then the rest of indexing, then everything else. Metrics moved
   from the top band to the last: they held all 16 workers for 2–3 minutes a task while index work waited behind
