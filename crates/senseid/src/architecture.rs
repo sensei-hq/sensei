@@ -237,10 +237,14 @@ mod tests {
     /// its pure ordering moved from `collective::inbox` to
     /// `model::collective::inbox`.
     ///
+    /// Lowered 79 -> 75 on 2026-12-01: the dōjō's attribution scrubber and run
+    /// gate (both store-free) and delivery's push-mark state moved to
+    /// `model::dojo`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 79;
+        const CEILING: usize = 75;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
