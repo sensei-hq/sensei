@@ -13,6 +13,7 @@ export type ImpactOutcome = 'success' | 'mixed' | 'failure';
 export interface WorkspaceImpactApi {
   tryCreateImpactVerdict: (workspaceId: string, title: string, note?: string) => Promise<ApiResult<{ id: string }>>;
   tryDecideImpactVerdict: (workspaceId: string, verdictId: string, outcome: ImpactOutcome) => Promise<ApiResult<void>>;
+  archiveMemory: (id: string) => Promise<ApiResult<{ id: string; status: 'archived' }>>;
 }
 
 export type Reload = () => Promise<unknown>;
@@ -40,6 +41,8 @@ export class WorkspaceImpactState {
   logError = $state<string | null>(null);
   #deciding = new SvelteSet<string>();
   #decideErrors = new SvelteMap<string, string>();
+  #retiring = new SvelteSet<string>();
+  #retireErrors = new SvelteMap<string, string>();
 
   /** The picked row, or the first when none is picked or it left the list. */
   selectedIn(rows: ImpactRow[]): ImpactRow | undefined {
@@ -75,6 +78,30 @@ export class WorkspaceImpactState {
   }
   decideNotice(id: string) {
     return failureNotice("Couldn't record that verdict", this.decideError(id));
+  }
+
+  isRetiring(id: string): boolean {
+    return this.#retiring.has(id);
+  }
+
+  retireError(id: string): string | null {
+    return this.#retireErrors.get(id) ?? null;
+  }
+
+  retireNotice(id: string) {
+    return failureNotice("Couldn't retire that memory", this.retireError(id));
+  }
+
+  /** Retire a daemon-suggested memory (#569 D74): archive through the
+   *  daemon and reload; a refusal is shown on that entry. */
+  async retireSuggested(api: WorkspaceImpactApi, memoryId: string, verdictId: string, reload: Reload): Promise<void> {
+    if (!memoryId) return;
+    this.#retiring.add(verdictId);
+    this.#retireErrors.delete(verdictId);
+    const res = await api.archiveMemory(memoryId);
+    if (res.ok) await reload();
+    else this.#retireErrors.set(verdictId, failureReason(res.error));
+    this.#retiring.delete(verdictId);
   }
 
   async decide(api: WorkspaceImpactApi, workspaceId: string, id: string, outcome: ImpactOutcome, reload: Reload): Promise<void> {

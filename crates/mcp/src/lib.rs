@@ -584,6 +584,15 @@ fn knowledge_request(
                 build_governance_body(args, cwd),
             ))
         }
+        // #569 slice 2 (D65): one verb, Share — the memory body plus an
+        // optional id; the daemon routes by id presence (propose/promote).
+        "share_memory" => {
+            let mut body = build_memory_body(args, cwd, repo_id);
+            if let Some(id) = args["id"].as_str().filter(|s| !s.is_empty()) {
+                body["id"] = json!(id);
+            }
+            Some(DaemonRequest::post_json("/api/knowledge/memories/share", body))
+        }
         "accept_proposal" => {
             let id = args["id"].as_str().unwrap_or("");
             Some(DaemonRequest::post_json(
@@ -1393,6 +1402,7 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
         | "propose_memory"
         | "save_memory"
         | "promote_memory"
+        | "share_memory"
         | "accept_proposal"
         | "reject_proposal" => "learnings-knowledge",
         "create_session" | "update_session" => "sessions-analysis",
@@ -1684,7 +1694,8 @@ fn full_catalog() -> Value {
             ]),
             // ── Knowledge plane ───────────────────────────────────────
             tool("propose_memory",
-                "Capture an AI-detected learning into the triage queue. Use when a heuristic fires \
+                "Deprecated: use share_memory without an id. \
+                 Capture an AI-detected learning into the triage queue. Use when a heuristic fires \
                  (revert / correction / 'actually...' / repeat_pattern / override / test_failure). \
                  User reviews these in the Learnings UI before they enter active memory.",
                 &[
@@ -1725,8 +1736,33 @@ fn full_catalog() -> Value {
                     ("feature",      "string", "feature name — required for feature-scope slots (brief/plan/tests)"),
                     ("evidence",     "string", "Optional source evidence — a file:line, test name, or run id — recorded as the memory's provenance"),
                 ]),
+            tool("share_memory",
+                "Share a learning along the promotion path (D65): without an id it proposes \
+                 new content to triage; with an id it promotes a proven rule to a broader \
+                 scope (a proposal, never auto-applied). The one verb replacing \
+                 propose_memory and promote_memory.",
+                &[],
+                &[
+                    ("id",           "string", "Memory id (UUID) to share onward — omit to propose new content"),
+                    ("scope",        "string", "global | workspace | stack (new content only)"),
+                    ("type",         "string", "memory_type enum value (new content only)"),
+                    ("title",        "string", "Short heading (new content only)"),
+                    ("content",      "string", "Rule body (new content only)"),
+                    ("triage_signal","string", "Which capture heuristic fired (new content only)"),
+                    ("workspace_id", "string", "Workspace UUID (new content, required when scope=workspace)"),
+                    ("scope_filter", "string", "Required when scope=stack"),
+                    ("impact",       "string", "What breaks if ignored"),
+                    ("tags",         "string", "Comma-separated tag list"),
+                    ("gov_scope",    "string", "Governance scope: general|user|organization|workspace|repository"),
+                    ("workspace",    "string", "Workspace the gov_scope resolves against. Prefer this over the working directory."),
+                    ("enforcement",  "string", "Authority: advisory|recommended|required|mandatory"),
+                    ("spine_slot",   "string", "spine slot to anchor to"),
+                    ("feature",      "string", "feature name — required for feature-scope slots"),
+                    ("evidence",     "string", "Optional source evidence — a file:line, test name, or run id"),
+                ]),
             tool("promote_memory",
-                "Promote a proven (battle-tested) rule to a broader governance scope, e.g. workspace → organization. \
+                "Deprecated: use share_memory with an id. \
+                 Promote a proven (battle-tested) rule to a broader governance scope, e.g. workspace → organization. \
                  Creates a proposal at the new scope for the user to accept; it never auto-applies.",
                 &[("id", "string", "Memory id (UUID) to promote")],
                 &[
@@ -2736,6 +2772,7 @@ mod tests {
         "propose_memory",
         "save_memory",
         "promote_memory",
+        "share_memory",
         "accept_proposal",
         "reject_proposal",
         "record_outcome",
@@ -3922,6 +3959,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(explicit.body.unwrap()["workspace_id"], "22222222-2222-2222-2222-222222222222");
+    }
+
+    /// #569 slice 2 (D65): one verb, Share — content shares (proposes),
+    /// an id shares onward (promotes), always to the same daemon route.
+    #[test]
+    fn share_memory_routes_by_id_presence() {
+        let propose = daemon_request_for(
+            "share_memory",
+            &json!({ "scope": "global", "type": "decision", "title": "t", "content": "c" }),
+            "/cwd",
+            Some("sensei"),
+        )
+        .unwrap();
+        assert_eq!(propose.path, "/api/knowledge/memories/share");
+        assert_eq!(propose.body.unwrap()["title"], "t");
+
+        let promote = daemon_request_for(
+            "share_memory",
+            &json!({ "id": "11111111-2222-3333-4444-555555555555" }),
+            "/cwd",
+            Some("sensei"),
+        )
+        .unwrap();
+        assert_eq!(promote.path, "/api/knowledge/memories/share");
+        assert_eq!(promote.body.unwrap()["id"], "11111111-2222-3333-4444-555555555555");
     }
 
     #[test]

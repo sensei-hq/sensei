@@ -562,19 +562,34 @@ pub(crate) async fn promote_memory(
     Path(id): Path<String>,
     Json(body): Json<PromoteBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let sid =
-        uuid::Uuid::parse_str(&id).map_err(|_| err(StatusCode::BAD_REQUEST, "bad memory id"))?;
-    let target = resolve_target_namespace(
+    promote_memory_by_id(
         &state,
+        &id,
         body.namespace_id.as_deref(),
         body.gov_scope.as_deref(),
         body.folder.as_deref(),
         body.workspace.as_deref(),
+        body.enforcement.as_deref(),
     )
-    .await?;
+    .await
+}
+
+async fn promote_memory_by_id(
+    state: &AppState,
+    id: &str,
+    namespace_id: Option<&str>,
+    gov_scope: Option<&str>,
+    folder: Option<&str>,
+    workspace: Option<&str>,
+    enforcement: Option<&str>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let sid =
+        uuid::Uuid::parse_str(id).map_err(|_| err(StatusCode::BAD_REQUEST, "bad memory id"))?;
+    let target =
+        resolve_target_namespace(state, namespace_id, gov_scope, folder, workspace).await?;
     let new_id = state
         .pg
-        .promote_memory(sid, target, body.enforcement.as_deref().filter(|s| !s.is_empty()))
+        .promote_memory(sid, target, enforcement.filter(|s| !s.is_empty()))
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| {
@@ -584,6 +599,93 @@ pub(crate) async fn promote_memory(
             )
         })?;
     Ok(Json(serde_json::json!({ "id": new_id, "status": "proposed", "origin": "promoted" })))
+}
+
+// ============================================================================
+// POST /api/knowledge/memories/share — one verb, Share (D65, #569), along the
+// D56 promotion path. Without an id it proposes (triage); with an id it
+// promotes (a proposal at the broader scope, never auto-applied). Both or
+// neither is a 400 — share never guesses which leg was meant.
+// ============================================================================
+
+/// Share request: exactly one leg. `id` set (and no memory fields) promotes;
+/// memory fields set (and no id) proposes.
+#[derive(Deserialize)]
+pub(crate) struct ShareBody {
+    pub id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub scope: Option<String>,
+    pub scope_filter: Option<String>,
+    #[serde(rename = "type")]
+    pub mtype: Option<String>,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub impact: Option<String>,
+    pub evidence: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub triage_signal: Option<String>,
+    pub namespace_id: Option<String>,
+    pub gov_scope: Option<String>,
+    pub folder: Option<String>,
+    pub workspace: Option<String>,
+    pub enforcement: Option<String>,
+    pub spine_slot: Option<String>,
+    pub feature: Option<String>,
+}
+
+pub(crate) async fn share_memory(
+    State(state): State<AppState>,
+    Json(body): Json<ShareBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let has_id = body.id.as_deref().is_some_and(|s| !s.is_empty());
+    let has_content = body.title.as_deref().is_some_and(|s| !s.is_empty())
+        || body.content.as_deref().is_some_and(|s| !s.is_empty());
+    match (has_id, has_content) {
+        (true, false) => {
+            promote_memory_by_id(
+                &state,
+                body.id.as_deref().unwrap_or(""),
+                body.namespace_id.as_deref(),
+                body.gov_scope.as_deref(),
+                body.folder.as_deref(),
+                body.workspace.as_deref(),
+                body.enforcement.as_deref(),
+            )
+            .await
+        }
+        (false, true) => {
+            insert_with_status(
+                state,
+                MemoryBody {
+                    workspace_id: body.workspace_id,
+                    scope: body.scope.unwrap_or_default(),
+                    scope_filter: body.scope_filter,
+                    mtype: body.mtype.unwrap_or_default(),
+                    title: body.title.unwrap_or_default(),
+                    content: body.content.unwrap_or_default(),
+                    impact: body.impact,
+                    evidence: body.evidence,
+                    tags: body.tags,
+                    triage_signal: body.triage_signal,
+                    namespace_id: body.namespace_id,
+                    gov_scope: body.gov_scope,
+                    folder: body.folder,
+                    enforcement: body.enforcement,
+                    spine_slot: body.spine_slot,
+                    feature: body.feature,
+                },
+                "proposed",
+                true,
+                "learned",
+            )
+            .await
+        }
+        _ => Err(err(
+            StatusCode::BAD_REQUEST,
+            "share takes either an id (promote) or memory fields (propose), never both or neither",
+        )),
+    }
 }
 
 // ============================================================================
@@ -605,8 +707,9 @@ const CURATABLE_STATES: &[&str] =
     &["proposed", "active", "reinforced", "challenged", "battle_tested"];
 
 /// Strength increment applied by one reinforce action — the standard per-event
-/// bump (`reinforce_memory` caps the running total).
-const REINFORCE_AMOUNT: f64 = 1.0;
+/// bump (`reinforce_memory` caps the running total). Lives one layer down;
+/// the verdict-driven reinforce shares it.
+use crate::db::pg_store::REINFORCE_AMOUNT;
 
 /// Parse an `{id}` path segment into a memory `Uuid`, or 400.
 fn parse_memory_id(id: &str) -> Result<uuid::Uuid, (StatusCode, Json<serde_json::Value>)> {

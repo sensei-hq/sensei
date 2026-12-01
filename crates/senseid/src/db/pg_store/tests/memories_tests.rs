@@ -119,6 +119,41 @@ async fn user_repository_and_organization_scopes_round_trip() {
     }
 }
 
+/// #569 slice 2 (D65): "skill" is a memory kind — a learned skill stores and
+/// reads back end to end, and shares downstream as a principle.
+#[tokio::test]
+async fn skill_is_a_memory_kind() {
+    let s = pg_store().await;
+    let id = s
+        .create_memory(&MemoryRow {
+            workspace_id: None,
+            scope: "global",
+            scope_filter: None,
+            mem_type: "skill",
+            title: "_test:mem_kind_skill",
+            content: "c",
+            impact: None,
+            session_id: None,
+            spine_slot: None,
+            feature: None,
+        })
+        .await
+        .unwrap();
+    let (stored,): (String,) =
+        sqlx_core::query_as::query_as("SELECT type::text FROM sensei.memories WHERE id = $1")
+            .bind(id)
+            .fetch_one(s.pool())
+            .await
+            .unwrap();
+    assert_eq!(stored, "skill");
+    assert_eq!(s.get_memory(&id).await.unwrap().unwrap()["type"], "skill");
+    sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = $1")
+        .bind(id)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn create_memory_persists_spine_slot_and_feature() {
     let s = pg_store().await;

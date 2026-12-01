@@ -8,6 +8,11 @@ use crate::runs::{NewRun, Run, RunEvent, RunEventKind};
 /// workspace aliased `p`; binds the namespace as `n`.
 pub(crate) const WORKSPACE_NAMESPACE_JOIN: &str =
     "JOIN sensei.namespaces n ON n.scope_key = 'workspace' AND n.name = p.name";
+
+/// Strength increment applied by one reinforce action — the standard per-event
+/// bump (`reinforce_memory` caps the running total at 5.0). Shared by the
+/// reinforce route and the verdict-driven reinforce (#569 D65).
+pub(crate) const REINFORCE_AMOUNT: f64 = 1.0;
 use dojo_protocol::relay::RelayRunStatus;
 use sensei_bootstrap::{
     DB_POOL_ACQUIRE_TIMEOUT_SECS, DB_POOL_IDLE_TIMEOUT_SECS, DB_POOL_MAX_CONNECTIONS,

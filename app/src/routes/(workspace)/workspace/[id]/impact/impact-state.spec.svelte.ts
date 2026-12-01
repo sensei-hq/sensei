@@ -13,6 +13,7 @@ function api(over: Partial<WorkspaceImpactApi> = {}): WorkspaceImpactApi {
   return {
     tryCreateImpactVerdict: vi.fn().mockResolvedValue(ok({ id: 'v1' })),
     tryDecideImpactVerdict: vi.fn().mockResolvedValue(ok(undefined)),
+    archiveMemory: vi.fn().mockResolvedValue(ok({ id: 'm1', status: 'archived' })),
     ...over,
   } as WorkspaceImpactApi;
 }
@@ -88,6 +89,23 @@ describe('WorkspaceImpactState — deciding', () => {
     expect(s.decideError('v2')).toContain('Not Found');
     expect(s.decideNotice('v2')).toMatchObject({ tone: 'fault', title: "Couldn't record that verdict" });
     expect(s.isDeciding('v2')).toBe(false);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+});
+
+describe('WorkspaceImpactState — retiring a suggested memory', () => {
+  it('retires through the daemon and reloads; a refusal is shown on that entry', async () => {
+    const s = new WorkspaceImpactState();
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const a = api();
+    await s.retireSuggested(a, 'm1', 'v1', reload);
+    expect(a.archiveMemory).toHaveBeenCalledWith('m1');
+    expect(reload).toHaveBeenCalledOnce();
+
+    await s.retireSuggested(api({ archiveMemory: vi.fn().mockResolvedValue(fail(404, 'Not Found')) }), 'm2', 'v2', reload);
+    expect(s.retireError('v2')).toContain('Not Found');
+    expect(s.retireNotice('v2')).toMatchObject({ tone: 'fault', title: "Couldn't retire that memory" });
+    expect(s.isRetiring('v2')).toBe(false);
     expect(reload).toHaveBeenCalledOnce();
   });
 });
