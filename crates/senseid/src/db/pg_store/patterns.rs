@@ -797,18 +797,21 @@ impl PgStore {
     /// Log a new impact entry. Verdict defaults to `pending`; the caller
     /// hits `set_impact_verdict_outcome` later to record the outcome.
     pub async fn create_impact_verdict(&self, v: &NewImpactVerdict<'_>) -> Result<uuid::Uuid, String> {
-        if v.title.trim().is_empty() {
+        // Destructured exhaustively (#161): a field added to the row fails
+        // the build here until it is bound below.
+        let &NewImpactVerdict { workspace_id, title, note, session_id, memory_id } = v;
+        if title.trim().is_empty() {
             return Err("title required".into());
         }
         let (id,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
             "INSERT INTO sensei.impact_verdicts (workspace_id, title, note, session_id, memory_id)
              VALUES ($1, $2, $3, $4, $5) RETURNING id",
         )
-        .bind(v.workspace_id)
-        .bind(v.title)
-        .bind(v.note)
-        .bind(v.session_id)
-        .bind(v.memory_id)
+        .bind(workspace_id)
+        .bind(title)
+        .bind(note)
+        .bind(session_id)
+        .bind(memory_id)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
