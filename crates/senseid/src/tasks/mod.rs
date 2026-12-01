@@ -1234,7 +1234,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), total, "a kind appears twice in ALL");
-        assert_eq!(total, 45, "ALL is missing a kind — add it beside its info() arm");
+        assert_eq!(total, 46, "ALL is missing a kind — add it beside its info() arm");
     }
 
     #[test]

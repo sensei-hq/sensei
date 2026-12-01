@@ -163,6 +163,34 @@ impl PgStore {
         .await
     }
 
+    /// What a core is built from: the checkout at `abs_path`, its watch root,
+    /// repository and store. `None` when no folder row exists at that path.
+    pub async fn checkout_store(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<(uuid::Uuid, uuid::Uuid, Option<uuid::Uuid>, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, root_id, repository_id, git_common_dir FROM sensei.folders WHERE abs_path = $1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_store: {e}"))
+    }
+
+    /// The commit the core at `abs_path` holds, if a core is recorded there.
+    pub async fn core_commit_at(&self, abs_path: &str) -> Result<Option<String>, String> {
+        let row: Option<(Option<String>,)> = sqlx_core::query_as::query_as(
+            "SELECT props->>'core_commit' FROM sensei.folders
+              WHERE abs_path = $1 AND kind = 'core'::sensei.folder_kind",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("core_commit_at: {e}"))?;
+        Ok(row.and_then(|(c,)| c))
+    }
+
     /// Record a core (overlay design D3): the `core` folder sensei extracted an
     /// active branch's commit into, with its repository, store, branch, commit
     /// (`props.core_commit`) and the layer below it (`core_folder_id`: the

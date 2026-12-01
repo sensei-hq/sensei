@@ -98,15 +98,15 @@ async fn a_core_is_recorded_once_per_path_and_follows_its_commit() {
         .await
         .unwrap();
 
-    let rows: Vec<(String, String, Option<String>, Option<uuid::Uuid>, Option<String>)> =
-        sqlx_core::query_as::query_as(
-            "SELECT kind::text, branch, props->>'core_commit', core_folder_id, git_common_dir
+    type CoreRow = (String, String, Option<String>, Option<uuid::Uuid>, Option<String>);
+    let rows: Vec<CoreRow> = sqlx_core::query_as::query_as(
+        "SELECT kind::text, branch, props->>'core_commit', core_folder_id, git_common_dir
                FROM sensei.folders WHERE id = ANY($1) ORDER BY branch DESC",
-        )
-        .bind(vec![main, develop])
-        .fetch_all(s.pool())
-        .await
-        .unwrap();
+    )
+    .bind(vec![main, develop])
+    .fetch_all(s.pool())
+    .await
+    .unwrap();
     assert_eq!(
         rows[0],
         ("core".into(), "main".into(), Some("c2".into()), None, Some(store.clone()))

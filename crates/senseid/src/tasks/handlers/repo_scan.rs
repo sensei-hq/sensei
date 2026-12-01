@@ -786,19 +786,13 @@ pub(crate) async fn resolve_workspace(
 /// gate fans out once every manifest has been read — because a file cannot be
 /// placed, and therefore cannot be given an fqn, until its package is known.
 pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::api::events::{ActivityEvent, ActivityLevel, StateEvent};
+    use crate::api::events::ActivityLevel;
     use crate::tasks::progress_emitter as msg;
 
     let started = std::time::Instant::now();
     let repo_abs = Path::new(&task.folder_path);
     let name = repo_abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let emit = |level: ActivityLevel, message: String| {
-        let _ = ctx.app_state.event_tx.send(StateEvent::activity(ActivityEvent::new(
-            level,
-            &message,
-            started.elapsed().as_secs_f64(),
-        )));
-    };
+    let emit = emitter(ctx, started);
 
     // A repo whose directory is GONE must say so, not report a missing row: the
     // two are different facts and only the first is actionable (an unmounted
@@ -1023,8 +1017,100 @@ pub(crate) async fn build_core_into(
     task: &Task,
     cores: &Path,
 ) -> Result<u32, String> {
-    let _ = (ctx, task, cores);
-    Err("build_core: not built".to_string())
+    let (_, root_id, repository_id, store) = ctx
+        .pg()
+        .checkout_store(&task.folder_path)
+        .await?
+        .ok_or_else(|| format!("build_core: no folder row for {}", task.folder_path))?;
+    let (Some(repository_id), Some(store)) = (repository_id, store) else {
+        return Err(format!(
+            "build_core: {} has no repository or store yet — its scan has not recorded them",
+            task.folder_path
+        ));
+    };
+    let store_path = std::path::PathBuf::from(&store);
+    let branches = {
+        let store_path = store_path.clone();
+        tokio::task::spawn_blocking(move || super::scan_logic::active_branches(&store_path))
+            .await
+            .map_err(|e| format!("build_core: active_branches panicked: {e}"))??
+    };
+    let Some(bottom) = branches.first() else {
+        tracing::info!(store = %store, "build_core: no commit in the store yet — no core");
+        return Ok(0);
+    };
+    let dest = cores.join(repository_id.to_string()).join(&bottom.branch);
+    let dest_path = dest.to_string_lossy().to_string();
+    match ctx.pg().core_commit_at(&dest_path).await? {
+        Some(held) if held == bottom.commit && dest.exists() => return Ok(0),
+        Some(held) if held != bottom.commit => {
+            tracing::warn!(core = %dest_path, held = %held, wanted = %bottom.commit,
+                "build_core: the core is at another commit — moving a core is not built yet (3.5); left as it is");
+            return Ok(0);
+        }
+        _ => {}
+    }
+    // EXTRACTED BESIDE, THEN RENAMED IN: a crash mid-extraction never leaves a
+    // half tree under the core's name.
+    let partial =
+        dest.with_file_name(format!("{}.partial-{}", bottom.branch, uuid::Uuid::new_v4()));
+    {
+        let (store_path, commit, partial) =
+            (store_path.clone(), bottom.commit.clone(), partial.clone());
+        tokio::task::spawn_blocking(move || {
+            super::scan_logic::extract_tree(&store_path, &commit, &partial)
+        })
+        .await
+        .map_err(|e| format!("build_core: extract panicked: {e}"))??;
+    }
+    std::fs::rename(&partial, &dest).map_err(|e| {
+        format!("build_core: move {} into {}: {e}", partial.display(), dest.display())
+    })?;
+
+    let core_id = ctx
+        .pg()
+        .upsert_core_folder(&crate::db::pg_store::CoreFolder {
+            root_id: &root_id,
+            repository_id: &repository_id,
+            git_common_dir: &store,
+            branch: &bottom.branch,
+            abs_path: &dest_path,
+            commit: &bottom.commit,
+            below: None,
+        })
+        .await?;
+    // THE TREE CHAIN A CHECKOUT USES, without the checkout's identity steps:
+    // no workspace is minted for an extracted tree.
+    let core_task = Task::new(TaskKind::BuildCore, &dest_path, "").live(task.live);
+    let name = format!("core:{}", bottom.branch);
+    let emit = emitter(ctx, std::time::Instant::now());
+    let walked = walk_and_record(ctx, &core_task, &root_id, core_id, &name, &emit).await?;
+    let manifests: Vec<String> = walked
+        .contents
+        .manifests()
+        .iter()
+        .map(|e| e.rel_path.to_string_lossy().to_string())
+        .collect();
+    enqueue_index_chain(ctx, &core_task, &manifests).await;
+    tracing::info!(core = %dest_path, commit = %bottom.commit, files = walked.files,
+        "build_core: core extracted and its index chain queued");
+    Ok(walked.files)
+}
+
+/// The activity-event sender a scan reports progress through, timed from
+/// `started`.
+fn emitter(
+    ctx: &TaskContext,
+    started: std::time::Instant,
+) -> impl Fn(crate::api::events::ActivityLevel, String) + Sync + '_ {
+    use crate::api::events::{ActivityEvent, StateEvent};
+    move |level, message: String| {
+        let _ = ctx.app_state.event_tx.send(StateEvent::activity(ActivityEvent::new(
+            level,
+            &message,
+            started.elapsed().as_secs_f64(),
+        )));
+    }
 }
 
 /// What [`walk_and_record`] walked and wrote.
