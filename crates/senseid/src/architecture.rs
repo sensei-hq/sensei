@@ -43,6 +43,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("corrections", Layer::Model),
     ("correlate", Layer::Model),
     ("cost", Layer::Model),
+    ("fsutil", Layer::Model),
     ("gateway_routers", Layer::Model),
     ("git", Layer::Model),
     ("git_identity", Layer::Model),
@@ -201,10 +202,14 @@ mod tests {
     /// (`json_uuid`, `require_secure_url`, `require_member_of`,
     /// `parse_enum_field`) moved to `util`, clearing 34 references into the API.
     ///
+    /// Lowered 156 -> 142 on 2026-12-01: pure file, git, scan and library
+    /// helpers left `tasks` for `fsutil`, `git`, `indexer::scan_logic`,
+    /// `libraries` and `adapters`, clearing 14 references into the workers.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 156;
+        const CEILING: usize = 142;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
