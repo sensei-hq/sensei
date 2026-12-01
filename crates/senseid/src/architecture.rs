@@ -233,10 +233,14 @@ mod tests {
     /// `doc_drift`, `neighbourhood`, and the insight-copy types of
     /// `narration_cache`) moved to `model::analysis`.
     ///
+    /// Lowered 83 -> 79 on 2026-12-01: the dōjō inbox's row and item types and
+    /// its pure ordering moved from `collective::inbox` to
+    /// `model::collective::inbox`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 83;
+        const CEILING: usize = 79;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
