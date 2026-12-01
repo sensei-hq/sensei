@@ -2925,6 +2925,37 @@ mod tests {
         ctx.pg().remove_watch_root(&rid).await.ok();
     }
 
+    /// A provisional parse is not a finished one: the file keeps `parsed_at`
+    /// unset, so `CompileProjects` — which compiles the packages of the files
+    /// still waiting — compiles its project, and reads keep it pending until
+    /// the placement pass lands. Live 2026-11-30: marked parsed, the compile
+    /// found nothing to compile (9 ms), released the pass, and the call ended
+    /// `engine_not_run`.
+    ///
+    /// Breaking mutation: mark the provisional parse parsed.
+    #[tokio::test]
+    async fn a_provisional_parse_leaves_the_file_for_its_compile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("repo/src")).unwrap();
+        let file = root.join("repo/src/lib.rs");
+        std::fs::write(&file, "pub fn fresh() { helper(); }\nfn helper() {}\n").unwrap();
+        let ctx = make_ctx().await;
+        let (rid, fid, repo_path) = seed_indexing_repo(&ctx, root, "two_phase_unparsed").await;
+        let abs = file.to_string_lossy().to_string();
+
+        process_file(&ctx, &Task::for_file(TaskKind::ProcessFile, &repo_path, &abs).live(true))
+            .await
+            .unwrap();
+
+        let unparsed = ctx.pg().list_unparsed_files(&fid).await.unwrap();
+        assert!(
+            unparsed.iter().any(|p| p == "src/lib.rs"),
+            "the compile must still see the file: {unparsed:?}"
+        );
+        ctx.pg().remove_watch_root(&rid).await.ok();
+    }
+
     #[tokio::test]
     async fn process_file_success_advances_scan_state_and_keeps_folder_status() {
         // The version-rescan sweep deletes every `files` row; this test's own
