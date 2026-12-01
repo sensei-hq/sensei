@@ -1007,6 +1007,26 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     Ok(files)
 }
 
+/// Build a repository's bottom core (overlay design D3): the store's first
+/// active branch (`main`, else `develop`, else HEAD) extracted with `git
+/// archive` into `~/.sensei/cores/<repository_id>/<branch>/`, recorded as a
+/// `core` folder, and indexed with the shared tree chain. `task.folder_path`
+/// is the store's main checkout. A core already holding that commit is left
+/// alone; moving one to a new commit is not this task (3.5).
+pub async fn build_core(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
+    build_core_into(ctx, task, &crate::paths::sensei_dir().join("cores")).await
+}
+
+/// [`build_core`] with the cores directory injected.
+pub(crate) async fn build_core_into(
+    ctx: &TaskContext,
+    task: &Task,
+    cores: &Path,
+) -> Result<u32, String> {
+    let _ = (ctx, task, cores);
+    Err("build_core: not built".to_string())
+}
+
 /// What [`walk_and_record`] walked and wrote.
 struct Walked {
     contents: crate::indexer::repo::RepoContents,
@@ -2488,6 +2508,110 @@ public class Customer { public int Id { get; set; } public string Name { get; se
     ///
     /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
     /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    /// 3.3: the bottom core of a store is its `main` commit, extracted beside
+    /// the repository (never in it), recorded as a `core` folder carrying the
+    /// repository, store, branch and commit, and indexed by the same chain a
+    /// checkout uses — its file rows written, its gate queued. A second build of
+    /// the same commit does nothing.
+    ///
+    /// Breaking mutations: extract the working tree instead of the commit;
+    /// index the core as a checkout (minting a workspace); rebuild an unchanged
+    /// core.
+    #[tokio::test]
+    async fn a_store_builds_its_main_core_beside_the_repository() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("corerepo");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        let git = |args: &[&str]| {
+            let out =
+                std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "t"]);
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"corerepo\"\n").unwrap();
+        std::fs::write(repo.join("src/lib.rs"), "pub fn at_commit() {}\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "a"]);
+        let commit = git(&["rev-parse", "HEAD"]);
+        std::fs::write(repo.join("src/lib.rs"), "pub fn uncommitted() {}\n").unwrap();
+
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "core", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "corerepo", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "corerepo")
+            .await
+            .unwrap();
+        let store = std::fs::canonicalize(repo.join(".git")).unwrap();
+        ctx.pg().set_folder_git_common_dir(&fid, &store.to_string_lossy()).await.unwrap();
+        let repository = ctx.pg().repository_id_for_folder(&fid).await.unwrap().unwrap();
+        let cores = t.path().join("cores");
+        let repo_path = repo.to_string_lossy().to_string();
+
+        super::build_core_into(&ctx, &Task::new(TaskKind::BuildCore, &repo_path, ""), &cores)
+            .await
+            .unwrap();
+
+        let core_dir = cores.join(repository.to_string()).join("main");
+        assert_eq!(
+            std::fs::read_to_string(core_dir.join("src/lib.rs")).unwrap(),
+            "pub fn at_commit() {}\n",
+            "the commit's tree, not the working tree"
+        );
+        let core_path = core_dir.to_string_lossy().to_string();
+        let (kind, branch, core_commit, repo_of): (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<uuid::Uuid>,
+        ) = sqlx_core::query_as::query_as(
+            "SELECT kind::text, branch, props->>'core_commit', repository_id
+                   FROM sensei.folders WHERE abs_path = $1",
+        )
+        .bind(&core_path)
+        .fetch_one(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            (kind.as_str(), branch.as_deref(), core_commit.as_deref(), repo_of),
+            ("core", Some("main"), Some(commit.as_str()), Some(repository))
+        );
+        let core_fid = crate::api::util::json_uuid(
+            &ctx.pg().get_repo_by_path(&core_path).await.unwrap().unwrap()["id"],
+        )
+        .unwrap();
+        let rows = ctx.pg().list_scan_state(&core_fid).await.unwrap();
+        assert!(rows.iter().any(|(p, _)| p == "src/lib.rs"), "file rows written: {rows:?}");
+        let queued = ctx.queue.snapshot_tasks().await;
+        assert!(
+            queued
+                .iter()
+                .any(|t| t.kind == TaskKind::ProcessRepoFiles && t.folder_path == core_path),
+            "the core's index chain is queued"
+        );
+
+        let before = queued.len();
+        super::build_core_into(&ctx, &Task::new(TaskKind::BuildCore, &repo_path, ""), &cores)
+            .await
+            .unwrap();
+        assert_eq!(
+            ctx.queue.snapshot_tasks().await.len(),
+            before,
+            "an unchanged core is left alone"
+        );
+        ctx.pg().remove_watch_root(&root_id).await.ok();
+    }
+
     /// EVERY EDGE BELONGS TO ITS CHECKOUT ROOT, never to a subfolder. The code
     /// graph views look edges up per checkout root (`workspace_code_checkouts`);
     /// an edge written against a subfolder would vanish from every diagram.

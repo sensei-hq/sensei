@@ -904,6 +904,7 @@ const INDEX_KINDS: &[super::TaskKind] = &[
     super::TaskKind::ProcessManifest,
     super::TaskKind::ProcessRepoFiles,
     super::TaskKind::CompileProjects,
+    super::TaskKind::BuildCore,
     super::TaskKind::ProcessFile,
     super::TaskKind::DeleteFile,
     super::TaskKind::DeleteFolder,

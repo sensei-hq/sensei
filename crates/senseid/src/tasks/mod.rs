@@ -95,6 +95,10 @@ pub enum TaskKind {
     /// watchdog abandoned it, dropping the compile, and the next file restarted
     /// it — for ever. Every `ProcessFile` of the scan is `blocked_by` it.
     CompileProjects,
+    /// Extract a repository's active-branch commit into `~/.sensei/cores/` and
+    /// index it as a `core` folder: the bottom layer every checkout of the
+    /// repository will read through (overlay design D3).
+    BuildCore,
     DeleteFile,
     DeleteFolder,
     ResolveLibs,
@@ -334,6 +338,7 @@ impl TaskKind {
         Self::ProcessManifest,
         Self::ProcessRepoFiles,
         Self::CompileProjects,
+        Self::BuildCore,
         Self::DeleteFile,
         Self::DeleteFolder,
         Self::BranchSwitch,
@@ -454,6 +459,18 @@ impl TaskKind {
                 // are taken in the QUEUE, so a waiting compile does not spend its
                 // budget queued (#586).
                 max_running: Some(crate::indexer::compiler_session::MAX_CONCURRENT_COMPILES),
+            },
+            Self::BuildCore => KindInfo {
+                name: "build_core",
+                pipeline: Pipeline::Index,
+                stage: Stage::Discover,
+                // `git archive` of the whole tree plus the structure walk; the
+                // parse runs in the file tasks it fans out.
+                budget_secs: 900,
+                retryable: true,
+                // A whole-tree extraction is the machine's disk and git's I/O:
+                // one at a time, waiting in the queue (#586's cap).
+                max_running: Some(1),
             },
             Self::DeleteFile => KindInfo {
                 name: "delete_file",

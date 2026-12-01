@@ -169,6 +169,7 @@ async fn execute_task(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
             TaskKind::DetectCommunities => handlers::detect_communities(ctx, task).await,
             TaskKind::ImportDbdSchema => handlers::import_dbd_schema(ctx, task).await,
             TaskKind::CompileProjects => handlers::compile_projects(ctx, task).await,
+            TaskKind::BuildCore => handlers::build_core(ctx, task).await,
             TaskKind::DeriveOrmSchema => handlers::derive_orm_schema(ctx, task).await,
             TaskKind::ExtractDeps => handlers::extract_deps(ctx, task).await,
             TaskKind::MeasureVerdicts => handlers::measure_verdicts(ctx, task).await,
