@@ -2655,7 +2655,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .unwrap();
         for task in ctx.queue.snapshot_tasks().await {
             if task.kind == TaskKind::ProcessFile && task.folder_path == repo_path {
-                super::super::process_file(&ctx, &task).await.unwrap();
+                super::super::process::process_file(&ctx, &task).await.unwrap();
             }
         }
 
