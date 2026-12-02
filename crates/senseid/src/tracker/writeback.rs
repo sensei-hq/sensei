@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::{WriteTarget, WritebackTask};
+use crate::model::tracker::usage::Usage;
 use crate::model::tracker::{
     AccountRef, GetTransport, TaskRef, TrackerAdapter, TrackerError, WriteTransport,
 };
 use crate::tracker::runtime::{SYNC_RETRIES, TransportFactory};
 use crate::tracker::secret::{KEYRING_TIMEOUT, SecretStore, bounded};
-use crate::tracker::usage::Usage;
 
 /// The whole pass, 429 sleeps included (W2).
 pub const WRITEBACK_DEADLINE: Duration = Duration::from_secs(5 * 60);

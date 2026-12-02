@@ -244,7 +244,7 @@ const TICKET_WIRE: [&str; 28] = [
 /// travels as 0. A null without a reason is a fault, never sent as unknown.
 pub fn ticket_effort(
     t: &crate::sdlc::ticket::TicketSdlc,
-    u: &crate::tracker::usage::Usage,
+    u: &crate::model::tracker::usage::Usage,
 ) -> Result<EffortRow, String> {
     // The figures as the app serves them (timestamps RFC 3339), so a value never
     // means one thing locally and another in the dōjō.
@@ -312,7 +312,7 @@ pub fn ticket_effort(
 
 /// A sprint's row values: its `linked_sprint` usage over provable sessions, whose
 /// `_n` fields carry their own coverage (A3).
-pub fn sprint_effort(u: &crate::tracker::usage::Usage) -> Result<EffortRow, String> {
+pub fn sprint_effort(u: &crate::model::tracker::usage::Usage) -> Result<EffortRow, String> {
     match serde_json::to_value(u).map_err(|e| format!("sprint usage: {e}"))? {
         Value::Object(values) => Ok(EffortRow { values, ..Default::default() }),
         other => Err(format!("sprint usage is not an object: {other}")),
@@ -699,7 +699,7 @@ mod tests {
         assert!(err.bytes > MAX_BYTES);
     }
 
-    fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::tracker::usage::Usage) {
+    fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::model::tracker::usage::Usage) {
         use crate::model::sdlc::classify::Category;
         use crate::model::sdlc::signals::{Signal, SignalKind as K};
         let sig = |kind, min: i64, until: Option<i64>, category| Signal {
@@ -721,7 +721,7 @@ mod tests {
                 sig(K::Slice, 0, Some(2), None),
             ],
         }];
-        let usage = crate::tracker::usage::Usage {
+        let usage = crate::model::tracker::usage::Usage {
             sessions: 1,
             api_cost: None,
             api_cost_n: 0,
@@ -801,7 +801,7 @@ mod tests {
 
     #[test]
     fn a_sprint_row_is_its_usage_with_coverage_in_the_n_fields() {
-        let u = crate::tracker::usage::Usage {
+        let u = crate::model::tracker::usage::Usage {
             sessions: 2,
             active_secs: Some(60.0),
             active_n: 1,

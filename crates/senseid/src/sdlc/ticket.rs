@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use crate::model::sdlc::settings::MetricSettings;
 use crate::model::sdlc::signals::{HoldReason, Signal};
 use crate::model::sdlc::ticket::SessionSignals;
-use crate::tracker::usage::Usage;
+use crate::model::tracker::usage::Usage;
 
 /// Why a set of linked sessions has no signal figures yet: one still waits for
 /// derivation (`not_derived`), or one failed on its current inputs

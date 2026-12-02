@@ -8,6 +8,7 @@ pub mod link;
 pub mod sprint;
 pub mod status;
 pub mod ticket;
+pub mod usage;
 use std::collections::HashMap;
 
 /// Which tracker a connection speaks to — the `sensei.tracker_kind` enum.
