@@ -637,7 +637,7 @@ mod tests {
         let queue = std::sync::Arc::new(crate::tasks::queue::TaskQueue::new());
         std::sync::Arc::new(TaskContext {
             queue,
-            pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);

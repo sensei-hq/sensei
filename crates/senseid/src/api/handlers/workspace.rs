@@ -42,7 +42,7 @@ pub(crate) async fn create_repo(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     for a in &absorbed {
-        crate::watcher::root_watcher::unregister_root(&state.task_queue, &a.path);
+        unwatch_root(&state, &a.path);
     }
 
     let folder_id = state
@@ -460,7 +460,7 @@ pub(crate) async fn add_watch_root(
         );
     }
     for a in &absorbed {
-        crate::watcher::root_watcher::unregister_root(&state.task_queue, &a.path);
+        unwatch_root(&state, &a.path);
     }
 
     // Register the new root with the live watcher singleton and (re)start it.
@@ -811,8 +811,14 @@ pub(crate) async fn delete_watch_root(
         serde_json::json!({ "ok": true, "kept": false, "pruned": pruned })
     };
 
-    crate::watcher::root_watcher::unregister_root(&state.task_queue, &path);
+    unwatch_root(&state, &path);
     Ok(Json(body))
+}
+
+/// Drop a root from the live watcher — on removal AND on pause. The routes
+/// that change a root's membership all do it this one way.
+fn unwatch_root(state: &AppState, path: &str) {
+    crate::watcher::root_watcher::unregister_root(&state.task_queue, path);
 }
 
 #[derive(Deserialize)]

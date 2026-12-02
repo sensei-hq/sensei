@@ -778,7 +778,7 @@ mod tests {
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         Arc::new(TaskContext {
             queue,
-            pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx,
             trackers: Default::default(),
@@ -795,7 +795,7 @@ mod tests {
         let (event_tx, event_rx) = tokio::sync::broadcast::channel(256);
         let ctx = Arc::new(TaskContext {
             queue,
-            pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx,
             trackers: Default::default(),
