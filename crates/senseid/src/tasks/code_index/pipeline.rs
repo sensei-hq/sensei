@@ -23,13 +23,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tracing::Instrument;
 
-use crate::db::pg_store::LibraryPageRow;
-use crate::db::pg_store::PgStore;
 use sensei_indexer::repo;
 use sensei_indexer::scan_repo::{self, RepoScan};
 use sensei_indexer::structure::{self, ChangeKind, FileFacts};
 use sensei_indexer::tell_file::TellFile;
 use sensei_model::model::task::progress::StageEvents;
+use sensei_store::pg_store::LibraryPageRow;
+use sensei_store::pg_store::PgStore;
 
 /// What one repo's structure write produced. Counts only — the rows are in
 /// the database, which is where they are inspected.
@@ -223,7 +223,7 @@ async fn write_one_repo(
         };
 
     let folder_id = match pg
-        .upsert_folder(&crate::db::pg_store::FolderRow {
+        .upsert_folder(&sensei_store::pg_store::FolderRow {
             root_id,
             kind: "git",
             name: &name,
@@ -479,7 +479,7 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
                 continue; // the table's CHECK forbids a self-edge
             }
             if let Err(e) = pg
-                .upsert_folder_dependency(&crate::db::pg_store::FolderDependencyRow {
+                .upsert_folder_dependency(&sensei_store::pg_store::FolderDependencyRow {
                     from_folder_id: &job.folder_id,
                     to_folder_id: &to_id,
                     source_protocol: protocol,
@@ -506,7 +506,7 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
         }
         let version = scan_repo::resolve_pin(&pins, &dep.lib_name, &dep.version);
         let lib_id = match pg
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &dep.lib_name,
                 ecosystem: job.ecosystem,
                 version: Some(&version),
@@ -637,7 +637,7 @@ pub(crate) async fn ingest_library(
         // describe (`documents`, #341) — a release, unlike its `version` range.
         .or_else(|| m.documents.clone());
     let library_id = match pg
-        .upsert_library(&crate::db::pg_store::LibraryRow {
+        .upsert_library(&sensei_store::pg_store::LibraryRow {
             name: &m.library,
             ecosystem,
             version: own_version.as_deref(),
@@ -791,7 +791,7 @@ async fn write_structure(
         // workspace root is ever detected.
         let ws_root = f.workspace_root.as_ref().and_then(|w| ids.get(w.as_path())).copied();
         let id = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id,
                 kind: f.kind,
                 name: &name,
@@ -852,7 +852,7 @@ async fn write_structure(
         for (rel, _) in &plan.files {
             let Some(f) = current.get(rel) else { continue };
             pg.upsert_file_row(
-                &crate::db::pg_store::FileFingerprint {
+                &sensei_store::pg_store::FileFingerprint {
                     folder_id: &folder_id,
                     file_path: rel,
                     mtime: f.mtime,
@@ -970,7 +970,7 @@ fn cache()
 /// An `Arc` rather than a clone because `World` BORROWS its collections;
 /// copying them per file would reintroduce the cost the cache removes.
 pub async fn shared_world(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_id: &uuid::Uuid,
 ) -> Result<std::sync::Arc<TellFile>, String> {
     if let Some(found) = cache().lock().map_err(|_| "world cache poisoned")?.get(folder_id) {
@@ -1125,11 +1125,11 @@ mod parse_task {
         // Stage 3's barrier: the `files` row exists before the parse, which is
         // what lets node persistence fail closed on a missing one (R13).
         pg.upsert_file_row(
-            &crate::db::pg_store::FileFingerprint {
+            &sensei_store::pg_store::FileFingerprint {
                 folder_id: &folder_id,
                 file_path: "src/lib.rs",
-                mtime: crate::db::pg_store::folders::BARRIER_MTIME,
-                content_hash: crate::db::pg_store::folders::BARRIER_HASH,
+                mtime: sensei_store::pg_store::folders::BARRIER_MTIME,
+                content_hash: sensei_store::pg_store::folders::BARRIER_HASH,
             },
             None,
         )
@@ -1255,11 +1255,11 @@ mod parse_task {
                 .await
                 .unwrap();
         pg.upsert_file_row(
-            &crate::db::pg_store::FileFingerprint {
+            &sensei_store::pg_store::FileFingerprint {
                 folder_id: &folder_id,
                 file_path: "src/lib.rs",
-                mtime: crate::db::pg_store::folders::BARRIER_MTIME,
-                content_hash: crate::db::pg_store::folders::BARRIER_HASH,
+                mtime: sensei_store::pg_store::folders::BARRIER_MTIME,
+                content_hash: sensei_store::pg_store::folders::BARRIER_HASH,
             },
             None,
         )
@@ -1570,7 +1570,7 @@ mod corpus {
 
         for (name, eco, owner, repo, tag, site) in libs {
             let lib_id = pg
-                .upsert_library(&crate::db::pg_store::LibraryRow {
+                .upsert_library(&sensei_store::pg_store::LibraryRow {
                     name,
                     ecosystem: eco,
                     version: None,

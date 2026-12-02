@@ -1,10 +1,10 @@
 //! Moved from `db/pg_store/relay/gate.rs`: these run the worker's lease sweep.
 
 use super::*;
-use crate::db::pg_store::relay::test_support::fx_gate;
-use crate::db::pg_store::relay::test_support::{fx_two_crews, t0, task_state, v7};
-use crate::db::pg_store::relay::*;
 use sensei_relay::gate::GateOutcome;
+use sensei_store::pg_store::relay::test_support::fx_gate;
+use sensei_store::pg_store::relay::test_support::{fx_two_crews, t0, task_state, v7};
+use sensei_store::pg_store::relay::*;
 use serde_json::json;
 use uuid::Uuid;
 

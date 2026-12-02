@@ -2,8 +2,8 @@
 
 use super::super::Task;
 use super::super::executor::TaskContext;
-use crate::db::pg_store::LibraryPageRow;
 use sensei_indexer::libraries::local::{local_source_protocol, resolve_local_target};
+use sensei_store::pg_store::LibraryPageRow;
 
 // ── Resolve Libs ──────────────────────────────────────────────────────────
 
@@ -210,7 +210,7 @@ pub async fn import_lib(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
 
     match ctx
         .pg()
-        .upsert_library(&crate::db::pg_store::LibraryRow {
+        .upsert_library(&sensei_store::pg_store::LibraryRow {
             name: lib_name,
             ecosystem: "npm",
             version: None,
@@ -245,7 +245,7 @@ pub async fn import_lib(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
 /// separate `add_library` D1 ticket, not this fix.) A uuid that no longer
 /// resolves fails closed rather than fabricating a new row.
 async fn resolve_index_library_id(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_path: &str,
     lib_name: &str,
     source_type: &str,
@@ -262,7 +262,7 @@ async fn resolve_index_library_id(
             )),
         };
     }
-    pg.upsert_library(&crate::db::pg_store::LibraryRow {
+    pg.upsert_library(&sensei_store::pg_store::LibraryRow {
         name: lib_name,
         ecosystem: "npm",
         version: None,
@@ -280,7 +280,7 @@ async fn resolve_index_library_id(
 /// when nothing was stored (`pages_stored == 0`, a failed/empty re-ingest) or no
 /// latest is known (e.g. `add_library` first-index): never fabricates "applied".
 pub(crate) async fn stamp_docs_applied_if_indexed(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     lib_id: &uuid::Uuid,
     pages_stored: u32,
     now_unix: i64,
@@ -514,7 +514,7 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 && to_folder_id != folder_id
                 && let Err(e) = ctx
                     .pg()
-                    .upsert_folder_dependency(&crate::db::pg_store::FolderDependencyRow {
+                    .upsert_folder_dependency(&sensei_store::pg_store::FolderDependencyRow {
                         from_folder_id: &folder_id,
                         to_folder_id: &to_folder_id,
                         source_protocol: protocol,
@@ -537,7 +537,7 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         // Upsert the library record (creates if not exists)
         let lib_id = match ctx
             .pg()
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &dep.lib_name,
                 ecosystem,
                 version: Some(&dep.version),
@@ -585,7 +585,7 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     for (name, ecosystem, version) in public_member_libs(&members) {
         let lib_id = match ctx
             .pg()
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &name,
                 ecosystem,
                 version: version.as_deref(),
@@ -821,7 +821,7 @@ mod tests {
     // `ON CONFLICT(ecosystem, name)` turns into a phantom `(npm, name)` row for a
     // cargo/pypi/go library, orphaning the real row + its docs.
 
-    use crate::db::pg_store::PgStore;
+    use sensei_store::pg_store::PgStore;
 
     async fn npm_row_exists(pg: &PgStore, name: &str) -> bool {
         let n: (i64,) = sqlx_core::query_as::query_as(
@@ -841,7 +841,7 @@ mod tests {
         let name = format!("_fidxlib_{}", uuid::Uuid::new_v4());
         // A cargo library, exactly as the dependency-extraction path creates it.
         let real_id = pg
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &name,
                 ecosystem: "cargo",
                 version: Some("1.0.0"),
@@ -889,7 +889,7 @@ mod tests {
         let pg = PgStore::test_store().await;
         let lib = format!("_fstamp_{}", uuid::Uuid::new_v4());
         let lid = pg
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &lib,
                 ecosystem: "cargo",
                 version: Some("1.0.0"),
@@ -937,7 +937,7 @@ mod tests {
         let folder_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "rl_fc", &serde_json::json!([])).await.unwrap();
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "rl-fc-repo",

@@ -23,7 +23,7 @@ use std::path::Path;
 /// Returns `(skills, agents, packages)` counts. `None` when there is no manifest
 /// or it is malformed — never a partial claim of success.
 pub async fn ingest_manifest_at(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     library_id: &uuid::Uuid,
     root: &Path,
 ) -> Option<(u32, u32, u64)> {
@@ -95,13 +95,13 @@ pub async fn ingest_manifest_at(
 
 /// A manifest's skills and agents, replacing what the manifest said before.
 async fn write_capabilities(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     library_id: &uuid::Uuid,
     m: &sensei_indexer::libraries::ResolvedManifest,
 ) -> Result<(u32, u32), String> {
     pg.replace_library_capabilities(
         library_id,
-        &crate::db::pg_store::LibraryCapabilities {
+        &sensei_store::pg_store::LibraryCapabilities {
             source: "manifest",
             version_range: Some(&m.version),
             skills: &m.skills,
@@ -116,12 +116,12 @@ async fn write_capabilities(
 /// and the ones that led here (source `dependency`), and its repository. Its
 /// docs are not read here — they are a separate fetch.
 pub async fn register_dependency_library(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     dep: &sensei_indexer::libraries::dependencies::DependencyRepo,
     m: &sensei_indexer::libraries::ResolvedManifest,
 ) -> Result<uuid::Uuid, String> {
     let id = pg
-        .upsert_library(&crate::db::pg_store::LibraryRow {
+        .upsert_library(&sensei_store::pg_store::LibraryRow {
             name: &m.library,
             ecosystem: m.ecosystem.as_deref().unwrap_or(&dep.ecosystem),
             version: m.documents.as_deref(),
@@ -156,9 +156,9 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn s8_end_to_end_a_real_lookup_persists_a_repository_url() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.expect("connect");
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.expect("connect");
         let lib = pg
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: "_test:s8",
                 ecosystem: "cargo",
                 version: Some("1.0.0"),

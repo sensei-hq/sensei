@@ -101,7 +101,7 @@ pub(crate) async fn scan_manifests(
         let root_str = lib_root.to_string_lossy().to_string();
         let lib_id = state
             .pg
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &m.library,
                 ecosystem: "npm",
                 version: None,
@@ -154,7 +154,7 @@ pub(crate) async fn index_lib(
     // Upsert library into PgStore
     let lib_id = state
         .pg
-        .upsert_library(&crate::db::pg_store::LibraryRow {
+        .upsert_library(&sensei_store::pg_store::LibraryRow {
             name: &body.lib_name,
             ecosystem: "npm",
             version: body.version.as_deref(),

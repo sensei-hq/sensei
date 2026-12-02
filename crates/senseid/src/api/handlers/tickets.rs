@@ -11,10 +11,10 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use crate::api::state::AppState;
-use crate::db::pg_store::targets::FetchStart;
 use crate::tracker::{adapter_for_kind, gitlab, jira, runtime};
 use sensei_model::model::tracker::TrackerKind;
 use sensei_model::model::tracker::ticket::{JiraTicketReader, TicketReader};
+use sensei_store::pg_store::targets::FetchStart;
 
 /// Body of `POST /api/tickets/{key}/fetch`.
 #[derive(serde::Deserialize)]
@@ -202,7 +202,7 @@ pub(crate) async fn fetch_ticket(
 /// does not have the ticket, `Err(code)` when the read failed.
 async fn read_ticket_on(
     state: &AppState,
-    tracker: &crate::db::pg_store::trackers::TrackerRow,
+    tracker: &sensei_store::pg_store::trackers::TrackerRow,
     key: &str,
 ) -> Result<Option<sensei_model::model::tracker::ticket::TicketDetail>, &'static str> {
     let Some(adapter) = TrackerKind::parse(&tracker.kind).and_then(adapter_for_kind) else {
@@ -304,7 +304,7 @@ enum ForgeKey {
 /// `key` in canonical form. A bare `#n` is read in the folder's own repository:
 /// its `repo_key` (`host/org/repo`) gives the path.
 async fn forge_key(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_id: &uuid::Uuid,
     key: &str,
 ) -> Result<ForgeKey, String> {
@@ -800,7 +800,7 @@ mod tests {
     async fn a_folder_in_no_workspace_is_404() {
         let h = harness().await;
         world(&h, FakeBoard::standard().with(AUTH_2, 0, auth_2())).await;
-        let loose = crate::db::pg_store::test_support::create_test_folder(
+        let loose = sensei_store::pg_store::test_support::create_test_folder(
             &h.state.pg,
             &format!("tg5-loose-{}", uuid::Uuid::new_v4().simple()),
         )

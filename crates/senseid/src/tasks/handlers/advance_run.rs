@@ -172,7 +172,7 @@ pub async fn advance_run(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
             ctx.pg()
                 .append_run_event(
                     &run_id,
-                    &crate::db::pg_store::RunEventRow {
+                    &sensei_store::pg_store::RunEventRow {
                         kind: RunEventKind::Housekeeping,
                         phase: run.current_phase.as_deref(),
                         feature: run.current_feature.as_deref(),
@@ -270,7 +270,7 @@ async fn drive_run(ctx: &TaskContext, cfg: &DriveConfig, run: &Run) -> Result<()
     ctx.pg()
         .append_run_event(
             &run_id,
-            &crate::db::pg_store::RunEventRow {
+            &sensei_store::pg_store::RunEventRow {
                 kind: RunEventKind::FeatureStarted,
                 phase: run.current_phase.as_deref(),
                 feature: Some(&label),
@@ -519,7 +519,7 @@ async fn append(
     ctx.pg()
         .append_run_event(
             run_id,
-            &crate::db::pg_store::RunEventRow { kind, phase, feature, detail: &detail },
+            &sensei_store::pg_store::RunEventRow { kind, phase, feature, detail: &detail },
         )
         .await
         .map(|_| ())
@@ -554,7 +554,7 @@ mod tests {
     async fn make_ctx() -> Option<Arc<TaskContext>> {
         let queue = Arc::new(TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(TaskContext {
             queue,
             store: pg,
@@ -696,7 +696,7 @@ mod tests {
         pg_delete_run(pg, &id).await;
     }
 
-    async fn pg_delete_run(pg: &crate::db::pg_store::PgStore, id: &uuid::Uuid) {
+    async fn pg_delete_run(pg: &sensei_store::pg_store::PgStore, id: &uuid::Uuid) {
         sqlx_core::query::query("DELETE FROM activity.runs WHERE id = $1")
             .bind(id)
             .execute(pg.pool())
@@ -847,7 +847,7 @@ mod tests {
     /// on the shared temp dir or the `folders.abs_path` UNIQUE constraint.
     /// Returns `(workspace_id, watch_root_id, cwd_dir)` for cleanup.
     async fn seed_workspace_with_cwd(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
     ) -> (uuid::Uuid, uuid::Uuid, std::path::PathBuf) {
         let uniq = uuid::Uuid::new_v4();
         let dir = std::env::temp_dir().join(format!("sensei_drive_test_{uniq}"));
@@ -861,7 +861,7 @@ mod tests {
             .await
             .unwrap();
         let folder_id = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "standalone",
                 name: "repo",
@@ -872,7 +872,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
             pg,
             &folder_id,
             &workspace_id,
@@ -884,7 +884,7 @@ mod tests {
     }
 
     async fn cleanup_workspace(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         workspace_id: &uuid::Uuid,
         root_id: &uuid::Uuid,
         dir: &std::path::Path,

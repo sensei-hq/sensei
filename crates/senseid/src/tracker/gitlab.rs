@@ -236,7 +236,7 @@ fn task_row(v: &serde_json::Value, base_url: &str) -> Result<TaskRow, TrackerErr
     let full =
         v.pointer("/references/full").and_then(|x| x.as_str()).ok_or(TrackerError::Decode)?;
     let (path, n) = crate::tracker::forge::parse_key(full).ok_or(TrackerError::Decode)?;
-    let scope = crate::db::pg_store::repo_key::normalize_repo_key(&format!("{base_url}/{path}"))
+    let scope = sensei_store::pg_store::repo_key::normalize_repo_key(&format!("{base_url}/{path}"))
         .ok_or(TrackerError::Decode)?;
     let state = text(v, "state").map(String::from);
     let status_category = match state.as_deref() {
@@ -1007,7 +1007,7 @@ mod tests {
             .expect("keyed by the full reference");
         assert_eq!(
             t44.scope,
-            crate::db::pg_store::repo_key::normalize_repo_key(
+            sensei_store::pg_store::repo_key::normalize_repo_key(
                 "git@gitlab.example.com:acme/backend.git"
             )
         );

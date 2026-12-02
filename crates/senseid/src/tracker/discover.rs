@@ -8,13 +8,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::trackers::ApplyError;
 use crate::tracker::sync::{TrackerLocks, links_to, scan_sessions};
 use sensei_model::model::tracker::link::known_tasks;
 use sensei_model::model::tracker::{
     Discovered, GetTransport, KnownTask, Link, SessionText, TrackerAdapter, TrackerError,
 };
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::trackers::ApplyError;
 
 /// A key the board does not have is not asked for again within this.
 pub const UNKNOWN_KEY_TTL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -191,15 +191,15 @@ async fn run(
 
 async fn apply(
     pg: &PgStore,
-    row: &crate::db::pg_store::trackers::TrackerRow,
+    row: &sensei_store::pg_store::trackers::TrackerRow,
     discovered: &Discovered,
     links: &[Link],
     not_found: &[String],
     watermark: Option<chrono::DateTime<chrono::Utc>>,
-) -> Result<crate::db::pg_store::trackers::DiscoverCounts, DiscoverError> {
+) -> Result<sensei_store::pg_store::trackers::DiscoverCounts, DiscoverError> {
     pg.apply_discovered(
         row.id,
-        &crate::db::pg_store::DiscoveryApply {
+        &sensei_store::pg_store::DiscoveryApply {
             secret_service: &row.secret_service,
             discovered,
             links,

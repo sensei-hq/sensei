@@ -1,7 +1,7 @@
 //! Moved from `db/pg_store/tests/delivery_tests.rs`: these drive the daemon above the store.
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::test_support::board;
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::test_support::board;
 
 #[tokio::test]
 async fn board_figures_answer_every_sprint_and_predictability_from_one_replay() {

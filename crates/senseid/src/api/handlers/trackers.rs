@@ -10,7 +10,6 @@ use axum::response::{IntoResponse, Response};
 use crate::api::state::AppState;
 
 use crate::api::handlers::err;
-use crate::db::pg_store::trackers::TrackerRow;
 use crate::sdlc::ticket::ticket_figures;
 use crate::tracker::adapter_for_kind;
 use crate::tracker::connect::{ConnectError, connect, disconnect};
@@ -21,6 +20,7 @@ use crate::tracker::usage::{
 };
 use sensei_model::model::tracker::status::{WritebackFacts, status, writeback_state};
 use sensei_model::model::tracker::{TrackerError, TrackerKind, TrackerLevel, ValidateError};
+use sensei_store::pg_store::trackers::TrackerRow;
 
 /// One-second waits a first sync spends on a running sync before leaving it to the tick.
 const FIRST_SYNC_BUSY_RETRIES: u32 = 15 * 60;
@@ -226,7 +226,7 @@ pub(crate) async fn connect_tracker(
 /// already running (e.g. on the old credential) is waited out, bounded, rather
 /// than dropping the first sync.
 fn spawn_first_sync(
-    pg: crate::db::pg_store::PgStore,
+    pg: sensei_store::pg_store::PgStore,
     rt: std::sync::Arc<crate::tracker::runtime::TrackerRuntime>,
     id: uuid::Uuid,
 ) {
@@ -251,10 +251,10 @@ const SUPERSEDED_RETRIES: u32 = 3;
 /// Sync the tracker on the credential its row names now: a sync superseded by a
 /// re-key re-reads the row and runs again, a bounded number of times.
 async fn sync_current(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     rt: &crate::tracker::runtime::TrackerRuntime,
     id: uuid::Uuid,
-) -> Result<crate::db::pg_store::trackers::ApplyCounts, SyncError> {
+) -> Result<sensei_store::pg_store::trackers::ApplyCounts, SyncError> {
     let mut outcome = Err(SyncError::Superseded);
     for _ in 0..SUPERSEDED_RETRIES {
         let row = pg.tracker_by_id(id).await.map_err(SyncError::Db)?.ok_or(SyncError::Gone)?;
@@ -312,7 +312,7 @@ fn tracker_error_status(e: sensei_model::model::tracker::TrackerError) -> Status
 }
 
 /// The mapped fields as the routes return them, in metric order (W7).
-fn fields_body(rows: &[crate::db::pg_store::trackers::FieldRow]) -> serde_json::Value {
+fn fields_body(rows: &[sensei_store::pg_store::trackers::FieldRow]) -> serde_json::Value {
     let mapped: Vec<_> = rows
         .iter()
         .filter_map(|r| {
@@ -625,7 +625,7 @@ pub(crate) async fn discover_on_miss(
     state: &AppState,
     workspace: uuid::Uuid,
     key: &str,
-) -> Result<crate::db::pg_store::trackers::TaskDetail, ApiErr> {
+) -> Result<sensei_store::pg_store::trackers::TaskDetail, ApiErr> {
     let trackers = state.pg.trackers_for_workspace(workspace).await.map_err(|_| internal())?;
     let until = tokio::time::Instant::now() + LOOKUP_DISCOVERY;
     let (mut not_on_board, mut failure) = (None, None);
@@ -646,7 +646,7 @@ pub(crate) async fn discover_on_miss(
 
 /// What asking one board for a missing key found.
 enum Discovered {
-    Task(crate::db::pg_store::trackers::TaskDetail),
+    Task(sensei_store::pg_store::trackers::TaskDetail),
     /// The key has this board's shape, and the board answered it has no such ticket.
     NotOnBoard(ApiErr),
     /// The key is not in this board's shape, or the board was not asked.
@@ -810,7 +810,7 @@ pub(crate) async fn list_tracker_tasks(
         },
         None => None,
     };
-    use crate::db::pg_store::tracker_usage::TaskScope;
+    use sensei_store::pg_store::tracker_usage::TaskScope;
     let scope = match (sprint, q.backlog) {
         (Some(_), true) => {
             return fail(StatusCode::UNPROCESSABLE_ENTITY, "sprint_or_backlog").into_response();

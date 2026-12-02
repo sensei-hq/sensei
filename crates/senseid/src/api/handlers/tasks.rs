@@ -60,7 +60,7 @@ const ABANDONED_TASK_LIMIT: i64 = 50;
 pub async fn abandoned(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<AbandonedQuery>,
-) -> Result<Json<crate::db::pg_store::Abandonments>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Json<sensei_store::pg_store::Abandonments>, (StatusCode, Json<serde_json::Value>)> {
     let days = q.days.unwrap_or(ABANDONED_DEFAULT_DAYS);
     let limit = q.limit.unwrap_or(ABANDONED_TASK_LIMIT);
     if days < 1 {
@@ -536,7 +536,7 @@ mod tests {
         let state = state().await;
         let key = format!("waves-test-{}", uuid::Uuid::new_v4());
         state.pg.open_wave_run("transcript", &key, None, 3).await.unwrap();
-        let close = crate::db::pg_store::WaveRunClose {
+        let close = sensei_store::pg_store::WaveRunClose {
             wave: "transcript",
             key: &key,
             settled: 3,

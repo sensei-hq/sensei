@@ -19,9 +19,6 @@
 //! is recorded in the sync state, and any reaches the tick's failures after every
 //! board has been tried (D3). A failed read is an error, never "no boards" (D83).
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::delivery::{PartKey, WithdrawalKey};
-use crate::db::pg_store::sync::SyncMark;
 use crate::dojo::delivery::{
     BoardFacts, Effort, FactSprint, FactTicket, board_key, effort_from, effort_hash, effort_json,
     eligibility, facts_hash, facts_json, pending_tickets, project_effort, request_body, sized_body,
@@ -30,6 +27,9 @@ use crate::dojo::delivery::{
 use crate::dojo_client::user_plane::{DeliveryError, SyncPlan, UserPlane};
 use crate::tracker::sync::TrackerLocks;
 use sensei_model::model::dojo::delivery::is_due;
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::delivery::{PartKey, WithdrawalKey};
+use sensei_store::pg_store::sync::SyncMark;
 
 /// The sync-state entity a board's push is recorded under, keyed by `board_key`.
 const ENTITY: &str = "tracker_board";
@@ -97,7 +97,7 @@ pub async fn build_boards(
 
 pub(crate) async fn build_one(
     pg: &PgStore,
-    t: &crate::db::pg_store::delivery::DeliveryTracker,
+    t: &sensei_store::pg_store::delivery::DeliveryTracker,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<BuiltBoard>, String> {
     let before = pg.delivery_token(t.id).await?;
@@ -194,7 +194,7 @@ pub async fn build_effort(
     exclusive: &std::collections::HashSet<String>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<BuiltEffort, String> {
-    use crate::db::pg_store::tracker_usage::{TaskScope, TicketSession};
+    use sensei_store::pg_store::tracker_usage::{TaskScope, TicketSession};
     use std::collections::{HashMap, HashSet};
     let keys = pg.candidate_session_keys(b.tracker_id).await?;
     let key_of = |s: &uuid::Uuid| keys.get(s).cloned().flatten();

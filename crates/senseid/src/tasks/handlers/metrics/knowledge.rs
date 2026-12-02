@@ -61,16 +61,16 @@
 //! corrections via `workspace_ids` membership, memories via `workspace_id`) — another
 //! workspace's items never leak in.
 //!
-//! [`PgStore::upsert_workspace_metric_repo`]: crate::db::pg_store::PgStore::upsert_workspace_metric_repo
-//! [`PgStore::primary_repository_for_workspace`]: crate::db::pg_store::PgStore::primary_repository_for_workspace
-//! [`PgStore::knowledge_memories_created`]: crate::db::pg_store::PgStore::knowledge_memories_created
-//! [`PgStore::knowledge_eligible_counts`]: crate::db::pg_store::PgStore::knowledge_eligible_counts
+//! [`PgStore::upsert_workspace_metric_repo`]: sensei_store::pg_store::PgStore::upsert_workspace_metric_repo
+//! [`PgStore::primary_repository_for_workspace`]: sensei_store::pg_store::PgStore::primary_repository_for_workspace
+//! [`PgStore::knowledge_memories_created`]: sensei_store::pg_store::PgStore::knowledge_memories_created
+//! [`PgStore::knowledge_eligible_counts`]: sensei_store::pg_store::PgStore::knowledge_eligible_counts
 //! [`window_days`]: crate::tasks::metrics_scheduler::window_days
 
 use crate::tasks::executor::TaskContext;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 /// `sensei.metric_grain` text value (knowledge writes a daily snapshot row only).
 const GRAIN_DAILY: &str = "daily";
@@ -175,12 +175,12 @@ pub(super) async fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::test_support::{
-        cleanup_metrics_fixture, seed_metrics_workspace_folder,
-    };
     use crate::tasks::test_support::{
         daily_workspace_metric_rows as daily_rows, make_ctx, purge_corrections, seed_correction,
         seed_memory, seed_pattern_with_instances,
+    };
+    use sensei_store::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
     };
     use sqlx_core::query_as::query_as;
 

@@ -43,8 +43,8 @@
 use std::collections::BTreeSet;
 
 use super::persist::{self, Written};
-use crate::db::pg_store::{Dropped, PgStore};
 use sensei_model::model::code_graph::facts::{FileFacts, Language};
+use sensei_store::pg_store::{Dropped, PgStore};
 
 /// Where a file is, in the terms its own identity is minted from.
 ///
@@ -392,14 +392,14 @@ fn declared(claims: &BTreeSet<String>, its_own_module: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use crate::db::pg_store::graph_seed::SeedGraph;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
-    use crate::db::pg_store::PgStore;
-    use crate::db::pg_store::test_support::create_test_folder;
     use crate::tasks::code_index::persist::TargetRow;
     use sensei_model::model::code_graph::facts::RelationKind;
+    use sensei_store::pg_store::PgStore;
+    use sensei_store::pg_store::test_support::create_test_folder;
 
     use sensei_indexer::walked_rust as walk_of;
 

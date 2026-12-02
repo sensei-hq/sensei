@@ -4,13 +4,13 @@
 //! nothing above it.
 
 #[allow(unused_imports)]
-pub(crate) use crate::db::pg_store::graph_seed::SeedGraph;
-#[allow(unused_imports)]
-pub(crate) use crate::db::pg_store::test_support::*;
-#[allow(unused_imports)]
-pub(crate) use crate::db::pg_store::*;
-#[allow(unused_imports)]
 pub(crate) use sensei_model::languages::fqn::ReceiverHint;
+#[allow(unused_imports)]
+pub(crate) use sensei_store::pg_store::graph_seed::SeedGraph;
+#[allow(unused_imports)]
+pub(crate) use sensei_store::pg_store::test_support::*;
+#[allow(unused_imports)]
+pub(crate) use sensei_store::pg_store::*;
 #[allow(unused_imports)]
 pub(crate) use sqlx_core::query_as::query_as;
 

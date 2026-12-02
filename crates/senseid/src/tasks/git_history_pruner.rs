@@ -23,8 +23,8 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::ticker;
+use sensei_store::pg_store::PgStore;
 
 /// Keep history for 400 days by default.
 ///
@@ -100,7 +100,7 @@ mod tests {
             .create_workspace(&format!("_test:prune:{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let rid = crate::db::pg_store::test_support::seed_bare_repository(
+        let rid = sensei_store::pg_store::test_support::seed_bare_repository(
             &pg,
             &pid,
             &uuid::Uuid::new_v4(),

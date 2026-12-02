@@ -15,8 +15,8 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::ticker;
+use sensei_store::pg_store::PgStore;
 
 /// Keep logs for 30 days by default.
 const DEFAULT_RETENTION_DAYS: i32 = 30;

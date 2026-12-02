@@ -22,11 +22,11 @@
 
 use std::collections::HashMap;
 
-use crate::db::pg_store::PgStore;
 use gateway::types::capability::Capability;
 use gateway::types::config::{
     ChainEntry, FallbackChainConfig, FallbackTrigger, GatewayConfig, ModelConfig, RouterConfig,
 };
+use sensei_store::pg_store::PgStore;
 
 /// Map a DB `model_capability` enum value to a gateway [`Capability`].
 ///
@@ -352,7 +352,7 @@ mod tests {
     /// models query, or break any of the four statements.
     #[tokio::test]
     async fn the_four_catalog_queries_return_the_seeded_gateway_config() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let cfg = load_gateway_config(&pg).await.expect("the catalog queries plan and run");
         let Some(cfg) = cfg else {
             panic!("the deployed schema seeds active fallback chains, so this cannot be None");
@@ -575,7 +575,7 @@ mod tests {
         // the persistence layer (#227), so the loader takes a `PgStore`.
         let url = std::env::var("GATEWAY_LOADER_TEST_URL")
             .unwrap_or_else(|_| "postgresql://localhost:5432/sensei".to_string());
-        let pg = crate::db::pg_store::PgStore::connect(&url).await.expect("connect");
+        let pg = sensei_store::pg_store::PgStore::connect(&url).await.expect("connect");
 
         let cfg = super::load_gateway_config(&pg).await.expect("load ok").expect("DB has chains");
 
@@ -652,7 +652,7 @@ mod tests {
 
         let url = std::env::var("GATEWAY_LOADER_TEST_URL")
             .unwrap_or_else(|_| "postgresql://localhost:5432/sensei".to_string());
-        let pg = crate::db::pg_store::PgStore::connect(&url).await.expect("connect");
+        let pg = sensei_store::pg_store::PgStore::connect(&url).await.expect("connect");
         let cfg = super::load_gateway_config(&pg).await.expect("load ok").expect("DB has chains");
         let gw = gateway::FacadeBuilder::new(cfg).build().await.gateway;
 

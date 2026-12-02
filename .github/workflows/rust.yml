@@ -120,7 +120,7 @@ jobs:
       # stays on Linux. senseid runs its pure modules through the same selection
       # and guards as its coverage job; bootstrap's DB tests are #[ignore]d.
       - name: Test the no-DB crates (Windows)
-        run: cargo test --workspace --exclude senseid --exclude sensei-indexer --no-fail-fast
+        run: cargo test --workspace --exclude senseid --exclude sensei-indexer --exclude sensei-store --no-fail-fast
       # The indexer's manifest adapters and library readers. The rest of its
       # suite drives rust-analyzer and the TypeScript engine, which the `test`
       # job installs.

@@ -41,8 +41,8 @@
 //!   `.ok()` masking, no fabricated ids. Strict workspace scoping — a component value
 //!   is only ever read for THIS workspace (`get_workspace_metrics` is workspace-scoped).
 
-use crate::db::pg_store::MetricRow;
 use crate::tasks::executor::TaskContext;
+use sensei_store::pg_store::MetricRow;
 
 /// `sensei.metric_grain` text value (health writes one daily workspace row).
 const GRAIN_DAILY: &str = "daily";
@@ -91,7 +91,7 @@ fn normalize(metric_type: &str, direction: &str, value: f64, target: Option<f64>
 /// retired it lands as a clean no-op. Clearing `effective_until` in the seed revives
 /// it — the handler is unchanged.
 ///
-/// [`PgStore::active_metric_ids`]: crate::db::pg_store::PgStore::active_metric_ids
+/// [`PgStore::active_metric_ids`]: sensei_store::pg_store::PgStore::active_metric_ids
 pub(super) async fn compute(
     ctx: &TaskContext,
     workspace_raw: &str,
@@ -210,11 +210,11 @@ async fn roll_up(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::PgStore;
-    use crate::db::pg_store::test_support::{
+    use crate::tasks::test_support::make_ctx;
+    use sensei_store::pg_store::PgStore;
+    use sensei_store::pg_store::test_support::{
         cleanup_metrics_fixture, seed_metrics_workspace_folder,
     };
-    use crate::tasks::test_support::make_ctx;
     use sqlx_core::query_as::query_as;
 
     /// Seed a dedicated `sensei.metrics` component row (unique `key` ⇒ parallel-safe:

@@ -388,7 +388,7 @@ pub(crate) struct ExclusionCheck {
 /// the graph — indexed from a path that HAD an exclusion entry, which was simply
 /// missing one path segment.
 ///
-/// Resolution goes through [`crate::db::pg_store::folders::resolve_exclusion`],
+/// Resolution goes through [`sensei_store::pg_store::folders::resolve_exclusion`],
 /// the same function the scanner and watcher resolve with, so this check cannot
 /// disagree with what will actually be matched.
 ///
@@ -400,7 +400,7 @@ pub(crate) fn check_exclusions(root: &str, excluded: &[String]) -> Vec<Exclusion
         .iter()
         .filter(|e| !e.trim().is_empty())
         .map(|entry| {
-            let resolved = crate::db::pg_store::folders::resolve_exclusion(root, entry);
+            let resolved = sensei_store::pg_store::folders::resolve_exclusion(root, entry);
             let exists = std::path::Path::new(&resolved).is_dir();
             ExclusionCheck { entry: entry.clone(), resolved, exists }
         })
@@ -589,7 +589,7 @@ pub(crate) async fn update_watch_root(
         },
     )?;
 
-    let mut pruned = crate::db::pg_store::PruneReport::default();
+    let mut pruned = sensei_store::pg_store::PruneReport::default();
     if let Some(new_list) = body.excluded.as_ref() {
         pruned = set_root_exclusions(&state, &uuid, &root_path, &old_excluded, new_list).await?;
     }
@@ -619,13 +619,13 @@ async fn set_root_exclusions(
     root_path: &str,
     old_excluded: &[String],
     new_list: &[String],
-) -> Result<crate::db::pg_store::PruneReport, StatusCode> {
-    let mut pruned = crate::db::pg_store::PruneReport::default();
+) -> Result<sensei_store::pg_store::PruneReport, StatusCode> {
+    let mut pruned = sensei_store::pg_store::PruneReport::default();
     for entry in new_list.iter().filter(|e| !old_excluded.contains(*e)) {
         // The SAME resolver the live watcher is registered with, so a stored
         // exclusion cannot gate the watcher while pruning nothing. A second
         // copy of this formula is exactly how that happens.
-        let prefix = crate::db::pg_store::folders::resolve_exclusion(root_path, entry);
+        let prefix = sensei_store::pg_store::folders::resolve_exclusion(root_path, entry);
         let r = state.pg.prune_repository_root(&prefix).await.map_err(|e| {
             tracing::error!(error = %e, entry, "set_root_exclusions: prune failed");
             StatusCode::INTERNAL_SERVER_ERROR

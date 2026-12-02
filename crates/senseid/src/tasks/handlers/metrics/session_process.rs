@@ -21,7 +21,7 @@
 use crate::tasks::executor::TaskContext;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 const GRAIN_DAILY: &str = "daily";
 const SCOPE_USER: &str = "user";
@@ -145,12 +145,12 @@ pub(super) async fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::PgStore;
-    use crate::db::pg_store::test_support::{
-        cleanup_metrics_fixture, seed_metrics_workspace_folder,
-    };
     use crate::tasks::test_support::{
         daily_workspace_metric_rows as daily_rows, make_ctx, seed_metrics_session,
+    };
+    use sensei_store::pg_store::PgStore;
+    use sensei_store::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
     };
 
     /// Set a session's props.process to the given judgment object.

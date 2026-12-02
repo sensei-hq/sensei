@@ -132,7 +132,7 @@ mod tests {
         let folder_path = format!("/tmp/ghist_prune_{}", uuid::Uuid::new_v4());
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "ghp", &serde_json::json!([])).await.unwrap();
-        crate::db::pg_store::test_support::seed_repo_folder(
+        sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "ghp-repo",
@@ -188,7 +188,7 @@ mod tests {
             .await
             .unwrap();
         let rid =
-            crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "hist")
+            sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "hist")
                 .await
                 .unwrap();
 
@@ -240,10 +240,13 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "noremote", &repo.to_string_lossy())
             .await
             .unwrap();
-        let rid =
-            crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "noremote")
-                .await
-                .unwrap();
+        let rid = sensei_store::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &fid,
+            "noremote",
+        )
+        .await
+        .unwrap();
 
         let task = Task::new(TaskKind::ScanGitHistory, &repo.to_string_lossy(), "");
         assert_eq!(scan_git_history(&ctx, &task).await.unwrap(), 0);
@@ -285,7 +288,7 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "plain", &plain.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "plain")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "plain")
             .await
             .unwrap();
         let task = Task::new(TaskKind::ScanGitHistory, &plain.to_string_lossy(), "");

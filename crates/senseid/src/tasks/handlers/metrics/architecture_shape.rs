@@ -210,8 +210,8 @@ fn metric_row<'a>(
     row: &'a ShapeRow,
     metric_id: &'a uuid::Uuid,
     day: chrono::NaiveDate,
-) -> crate::db::pg_store::MetricRow<'a> {
-    crate::db::pg_store::MetricRow {
+) -> sensei_store::pg_store::MetricRow<'a> {
+    sensei_store::pg_store::MetricRow {
         metric_id,
         repository_id: &row.repository_id,
         scope: row.scope,
@@ -230,7 +230,7 @@ fn metric_row<'a>(
 /// threshold (every pair, not the lens's 40), the module complexity — and each
 /// repository's index readiness. Any failed read fails the task (D83).
 pub async fn write_shape(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     workspace_id: &uuid::Uuid,
     day: chrono::NaiveDate,
     ids: &std::collections::HashMap<String, uuid::Uuid>,
@@ -582,18 +582,18 @@ mod tests {
     /// file is decided.
     #[tokio::test]
     async fn readiness_is_incomplete_until_the_index_has_decided_every_file() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let pid = pg
             .create_workspace(&format!("_test:ready:{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let rid = crate::db::pg_store::test_support::seed_bare_repository(
+        let rid = sensei_store::pg_store::test_support::seed_bare_repository(
             &pg,
             &pid,
             &uuid::Uuid::new_v4(),
         )
         .await;
-        let read = |pg: &crate::db::pg_store::PgStore| {
+        let read = |pg: &sensei_store::pg_store::PgStore| {
             let pg = pg.clone();
             async move { pg.repository_index_complete(&pid).await.unwrap() }
         };
@@ -616,15 +616,15 @@ mod tests {
     /// Two modules that depend on each other, in one repository — fully indexed
     /// (every file decided against its expected count) or left mid-walk.
     async fn seed_cycle_repository(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         complete: bool,
     ) -> (uuid::Uuid, uuid::Uuid, String) {
-        use crate::db::pg_store::graph_seed::SeedGraph;
+        use sensei_store::pg_store::graph_seed::SeedGraph;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::db::pg_store::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
+            sensei_store::pg_store::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
         let pkg = format!("sh{}", uniq.simple());
-        let def = |file: &'static str| crate::db::pg_store::FqnDef {
+        let def = |file: &'static str| sensei_store::pg_store::FqnDef {
             file_path: file,
             signature: None,
             line_start: Some(1),
@@ -655,7 +655,7 @@ mod tests {
             .await
             .unwrap();
         for (from, to) in [(&a, &b), (&b, &a)] {
-            pg.insert_edge(&fid, from, crate::db::pg_store::EdgeTarget::Node(to), "calls")
+            pg.insert_edge(&fid, from, sensei_store::pg_store::EdgeTarget::Node(to), "calls")
                 .await
                 .unwrap();
         }
@@ -687,7 +687,7 @@ mod tests {
     /// through the same reads the lenses make.
     #[tokio::test]
     async fn the_shape_of_an_indexed_repository_is_stored_as_its_five_rows() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (pid, rid, pkg) = seed_cycle_repository(&pg, true).await;
         let run = |sql: &'static str| sqlx_core::query::query(sql);
         let ids = pg.active_metric_ids("architecture").await.unwrap();
@@ -734,7 +734,7 @@ mod tests {
     /// stores no row for that repository, not a row of zeros.
     #[tokio::test]
     async fn an_index_still_being_walked_stores_no_shape_row() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (pid, rid, _) = seed_cycle_repository(&pg, false).await;
         let ids = pg.active_metric_ids("architecture").await.unwrap();
         let day = chrono::NaiveDate::from_ymd_opt(2020, 7, 2).unwrap();
@@ -762,13 +762,13 @@ mod tests {
     /// count. Such a subfolder is complete by definition — before the fix every
     /// live repository read incomplete and #156 never wrote a row.
     async fn seed_walked_repository(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
     ) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
         let pid = pg
             .create_workspace(&format!("_test:walked:{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let rid = crate::db::pg_store::test_support::seed_bare_repository(
+        let rid = sensei_store::pg_store::test_support::seed_bare_repository(
             pg,
             &pid,
             &uuid::Uuid::new_v4(),
@@ -814,7 +814,7 @@ mod tests {
 
     #[tokio::test]
     async fn readiness_reads_a_walked_root_with_empty_subfolders_as_complete() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (pid, rid, root) = seed_walked_repository(&pg).await;
         assert_eq!(
             pg.repository_index_complete(&pid).await.unwrap(),
@@ -843,7 +843,7 @@ mod tests {
     /// Still incomplete: a subfolder that owns a file nobody counted.
     #[tokio::test]
     async fn readiness_keeps_a_subfolder_owning_uncounted_files_incomplete() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (pid, rid, root) = seed_walked_repository(&pg).await;
         let (sub,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
             "SELECT id FROM sensei.folders WHERE parent_id = $1 LIMIT 1",
@@ -869,7 +869,7 @@ mod tests {
     /// second root never walked keeps it incomplete (`bool_and`, not `bool_or`).
     #[tokio::test]
     async fn readiness_needs_every_root_of_the_repository() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (pid, rid, root) = seed_walked_repository(&pg).await;
         let (root_id,): (uuid::Uuid,) =
             sqlx_core::query_as::query_as("SELECT root_id FROM sensei.folders WHERE id = $1")
@@ -904,11 +904,11 @@ mod tests {
     /// between them, make 45 hidden pairs; the lens draws 40 of them.
     #[tokio::test]
     async fn the_metric_counts_every_hidden_pair_past_the_lens_cap() {
-        use crate::db::pg_store::graph_seed::SeedGraph;
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        use sensei_store::pg_store::graph_seed::SeedGraph;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+            sensei_store::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
         let pkg = format!("hp{}", uniq.simple());
         let files: Vec<String> = (0..10).map(|i| format!("m{i}/x.rs")).collect();
         for (i, file) in files.iter().enumerate() {
@@ -918,7 +918,7 @@ mod tests {
                 "function",
                 "f",
                 Some("rust"),
-                Some(crate::db::pg_store::FqnDef {
+                Some(sensei_store::pg_store::FqnDef {
                     file_path: file,
                     signature: None,
                     line_start: Some(1),

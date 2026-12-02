@@ -48,7 +48,7 @@ pub fn is_known(source: &str) -> bool {
 ///
 /// A FAILED READ IS AN `Err`, and every caller treats it as "read nothing". An
 /// unreadable consent is not a yes.
-pub async fn consented(pg: &crate::db::pg_store::PgStore) -> Result<HashSet<String>, String> {
+pub async fn consented(pg: &sensei_store::pg_store::PgStore) -> Result<HashSet<String>, String> {
     let mut yes = HashSet::new();
     for (source, _) in SOURCES {
         if pg.get_config(&key(source)).await?.as_deref() != Some(OFF) {
@@ -60,7 +60,11 @@ pub async fn consented(pg: &crate::db::pg_store::PgStore) -> Result<HashSet<Stri
 
 /// Record a yes or a no. An unknown source is refused rather than stored: a key
 /// nothing reads would look like consent and govern nothing.
-pub async fn set(pg: &crate::db::pg_store::PgStore, source: &str, on: bool) -> Result<(), String> {
+pub async fn set(
+    pg: &sensei_store::pg_store::PgStore,
+    source: &str,
+    on: bool,
+) -> Result<(), String> {
     if !is_known(source) {
         return Err(format!("unknown transcript source '{source}'"));
     }
@@ -87,7 +91,7 @@ mod tests {
     /// is no. Mutation that must break this: treat a missing key as off.
     #[tokio::test]
     async fn everything_is_consented_until_someone_says_no() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         for (s, _) in SOURCES {
             sqlx_core::query::query("DELETE FROM sensei.config WHERE key = $1")
                 .bind(key(s))

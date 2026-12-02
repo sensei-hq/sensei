@@ -128,7 +128,7 @@ pub fn run_to_session_update(
 /// per phase) into one top-level segment per phase.
 ///
 /// Pure — takes the run's events (any order; typically newest-first from
-/// [`crate::db::pg_store::PgStore::list_run_events`]) and returns the outline in
+/// [`sensei_store::pg_store::PgStore::list_run_events`]) and returns the outline in
 /// first-seen (chronological) phase order with `seq` = index. Server ids are
 /// `None` (the Worker upserts by session+seq). Zero-knowledge: only the `phase`
 /// label (a short plan label the daemon set) becomes a title — never detail/code.

@@ -1,7 +1,7 @@
 //! Moved from `db/pg_store/tests/tasks_tests.rs`: these drive the daemon above the store.
 
 use super::*;
-use crate::db::pg_store::test_support::LINEAGE_TEST_ID;
+use sensei_store::pg_store::test_support::LINEAGE_TEST_ID;
 
 /// The restart list must carry what is STILL broken, not what has ever broken.
 ///
@@ -22,7 +22,7 @@ async fn task_failures_lists_only_jobs_whose_latest_run_failed_and_counts_their_
     // with both failures counted.
     for attempt in 0..2 {
         let id = s
-            .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+            .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: 1,
                 parent_task_id: None,
                 task_kind: &kind,
@@ -40,7 +40,7 @@ async fn task_failures_lists_only_jobs_whose_latest_run_failed_and_counts_their_
 
     // "recovered" — failed once, then succeeded. Must NOT appear.
     let failed = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 2,
             parent_task_id: None,
             task_kind: &kind,
@@ -53,7 +53,7 @@ async fn task_failures_lists_only_jobs_whose_latest_run_failed_and_counts_their_
         .unwrap();
     s.fail_task_execution(&failed, 5, "boom: transient").await.unwrap();
     let ok = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 2,
             parent_task_id: None,
             task_kind: &kind,
@@ -119,7 +119,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
 
     // A — orphaned: running, started well before the cutoff (prior session).
     let a = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 1,
             parent_task_id: None,
             task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
@@ -139,7 +139,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
     .unwrap();
     // B — this session: running, started at now() (after the cutoff).
     let b = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 2,
             parent_task_id: None,
             task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
@@ -152,7 +152,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
         .unwrap();
     // C — already terminal from a prior session: must not be re-touched.
     let c = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 3,
             parent_task_id: None,
             task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
@@ -173,7 +173,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
     // exclusive (`started_at < cutoff`), so a row at session_start belongs
     // to this session and must be left running — locks the `<` vs `<=` line.
     let d = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 4,
             parent_task_id: None,
             task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
@@ -255,7 +255,7 @@ async fn rollup_keeps_failures_raw_and_is_idempotent() {
     // Three old rows: two completed, one failed. All past the 14d window.
     for (tid, status) in [(901i64, "completed"), (902, "completed"), (903, "failed")] {
         let id = s
-            .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+            .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: tid,
                 parent_task_id: None,
                 task_kind: &kind,
@@ -332,7 +332,7 @@ async fn start_task_execution_records_retry_number() {
     let s = PgStore::test_store().await;
     let fp = format!("/_test/retrynum/{}", uuid::Uuid::new_v4());
     let id = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 77,
             parent_task_id: None,
             task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
@@ -376,7 +376,7 @@ async fn watchdog_abandonments_count_per_day_and_name_the_worst_offenders() {
 
     let fail = async |kind: &crate::tasks::TaskKind, path: &str, message: String| {
         let id = s
-            .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+            .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: 7,
                 parent_task_id: None,
                 task_kind: &kind.to_string(),
@@ -433,7 +433,7 @@ async fn failed_tasks_lists_terminal_failures_with_reasons() {
     let s = PgStore::test_store().await;
     let fp = format!("/_test/failed/{}/repo", uuid::Uuid::new_v4());
     let start = async |kind: &str, path: &str| {
-        s.start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        s.start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 11,
             parent_task_id: None,
             task_kind: kind,
@@ -481,7 +481,7 @@ async fn abandoned_task_list_names_per_task_rows() {
     let fp = format!("/_test/abandoned-list/{}/repo", uuid::Uuid::new_v4());
     let fail = async |path: &str, message: String| {
         let id = s
-            .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+            .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: 13,
                 parent_task_id: None,
                 task_kind: "process_file",
@@ -520,7 +520,7 @@ async fn a_retry_names_the_exact_prior_attempt_row_and_its_task() {
     let fp = format!("/_test/lineage/{}", uuid::Uuid::new_v4());
     let kind = crate::tasks::TaskKind::ProcessFile.to_string();
     let first = s
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: old_id,
             parent_task_id: None,
             task_kind: &kind,
@@ -533,7 +533,7 @@ async fn a_retry_names_the_exact_prior_attempt_row_and_its_task() {
         .unwrap();
     s.fail_task_execution(&first, 5, "boom").await.unwrap();
     // A new task retries it (new session ID, carried retry number).
-    s.start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+    s.start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
         task_id: new_id,
         parent_task_id: None,
         task_kind: &kind,

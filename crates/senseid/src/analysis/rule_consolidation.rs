@@ -8,8 +8,8 @@
 //! `POST /api/knowledge/rules/consolidate` endpoint and the scheduled
 //! `ConsolidateGovernance` task, so both run the identical pipeline.
 
-use crate::db::pg_store::PgStore;
 use gateway::Gateway;
+use sensei_store::pg_store::PgStore;
 
 /// The consolidation scope handled today — v1 is global-only; the DDL foresees
 /// per-repo / namespace scopes later.
@@ -81,7 +81,7 @@ pub async fn consolidate_global_rules(
 
     let version = pg.next_ruleset_version(SCOPE).await?;
     let id = pg
-        .insert_consolidated_ruleset(&crate::db::pg_store::ConsolidatedRulesetRow {
+        .insert_consolidated_ruleset(&sensei_store::pg_store::ConsolidatedRulesetRow {
             scope: SCOPE,
             version,
             content: &content,

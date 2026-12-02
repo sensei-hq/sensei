@@ -2,7 +2,9 @@
 //!
 //! Calls are meant to run one way: model and pure logic at the bottom, then data
 //! access, domain services, workers, the API, and the entry point. A module may
-//! depend on its own layer and the ones below it, never above.
+//! depend on its own layer and the ones below it, never above. The model, the
+//! indexer, the transcript parsers, the relay core and the store (data access)
+//! are crates of their own now, so a crate boundary holds those lines.
 //!
 //! Measured 2026-12-01 (`docs/analysis/2026-12-01-architecture-zones-and-layers.md`):
 //! 190 of 1,415 production cross-module references point upward, and 30 of 69
@@ -19,10 +21,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Layer {
     /// Data shapes, pure logic and shared utilities: no store, no I/O beyond
-    /// what a utility itself is for.
+    /// what a utility itself is for. The store sits between this and the
+    /// domain, as its own crate (`sensei-store`), so no module here is in it.
     Model,
-    /// The store (`db`).
-    DataAccess,
     /// Domain services built on the store.
     Domain,
     /// Background work: the task queue and the watcher.
@@ -62,7 +63,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("shutdown", Layer::Model),
     ("workspace_overview", Layer::Model),
     // The store.
-    ("db", Layer::DataAccess),
     // Domain services.
     ("analysis", Layer::Domain),
     ("assistants", Layer::Domain),
@@ -233,7 +233,7 @@ mod tests {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let only = test_only_files(&src);
         assert!(only.contains(&src.join("tasks/test_support.rs")), "{only:?}");
-        assert!(only.contains(&src.join("db/pg_store/graph_seed.rs")), "{only:?}");
+        assert!(only.contains(&src.join("store_tests/mod.rs")), "{only:?}");
         assert!(!only.contains(&src.join("tasks/ticker.rs")), "{only:?}");
     }
 

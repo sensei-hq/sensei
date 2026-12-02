@@ -4,12 +4,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::trackers::{ConnectDbError, NewTracker};
 use crate::tracker::secret::{KEYRING_TIMEOUT, SecretStore, bounded};
 use sensei_model::model::tracker::{
     ConnectParams, GetTransport, TrackerAdapter, TrackerLevel, ValidateError,
 };
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::trackers::{ConnectDbError, NewTracker};
 
 /// How long a new secret's pending tombstone waits before a drain may act on it.
 pub const PENDING_GRACE: Duration = Duration::from_secs(10 * 60);
@@ -1018,7 +1018,7 @@ pub(crate) mod tests {
     async fn persisting_refuses_a_secret_whose_pending_tombstone_was_drained() {
         let pg = PgStore::test_store().await;
         let p = workspace(&pg).await;
-        let t = crate::db::pg_store::trackers::NewTracker {
+        let t = sensei_store::pg_store::trackers::NewTracker {
             workspace_id: p,
             kind: "jira".into(),
             level: "sprint".into(),
@@ -1033,7 +1033,7 @@ pub(crate) mod tests {
         // No pending tombstone was written (or a drain removed it).
         assert_eq!(
             pg.connect_tracker(&t).await,
-            Err(crate::db::pg_store::trackers::ConnectDbError::PendingTombstoneGone)
+            Err(sensei_store::pg_store::trackers::ConnectDbError::PendingTombstoneGone)
         );
         assert!(pg.trackers_for_workspace(p).await.unwrap().is_empty());
     }

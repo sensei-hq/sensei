@@ -20,7 +20,7 @@ async fn re_detect_preserves_the_model_authored_description() {
         .seed_node(&fid, "function", "b", "a.rs", None, Some("()"), Some(3), Some(4))
         .await
         .unwrap();
-    s.insert_edge(&fid, &n1, crate::db::pg_store::EdgeTarget::Node(&n2), "calls").await.unwrap();
+    s.insert_edge(&fid, &n1, sensei_store::pg_store::EdgeTarget::Node(&n2), "calls").await.unwrap();
 
     crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
@@ -72,7 +72,7 @@ async fn re_detect_discards_a_description_whose_cluster_changed() {
         .seed_node(&fid, "function", "b", "a.rs", None, Some("()"), Some(3), Some(4))
         .await
         .unwrap();
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
+    s.insert_edge(&fid, &a, sensei_store::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
     crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
     sqlx_core::query::query(
@@ -96,7 +96,7 @@ async fn re_detect_discards_a_description_whose_cluster_changed() {
         .await
         .unwrap();
     for src in [a, b, d] {
-        s.insert_edge(&fid, &src, crate::db::pg_store::EdgeTarget::Node(&c), "calls")
+        s.insert_edge(&fid, &src, sensei_store::pg_store::EdgeTarget::Node(&c), "calls")
             .await
             .unwrap();
     }

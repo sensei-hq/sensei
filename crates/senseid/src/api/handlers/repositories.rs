@@ -107,7 +107,7 @@ pub(crate) async fn patch_repository_with(
 /// A repository this database has never scanned is a 404, and the dōjō is not
 /// asked.
 pub(crate) async fn elect(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     plane: &dyn RepositoryPlane,
     token: &str,
     repo_key: &str,
@@ -337,7 +337,7 @@ mod tests {
     }
 
     /// A local repository row with `visibility` seeded; returns its key.
-    async fn local_repo_with(pg: &crate::db::pg_store::PgStore, visibility: &str) -> String {
+    async fn local_repo_with(pg: &sensei_store::pg_store::PgStore, visibility: &str) -> String {
         let key = format!("ztest-host/acme/{}", uuid::Uuid::new_v4());
         sqlx_core::query::query(
             "INSERT INTO sensei.repositories(repo_key, name, visibility)
@@ -351,11 +351,11 @@ mod tests {
         key
     }
 
-    async fn local_repo(pg: &crate::db::pg_store::PgStore) -> String {
+    async fn local_repo(pg: &sensei_store::pg_store::PgStore) -> String {
         local_repo_with(pg, "private").await
     }
 
-    async fn local_visibility(pg: &crate::db::pg_store::PgStore, key: &str) -> String {
+    async fn local_visibility(pg: &sensei_store::pg_store::PgStore, key: &str) -> String {
         let (v,): (String,) = sqlx_core::query_as::query_as(
             "SELECT visibility::text FROM sensei.repositories WHERE repo_key = $1",
         )

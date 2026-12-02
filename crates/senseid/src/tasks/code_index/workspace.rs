@@ -26,7 +26,7 @@ use std::path::Path;
 /// repo nests with — otherwise it mints a distinct row, so unrelated
 /// same-named repos never merge (#541).
 pub async fn resolve_workspace(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     repo_path: &Path,
     folder_name: &str,
 ) -> Result<(uuid::Uuid, bool), String> {

@@ -177,7 +177,7 @@ pub fn detect() -> Vec<AssistantStatus> {
 /// when the probe confirms them, get this time and version as their
 /// configuration. Returns the stored rows joined to the catalogue.
 pub async fn sync_installs(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     just_configured: &[String],
 ) -> Result<Vec<serde_json::Value>, String> {
     let statuses = tokio::task::spawn_blocking(detect)
@@ -191,7 +191,7 @@ pub async fn sync_installs(
 /// already happened: a failed sync is logged and returned for the caller to
 /// report as a warning, never swallowed.
 pub async fn resync_installs(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     just_configured: &[String],
 ) -> Option<String> {
     match sync_installs(pg, just_configured).await {
@@ -205,13 +205,13 @@ pub async fn resync_installs(
 
 /// [`sync_installs`] with the probe's result given — the seam tests inject.
 pub async fn sync_installs_with(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     statuses: &[AssistantStatus],
     just_configured: &[String],
 ) -> Result<Vec<serde_json::Value>, String> {
-    let rows: Vec<crate::db::pg_store::AssistantInstallRow<'_>> = statuses
+    let rows: Vec<sensei_store::pg_store::AssistantInstallRow<'_>> = statuses
         .iter()
-        .map(|s| crate::db::pg_store::AssistantInstallRow {
+        .map(|s| sensei_store::pg_store::AssistantInstallRow {
             registry_id: &s.id,
             installed: s.installed,
             config_path: Some(s.config_path.as_str()),

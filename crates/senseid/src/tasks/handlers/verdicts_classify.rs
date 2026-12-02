@@ -22,7 +22,7 @@ use super::super::Task;
 use super::super::executor::TaskContext;
 use super::super::verdict_classifier::classify_session;
 use super::tool_insights::HEALTH_VERDICT_WINDOW_DAYS;
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// Classify every unclassified in-window session, returning
 /// `(sessions_classified, verdicts_written)`. Split from the task handler so
@@ -73,7 +73,7 @@ pub async fn classify_pending_verdicts(ctx: &TaskContext, _task: &Task) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::HookEventRow;
+    use sensei_store::pg_store::HookEventRow;
 
     /// A classifiable pair (`PostToolUse` answer citing a path → `PreToolUse`
     /// reaction touching that path) on a fresh session with no verdicts:

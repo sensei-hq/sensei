@@ -38,10 +38,10 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde::Serialize;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::handlers::scan;
 use crate::tasks::ticker;
 use sensei_model::util::json_uuid;
+use sensei_store::pg_store::PgStore;
 
 /// `sensei.config` key holding the last integrity-audit run (epoch millis). The
 /// watermark GATES the pass (unlike the boot-always reconcile) so frequent
@@ -478,7 +478,7 @@ async fn audit_pass(pg: &PgStore) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::graph_seed::SeedGraph;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
 
     #[test]
     fn samples_are_capped() {
@@ -619,7 +619,7 @@ mod tests {
         // Live subfolder (dir present) vs ghost subfolder (dir absent, has a node).
         let live_dir = repo.join("live");
         std::fs::create_dir_all(&live_dir).unwrap();
-        pg.upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+        pg.upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
             root_id: &root_id,
             kind: "folder",
             name: "live",
@@ -631,7 +631,7 @@ mod tests {
         .unwrap();
         let gone = repo.join("gone"); // never created on disk
         let gone_fid = pg
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "gone",
@@ -696,7 +696,7 @@ mod tests {
             .await
             .unwrap();
         let g_fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "git",
                 name: "monorepo",
@@ -707,7 +707,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
             &pg, &g_fid, &gpid, "monorepo",
         )
         .await
@@ -718,7 +718,7 @@ mod tests {
             .await
             .unwrap();
         let s_fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "standalone",
                 name: "sub",
@@ -729,7 +729,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(&pg, &s_fid, &spid, "sub")
+        sensei_store::pg_store::test_support::place_folder_in_workspace(&pg, &s_fid, &spid, "sub")
             .await
             .unwrap();
 
@@ -767,7 +767,7 @@ mod tests {
         // Survivor: a folder-bearing workspace.
         let survivor = pg.create_workspace(&name, None, None).await.unwrap();
         let sv_fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "git",
                 name: "repo",
@@ -778,7 +778,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
             &pg, &sv_fid, &survivor, "repo",
         )
         .await
@@ -813,7 +813,7 @@ mod tests {
         // The workspace carries the colliding folder name (as `website` does live).
         let name = format!("mgsplit-{uniq}");
         let ws = pg.create_workspace(&name, None, None).await.unwrap();
-        let (fa, _) = crate::db::pg_store::test_support::create_test_repo_folder(
+        let (fa, _) = sensei_store::pg_store::test_support::create_test_repo_folder(
             &pg,
             &name,
             &dir_a.to_string_lossy(),
@@ -821,7 +821,7 @@ mod tests {
             "git",
         )
         .await;
-        let (fb, _) = crate::db::pg_store::test_support::create_test_repo_folder(
+        let (fb, _) = sensei_store::pg_store::test_support::create_test_repo_folder(
             &pg,
             &name,
             &dir_b.to_string_lossy(),
@@ -902,7 +902,7 @@ mod tests {
             .await
             .unwrap();
         let repo_fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "git",
                 name: "monorepo",
@@ -913,7 +913,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
             &pg, &repo_fid, &gpid, "monorepo",
         )
         .await
@@ -924,7 +924,7 @@ mod tests {
         // (b) ghost subfolder (dir absent) with a node (ghost-folder class).
         let ghost_dir = repo.join("ghost"); // never created on disk
         let ghost_fid = pg
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "ghost",
@@ -946,7 +946,7 @@ mod tests {
             .await
             .unwrap();
         let c_fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "standalone",
                 name: "sub",
@@ -957,7 +957,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(&pg, &c_fid, &spid, "sub")
+        sensei_store::pg_store::test_support::place_folder_in_workspace(&pg, &c_fid, &spid, "sub")
             .await
             .unwrap();
 
@@ -967,7 +967,7 @@ mod tests {
         let extra_repo = tmp.path().join("dup");
         std::fs::create_dir_all(&extra_repo).unwrap();
         let d_fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "git",
                 name: "dup",
@@ -978,9 +978,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::db::pg_store::test_support::place_folder_in_workspace(&pg, &d_fid, &survivor, "dup")
-            .await
-            .unwrap();
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
+            &pg, &d_fid, &survivor, "dup",
+        )
+        .await
+        .unwrap();
         let phantom = pg.create_workspace(&dupname, None, None).await.unwrap();
 
         // One repair pass fixes every class it can see. The per-root classes

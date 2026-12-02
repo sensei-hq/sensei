@@ -3,8 +3,8 @@
 use super::super::executor::TaskContext;
 
 use super::super::Task;
-use crate::db::pg_store::NodeRow;
 use sensei_model::fsutil::classify_unscannable;
+use sensei_store::pg_store::NodeRow;
 use std::path::Path;
 use tracing::Instrument;
 
@@ -112,7 +112,7 @@ pub async fn reconcile_repo_identity(
             .pg()
             .set_workspace_identity(
                 &pid,
-                &crate::db::pg_store::WorkspaceIdentity {
+                &sensei_store::pg_store::WorkspaceIdentity {
                     description: fm.summary.as_deref(),
                     client: fm.client.as_deref(),
                     stack: &id_stack,
@@ -243,7 +243,7 @@ pub async fn reconcile_repo_identity(
             // member but never reclassifies a nested project root.
             match ctx
                 .pg()
-                .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+                .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                     root_id: &root_id,
                     kind: "module",
                     name: &name,
@@ -676,7 +676,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         if let Some((mtime, hash)) = sensei_model::fsutil::file_fingerprint(fpath)
             && let Err(e) = ctx
                 .pg()
-                .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+                .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                     folder_id: fid,
                     file_path: &rel,
                     mtime,
@@ -763,7 +763,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
             if let Some(fid) = &folder_id
                 && let Err(log_err) = ctx
                     .pg()
-                    .log_index_error(&crate::db::pg_store::IndexErrorRow {
+                    .log_index_error(&sensei_store::pg_store::IndexErrorRow {
                         folder_id: fid,
                         file_path: abs_path,
                         error: &e,
@@ -786,7 +786,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
             if let Some(fid) = &folder_id
                 && let Err(log_err) = ctx
                     .pg()
-                    .log_index_error(&crate::db::pg_store::IndexErrorRow {
+                    .log_index_error(&sensei_store::pg_store::IndexErrorRow {
                         folder_id: fid,
                         file_path: abs_path,
                         error: &msg,
@@ -1016,7 +1016,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 .insert_edge(
                     &folder_id,
                     &source,
-                    crate::db::pg_store::EdgeTarget::Unresolved {
+                    sensei_store::pg_store::EdgeTarget::Unresolved {
                         name: Some(&call.callee_name),
                         file: None,
                     },
@@ -1064,7 +1064,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                         .insert_edge(
                             &folder_id,
                             &file_node_id,
-                            crate::db::pg_store::EdgeTarget::Node(&t),
+                            sensei_store::pg_store::EdgeTarget::Node(&t),
                             "references",
                         )
                         .await
@@ -1074,7 +1074,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                         .insert_edge(
                             &folder_id,
                             &file_node_id,
-                            crate::db::pg_store::EdgeTarget::Unresolved {
+                            sensei_store::pg_store::EdgeTarget::Unresolved {
                                 name: Some(file_ref),
                                 file: None,
                             },
@@ -1092,7 +1092,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                     .insert_edge(
                         &folder_id,
                         &file_node_id,
-                        crate::db::pg_store::EdgeTarget::Unresolved {
+                        sensei_store::pg_store::EdgeTarget::Unresolved {
                             name: Some(external),
                             file: None,
                         },
@@ -1118,7 +1118,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                         .insert_edge(
                             &folder_id,
                             &file_node_id,
-                            crate::db::pg_store::EdgeTarget::Node(&t),
+                            sensei_store::pg_store::EdgeTarget::Node(&t),
                             "references",
                         )
                         .await
@@ -1129,7 +1129,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                     .insert_edge(
                         &folder_id,
                         &file_node_id,
-                        crate::db::pg_store::EdgeTarget::Unresolved {
+                        sensei_store::pg_store::EdgeTarget::Unresolved {
                             name: Some(fn_ref),
                             file: None,
                         },
@@ -1187,7 +1187,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     if let Some((mtime, hash)) = sensei_model::fsutil::file_fingerprint(fpath)
         && let Err(e) = ctx
             .pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &folder_id,
                 file_path: &result.rel_path,
                 mtime,
@@ -1342,7 +1342,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::db::pg_store::graph_seed::SeedGraph;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
 
     use crate::tasks::{Task, TaskKind};
 
@@ -1365,7 +1365,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root(&repo_path, "test", &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(
+            sensei_store::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 folder_name,
@@ -2456,7 +2456,7 @@ mod tests {
         collect(repo_root, &mut files);
         for f in files {
             let Ok(rel) = f.strip_prefix(repo_root) else { continue };
-            let _ = crate::db::pg_store::test_support::seed_file(
+            let _ = sensei_store::pg_store::test_support::seed_file(
                 ctx.pg(),
                 folder_id,
                 &rel.to_string_lossy(),
@@ -2823,7 +2823,7 @@ mod tests {
         assert!(
             rows.iter()
                 .filter(|(path, _)| path == "src/lib.rs")
-                .all(|(_, mtime)| *mtime == crate::db::pg_store::graph_seed::BARRIER_MTIME),
+                .all(|(_, mtime)| *mtime == sensei_store::pg_store::graph_seed::BARRIER_MTIME),
             "the `files` row is NOT advanced for a fatally-failed file: {rows:?}"
         );
 
@@ -2990,7 +2990,7 @@ mod tests {
         let rows = ctx.pg().list_scan_state(&fid).await.unwrap();
         assert!(
             rows.iter().any(|(path, mtime)| path == "src/lib.rs"
-                && *mtime != crate::db::pg_store::graph_seed::BARRIER_MTIME),
+                && *mtime != sensei_store::pg_store::graph_seed::BARRIER_MTIME),
             "a fully-written file advances its `files` row: {rows:?}"
         );
         assert_eq!(
@@ -3044,7 +3044,7 @@ mod tests {
         let advanced: Vec<&(String, i64)> = scan
             .iter()
             .filter(|(path, _)| path.ends_with(".rs"))
-            .filter(|(_, mtime)| *mtime != crate::db::pg_store::graph_seed::BARRIER_MTIME)
+            .filter(|(_, mtime)| *mtime != sensei_store::pg_store::graph_seed::BARRIER_MTIME)
             .collect();
         assert_eq!(
             advanced.len(),
@@ -3453,7 +3453,7 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "ss", &serde_json::json!([])).await.unwrap();
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "ss-repo",
@@ -3463,7 +3463,7 @@ mod tests {
         .unwrap();
 
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &fid,
                 file_path: "a.rs",
                 mtime: 111,
@@ -3472,7 +3472,7 @@ mod tests {
             .await
             .unwrap();
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &fid,
                 file_path: "b.rs",
                 mtime: 222,
@@ -3499,7 +3499,7 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "reasons", &serde_json::json!([])).await.unwrap();
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "reasons-repo",
@@ -3511,7 +3511,7 @@ mod tests {
             let file = format!("{}.txt", reason.as_db());
             ctx.pg()
                 .upsert_scan_state_skipped(
-                    &crate::db::pg_store::FileFingerprint {
+                    &sensei_store::pg_store::FileFingerprint {
                         folder_id: &fid,
                         file_path: &file,
                         mtime: 1,
@@ -3539,7 +3539,7 @@ mod tests {
             .add_watch_root(&repo_path, "skipreason", &serde_json::json!([]))
             .await
             .unwrap();
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "skipreason-repo",
@@ -3551,7 +3551,7 @@ mod tests {
         // Skipped: fingerprint + reason recorded (exercises the ::enum cast).
         ctx.pg()
             .upsert_scan_state_skipped(
-                &crate::db::pg_store::FileFingerprint {
+                &sensei_store::pg_store::FileFingerprint {
                     folder_id: &fid,
                     file_path: "docs/License.txt",
                     mtime: 111,
@@ -3582,7 +3582,7 @@ mod tests {
 
         // User fixes the encoding → the file indexes normally → reason cleared.
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &fid,
                 file_path: "docs/License.txt",
                 mtime: 222,
@@ -3608,7 +3608,7 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "ur", &serde_json::json!([])).await.unwrap();
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "ur-repo",
@@ -3635,7 +3635,7 @@ mod tests {
             .insert_edge(
                 &fid,
                 &node_b,
-                crate::db::pg_store::EdgeTarget::Unresolved { name: Some("funcA"), file: None },
+                sensei_store::pg_store::EdgeTarget::Unresolved { name: Some("funcA"), file: None },
                 "calls",
             )
             .await
@@ -3666,7 +3666,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root("/tmp/test", "test", &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(
+            sensei_store::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 folder_name,
@@ -3691,7 +3691,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root(repo_path, "test", &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(
+            sensei_store::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 folder_name,

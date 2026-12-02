@@ -24,9 +24,9 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::retention::setting;
 use crate::tasks::ticker;
+use sensei_store::pg_store::PgStore;
 
 /// Prune daily by default.
 /// Keep raw activity for 90 days by default (raw sessions/events/turns; the
@@ -208,7 +208,7 @@ mod tests {
         let pg = PgStore::test_store().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+            sensei_store::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
         let sid =
             crate::tasks::test_support::seed_repo_ai_start(&pg, &fid, &pid, "2000-01-01T00:00:00Z")
                 .await;

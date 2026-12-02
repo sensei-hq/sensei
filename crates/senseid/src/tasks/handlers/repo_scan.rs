@@ -167,7 +167,7 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
         && !dir_rel.as_os_str().is_empty()
     {
         ctx.pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "module",
                 name: package,
@@ -191,7 +191,7 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
 ///
 /// Carries no work list — it reads the unparsed set back from `files`, which is
 /// what makes a re-run idempotent (see
-/// [`crate::db::pg_store::PgStore::list_unparsed_files`]).
+/// [`sensei_store::pg_store::PgStore::list_unparsed_files`]).
 /// **COMPILE THE REPOSITORY'S PROJECTS** — every file's project, through its
 /// language's compiler, once for the scan. The answers stay in the scan's
 /// `CompilerSessions`, which the file tasks read. A project that fails to
@@ -521,7 +521,7 @@ async fn write_folder_tree(
         let abs = repo_abs.join(&f.rel_path);
         match ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id,
                 kind: f.kind,
                 name: &name,
@@ -578,8 +578,8 @@ async fn write_file_rows(
     repo_abs: &Path,
     contents: &sensei_indexer::repo::RepoContents,
 ) -> FileRowOutcome {
-    use crate::db::pg_store::folders::{BARRIER_HASH, BARRIER_MTIME};
     use sensei_indexer::repo::EntryClass;
+    use sensei_store::pg_store::folders::{BARRIER_HASH, BARRIER_MTIME};
 
     let mut out = FileRowOutcome::default();
     let mut written = 0u32;
@@ -614,7 +614,7 @@ async fn write_file_rows(
                         let row = ctx
                             .pg()
                             .upsert_file_row(
-                                &crate::db::pg_store::FileFingerprint {
+                                &sensei_store::pg_store::FileFingerprint {
                                     folder_id,
                                     file_path: &rel,
                                     mtime,
@@ -672,7 +672,7 @@ async fn write_file_rows(
                         };
                         ctx.pg()
                             .upsert_file_row(
-                                &crate::db::pg_store::FileFingerprint {
+                                &sensei_store::pg_store::FileFingerprint {
                                     folder_id,
                                     file_path: &rel,
                                     mtime,
@@ -694,7 +694,7 @@ async fn write_file_rows(
                 };
                 ctx.pg()
                     .upsert_file_row(
-                        &crate::db::pg_store::FileFingerprint {
+                        &sensei_store::pg_store::FileFingerprint {
                             folder_id,
                             file_path: &rel,
                             mtime,
@@ -1020,7 +1020,7 @@ pub(crate) async fn build_core_into(
 
     let core_id = ctx
         .pg()
-        .upsert_core_folder(&crate::db::pg_store::CoreFolder {
+        .upsert_core_folder(&sensei_store::pg_store::CoreFolder {
             root_id: &root_id,
             repository_id: &repository_id,
             git_common_dir: &store,
@@ -1232,8 +1232,8 @@ async fn enqueue_index_chain(ctx: &TaskContext, task: &Task, manifests: &[String
 #[cfg(test)]
 mod scan_tests {
     use super::super::super::{Task, TaskKind};
-    use crate::db::pg_store::graph_seed::SeedGraph;
     use crate::tasks::test_support::make_ctx;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
 
     /// A repo folder with NO `repositories` row still ends up in its workspace.
     ///
@@ -1675,7 +1675,7 @@ mod scan_tests {
         // As the indexer pipeline leaves it.
         let app = repo.join("app");
         ctx.pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "module",
                 name: "app",
@@ -1742,7 +1742,7 @@ mod scan_tests {
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
             .await
             .unwrap();
 
@@ -1806,7 +1806,7 @@ mod scan_tests {
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
             .await
             .unwrap();
         ctx.pg()
@@ -1864,7 +1864,7 @@ mod scan_tests {
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
             .await
             .unwrap();
 
@@ -1977,7 +1977,7 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2051,7 +2051,7 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2140,7 +2140,7 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2208,7 +2208,7 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &shop, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &shop)
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &shop)
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2247,7 +2247,7 @@ mod scan_tests {
             "the terminal barrier must wait on the import"
         );
 
-        let nodes = |pg: &crate::db::pg_store::PgStore| {
+        let nodes = |pg: &sensei_store::pg_store::PgStore| {
             let pg = pg.clone();
             async move {
                 let (n,): (i64,) = sqlx_core::query_as::query_as(
@@ -2398,7 +2398,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2521,7 +2521,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "steady")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "steady")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2611,7 +2611,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", "corerepo", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "corerepo")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "corerepo")
             .await
             .unwrap();
         let store = std::fs::canonicalize(repo.join(".git")).unwrap();
@@ -2705,7 +2705,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", "edgeowner", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2763,7 +2763,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
                 .upsert_repo_kind(&root_id, "git", "blockcheck", &repo.to_string_lossy())
                 .await
                 .unwrap();
-            crate::db::pg_store::test_support::give_folder_a_repository(
+            sensei_store::pg_store::test_support::give_folder_a_repository(
                 ctx.pg(),
                 &fid,
                 "blockcheck",
@@ -2826,7 +2826,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", "livechain", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "livechain")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "livechain")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2900,7 +2900,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "forced")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "forced")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2997,7 +2997,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "moving")
+        sensei_store::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "moving")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -3062,7 +3062,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         assert!(created1, "first repo mints its workspace");
         // The scan links the repo after resolving; mirror that so the second
         // resolve sees the anchor it must not reuse.
-        let (fa, _) = crate::db::pg_store::test_support::create_test_repo_folder(
+        let (fa, _) = sensei_store::pg_store::test_support::create_test_repo_folder(
             ctx.pg(),
             &name,
             &repo_a.to_string_lossy(),
@@ -3121,7 +3121,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_a, &leaf)
                 .await
                 .unwrap();
-        let (fa, _) = crate::db::pg_store::test_support::create_test_repo_folder(
+        let (fa, _) = sensei_store::pg_store::test_support::create_test_repo_folder(
             ctx.pg(),
             &leaf,
             &repo_a.to_string_lossy(),

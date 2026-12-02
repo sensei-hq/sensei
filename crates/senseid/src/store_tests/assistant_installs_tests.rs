@@ -5,7 +5,7 @@
 
 use crate::assistants::watchdog::{TickOutcome, resync_after_tick};
 use crate::assistants::{AssistantStatus, sync_installs_with};
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// A probe result, as `detect()` gives it: ids and state, no names (the
 /// catalogue owns those).

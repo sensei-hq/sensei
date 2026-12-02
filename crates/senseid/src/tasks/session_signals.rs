@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::session_signals::SignalMark;
 use crate::tasks::ticker;
 use sensei_model::model::sdlc::framework::{StaticOutcome, behavioural, decide, repo_markers};
 use sensei_model::model::sdlc::signals::{DERIVE_VERSION, derive_signals};
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::session_signals::SignalMark;
 
 /// Sessions taken per pass.
 pub const PASS_LIMIT: i64 = 500;

@@ -74,7 +74,7 @@ for r in "${SKIP_ROOTS[@]}"; do FILTERS+=(--skip "${r}::"); done
 # post-run guard below only checks a test's ROOT module, so a Postgres test
 # written inside a pure module (e.g. `assistants::tests::…`) passes it and then
 # fails the run with "Connection refused". Such tests belong in
-# `src/db/pg_store/tests/`. An `#[ignore]`d test is exempt: the filters never
+# `crates/store/src/pg_store/tests/`. An `#[ignore]`d test is exempt: the filters never
 # run it.
 "$PY" - "crates/senseid/src" "${PURE_MODULES[@]}" <<'PY'
 import os, re, sys
@@ -106,7 +106,7 @@ for path in sorted(files):
         bad.append(f"{path}:{i + 1} ({name})")
 if bad:
     print(f"\nsenseid-pure-coverage: {len(bad)} test(s) in a PURE module open a "
-          f"database — move them to src/db/pg_store/tests/:", file=sys.stderr)
+          f"database — move them to crates/store/src/pg_store/tests/:", file=sys.stderr)
     for b in bad:
         print(f"    {b}", file=sys.stderr)
     sys.exit(1)

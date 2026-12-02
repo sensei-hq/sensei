@@ -27,7 +27,7 @@ use crate::cost::{COST_WINDOW_DAYS, SUBSCRIPTION_CONFIG_KEY, Subscription};
 use crate::tasks::executor::TaskContext;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 const GRAIN_DAILY: &str = "daily";
 const SOURCE_MEASURED: &str = "measured";
@@ -108,7 +108,7 @@ pub(super) async fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::PgStore;
+    use sensei_store::pg_store::PgStore;
 
     /// `cost.subscription` is ONE row in a database every test shares (#183), so
     /// the two tests that set it would otherwise race: one clears the key while
@@ -164,7 +164,7 @@ mod tests {
         let pg = PgStore::test_store().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+            sensei_store::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
         // Two merged runs inside the window and one outside it, so the row's
         // `merged_runs` can only be right if the window predicate ran too.
         //
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(props["denominator"], 2);
         assert!(value > 0.0, "a positive fee over two results is a positive cost");
 
-        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[])
+        sensei_store::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[])
             .await;
     }
 }

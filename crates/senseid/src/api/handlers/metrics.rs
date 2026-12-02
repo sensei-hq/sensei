@@ -14,10 +14,10 @@
 //! silent default that would mismeasure); genuinely-absent data is an honest-empty
 //! list, never a fabricated row/value.
 //!
-//! [`PgStore::active_metrics`]: crate::db::pg_store::PgStore::active_metrics
-//! [`PgStore::get_workspace_metrics`]: crate::db::pg_store::PgStore::get_workspace_metrics
-//! [`PgStore::get_workspace_metric_trend`]: crate::db::pg_store::PgStore::get_workspace_metric_trend
-//! [`PgStore::get_workspace_metric_series`]: crate::db::pg_store::PgStore::get_workspace_metric_series
+//! [`PgStore::active_metrics`]: sensei_store::pg_store::PgStore::active_metrics
+//! [`PgStore::get_workspace_metrics`]: sensei_store::pg_store::PgStore::get_workspace_metrics
+//! [`PgStore::get_workspace_metric_trend`]: sensei_store::pg_store::PgStore::get_workspace_metric_trend
+//! [`PgStore::get_workspace_metric_series`]: sensei_store::pg_store::PgStore::get_workspace_metric_series
 
 use axum::{
     extract::{Path, Query, State},
@@ -33,7 +33,7 @@ use crate::api::state::AppState;
 /// (`purpose`, `direction`, `how_to_read`, `formula`, …) so a client renders the
 /// catalog from the daemon-owned registry rather than a hardcoded list.
 ///
-/// [`active_metrics`]: crate::db::pg_store::PgStore::active_metrics
+/// [`active_metrics`]: sensei_store::pg_store::PgStore::active_metrics
 pub(crate) async fn get_metrics_registry(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {

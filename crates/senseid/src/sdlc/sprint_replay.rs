@@ -321,7 +321,7 @@ pub struct ProjectSdlc {
 
 /// Every non-removed sprint's figures on a tracker, by sprint id (S5, S6).
 pub async fn sprint_sdlc(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     tracker_id: uuid::Uuid,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<HashMap<uuid::Uuid, SprintSdlc>, String> {
@@ -332,7 +332,7 @@ pub async fn sprint_sdlc(
 /// `history`: whether the tracker's adapter reads ticket history at all (§G8). Every
 /// sprint figure is a replay of it, so without it each reads `unsupported_by_tracker`.
 fn figures_by_sprint(
-    inputs: &crate::db::pg_store::tracker_history::ReplayInputs,
+    inputs: &sensei_store::pg_store::tracker_history::ReplayInputs,
     now: chrono::DateTime<chrono::Utc>,
     history: bool,
 ) -> Result<HashMap<uuid::Uuid, SprintSdlc>, String> {
@@ -391,7 +391,7 @@ pub struct BoardFigures {
 
 /// A board's sprint figures and predictability, read once (S5, S6).
 pub async fn board_figures(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     tracker_id: uuid::Uuid,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<BoardFigures, String> {
@@ -404,7 +404,7 @@ pub async fn board_figures(
 
 /// Predictability over the board's closed sprints' commitment reliability (S6).
 fn board_predictability(
-    inputs: &crate::db::pg_store::tracker_history::ReplayInputs,
+    inputs: &sensei_store::pg_store::tracker_history::ReplayInputs,
     by_sprint: &HashMap<uuid::Uuid, SprintSdlc>,
     history: bool,
 ) -> Result<f64, &'static str> {
@@ -426,7 +426,7 @@ fn predictability_reason(history: bool, why: &'static str) -> &'static str {
 /// sprints, and tokens and prompts per ticket over the distinct union of its
 /// tickets' sessions (a session shared by two tickets counts once).
 pub async fn project_sdlc(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     tracker_id: uuid::Uuid,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<ProjectSdlc, String> {
@@ -480,7 +480,7 @@ pub struct SessionTotals {
 
 /// The tokens and prompts of `sessions` (distinct).
 pub async fn session_totals(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     sessions: &[uuid::Uuid],
 ) -> Result<SessionTotals, String> {
     let (tokens, without_tokens) = pg.session_token_totals(sessions).await?;
@@ -504,8 +504,8 @@ mod tests {
     #[test]
     fn a_tracker_without_history_reads_unsupported_on_every_sprint_key() {
         // §G8: not "history_pending" (coming) — this tracker never supplies it.
-        let inputs = crate::db::pg_store::tracker_history::ReplayInputs {
-            sprints: vec![crate::db::pg_store::tracker_history::ReplaySprint {
+        let inputs = sensei_store::pg_store::tracker_history::ReplayInputs {
+            sprints: vec![sensei_store::pg_store::tracker_history::ReplaySprint {
                 id: uuid::Uuid::nil(),
                 external_id: "milestone:7".into(),
                 seq: 7,
@@ -782,12 +782,12 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod store_tests {
     use super::*;
-    use crate::db::pg_store::PgStore;
-    use crate::db::pg_store::test_support::exec;
+    use sensei_store::pg_store::PgStore;
+    use sensei_store::pg_store::test_support::exec;
 
     fn by_name(
         figures: &HashMap<uuid::Uuid, SprintSdlc>,
-        inputs: &crate::db::pg_store::tracker_history::ReplayInputs,
+        inputs: &sensei_store::pg_store::tracker_history::ReplayInputs,
         ext: &str,
     ) -> SprintSdlc {
         let id = inputs.sprints.iter().find(|s| s.external_id == ext).unwrap().id;
@@ -797,7 +797,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn sprints_replay_from_the_stored_history() {
         let pg = PgStore::test_store().await;
-        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
+        let t = sensei_store::pg_store::test_support::seed_sprint_replay(&pg).await;
         let now = "2026-10-29T00:00:00Z".parse().unwrap();
         let inputs = pg.replay_inputs(t).await.unwrap();
         assert_eq!(
@@ -839,7 +839,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn points_wait_for_the_board_terms() {
         let pg = PgStore::test_store().await;
-        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
+        let t = sensei_store::pg_store::test_support::seed_sprint_replay(&pg).await;
         exec(&pg, "UPDATE sensei.trackers SET terms_at = NULL WHERE id = $1", t).await;
         let now = "2026-10-29T00:00:00Z".parse().unwrap();
         let inputs = pg.replay_inputs(t).await.unwrap();
@@ -855,7 +855,7 @@ pub(crate) mod store_tests {
         let now = chrono::Utc::now();
         let ghost = uuid::Uuid::new_v4();
         assert!(pg.replay_inputs(ghost).await.unwrap_err().contains("not found"));
-        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
+        let t = sensei_store::pg_store::test_support::seed_sprint_replay(&pg).await;
         exec(
             &pg,
             "UPDATE sensei.sprints SET state = 'paused' WHERE tracker_id = $1 AND seq = 102",
@@ -869,7 +869,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn a_ticket_with_unread_history_holds_the_sprints_it_could_touch() {
         let pg = PgStore::test_store().await;
-        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
+        let t = sensei_store::pg_store::test_support::seed_sprint_replay(&pg).await;
         let now = "2026-10-29T00:00:00Z".parse().unwrap();
         // D was updated on 09-20 and read only through 09-16: unread from then.
         exec(
@@ -904,7 +904,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn same_instant_changes_replay_in_change_id_order() {
         let pg = PgStore::test_store().await;
-        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
+        let t = sensei_store::pg_store::test_support::seed_sprint_replay(&pg).await;
         exec(
             &pg,
             "INSERT INTO sensei.tracker_task_changes (task_id, change_id, field, at, from_value, to_value)

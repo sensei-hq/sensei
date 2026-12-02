@@ -12,8 +12,8 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::test_support::seed_workspace_folder_at;
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::test_support::seed_workspace_folder_at;
 
 /// A [`TaskContext`](crate::tasks::executor::TaskContext) backed by a fresh
 /// `TaskQueue`, the test `PgStore`, and a noop gateway — the standard fixture for
@@ -30,7 +30,7 @@ pub(crate) async fn make_ctx_with_trackers(
     let queue = Arc::new(crate::tasks::queue::TaskQueue::new());
     Arc::new(crate::tasks::executor::TaskContext {
         queue,
-        store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+        store: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
         gateway: crate::api::gateway_init::init_gateway_test().await,
         event_tx: {
             let (tx, _) = tokio::sync::broadcast::channel(16);
@@ -224,7 +224,7 @@ pub(crate) async fn seed_detected_pattern(
     name: &str,
     is_anti: bool,
 ) -> uuid::Uuid {
-    pg.upsert_pattern(&crate::db::pg_store::PatternRow {
+    pg.upsert_pattern(&sensei_store::pg_store::PatternRow {
         workspace_id,
         folder_id,
         name,
@@ -245,7 +245,7 @@ pub(crate) async fn seed_detected_pattern(
 /// stage 3's barrier is what makes it present before any node write. Seeding it
 /// here is that barrier, not a workaround for it.
 pub(crate) async fn seed_file_node(pg: &PgStore, folder_id: &uuid::Uuid, file_path: &str) {
-    use crate::db::pg_store::graph_seed::SeedGraph;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
     pg.seed_node(folder_id, "file", file_path, file_path, None, None, None, None).await.unwrap();
 }
 
@@ -294,7 +294,7 @@ pub(crate) async fn seed_pattern_with_instances(
     let instances: Vec<serde_json::Value> = (0..instance_count)
         .map(|i| serde_json::json!({ "file": format!("f{i}.rs"), "line": i }))
         .collect();
-    pg.upsert_pattern(&crate::db::pg_store::PatternRow {
+    pg.upsert_pattern(&sensei_store::pg_store::PatternRow {
         workspace_id,
         folder_id,
         name,

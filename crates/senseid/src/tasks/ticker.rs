@@ -18,8 +18,8 @@
 
 use std::time::Duration;
 
-use crate::db::pg_store::PgStore;
 use sensei_model::model::task::schedule::poll_secs;
+use sensei_store::pg_store::PgStore;
 
 /// Build a ticker for an already-resolved interval.
 /// Every ticker fires immediately and then every `secs`.
@@ -455,14 +455,14 @@ mod tests {
     /// the finest cadence the table stores, hence a test that takes a few.
     #[tokio::test]
     async fn a_shortened_cadence_takes_effect_without_a_restart() {
-        use crate::db::pg_store::SchedulePatch;
+        use sensei_store::pg_store::SchedulePatch;
 
         let pg = std::sync::Arc::new(PgStore::connect_test().await.unwrap());
         // `run_scheduled` names its worker with a `&'static str` because every
         // real one is a literal. A throwaway row needs a unique name, so this
         // one is leaked on purpose — a few bytes, once, in a test binary.
         let name: &'static str =
-            Box::leak(crate::db::pg_store::test_support::test_schedule_name().into_boxed_str());
+            Box::leak(sensei_store::pg_store::test_support::test_schedule_name().into_boxed_str());
         sqlx_core::query::query("INSERT INTO sensei.schedules(name, interval_secs) VALUES($1, 3)")
             .bind(name)
             .execute(pg.pool())
@@ -530,7 +530,7 @@ mod tests {
     async fn a_failing_pass_notifies_once_per_failure() {
         let pg = std::sync::Arc::new(PgStore::connect_test().await.unwrap());
         let name: &'static str =
-            Box::leak(crate::db::pg_store::test_support::test_schedule_name().into_boxed_str());
+            Box::leak(sensei_store::pg_store::test_support::test_schedule_name().into_boxed_str());
         sqlx_core::query::query("INSERT INTO sensei.schedules(name, interval_secs) VALUES($1, 60)")
             .bind(name)
             .execute(pg.pool())

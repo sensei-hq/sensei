@@ -176,12 +176,12 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
     // A handle for the shutdown path. `pg` is MOVED into `build_full_app`, so the
     // graceful block cannot reach it otherwise; `PgStore` is Clone over an
     // Arc-backed sqlx pool, so closing this clone closes the one shared pool.
-    let mut pg_for_shutdown: Option<crate::db::pg_store::PgStore> = None;
+    let mut pg_for_shutdown: Option<sensei_store::pg_store::PgStore> = None;
     let (app, watcher_queue): (axum::Router, Option<Arc<TaskQueue>>) =
         match crate::api::resilience::connect_with_retry(
             || {
                 let url = database_url.clone();
-                async move { crate::db::pg_store::PgStore::connect(&url).await }
+                async move { sensei_store::pg_store::PgStore::connect(&url).await }
             },
             &crate::api::resilience::RetryPolicy::startup(),
         )
@@ -252,7 +252,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
                         bg_handle,
                         || {
                             let url = bg_url.clone();
-                            async move { crate::db::pg_store::PgStore::connect(&url).await }
+                            async move { sensei_store::pg_store::PgStore::connect(&url).await }
                         },
                         |pg| async move { build_full_app(pg).await.0 },
                         &crate::api::resilience::RetryPolicy::background(),
@@ -322,7 +322,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
 /// malformed value all degrade to the built-in defaults rather than blocking
 /// boot — the daemon scanning with default lists is always better than not
 /// scanning. See [`sensei_model::classifiers::ScanRules`] for the add/remove semantics.
-async fn init_scan_rules_from_config(pg: &crate::db::pg_store::PgStore) {
+async fn init_scan_rules_from_config(pg: &sensei_store::pg_store::PgStore) {
     use sensei_model::classifiers::{SCAN_RULE_CONFIG_KEYS, ScanRuleOverrides, init_scan_rules};
 
     let mut values: std::collections::HashMap<&str, Option<String>> =
@@ -362,7 +362,7 @@ async fn init_scan_rules_from_config(pg: &crate::db::pg_store::PgStore) {
 }
 
 /// connect has succeeded — every component below assumes `PgStore` works.
-async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<TaskQueue>) {
+async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, Arc<TaskQueue>) {
     let task_queue = Arc::new(TaskQueue::new());
 
     if let Ok(Some(max_str)) = pg.get_config("max_concurrent_repos").await
@@ -406,7 +406,7 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
     // One toggle-config read at boot. A read FAILURE is not absence: it is
     // said (warn) and the manifest stands for that layer — never a silent
     // default (D83).
-    async fn boot_toggle_config(pg: &crate::db::pg_store::PgStore, key: &str) -> Option<String> {
+    async fn boot_toggle_config(pg: &sensei_store::pg_store::PgStore, key: &str) -> Option<String> {
         match pg.get_config(key).await {
             Ok(v) => v,
             Err(e) => boot_config_skip(key, e),
@@ -1110,7 +1110,7 @@ mod serve_while_booting_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn the_router_is_ready_while_boot_waits_on_a_lock() {
         use sqlx_core::connection::Connection;
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let mut locker = pg.pool().acquire().await.unwrap().detach();
         sqlx_core::query::query("begin").execute(&mut locker).await.unwrap();
         sqlx_core::query::query("lock table activity.task_executions in access exclusive mode")

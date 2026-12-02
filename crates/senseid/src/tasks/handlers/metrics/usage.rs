@@ -33,7 +33,7 @@
 use crate::tasks::executor::TaskContext;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 const GRAIN_DAILY: &str = "daily";
 const SOURCE_MEASURED: &str = "measured";

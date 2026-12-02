@@ -6,7 +6,6 @@ pub mod checker;
 mod code_read;
 mod collective;
 pub mod cost;
-mod db;
 mod dojo;
 mod dojo_client;
 mod engine_boot;

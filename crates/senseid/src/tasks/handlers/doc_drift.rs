@@ -1,6 +1,6 @@
 //! Doc-drift scan — populate `inference.drift_items` from the analyzer.
 //!
-//! Reuses [`PgStore::scan_workspace_doc_drift`](crate::db::pg_store::PgStore::scan_workspace_doc_drift)
+//! Reuses [`PgStore::scan_workspace_doc_drift`](sensei_store::pg_store::PgStore::scan_workspace_doc_drift)
 //! — the same writer the manual `POST /api/workspaces/{id}/drift/scan` endpoint
 //! calls — so drift populates on its own as workspaces become due, instead of
 //! only when a user clicks scan. `task.path` carries the workspace id (UUID
@@ -84,7 +84,7 @@ mod tests {
             .await
             .unwrap();
         let fid =
-            crate::db::pg_store::test_support::seed_repo_folder(pg, &root, "drift-repo", &abs)
+            sensei_store::pg_store::test_support::seed_repo_folder(pg, &root, "drift-repo", &abs)
                 .await
                 .unwrap();
         pg.set_folder_workspace(&fid, &pid, "primary", None).await.unwrap();
@@ -93,7 +93,7 @@ mod tests {
         // before the node can be written. The scan does this; a fixture calling
         // the writer directly has to do it too.
         {
-            use crate::db::pg_store::graph_seed::SeedGraph;
+            use sensei_store::pg_store::graph_seed::SeedGraph;
             for f in ["README.md", "src/events.rs"] {
                 pg.seed_only_file(&fid, f).await.unwrap();
             }
@@ -116,7 +116,7 @@ mod tests {
 
         // 1. The symbol EXISTS as code ⇒ the mention resolves ⇒ not drift. This
         //    scan also records `sym` into the symbol-name history.
-        pg.upsert_node(&crate::db::pg_store::NodeRow {
+        pg.upsert_node(&sensei_store::pg_store::NodeRow {
             folder_id: &fid,
             kind: "function",
             name: &sym,
@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(total.0, 1, "dedup — still a single row");
 
         // 4. Add the code back ⇒ the mention resolves in place.
-        pg.upsert_node(&crate::db::pg_store::NodeRow {
+        pg.upsert_node(&sensei_store::pg_store::NodeRow {
             folder_id: &fid,
             kind: "function",
             name: &sym,

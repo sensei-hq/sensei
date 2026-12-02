@@ -14,8 +14,8 @@
 //! `based_on.patterns` and a memory via `source_id` — and the generator skips a
 //! pattern that already produced one.
 
-use crate::db::pg_store::RecommendationRow;
 use crate::tasks::executor::TaskContext;
+use sensei_store::pg_store::RecommendationRow;
 
 /// Memory-title cap (chars) for a principle distilled into a learned rule.
 const TITLE_MAX: usize = 72;
@@ -289,7 +289,7 @@ pub async fn generate_for_workspace(
                 // Analyzer memories self-anchor into the spine's design/decisions
                 // slot from their category/type (workspace scope — no feature).
                 let slot = crate::memory_slot::default_slot(Some(category.as_str()), &mtype);
-                let mem = crate::db::pg_store::InsertMemory {
+                let mem = sensei_store::pg_store::InsertMemory {
                     workspace_id: Some(*workspace_id),
                     scope: "workspace".to_string(),
                     scope_filter: workspace_scoped_filter,
@@ -336,7 +336,7 @@ pub async fn generate_for_workspace(
         let based_on = serde_json::json!({ "memories": [mid] });
         match ctx
             .pg()
-            .create_recommendation_full(&crate::db::pg_store::RecommendationRow {
+            .create_recommendation_full(&sensei_store::pg_store::RecommendationRow {
                 workspace_id,
                 title: &format!("Retire unused memory: {title}"),
                 why: "Ignored in 5 straight relevant sessions — either wrong, stale, or never load-bearing.",
@@ -366,7 +366,7 @@ pub async fn generate_for_workspace(
 /// the dedup read itself errors, act as if suggested (D83 — a duplicate
 /// recommendation is a plausible value minted from a failed read).
 async fn retire_already_suggested(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     workspace_id: &uuid::Uuid,
     memory_id: &uuid::Uuid,
 ) -> bool {
@@ -402,7 +402,7 @@ mod tests {
     /// stack another (deduped on the memory).
     #[tokio::test]
     async fn generate_suggests_retire_for_five_straight_skips() {
-        use crate::db::pg_store::OutcomeRow;
+        use sensei_store::pg_store::OutcomeRow;
         let ctx = crate::tasks::test_support::make_ctx().await;
         let ws = ctx
             .pg()
@@ -411,7 +411,7 @@ mod tests {
             .unwrap();
         let mid = ctx
             .pg()
-            .create_memory(&crate::db::pg_store::MemoryRow {
+            .create_memory(&sensei_store::pg_store::MemoryRow {
                 workspace_id: Some(&ws),
                 scope: "workspace",
                 scope_filter: None,
@@ -588,7 +588,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "gen-repo",
@@ -598,7 +598,7 @@ mod tests {
         .unwrap();
         // A session attributes this folder to the workspace (L1's attribution path).
         let csid = format!("_test-gen-sid-{}", uuid::Uuid::new_v4());
-        pg.record_session_event(&crate::db::pg_store::SessionEventRow {
+        pg.record_session_event(&sensei_store::pg_store::SessionEventRow {
             client_session_id: &csid,
             folder_id: &fid,
             workspace_id: Some(&pid),
@@ -611,7 +611,7 @@ mod tests {
         // A rule-candidate pattern (the user stated a principle) → memory + promote rec.
         let instances = serde_json::json!([{ "session": csid, "prompt": "you should always run the tests first" }]);
         let pat_id = pg
-            .upsert_pattern(&crate::db::pg_store::PatternRow {
+            .upsert_pattern(&sensei_store::pg_store::PatternRow {
                 workspace_id: &pid,
                 folder_id: Some(&fid),
                 name: "rule-candidates",

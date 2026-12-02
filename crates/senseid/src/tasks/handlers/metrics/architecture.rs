@@ -26,13 +26,13 @@
 //! A repository with no edges writes NO `graph_confidence` row rather than 0.0,
 //! because a zero would read as "nothing resolves" when the truth is "nothing was
 //! indexed". Same for the other two. The reads enforce it — see
-//! [`crate::db::pg_store::metric_reads::architecture`], where each query's guard
+//! [`sensei_store::pg_store::metric_reads::architecture`], where each query's guard
 //! lives.
 
 use crate::tasks::executor::TaskContext;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 const GRAIN_DAILY: &str = "daily";
 const SOURCE_MEASURED: &str = "measured";
@@ -178,13 +178,13 @@ mod tests {
         let pg = ctx.pg();
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::db::pg_store::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
+            sensei_store::pg_store::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
         // `seed_metrics_workspace_folder` already wires the folder to a repository;
         // this only reads it back, so nodes seeded into `fid` roll up to `rid`.
-        let rid = crate::db::pg_store::test_support::repository_for_folder(pg, &fid).await;
+        let rid = sensei_store::pg_store::test_support::repository_for_folder(pg, &fid).await;
 
         // Three declarations, one exported. Spans chosen so p95 is not degenerate.
-        let a = crate::db::pg_store::test_support::seed_node(
+        let a = sensei_store::pg_store::test_support::seed_node(
             pg,
             &fid,
             "function",
@@ -197,7 +197,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let b = crate::db::pg_store::test_support::seed_node(
+        let b = sensei_store::pg_store::test_support::seed_node(
             pg,
             &fid,
             "function",
@@ -210,7 +210,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let c = crate::db::pg_store::test_support::seed_node(
+        let c = sensei_store::pg_store::test_support::seed_node(
             pg,
             &fid,
             "function",
@@ -244,12 +244,16 @@ mod tests {
         .unwrap();
 
         // Two placed, two unplaced → confidence is exactly 0.5.
-        pg.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
-        pg.insert_edge(&fid, &b, crate::db::pg_store::EdgeTarget::Node(&c), "calls").await.unwrap();
+        pg.insert_edge(&fid, &a, sensei_store::pg_store::EdgeTarget::Node(&b), "calls")
+            .await
+            .unwrap();
+        pg.insert_edge(&fid, &b, sensei_store::pg_store::EdgeTarget::Node(&c), "calls")
+            .await
+            .unwrap();
         pg.insert_edge(
             &fid,
             &a,
-            crate::db::pg_store::EdgeTarget::Unresolved { name: Some("gone_one"), file: None },
+            sensei_store::pg_store::EdgeTarget::Unresolved { name: Some("gone_one"), file: None },
             "calls",
         )
         .await
@@ -257,7 +261,7 @@ mod tests {
         pg.insert_edge(
             &fid,
             &b,
-            crate::db::pg_store::EdgeTarget::Unresolved { name: Some("gone_two"), file: None },
+            sensei_store::pg_store::EdgeTarget::Unresolved { name: Some("gone_two"), file: None },
             "calls",
         )
         .await

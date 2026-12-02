@@ -2,11 +2,11 @@
 //! database (blueprint 2026-11-10-ticket-sdd-framework B1, B11, B13–B19; #391).
 //! Each test has its own database.
 use super::*;
-use crate::db::pg_store::TrackerSnapshotApply;
-use crate::db::pg_store::trackers::schema_tests::insert_tracker;
-use crate::db::pg_store::trackers::{PinScope, pin_ticket_frameworks};
 use crate::tracker::test_support::repo_in;
 use sensei_model::model::tracker::{Link, LinkSource, Snapshot, TaskRow};
+use sensei_store::pg_store::TrackerSnapshotApply;
+use sensei_store::pg_store::test_support::insert_tracker;
+use sensei_store::pg_store::trackers::{PinScope, pin_ticket_frameworks};
 use serde_json::json;
 use std::time::Duration;
 

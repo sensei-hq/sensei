@@ -20,7 +20,7 @@ async fn detect_communities_assigns_deterministic_ids_by_natural_key() {
     }
     // Two disjoint triangles: {a,b,c} and {d,e,f} (resolved calls).
     for (x, y) in [("a", "b"), ("b", "c"), ("c", "a"), ("d", "e"), ("e", "f"), ("f", "d")] {
-        s.insert_edge(&fid, &n[x], crate::db::pg_store::EdgeTarget::Node(&n[y]), "calls")
+        s.insert_edge(&fid, &n[x], sensei_store::pg_store::EdgeTarget::Node(&n[y]), "calls")
             .await
             .unwrap();
     }
@@ -109,7 +109,7 @@ async fn community_coverage_full_singletons_inherit_file_community() {
         .seed_node(&fid, "file", "widget.rs", "src/widget.rs", None, None, Some(1), Some(99))
         .await
         .unwrap();
-    crate::db::pg_store::test_support::seed_node(
+    sensei_store::pg_store::test_support::seed_node(
         &s,
         &fid,
         "struct",
@@ -122,7 +122,7 @@ async fn community_coverage_full_singletons_inherit_file_community() {
     )
     .await
     .unwrap();
-    crate::db::pg_store::test_support::seed_node(
+    sensei_store::pg_store::test_support::seed_node(
         &s,
         &fid,
         "method",
@@ -135,7 +135,7 @@ async fn community_coverage_full_singletons_inherit_file_community() {
     )
     .await
     .unwrap();
-    crate::db::pg_store::test_support::seed_node(
+    sensei_store::pg_store::test_support::seed_node(
         &s,
         &fid,
         "method",
@@ -208,7 +208,7 @@ async fn community_adjacency_includes_extends() {
         )
         .await
         .unwrap();
-    s.insert_edge(&fid, &derived, crate::db::pg_store::EdgeTarget::Node(&base), "extends")
+    s.insert_edge(&fid, &derived, sensei_store::pg_store::EdgeTarget::Node(&base), "extends")
         .await
         .unwrap();
 
@@ -265,10 +265,10 @@ async fn god_node_ids_rank_by_adjacency_not_by_a_stored_column() {
         .await
         .unwrap();
     // a→hub, b→hub, c→hub, a→b. Adjacency degrees: hub=3, a=2, b=2, c=1.
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
-    s.insert_edge(&fid, &b, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
-    s.insert_edge(&fid, &c, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
+    s.insert_edge(&fid, &a, sensei_store::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
+    s.insert_edge(&fid, &b, sensei_store::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
+    s.insert_edge(&fid, &c, sensei_store::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
+    s.insert_edge(&fid, &a, sensei_store::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
 
     crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
@@ -302,7 +302,7 @@ async fn community_description_authoritative_write_is_honest_null() {
         .seed_node(&fid, "function", "b", "a.rs", None, Some("()"), Some(3), Some(4))
         .await
         .unwrap();
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
+    s.insert_edge(&fid, &a, sensei_store::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
 
     crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
@@ -358,7 +358,7 @@ async fn graph_nodes_and_tree_expose_fqn_and_containers() {
             "method",
             "render",
             Some("rust"),
-            Some(crate::db::pg_store::FqnDef {
+            Some(sensei_store::pg_store::FqnDef {
                 file_path: "src/lib.rs",
                 signature: Some("fn render(&self)"),
                 line_start: Some(3),

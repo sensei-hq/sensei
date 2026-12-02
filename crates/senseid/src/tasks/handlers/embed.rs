@@ -638,7 +638,7 @@ mod tests {
         let queue = std::sync::Arc::new(crate::tasks::queue::TaskQueue::new());
         std::sync::Arc::new(TaskContext {
             queue,
-            store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            store: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
@@ -664,7 +664,7 @@ mod tests {
             .await
             .unwrap();
         let abs_path = format!("/_test/embed-cap-{uniq}");
-        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             &format!("embed-cap-{uniq}"),
@@ -676,7 +676,7 @@ mod tests {
         // text's token estimate past half the 384 budget, so no batch holds two.
         for i in 0..5 {
             let name = format!("embed_cap_node_{i}_{}", "n".repeat(180));
-            crate::db::pg_store::test_support::seed_node(
+            sensei_store::pg_store::test_support::seed_node(
                 pg,
                 &fid,
                 "function",

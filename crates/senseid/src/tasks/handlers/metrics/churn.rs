@@ -78,14 +78,14 @@
 //! row (honest-empty). A ratio/pct with denominator 0 writes NO row. A repository
 //! that cannot be resolved is SKIPPED, never a made-up repository (I-E).
 
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::executor::TaskContext;
+use sensei_store::pg_store::PgStore;
 
 use super::MetricGroup;
 
@@ -523,15 +523,15 @@ pub(super) async fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::test_support::{
-        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
-    };
     use crate::tasks::metrics_scheduler::BaselineHistory;
     use crate::tasks::test_support::{
         daily_workspace_metric_rows as daily_rows, make_ctx, seed_detected_pattern, seed_file_node,
         seed_git_workspace_folder, seed_repo_ai_start,
     };
     use sensei_model::git::test_support::git_commit_on_day;
+    use sensei_store::pg_store::test_support::{
+        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
+    };
     use sqlx_core::query_as::query_as;
 
     /// Delete the fixture's default (2000-01-01) AI-start session so a floor test can

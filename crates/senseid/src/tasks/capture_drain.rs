@@ -29,9 +29,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::db::pg_store::HookEventRow;
-use crate::db::pg_store::PgStore;
 use crate::tasks::ticker;
+use sensei_store::pg_store::HookEventRow;
+use sensei_store::pg_store::PgStore;
 
 /// The fields `activity.assistant_events` needs, borrowed out of one hook
 /// payload. Everything except `ts` (the caller supplies that: the live handler
@@ -553,10 +553,10 @@ not json
     async fn a_drained_session_measure_raises_the_session_list_cost() {
         let pg = PgStore::connect_test().await.unwrap();
         let fid =
-            crate::db::pg_store::test_support::create_test_folder(&pg, "drain-list-cost").await;
+            sensei_store::pg_store::test_support::create_test_folder(&pg, "drain-list-cost").await;
         let sid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let id = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &sid,
                 folder_id: &fid,
                 workspace_id: None,
@@ -601,10 +601,10 @@ not json
     async fn a_drained_turn_complete_sets_the_session_tokens() {
         let pg = PgStore::connect_test().await.unwrap();
         let fid =
-            crate::db::pg_store::test_support::create_test_folder(&pg, "drain-turn-usage").await;
+            sensei_store::pg_store::test_support::create_test_folder(&pg, "drain-turn-usage").await;
         let sid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let id = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &sid,
                 folder_id: &fid,
                 workspace_id: None,
@@ -673,10 +673,10 @@ not json
     #[tokio::test]
     async fn a_hook_terminal_env_fills_a_missing_session_host_and_never_clears() {
         let pg = PgStore::connect_test().await.unwrap();
-        let fid = crate::db::pg_store::test_support::create_test_folder(&pg, "drain-host").await;
+        let fid = sensei_store::pg_store::test_support::create_test_folder(&pg, "drain-host").await;
         async fn seed(pg: &PgStore, fid: &uuid::Uuid, tag: &str) -> String {
             let sid = format!("_test-host-{tag}-{}", uuid::Uuid::new_v4());
-            pg.record_session_event(&crate::db::pg_store::SessionEventRow {
+            pg.record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &sid,
                 folder_id: fid,
                 workspace_id: None,

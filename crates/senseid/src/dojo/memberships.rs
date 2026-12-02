@@ -7,13 +7,13 @@
 //! 4e) and holds no credential — its tenant calls present the session of the
 //! persona it is bound to.
 //!
-//! Raw SQL lives in [`crate::db::pg_store`] (next to `knowledge_sources`); this
+//! Raw SQL lives in [`sensei_store::pg_store`] (next to `knowledge_sources`); this
 //! module owns the domain types, input validation, and the create/list/bind/
 //! set-sync-status orchestration the API handlers call.
 
-use crate::db::pg_store::{DojoMembership, NewDojoMembership, PgStore};
 pub use dojo_protocol::AttributionMode;
 use sensei_model::util::require_member_of;
+use sensei_store::pg_store::{DojoMembership, NewDojoMembership, PgStore};
 
 /// The relationship a membership represents — the daemon-side analogue of the
 /// `dojo.membership_kind` enum. The `dojo` schema (and its enum types) does NOT
@@ -508,7 +508,9 @@ mod tests {
         assert!(empty_tenant.unwrap_err().contains("tenant_key"));
     }
 
-    fn membership_with(persona: Option<crate::db::pg_store::MembershipPersona>) -> DojoMembership {
+    fn membership_with(
+        persona: Option<sensei_store::pg_store::MembershipPersona>,
+    ) -> DojoMembership {
         DojoMembership {
             id: uuid::Uuid::nil(),
             registry_url: "http://localhost:7755".into(),
@@ -531,7 +533,7 @@ mod tests {
     fn the_view_names_whose_membership_it_is_by_session_slot() {
         // Settings · Dōjō lists each identity's dōjōs: the slot is the key the
         // identity list and the sync rows already use.
-        let bound = crate::db::pg_store::MembershipPersona {
+        let bound = sensei_store::pg_store::MembershipPersona {
             persona_id: uuid::Uuid::nil(),
             session_slot: Some("jerrythomas".into()),
         };
@@ -542,7 +544,7 @@ mod tests {
 
     #[test]
     fn a_signed_out_or_unbound_membership_has_no_slot() {
-        let signed_out = crate::db::pg_store::MembershipPersona {
+        let signed_out = sensei_store::pg_store::MembershipPersona {
             persona_id: uuid::Uuid::nil(),
             session_slot: None,
         };

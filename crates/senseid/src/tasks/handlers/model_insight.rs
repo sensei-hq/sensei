@@ -6,8 +6,8 @@
 //! before ranking. Idempotent: skips if a pending rec already proposes that model.
 
 use super::super::executor::TaskContext;
-use crate::db::pg_store::RecommendationRow;
 use sensei_model::model_insight;
+use sensei_store::pg_store::RecommendationRow;
 
 /// Generate the per-workspace "prefer model X" recommendation if the data warrants
 /// it. Returns 1 if a rec was written, else 0.

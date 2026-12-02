@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub struct TaskContext {
     pub queue: Arc<TaskQueue>,
     /// The store; handlers reach it through [`TaskContext::pg`].
-    pub store: crate::db::pg_store::PgStore,
+    pub store: sensei_store::pg_store::PgStore,
     pub gateway: Arc<gateway::Gateway>,
     pub event_tx: tokio::sync::broadcast::Sender<sensei_model::model::events::StateEvent>,
     pub trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
@@ -27,7 +27,7 @@ pub struct TaskContext {
 
 impl TaskContext {
     /// Access the PostgreSQL store (no mutex — PgPool is thread-safe).
-    pub fn pg(&self) -> &crate::db::pg_store::PgStore {
+    pub fn pg(&self) -> &sensei_store::pg_store::PgStore {
         &self.store
     }
 }
@@ -125,7 +125,7 @@ async fn execute_task(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     // Record execution start in task_executions (fire-and-forget on failure)
     let exec_id = match ctx
         .pg()
-        .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+        .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: task.id as i64,
             parent_task_id: task.parent_task_id.map(|id| id as i64),
             task_kind: &task.kind.to_string(),
@@ -286,7 +286,7 @@ async fn execute_task(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::HookEventRow;
+    use sensei_store::pg_store::HookEventRow;
 
     /// Build a TaskContext backed by PgStore and a fresh TaskQueue.
     use crate::tasks::test_support::make_ctx;
@@ -389,7 +389,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root("/tmp/repo", "test", &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(
+            sensei_store::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 "repo",
@@ -409,7 +409,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root("/tmp/repo", "test", &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(
+            sensei_store::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 "repo",
@@ -581,7 +581,7 @@ mod tests {
             let repo_path = tmp.path().to_string_lossy().to_string();
             let root_id =
                 ctx.pg().add_watch_root(&repo_path, "test", &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(
+            sensei_store::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 "repo",
@@ -717,9 +717,14 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root(&path, &unique, &serde_json::json!([])).await.unwrap();
-            crate::db::pg_store::test_support::seed_repo_folder(ctx.pg(), &root_id, &unique, &path)
-                .await
-                .unwrap();
+            sensei_store::pg_store::test_support::seed_repo_folder(
+                ctx.pg(),
+                &root_id,
+                &unique,
+                &path,
+            )
+            .await
+            .unwrap();
             let p = ctx.pg().get_repo_by_name(&unique).await.unwrap();
             assert!(p.is_some());
         }

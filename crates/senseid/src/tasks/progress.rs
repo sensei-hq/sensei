@@ -11,7 +11,7 @@ use tokio::sync::broadcast;
 /// own execution row — without it the barrier counts itself as an
 /// unsettled child and no wave ever reads fully settled.
 pub async fn emit_wave_done(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     sender: &broadcast::Sender<TaskEvent>,
     wave: &str,
     parent: Option<u64>,
@@ -41,7 +41,7 @@ pub async fn emit_wave_done(
 /// Record a wave's opening row in `activity.wave_runs`. Fail-open with a
 /// warn: history bookkeeping must never break the pipeline it observes.
 pub async fn open_wave(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     wave: &str,
     key: &str,
     parent: Option<u64>,
@@ -55,13 +55,13 @@ pub async fn open_wave(
 /// Close a wave's row `done` with settled counts. Fail-open like [`open_wave`];
 /// a missing open row is a miss, never an error.
 pub async fn close_wave(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     wave: &str,
     key: &str,
     settled: u64,
     total: u64,
 ) {
-    let close = crate::db::pg_store::WaveRunClose {
+    let close = sensei_store::pg_store::WaveRunClose {
         wave,
         key,
         settled: settled as i64,

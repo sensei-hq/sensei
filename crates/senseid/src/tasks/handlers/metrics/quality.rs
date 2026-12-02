@@ -75,11 +75,11 @@ use std::path::Path;
 
 use chrono::{Datelike, NaiveDate};
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::executor::TaskContext;
+use sensei_store::pg_store::PgStore;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 /// `sensei.metric_grain` text value (quality writes daily rows only).
 const GRAIN_DAILY: &str = "daily";
@@ -631,13 +631,13 @@ async fn write_ratio_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::test_support::{
-        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
-    };
     use crate::tasks::test_support::{
         daily_workspace_metric_rows as daily_rows, make_ctx, seed_git_workspace_folder,
     };
     use sensei_model::git::test_support::git_commit_on_day;
+    use sensei_store::pg_store::test_support::{
+        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
+    };
     use sqlx_core::query_as::query_as;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {

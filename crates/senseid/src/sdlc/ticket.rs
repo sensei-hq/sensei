@@ -550,7 +550,7 @@ fn union_slices(sessions: &[SessionSignals], threshold: i64) -> Vec<Interval> {
 /// Every ticket's figures among `task_ids` on a tracker (spec S6), from R7's
 /// ticket session sets and `usage` (already computed by the caller).
 pub async fn ticket_figures(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     tracker_id: uuid::Uuid,
     workspace_id: uuid::Uuid,
     task_ids: &[uuid::Uuid],
@@ -563,11 +563,11 @@ pub async fn ticket_figures(
 /// Every ticket's figures among `task_ids` over exactly these (ticket, session)
 /// pairs, and `usage` computed over the same pairs.
 pub async fn ticket_figures_of(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     tracker_id: uuid::Uuid,
     workspace_id: uuid::Uuid,
     task_ids: &[uuid::Uuid],
-    pairs: &[crate::db::pg_store::tracker_usage::TicketSession],
+    pairs: &[sensei_store::pg_store::tracker_usage::TicketSession],
     usage: &std::collections::HashMap<uuid::Uuid, Usage>,
 ) -> Result<std::collections::HashMap<uuid::Uuid, TicketSdlc>, String> {
     let catalogue = pg.command_catalogue().await?;

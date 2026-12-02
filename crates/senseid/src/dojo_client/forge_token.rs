@@ -343,7 +343,7 @@ mod probe_classification {
 /// `Unreachable` writes NOTHING. The caller may be handling its own network
 /// error; recording a standing we did not learn would be a fabrication.
 pub async fn observe(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     session_slot: &str,
     status: Option<u16>,
     expiry_header: Option<&str>,

@@ -7,8 +7,8 @@
 
 use uuid::Uuid;
 
-use crate::db::pg_store::PgStore;
 use sensei_model::model::events::StateEvent;
+use sensei_store::pg_store::PgStore;
 
 /// `event` with the lane's Now row, when the lane can be read.
 pub async fn with_lane_row(pg: &PgStore, event: StateEvent, lane_id: &Uuid) -> StateEvent {

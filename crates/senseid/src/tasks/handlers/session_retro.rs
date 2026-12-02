@@ -14,12 +14,12 @@
 //! deterministic one-line summary ([`SessionFacts::fallback_summary`]) so
 //! enrichment always has something useful to persist. The write REFRESHES on a
 //! facts change (so a re-derivation can correct a now-stale line) but is a no-op
-//! when unchanged — see [`crate::db::pg_store::PgStore::set_session_summary`].
+//! when unchanged — see [`sensei_store::pg_store::PgStore::set_session_summary`].
 
 use super::analyze::{HookEvent, SessionMetrics, parent_dir};
 use crate::analysis::narration_cache::{CopyLimits, generate_and_cache};
-use crate::db::pg_store::PgStore;
 use sensei_model::model::analysis::narration::{InsightCopy, InsightKind};
+use sensei_store::pg_store::PgStore;
 
 /// How many of a session's most-used tools to name in the facts. Ranked by
 /// PostToolUse count (the completed calls), so the mix reflects real work.

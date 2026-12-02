@@ -47,7 +47,7 @@ pub fn reconcile(local: &GlyphPref, remote: &GlyphPref) -> Sync {
 }
 
 /// This machine's choice, from its config. Kanji when nothing is set.
-pub async fn local(pg: &crate::db::pg_store::PgStore) -> Result<GlyphPref, String> {
+pub async fn local(pg: &sensei_store::pg_store::PgStore) -> Result<GlyphPref, String> {
     let glyphs =
         pg.get_config(GLYPHS_KEY).await?.filter(|g| g == "icon").unwrap_or_else(|| "kanji".into());
     let glyphs_set_at = pg.get_config(GLYPHS_SET_AT_KEY).await?.filter(|t| !t.is_empty());
@@ -57,7 +57,7 @@ pub async fn local(pg: &crate::db::pg_store::PgStore) -> Result<GlyphPref, Strin
 /// Bring this machine and the dōjō, as `token`'s person, to the later choice.
 /// Returns which way it moved.
 pub async fn sync(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     token: &str,
     plane: &dyn super::user_plane::UserPlane,
 ) -> Result<Sync, String> {
