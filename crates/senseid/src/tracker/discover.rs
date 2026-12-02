@@ -14,9 +14,6 @@ use crate::model::tracker::link::known_tasks;
 use crate::model::tracker::{
     Discovered, GetTransport, KnownTask, Link, SessionText, TrackerAdapter, TrackerError,
 };
-use crate::tasks::queue::TaskQueue;
-use crate::tasks::{Task, TaskKind};
-use crate::tracker::runtime::discover_stored;
 use crate::tracker::sync::{TrackerLocks, links_to, scan_sessions};
 
 /// A key the board does not have is not asked for again within this.
@@ -217,50 +214,10 @@ async fn apply(
     })
 }
 
-/// Ingest hook: queue one discovery per tracker whose candidates include this
-/// client session, unless one is already pending. Returns how many were queued.
-pub async fn after_ingest(
-    pg: &PgStore,
-    queue: &TaskQueue,
-    client_session_id: &str,
-) -> Result<u32, String> {
-    let mut queued = 0;
-    for tracker_id in pg.trackers_for_client_session(client_session_id).await? {
-        let path = tracker_id.to_string();
-        if queue.has_pending_kind_path(TaskKind::TrackerDiscover, &path).await {
-            continue;
-        }
-        queue.enqueue(Task::new(TaskKind::TrackerDiscover, "", &path)).await;
-        queued += 1;
-    }
-    Ok(queued)
-}
-
-/// `TaskKind::TrackerDiscover`: `task.path` is the tracker id. A busy or paused
-/// tracker is not an error — the next ingest queues it again.
-pub async fn run_task(
-    ctx: &crate::tasks::executor::TaskContext,
-    task: &Task,
-) -> Result<u32, String> {
-    let id: uuid::Uuid =
-        task.path.parse().map_err(|e| format!("tracker id {:?}: {e}", task.path))?;
-    let pg = ctx.pg();
-    let Some(row) = pg.tracker_by_id(id).await? else { return Ok(0) };
-    match discover_stored(pg, &ctx.app_state.trackers, &row, Scope::Ingested).await {
-        Ok(out) => Ok(out.inserted.len() as u32),
-        Err(DiscoverError::Busy | DiscoverError::Paused | DiscoverError::Gone) => Ok(0),
-        Err(DiscoverError::Failed(e)) => {
-            tracing::warn!(tracker_id = %id, code = e.code(), "tracker discovery failed");
-            Err(format!("tracker discovery: {}", e.code()))
-        }
-        Err(DiscoverError::Db(e)) => Err(format!("tracker discovery: database: {e}")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tracker::connect::tests::{connected_tracker, workspace};
+    use crate::tracker::connect::tests::connected_tracker;
     use crate::tracker::jira::JiraAdapter;
     use crate::tracker::sync::{SYNC_DEADLINE, sync_tracker};
     use crate::tracker::test_support::{FakeBoard, repo_in, session_with};
@@ -572,41 +529,5 @@ mod tests {
             run(&pg, t, &board, &DiscoverBackoff::default(), Scope::Keys(&keys)).await.unwrap();
         assert_eq!(out.inserted, keys);
         assert!(links(&pg, t).await.contains(&(old, "AUTH-900".into(), "branch".into())));
-    }
-
-    #[tokio::test]
-    async fn ingest_queues_one_discovery_per_tracker_while_one_is_pending() {
-        let pg = PgStore::test_store().await;
-        let (t, p) = connected_tracker(&pg).await;
-        let repo = repo_in(&pg, p).await;
-        let s = session_with(&pg, Some(repo), &["AUTH-900"], &[]).await;
-        let client: (Option<String>,) = sqlx_core::query_as::query_as(
-            "SELECT client_session_id FROM activity.sessions WHERE id = $1",
-        )
-        .bind(s)
-        .fetch_one(pg.pool())
-        .await
-        .unwrap();
-        let client = client.0.unwrap();
-        let queue = TaskQueue::new();
-        assert_eq!(after_ingest(&pg, &queue, &client).await, Ok(1));
-        assert_eq!(after_ingest(&pg, &queue, &client).await, Ok(0), "coalesced");
-        assert!(
-            queue
-                .has_pending_kind_path(crate::tasks::TaskKind::TrackerDiscover, &t.to_string())
-                .await
-        );
-
-        // A session outside every tracker's workspace queues nothing.
-        let elsewhere = repo_in(&pg, workspace(&pg).await).await;
-        let o = session_with(&pg, Some(elsewhere), &["AUTH-900"], &[]).await;
-        let other: (Option<String>,) = sqlx_core::query_as::query_as(
-            "SELECT client_session_id FROM activity.sessions WHERE id = $1",
-        )
-        .bind(o)
-        .fetch_one(pg.pool())
-        .await
-        .unwrap();
-        assert_eq!(after_ingest(&pg, &TaskQueue::new(), &other.0.unwrap()).await, Ok(0));
     }
 }

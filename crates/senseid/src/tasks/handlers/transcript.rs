@@ -288,7 +288,8 @@ pub async fn run_ingest_capture(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // New turns may name a ticket the tracker hasn't synced yet (tracker spec R11).
     // A failure here costs only latency: the next full sync links it.
     if let Some(sid) = &outcome.session_id
-        && let Err(e) = crate::tracker::discover::after_ingest(ctx.pg(), &ctx.queue, sid).await
+        && let Err(e) =
+            crate::tasks::handlers::tracker_discover::after_ingest(ctx.pg(), &ctx.queue, sid).await
     {
         tracing::warn!("ingest: could not queue tracker discovery: {e}");
     }
