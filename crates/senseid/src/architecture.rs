@@ -374,13 +374,30 @@ mod tests {
     /// into the daemon: a crate boundary is a compile error where this file's
     /// other guards are a test.
     ///
+    /// The pure helpers the indexer is built on (`languages`, `classifiers`,
+    /// `fsutil`, `ir`, `types`, and `net`'s address rule) are here too, so the
+    /// indexer can be a crate that sits on the model and nothing else of the
+    /// daemon's.
+    ///
     /// Breaking mutation: move `model` back under `senseid/src`.
     #[test]
     fn the_model_is_its_own_crate() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let crate_src =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/src");
-        for module in ["model", "util", "paths", "runs", "canonical_json"] {
+        for module in [
+            "model",
+            "util",
+            "paths",
+            "runs",
+            "canonical_json",
+            "languages",
+            "classifiers",
+            "fsutil",
+            "ir",
+            "types",
+            "net/addr",
+        ] {
             assert!(
                 !src.join(module).exists() && !src.join(format!("{module}.rs")).exists(),
                 "`{module}` is still a senseid module"
