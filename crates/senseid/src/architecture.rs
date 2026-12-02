@@ -312,10 +312,15 @@ mod tests {
     /// nothing else and is gone), and the toggles `effective` route to
     /// `api::handlers::toggles`.
     ///
+    /// Lowered 11 -> 9 on 2026-12-01: a persona's live session (refresh,
+    /// rotation, clear-on-rejection, `AuthError`) moved from the auth handlers
+    /// to `dojo_client::live_session`, where the dōjō client and the sync
+    /// cycle take their bearer from.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 11;
+        const CEILING: usize = 9;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
