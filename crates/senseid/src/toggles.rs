@@ -493,15 +493,6 @@ fn local_json_skip(e: serde_json::Error) -> Vec<String> {
     Vec::new()
 }
 
-/// `GET /api/toggles/effective`: states for nav gating plus the locally
-/// overridden ids (for the "modified toggles" badge). Ungated itself (a
-/// gate that needs a gate is a deadlock).
-pub async fn effective(
-    axum::extract::State(state): axum::extract::State<crate::api::state::AppState>,
-) -> axum::Json<serde_json::Value> {
-    axum::Json(effective_payload(&state.toggles))
-}
-
 /// The effective payload: `{ states: {…}, local_overrides: […] }`.
 pub fn effective_payload(state: &ToggleState) -> serde_json::Value {
     serde_json::json!({

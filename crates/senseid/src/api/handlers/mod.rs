@@ -37,6 +37,8 @@ pub(crate) mod sessions;
 pub(crate) mod share_review;
 pub(crate) mod stance;
 pub(crate) mod tasks;
+pub(crate) mod tickets;
+pub(crate) mod toggles;
 pub(crate) mod tools_health;
 pub(crate) mod trackers;
 pub(crate) mod upgrades;

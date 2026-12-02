@@ -103,7 +103,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("libraries", Layer::Domain),
     ("relay_drivers", Layer::Domain),
     ("sdlc", Layer::Domain),
-    ("targets", Layer::Domain),
     ("toggles", Layer::Domain),
     ("tool_discovery", Layer::Domain),
     ("tracker", Layer::Domain),

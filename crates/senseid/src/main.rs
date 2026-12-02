@@ -60,7 +60,6 @@ mod sdlc;
 mod secret_scan;
 pub mod shutdown;
 pub mod stance;
-mod targets;
 mod tasks;
 pub mod toggles;
 pub mod tool_discovery;

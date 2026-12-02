@@ -88,7 +88,7 @@ pub fn create_router(state: AppState) -> Router {
     let toggles = state.toggles.clone();
     Router::new()
         // Toggle states for nav gating (ungated itself — see toggles.rs).
-        .route("/api/toggles/effective", get(crate::toggles::effective))
+        .route("/api/toggles/effective", get(crate::api::handlers::toggles::effective))
         // Health
         .route("/health", get(health::health))
         .route("/api/watcher/status", get(health::watcher_status))
@@ -285,7 +285,7 @@ pub fn create_router(state: AppState) -> Router {
             post(workspace_detail::snooze_workspace_recommendation),
         )
         // TG5 · MCP get_ticket: read a ticket live and start work on it (D63).
-        .route("/api/tickets/{key}/fetch", post(crate::targets::http::fetch_ticket))
+        .route("/api/tickets/{key}/fetch", post(crate::api::handlers::tickets::fetch_ticket))
         .route("/api/workspaces/{id}/impact", get(workspace_detail::get_workspace_impact))
         .route(
             "/api/workspaces/{id}/impact-verdicts",
