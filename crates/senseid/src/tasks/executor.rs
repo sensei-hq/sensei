@@ -3,6 +3,7 @@
 use super::handlers;
 use super::queue::TaskQueue;
 use super::{Task, TaskKind};
+use crate::model::task::WATCHDOG_ABANDONED;
 use std::sync::Arc;
 
 /// Shared state passed to task handlers.
@@ -24,10 +25,6 @@ impl TaskContext {
         &self.app_state.pg
     }
 }
-
-/// How every watchdog abandonment's error begins. The health count (#188)
-/// selects on it, so the writer and the reader share this one string.
-pub(crate) const WATCHDOG_ABANDONED: &str = "watchdog:";
 
 /// The error recorded for a task the watchdog abandoned.
 pub(crate) fn watchdog_message(kind: &TaskKind, id: u64, cap: std::time::Duration) -> String {

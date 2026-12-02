@@ -936,7 +936,7 @@ pub(crate) async fn tool_signals(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::api::handlers::tool_signals as ts;
+    use crate::model::tool_signals as ts;
 
     let rows = state.pg.get_tool_usage_stats().await.map_err(|e| {
         tracing::error!(error = %e, "tool_signals: get_tool_usage_stats failed");

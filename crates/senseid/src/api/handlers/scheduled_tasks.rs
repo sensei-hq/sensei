@@ -20,7 +20,7 @@
 use crate::api::handlers::err;
 use crate::api::state::AppState;
 use crate::db::pg_store::{SchedulePatch, StoredSchedule};
-use crate::tasks::schedule::{SCHEDULABLE, window_label};
+use crate::model::task::schedule::{SCHEDULABLE, window_label};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -118,7 +118,7 @@ fn render(s: &StoredSchedule) -> serde_json::Value {
         "overrun_limit_secs": crate::tasks::ticker::pass_limit(s.interval_secs).as_secs(),
         // When it runs next, from the rules the ticker applies (#96). `null` when
         // disabled. Local time decides the window, as it does in the ticker.
-        "next_run_at": crate::tasks::schedule::next_run(
+        "next_run_at": crate::model::task::schedule::next_run(
             &s.rules(),
             chrono::Utc::now(),
             s.last_run_at,
@@ -333,7 +333,7 @@ pub(crate) async fn scheduled_log(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tasks::schedule::SCHEDULABLE;
+    use crate::model::task::schedule::SCHEDULABLE;
 
     fn patch(body: serde_json::Value) -> Result<SchedulePatch, String> {
         parse_patch(&body)

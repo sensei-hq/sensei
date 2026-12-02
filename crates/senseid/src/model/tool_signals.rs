@@ -390,6 +390,19 @@ pub fn signal_copy_inputs(s: &Signal) -> (InsightKind, serde_json::Value, Fallba
     (kind, facts, fallback)
 }
 
+/// String form of a `SignalVariant`, used by the pg_store writer since it
+/// prefers plain SQL strings over the serde enum tag. Kept next to the
+/// variants so this file is the single owner of the variant→string
+/// mapping the DB persists.
+pub fn variant_str(v: SignalVariant) -> &'static str {
+    match v {
+        SignalVariant::Warn => "warn",
+        SignalVariant::Opportunity => "opportunity",
+        SignalVariant::Unused => "unused",
+        SignalVariant::Win => "win",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

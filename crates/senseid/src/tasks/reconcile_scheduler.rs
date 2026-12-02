@@ -307,7 +307,7 @@ mod tests {
         let now = Utc::now().timestamp_millis();
         pg.set_config(LAST_RUN_KEY, &now.to_string()).await.unwrap();
         assert!(
-            !crate::tasks::schedule::is_due(Utc::now(), Some(Utc::now()), 300),
+            !crate::model::task::schedule::is_due(Utc::now(), Some(Utc::now()), 300),
             "guard sanity: a run this instant is not 'due'"
         );
 

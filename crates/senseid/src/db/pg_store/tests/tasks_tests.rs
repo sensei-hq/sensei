@@ -361,7 +361,7 @@ async fn start_task_execution_records_retry_number() {
 
 // ── Schedules · the code↔table agreement ────────────────────────────────────
 //
-// `sensei.schedules` is user-editable, and `tasks::schedule::SCHEDULABLE` is the
+// `sensei.schedules` is user-editable, and `model::task::schedule::SCHEDULABLE` is the
 // code-side list of workers that actually exist. They must agree in BOTH
 // directions, and this is the test `api/handlers/scheduled_tasks.rs` asks for in
 // its own comment — "Registry, not reflection — keep in step when a worker is
@@ -376,7 +376,7 @@ async fn every_schedulable_worker_has_a_schedule_row() {
     let rows: Vec<(String,)> =
         query_as("SELECT name FROM sensei.schedules").fetch_all(s.pool()).await.unwrap();
     let seeded: Vec<String> = rows.into_iter().map(|(n,)| n).collect();
-    for name in crate::tasks::schedule::SCHEDULABLE {
+    for name in crate::model::task::schedule::SCHEDULABLE {
         assert!(
             seeded.iter().any(|n| n == name),
             "{name} is schedulable in code but has no sensei.schedules row — it would \
@@ -392,7 +392,7 @@ async fn every_schedule_row_names_a_real_worker() {
     // The scan is table-wide, so it also sees the throwaway rows of any test
     // running beside it. Those are skipped by prefix — and a worker may not take
     // the prefix, or the skip would hide the very drift this test exists for.
-    for name in crate::tasks::schedule::SCHEDULABLE {
+    for name in crate::model::task::schedule::SCHEDULABLE {
         assert!(
             !name.starts_with(crate::tasks::test_support::TEST_SCHEDULE_PREFIX),
             "{name} may not start with the test-row prefix — the scan below would skip it"
@@ -405,9 +405,9 @@ async fn every_schedule_row_names_a_real_worker() {
             continue;
         }
         assert!(
-            crate::tasks::schedule::SCHEDULABLE.contains(&name.as_str()),
+            crate::model::task::schedule::SCHEDULABLE.contains(&name.as_str()),
             "sensei.schedules has a row for {name:?}, but no such worker exists in \
-             tasks::schedule::SCHEDULABLE — either add the worker or remove the row."
+             model::task::schedule::SCHEDULABLE — either add the worker or remove the row."
         );
     }
 }
@@ -642,7 +642,7 @@ async fn list_schedules_returns_every_worker_with_its_state() {
     }
 
     let all = s.list_schedules().await.unwrap();
-    for name in crate::tasks::schedule::SCHEDULABLE {
+    for name in crate::model::task::schedule::SCHEDULABLE {
         let row = all
             .iter()
             .find(|r| r.name == *name)

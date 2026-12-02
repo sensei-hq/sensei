@@ -60,7 +60,7 @@ pub const CORRECTION_COLUMN: &str = NOW;
 /// per-workspace endpoint) returns — both workspace the SAME `inference.recommendations`
 /// columns. Building the facts here — once, in one place — is what keeps both
 /// screens on ONE `(kind, facts_hash)` cache entry: a single warm serves both.
-/// Mirrors `api::handlers::tool_signals::signal_copy_inputs`.
+/// Mirrors `model::tool_signals::signal_copy_inputs`.
 ///
 /// Pure — no DB, no gateway. The facts read only the prose columns
 /// (`title` / `why` / `impact`) that discriminate one rec from another; the

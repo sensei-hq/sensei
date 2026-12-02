@@ -2,7 +2,7 @@
 //!
 //! Reads the flat per-tool call/error/duration stats from
 //! `sensei.tool_usage_stats`, runs the shared derivation from
-//! `api::handlers::tool_signals`, and materialises one row per tool into
+//! `model::tool_signals`, and materialises one row per tool into
 //! `sensei.tool_insights`. Append-only — historical rows are preserved for
 //! trend charts; the observatory reader picks the latest row per tool.
 //!
@@ -12,8 +12,8 @@
 use super::super::Task;
 use super::super::executor::TaskContext;
 use crate::analysis::narration_cache::{CopyLimits, generate_and_cache};
-use crate::api::handlers::tool_signals::{
-    Signal, SignalThresholds, SignalVariant, ToolUsageRow, derive_signals, signal_copy_inputs,
+use crate::model::tool_signals::{
+    Signal, SignalThresholds, ToolUsageRow, derive_signals, signal_copy_inputs,
 };
 
 /// Verdict-window for the Health tab metrics — 14 days matches the ticket
@@ -126,17 +126,4 @@ fn build_metrics(row: &ToolUsageRow, raw: &serde_json::Value) -> serde_json::Val
         "avgDurationMs":  raw.get("avg_duration_ms").cloned(),
         "lastUsedAt":     row.last_used_at,
     })
-}
-
-/// String form of a `SignalVariant`, used by the pg_store writer since it
-/// prefers plain SQL strings over the serde enum tag. Kept next to the
-/// handler so the same file is the single owner of the variant→string
-/// mapping the DB persists.
-pub fn variant_str(v: SignalVariant) -> &'static str {
-    match v {
-        SignalVariant::Warn => "warn",
-        SignalVariant::Opportunity => "opportunity",
-        SignalVariant::Unused => "unused",
-        SignalVariant::Win => "win",
-    }
 }

@@ -48,7 +48,6 @@ pub mod relay_lease_sweep;
 pub mod resume;
 pub mod retention;
 pub mod retry;
-pub mod schedule;
 pub mod schema_deploy;
 pub mod session_signals;
 #[cfg(test)]
