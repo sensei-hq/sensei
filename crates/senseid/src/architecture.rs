@@ -416,10 +416,14 @@ mod tests {
     /// Lowered 2 -> 1 on 2026-12-01: the relay stream's row reads moved out of
     /// `relay` (Model) into the new domain module `relay_events`.
     ///
+    /// Lowered 1 -> 0 on 2026-12-01: `TaskContext` carries the capabilities a
+    /// handler uses (the store, the gateway, the event channel, the tracker
+    /// runtime) instead of the API's `AppState`. Nothing references upward.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 1;
+        const CEILING: usize = 0;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
