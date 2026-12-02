@@ -2443,7 +2443,7 @@ mod tests {
         abs_path: &str,
         repo_key: &str,
     ) -> (uuid::Uuid, String) {
-        let (fid, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fid, _) = crate::db::pg_store::test_support::create_test_repo_folder(
             pg, name, abs_path, repo_key, "git",
         )
         .await;

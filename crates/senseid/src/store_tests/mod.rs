@@ -6,7 +6,7 @@
 #[allow(unused_imports)]
 pub(crate) use crate::db::pg_store::graph_seed::SeedGraph;
 #[allow(unused_imports)]
-pub(crate) use crate::db::pg_store::tests::*;
+pub(crate) use crate::db::pg_store::test_support::*;
 #[allow(unused_imports)]
 pub(crate) use crate::db::pg_store::*;
 #[allow(unused_imports)]

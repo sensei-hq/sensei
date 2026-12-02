@@ -135,8 +135,8 @@ mod tests {
         let tag = uuid::Uuid::now_v7().simple().to_string();
         let worked = format!("janitor-worked-{tag}");
         let other = format!("janitor-other-{tag}");
-        crate::db::pg_store::tests::create_test_folder(&pg, &worked).await;
-        crate::db::pg_store::tests::create_test_folder(&pg, &other).await;
+        crate::db::pg_store::test_support::create_test_folder(&pg, &worked).await;
+        crate::db::pg_store::test_support::create_test_folder(&pg, &other).await;
         let (user, crew, task) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
         sqlx_core::query::query(
             "insert into relay.crews (user_id, id, status) values ($1, $2, 'active')",

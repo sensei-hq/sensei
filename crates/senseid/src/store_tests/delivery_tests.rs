@@ -1,11 +1,11 @@
 //! Moved from `db/pg_store/tests/delivery_tests.rs`: these drive the daemon above the store.
 
-use crate::db::pg_store::tests::delivery_tests::board;
-use crate::db::pg_store::tests::pg_store;
+use crate::db::pg_store::PgStore;
+use crate::db::pg_store::test_support::board;
 
 #[tokio::test]
 async fn board_figures_answer_every_sprint_and_predictability_from_one_replay() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let t = board(&s).await;
     let now = chrono::Utc::now();
     let figures = crate::sdlc::sprint_replay::board_figures(&s, t, now).await.unwrap();

@@ -666,9 +666,6 @@ async fn orphaned_task_rows_lists_only_unparented_orphans_below_max() {
 
 // ── retried_from_execution_id — retry lineage ─────────────────────────
 
-pub(crate) static LINEAGE_TEST_ID: std::sync::atomic::AtomicI64 =
-    std::sync::atomic::AtomicI64::new(2_000_000_000);
-
 // ── activity.alert_acks — ack dispositions ────────────────────────────
 
 #[tokio::test]

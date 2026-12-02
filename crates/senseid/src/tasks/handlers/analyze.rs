@@ -2158,7 +2158,7 @@ mod tests {
             .create_workspace(&format!("_test:tx-{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(
+        let fid = crate::db::pg_store::test_support::create_test_folder(
             pg,
             &format!("tx-{}", uuid::Uuid::new_v4()),
         )
@@ -2233,7 +2233,7 @@ mod tests {
             .create_workspace(&format!("_test:intent-{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(
+        let fid = crate::db::pg_store::test_support::create_test_folder(
             pg,
             &format!("intent-{}", uuid::Uuid::new_v4()),
         )
@@ -2308,7 +2308,7 @@ mod tests {
             .create_workspace(&format!("_test:split-{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(
+        let fid = crate::db::pg_store::test_support::create_test_folder(
             pg,
             &format!("split-{}", uuid::Uuid::new_v4()),
         )

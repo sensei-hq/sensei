@@ -5,26 +5,8 @@
 //! for ever; a consistency token that does not move when the history task writes; a
 //! mark that loses its refusal or keeps a stale one.
 use super::pg_store;
-use crate::db::pg_store::PgStore;
 use crate::db::pg_store::delivery::PartKey;
-use crate::db::pg_store::test_support::exec;
-
-/// The S5 board (sprints 100, 101 closed, 102 future; tickets A-D, B in 100 and 101),
-/// connected and synced, with sprint 99 removed and ticket E removed.
-pub(crate) async fn board(pg: &PgStore) -> uuid::Uuid {
-    let t = crate::db::pg_store::test_support::seed_sprint_replay(pg).await;
-    for sql in [
-        "UPDATE sensei.trackers SET last_success_at = now(), params = '{\"board_name\": \"AUTH Scrum\"}' WHERE id = $1",
-        "INSERT INTO sensei.sprints (tracker_id, external_id, seq, name, state, removed_at)
-         VALUES ($1, '99', 99, 'S99', 'closed', now())",
-        "INSERT INTO sensei.tracker_tasks (tracker_id, external_id, key, summary, removed_at)
-         VALUES ($1, '5', 'E', 'gone', now())",
-        "UPDATE sensei.tracker_tasks SET summary = 'Login' WHERE tracker_id = $1 AND key = 'A'",
-    ] {
-        exec(pg, sql, t).await;
-    }
-    t
-}
+use crate::db::pg_store::test_support::{board, exec};
 
 #[tokio::test]
 async fn a_synced_sprint_board_is_listed_with_its_canonical_connection() {

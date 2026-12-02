@@ -813,7 +813,7 @@ mod tests {
         // The workspace carries the colliding folder name (as `website` does live).
         let name = format!("mgsplit-{uniq}");
         let ws = pg.create_workspace(&name, None, None).await.unwrap();
-        let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fa, _) = crate::db::pg_store::test_support::create_test_repo_folder(
             &pg,
             &name,
             &dir_a.to_string_lossy(),
@@ -821,7 +821,7 @@ mod tests {
             "git",
         )
         .await;
-        let (fb, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fb, _) = crate::db::pg_store::test_support::create_test_repo_folder(
             &pg,
             &name,
             &dir_b.to_string_lossy(),

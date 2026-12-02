@@ -552,7 +552,8 @@ not json
     #[tokio::test]
     async fn a_drained_session_measure_raises_the_session_list_cost() {
         let pg = PgStore::connect_test().await.unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(&pg, "drain-list-cost").await;
+        let fid =
+            crate::db::pg_store::test_support::create_test_folder(&pg, "drain-list-cost").await;
         let sid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let id = pg
             .record_session_event(&crate::db::pg_store::SessionEventRow {
@@ -599,7 +600,8 @@ not json
     #[tokio::test]
     async fn a_drained_turn_complete_sets_the_session_tokens() {
         let pg = PgStore::connect_test().await.unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(&pg, "drain-turn-usage").await;
+        let fid =
+            crate::db::pg_store::test_support::create_test_folder(&pg, "drain-turn-usage").await;
         let sid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let id = pg
             .record_session_event(&crate::db::pg_store::SessionEventRow {
@@ -671,7 +673,7 @@ not json
     #[tokio::test]
     async fn a_hook_terminal_env_fills_a_missing_session_host_and_never_clears() {
         let pg = PgStore::connect_test().await.unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(&pg, "drain-host").await;
+        let fid = crate::db::pg_store::test_support::create_test_folder(&pg, "drain-host").await;
         async fn seed(pg: &PgStore, fid: &uuid::Uuid, tag: &str) -> String {
             let sid = format!("_test-host-{tag}-{}", uuid::Uuid::new_v4());
             pg.record_session_event(&crate::db::pg_store::SessionEventRow {

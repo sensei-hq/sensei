@@ -526,3 +526,134 @@ pub async fn exec(pg: &PgStore, sql: &str, id: uuid::Uuid) {
         .await
         .unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
+
+/// Generate a unique key prefix for test isolation.
+pub fn tkey(test: &str, key: &str) -> String {
+    format!("_test:{}:{}", test, key)
+}
+
+/// Create a unique test folder for FK tests. Uses suffix for isolation.
+///
+/// CARRIES A REPOSITORY, because every folder does. Since da504332 a folder
+/// inherits `repository_id` from its anchor at write time — measured 13,722 of
+/// 13,722 on the live DB — so a folder without one is a state production can no
+/// longer produce. Modelling it here is not a harmless simplification: it is
+/// what let `version_conflicts_view_flags_multi_version_pins_and_excludes_local`
+/// keep asserting on a view that, resolved through `folder_workspaces`, could
+/// never have matched its fixture.
+///
+/// The repository is keyed on `suffix`, so the same suffix returns the same
+/// repository exactly as it returns the same folder.
+pub async fn create_test_folder(s: &PgStore, suffix: &str) -> uuid::Uuid {
+    use sqlx_core::query_as::query_as;
+    s.execute_raw(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001', '/_test', '_test', 'watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
+        ).await.unwrap();
+    let abs_path = format!("/_test/{}", suffix);
+    let (rid,): (uuid::Uuid,) = query_as(
+        "INSERT INTO sensei.repositories(repo_key, name) VALUES($1, $2) \
+         ON CONFLICT(repo_key) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+    )
+    .bind(format!("test/{suffix}"))
+    .bind(suffix)
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    let row: (uuid::Uuid,) = query_as(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id) VALUES('00000000-0000-0000-0000-000000000001', 'git'::sensei.folder_kind, $1, $1, $2, $3) ON CONFLICT(abs_path) DO UPDATE SET name = EXCLUDED.name, repository_id = EXCLUDED.repository_id RETURNING id"
+        ).bind(suffix).bind(&abs_path).bind(rid).fetch_one(s.pool()).await.unwrap();
+    row.0
+}
+
+/// A folder with NO repository — the state [`create_test_folder`] deliberately
+/// cannot produce.
+///
+/// `folders.repository_id` is NULLABLE and the production writer guards for it
+/// (`WHERE f.repository_id IS NOT NULL`): a folder whose anchor has no
+/// repository inherits none. So the unattributed bucket stays representable
+/// even though it is currently empty on the live DB, and the views' honest-NULL
+/// behaviour over it is a real property that needs a fixture to assert on.
+///
+/// Use this ONLY to test that behaviour. Everything else wants the default,
+/// which carries a repository exactly as every live folder does.
+pub async fn create_test_folder_unattributed(s: &PgStore, suffix: &str) -> uuid::Uuid {
+    use sqlx_core::query_as::query_as;
+    s.execute_raw(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001', '/_test', '_test', 'watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
+        ).await.unwrap();
+    let abs_path = format!("/_test/{}", suffix);
+    let row: (uuid::Uuid,) = query_as(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path) VALUES('00000000-0000-0000-0000-000000000001', 'git'::sensei.folder_kind, $1, $1, $2) ON CONFLICT(abs_path) DO UPDATE SET name = EXCLUDED.name, repository_id = NULL RETURNING id"
+        ).bind(suffix).bind(&abs_path).fetch_one(s.pool()).await.unwrap();
+    row.0
+}
+
+/// A repo folder with explicit identity — the merged-workspace fixture shape
+/// [`create_test_folder`] cannot produce (it derives name, path AND repository
+/// from one suffix, so two folders can neither share a name nor a repository).
+/// Returns (folder_id, repository_id). `kind` is a `folder_kind` value.
+pub async fn create_test_repo_folder(
+    s: &PgStore,
+    name: &str,
+    abs_path: &str,
+    repo_key: &str,
+    kind: &str,
+) -> (uuid::Uuid, uuid::Uuid) {
+    use sqlx_core::query_as::query_as;
+    s.execute_raw(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001', '/_test', '_test', 'watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
+        ).await.unwrap();
+    let (rid,): (uuid::Uuid,) = query_as(
+        "INSERT INTO sensei.repositories(repo_key, name) VALUES($1, $2) \
+         ON CONFLICT(repo_key) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+    )
+    .bind(repo_key)
+    .bind(name)
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    let rel = abs_path.strip_prefix("/_test/").unwrap_or(abs_path);
+    let (fid,): (uuid::Uuid,) = query_as(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id) VALUES('00000000-0000-0000-0000-000000000001', $1::sensei.folder_kind, $2, $3, $4, $5) ON CONFLICT(abs_path) DO UPDATE SET name = EXCLUDED.name, repository_id = EXCLUDED.repository_id RETURNING id"
+        ).bind(kind).bind(name).bind(rel).bind(abs_path).bind(rid).fetch_one(s.pool()).await.unwrap();
+    (fid, rid)
+}
+
+/// Create a unique (workspace, folder) pair for FK tests that need both,
+/// wiring the folder to the workspace. Used by the pattern tests since
+/// detected_patterns is workspace-scoped (#82) and needs a non-null
+/// workspace_id, while `list_patterns_by_folder` still keys on folder.
+///
+/// Goes through `set_folder_workspace`, the production API, so the membership
+/// reaches `repositories_in_workspaces` as well as `folders.workspace_id`. A raw
+/// `UPDATE … SET workspace_id` writes only the half that `folder_workspaces` does
+/// not read.
+pub async fn create_test_workspace_and_folder(
+    s: &PgStore,
+    suffix: &str,
+) -> (uuid::Uuid, uuid::Uuid) {
+    let pid = s.create_workspace(&format!("_test:{}", suffix), None, None).await.unwrap();
+    let fid = create_test_folder(s, suffix).await;
+    s.set_folder_workspace(&fid, &pid, "root", None).await.unwrap();
+    (pid, fid)
+}
+
+/// The S5 board (sprints 100, 101 closed, 102 future; tickets A-D, B in 100 and 101),
+/// connected and synced, with sprint 99 removed and ticket E removed.
+pub async fn board(pg: &PgStore) -> uuid::Uuid {
+    let t = crate::db::pg_store::test_support::seed_sprint_replay(pg).await;
+    for sql in [
+        "UPDATE sensei.trackers SET last_success_at = now(), params = '{\"board_name\": \"AUTH Scrum\"}' WHERE id = $1",
+        "INSERT INTO sensei.sprints (tracker_id, external_id, seq, name, state, removed_at)
+         VALUES ($1, '99', 99, 'S99', 'closed', now())",
+        "INSERT INTO sensei.tracker_tasks (tracker_id, external_id, key, summary, removed_at)
+         VALUES ($1, '5', 'E', 'gone', now())",
+        "UPDATE sensei.tracker_tasks SET summary = 'Login' WHERE tracker_id = $1 AND key = 'A'",
+    ] {
+        exec(pg, sql, t).await;
+    }
+    t
+}
+
+pub static LINEAGE_TEST_ID: std::sync::atomic::AtomicI64 =
+    std::sync::atomic::AtomicI64::new(2_000_000_000);

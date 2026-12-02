@@ -1,7 +1,7 @@
 //! Moved from `db/pg_store/tests/tasks_tests.rs`: these drive the daemon above the store.
 
 use super::*;
-use crate::db::pg_store::tests::tasks_tests::LINEAGE_TEST_ID;
+use crate::db::pg_store::test_support::LINEAGE_TEST_ID;
 
 /// The restart list must carry what is STILL broken, not what has ever broken.
 ///
@@ -14,7 +14,7 @@ use crate::db::pg_store::tests::tasks_tests::LINEAGE_TEST_ID;
 /// over 43,312 paths before the stage-3 barrier reached production.
 #[tokio::test]
 async fn task_failures_lists_only_jobs_whose_latest_run_failed_and_counts_their_attempts() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/failures/{}", uuid::Uuid::new_v4());
     let kind = crate::tasks::TaskKind::ProcessFile.to_string();
 
@@ -114,7 +114,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
     // complete — its in-memory task is gone. Reconcile flips it to a
     // terminal `failed`; a row from THIS session (started at/after the
     // cutoff) and an already-terminal row are both left untouched.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/reconcile/{}", uuid::Uuid::new_v4());
 
     // A — orphaned: running, started well before the cutoff (prior session).
@@ -248,7 +248,7 @@ async fn rollup_keeps_failures_raw_and_is_idempotent() {
     // pruning it. Retention rolls old rows into a daily bucket and deletes
     // them — except failures, whose error_message is the reason to keep a
     // log at all.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/rollup/{}", uuid::Uuid::new_v4());
     let kind = crate::tasks::TaskKind::ProcessFile.to_string();
 
@@ -329,7 +329,7 @@ async fn start_task_execution_records_retry_number() {
     // D6c: a re-driven task carries its attempt count, and the execution
     // record must persist it (`task_executions.retry_number`, currently
     // always 0) so retries are observable on the logs/health screen.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/retrynum/{}", uuid::Uuid::new_v4());
     let id = s
         .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
@@ -366,7 +366,7 @@ async fn start_task_execution_records_retry_number() {
 /// what the watchdog writes cannot leave this query matching nothing.
 #[tokio::test]
 async fn watchdog_abandonments_count_per_day_and_name_the_worst_offenders() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/watchdog/{}", uuid::Uuid::new_v4());
     let file = crate::tasks::TaskKind::ProcessFile;
     let group = crate::tasks::TaskKind::ComputeGroupMetrics;
@@ -430,7 +430,7 @@ async fn watchdog_abandonments_count_per_day_and_name_the_worst_offenders() {
 /// reason. Completed and still-running rows are not failures.
 #[tokio::test]
 async fn failed_tasks_lists_terminal_failures_with_reasons() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/failed/{}/repo", uuid::Uuid::new_v4());
     let start = async |kind: &str, path: &str| {
         s.start_task_execution(&crate::db::pg_store::TaskExecutionStart {
@@ -477,7 +477,7 @@ async fn failed_tasks_lists_terminal_failures_with_reasons() {
 // when, and the watchdog reason.
 #[tokio::test]
 async fn abandoned_task_list_names_per_task_rows() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fp = format!("/_test/abandoned-list/{}/repo", uuid::Uuid::new_v4());
     let fail = async |path: &str, message: String| {
         let id = s
@@ -514,7 +514,7 @@ async fn abandoned_task_list_names_per_task_rows() {
 
 #[tokio::test]
 async fn a_retry_names_the_exact_prior_attempt_row_and_its_task() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let old_id = LINEAGE_TEST_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let new_id = LINEAGE_TEST_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let fp = format!("/_test/lineage/{}", uuid::Uuid::new_v4());

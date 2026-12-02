@@ -8,7 +8,7 @@ async fn detect_communities_assigns_deterministic_ids_by_natural_key() {
     // 1..k by the natural key (file_path, line_start, …) of their smallest
     // member, so an identical graph always yields identical ids. Two disjoint
     // triangles ⇒ two communities; the one holding the earliest node is #1.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("commdet_{}", uuid::Uuid::new_v4())).await;
     let mut n = std::collections::HashMap::new();
     for (name, line) in [("a", 10), ("b", 20), ("c", 30), ("d", 40), ("e", 50), ("f", 60)] {
@@ -80,7 +80,7 @@ async fn detect_communities_assigns_deterministic_ids_by_natural_key() {
 async fn detect_communities_clears_stale_on_empty_folder() {
     // D4 invariant 5: running detection on a folder that has become empty
     // clears its stale community rows (the nodes.is_empty() → replace([]) path).
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("commempty_{}", uuid::Uuid::new_v4())).await;
     s.upsert_community(&fid, 1, "stale", 3).await.unwrap();
     assert_eq!(s.list_communities(&fid).await.unwrap().len(), 1, "seeded a stale community");
@@ -102,7 +102,7 @@ async fn community_coverage_full_singletons_inherit_file_community() {
     // (they cluster under the file), and any residual singleton inherits its
     // enclosing file community — so coverage is ~100% (invariant 5), not just
     // the nodes that happen to carry a resolved semantic edge.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("commcov_{}", uuid::Uuid::new_v4())).await;
     // A file with a struct + two methods, and NO edges between any of them.
     let file = s
@@ -189,7 +189,7 @@ async fn community_adjacency_includes_extends() {
     // (so `parent_id` containment does NOT group them) linked only by an
     // `extends` edge land in the SAME community — before D4b, `extends` was
     // ignored and they would be separate singletons.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("commext_{}", uuid::Uuid::new_v4())).await;
     let base = s
         .seed_node(&fid, "class", "Base", "src/base.rs", None, Some("class Base"), Some(1), Some(5))
@@ -246,7 +246,7 @@ async fn god_node_ids_rank_by_adjacency_not_by_a_stored_column() {
     // The hub is LAST in natural-key order, so a ranking that fell back to the
     // tie-break alone — which is what a missing degree signal degrades to — would
     // put it last instead of first.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("godnode_{}", uuid::Uuid::new_v4())).await;
     let a = s
         .seed_node(&fid, "function", "a", "a.rs", None, Some("()"), Some(1), Some(2))
@@ -292,7 +292,7 @@ async fn community_description_authoritative_write_is_honest_null() {
     // NEVER a static template. (Model prose is stamped later, off-barrier, by
     // enrich_community_descriptions.) The Done-gate keys on
     // props.source ∈ {'narration-cache','null'}.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("commdesc_{}", uuid::Uuid::new_v4())).await;
     let a = s
         .seed_node(&fid, "function", "a", "a.rs", None, Some("()"), Some(1), Some(2))
@@ -329,7 +329,7 @@ async fn graph_nodes_and_tree_expose_fqn_and_containers() {
     // `resolved` so the Atlas can key symbols by moniker, and /tree (build_tree)
     // nests the Phase-5 type/module containers (file → type → method) via
     // parent_id. These are the two projections the retrieval endpoints delegate to.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("retr_{}", uuid::Uuid::new_v4())).await;
 
     // file → struct container → method(fqn), nested by parent_id (Phase 5 shape).

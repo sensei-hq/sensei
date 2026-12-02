@@ -11,7 +11,7 @@ async fn all_task_kinds_match_the_database_enum() {
     // Phase 0, and four kinds had already orphaned their history by being
     // renamed or retired with nothing noticing. Now a half-added kind fails
     // here instead of at an INSERT on a fire-and-forget path that only logs.
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let db: Vec<String> = query_as::<_, (String,)>(
         "SELECT e.enumlabel::text FROM pg_enum e \
                JOIN pg_type t ON t.oid = e.enumtypid \

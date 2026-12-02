@@ -1,6 +1,6 @@
 use super::graph_seed::SeedGraph;
 use super::*;
-use crate::db::pg_store::test_support::{TEST_SCHEDULE_PREFIX, test_schedule_name};
+use crate::db::pg_store::test_support::*;
 use sensei_model::languages::fqn::ReceiverHint;
 use sqlx_core::query_as::query_as;
 
@@ -42,125 +42,14 @@ pub(crate) mod typed_rows_tests;
 pub(crate) mod workspaces_tests;
 pub(crate) mod worktree_scope_tests;
 
-// Fixtures one group defines and others reuse.
-use dojo_tests::{seed_sync_fixture, seed_sync_fixture_at};
-use libraries_tests::{clear_test_session, session_row_folder};
-use metric_rows_tests::seed_metric;
-
 pub(crate) async fn pg_store() -> PgStore {
     PgStore::connect_test().await.unwrap()
 }
 
-/// Generate a unique key prefix for test isolation.
-pub(crate) fn tkey(test: &str, key: &str) -> String {
-    format!("_test:{}:{}", test, key)
-}
-
-/// Create a unique test folder for FK tests. Uses suffix for isolation.
-///
-/// CARRIES A REPOSITORY, because every folder does. Since da504332 a folder
-/// inherits `repository_id` from its anchor at write time — measured 13,722 of
-/// 13,722 on the live DB — so a folder without one is a state production can no
-/// longer produce. Modelling it here is not a harmless simplification: it is
-/// what let `version_conflicts_view_flags_multi_version_pins_and_excludes_local`
-/// keep asserting on a view that, resolved through `folder_workspaces`, could
-/// never have matched its fixture.
-///
-/// The repository is keyed on `suffix`, so the same suffix returns the same
-/// repository exactly as it returns the same folder.
-pub(crate) async fn create_test_folder(s: &PgStore, suffix: &str) -> uuid::Uuid {
-    use sqlx_core::query_as::query_as;
-    s.execute_raw(
-            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001', '/_test', '_test', 'watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
-        ).await.unwrap();
-    let abs_path = format!("/_test/{}", suffix);
-    let (rid,): (uuid::Uuid,) = query_as(
-        "INSERT INTO sensei.repositories(repo_key, name) VALUES($1, $2) \
-         ON CONFLICT(repo_key) DO UPDATE SET name = EXCLUDED.name RETURNING id",
-    )
-    .bind(format!("test/{suffix}"))
-    .bind(suffix)
-    .fetch_one(s.pool())
-    .await
-    .unwrap();
-    let row: (uuid::Uuid,) = query_as(
-            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id) VALUES('00000000-0000-0000-0000-000000000001', 'git'::sensei.folder_kind, $1, $1, $2, $3) ON CONFLICT(abs_path) DO UPDATE SET name = EXCLUDED.name, repository_id = EXCLUDED.repository_id RETURNING id"
-        ).bind(suffix).bind(&abs_path).bind(rid).fetch_one(s.pool()).await.unwrap();
-    row.0
-}
-
-/// A folder with NO repository — the state [`create_test_folder`] deliberately
-/// cannot produce.
-///
-/// `folders.repository_id` is NULLABLE and the production writer guards for it
-/// (`WHERE f.repository_id IS NOT NULL`): a folder whose anchor has no
-/// repository inherits none. So the unattributed bucket stays representable
-/// even though it is currently empty on the live DB, and the views' honest-NULL
-/// behaviour over it is a real property that needs a fixture to assert on.
-///
-/// Use this ONLY to test that behaviour. Everything else wants the default,
-/// which carries a repository exactly as every live folder does.
-pub(crate) async fn create_test_folder_unattributed(s: &PgStore, suffix: &str) -> uuid::Uuid {
-    use sqlx_core::query_as::query_as;
-    s.execute_raw(
-            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001', '/_test', '_test', 'watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
-        ).await.unwrap();
-    let abs_path = format!("/_test/{}", suffix);
-    let row: (uuid::Uuid,) = query_as(
-            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path) VALUES('00000000-0000-0000-0000-000000000001', 'git'::sensei.folder_kind, $1, $1, $2) ON CONFLICT(abs_path) DO UPDATE SET name = EXCLUDED.name, repository_id = NULL RETURNING id"
-        ).bind(suffix).bind(&abs_path).fetch_one(s.pool()).await.unwrap();
-    row.0
-}
-
-/// A repo folder with explicit identity — the merged-workspace fixture shape
-/// [`create_test_folder`] cannot produce (it derives name, path AND repository
-/// from one suffix, so two folders can neither share a name nor a repository).
-/// Returns (folder_id, repository_id). `kind` is a `folder_kind` value.
-pub(crate) async fn create_test_repo_folder(
-    s: &PgStore,
-    name: &str,
-    abs_path: &str,
-    repo_key: &str,
-    kind: &str,
-) -> (uuid::Uuid, uuid::Uuid) {
-    use sqlx_core::query_as::query_as;
-    s.execute_raw(
-            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001', '/_test', '_test', 'watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
-        ).await.unwrap();
-    let (rid,): (uuid::Uuid,) = query_as(
-        "INSERT INTO sensei.repositories(repo_key, name) VALUES($1, $2) \
-         ON CONFLICT(repo_key) DO UPDATE SET name = EXCLUDED.name RETURNING id",
-    )
-    .bind(repo_key)
-    .bind(name)
-    .fetch_one(s.pool())
-    .await
-    .unwrap();
-    let rel = abs_path.strip_prefix("/_test/").unwrap_or(abs_path);
-    let (fid,): (uuid::Uuid,) = query_as(
-            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id) VALUES('00000000-0000-0000-0000-000000000001', $1::sensei.folder_kind, $2, $3, $4, $5) ON CONFLICT(abs_path) DO UPDATE SET name = EXCLUDED.name, repository_id = EXCLUDED.repository_id RETURNING id"
-        ).bind(kind).bind(name).bind(rel).bind(abs_path).bind(rid).fetch_one(s.pool()).await.unwrap();
-    (fid, rid)
-}
-
-/// Create a unique (workspace, folder) pair for FK tests that need both,
-/// wiring the folder to the workspace. Used by the pattern tests since
-/// detected_patterns is workspace-scoped (#82) and needs a non-null
-/// workspace_id, while `list_patterns_by_folder` still keys on folder.
-///
-/// Goes through `set_folder_workspace`, the production API, so the membership
-/// reaches `repositories_in_workspaces` as well as `folders.workspace_id`. A raw
-/// `UPDATE … SET workspace_id` writes only the half that `folder_workspaces` does
-/// not read.
-pub(crate) async fn create_test_workspace_and_folder(
-    s: &PgStore,
-    suffix: &str,
-) -> (uuid::Uuid, uuid::Uuid) {
-    let pid = s.create_workspace(&format!("_test:{}", suffix), None, None).await.unwrap();
-    let fid = create_test_folder(s, suffix).await;
-    s.set_folder_workspace(&fid, &pid, "root", None).await.unwrap();
-    (pid, fid)
-}
+// Fixtures one group defines and others reuse.
+use dojo_tests::{seed_sync_fixture, seed_sync_fixture_at};
+use libraries_tests::{clear_test_session, session_row_folder};
+use metric_rows_tests::seed_metric;
 
 /// #204: a test that needs the lane template and cannot connect FAILS; it never
 /// passes by returning early.
@@ -171,7 +60,7 @@ pub(crate) async fn create_test_workspace_and_folder(
 /// failure: when the suite exhausts Postgres's connection budget — the
 /// subject of #204 — those tests report a pass having run nothing.
 #[test]
-pub(crate) fn no_test_passes_by_skipping_a_failed_test_db_connect() {
+fn no_test_passes_by_skipping_a_failed_test_db_connect() {
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
@@ -209,7 +98,7 @@ pub(crate) fn no_test_passes_by_skipping_a_failed_test_db_connect() {
 /// threads; this checks the cap against the server the tests actually use,
 /// leaving room for psql and other admin sessions.
 #[tokio::test]
-pub(crate) async fn the_test_suite_fits_postgres_connection_budget() {
+async fn the_test_suite_fits_postgres_connection_budget() {
     let config = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cargo/config.toml"),
     )
@@ -248,7 +137,7 @@ pub(crate) async fn the_test_suite_fits_postgres_connection_budget() {
 /// Libtest runs each test on its own thread, so "another test" is modelled as
 /// another thread: a row written there must not be visible here.
 #[tokio::test]
-pub(crate) async fn a_tests_rows_are_invisible_to_every_other_test() {
+async fn a_tests_rows_are_invisible_to_every_other_test() {
     let here = PgStore::test_store().await;
     let marker = format!("/_test/isolation/{}", uuid::Uuid::new_v4());
     let elsewhere = marker.clone();

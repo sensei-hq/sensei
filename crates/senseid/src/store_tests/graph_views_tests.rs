@@ -10,7 +10,7 @@ use super::*;
 /// communities per folder, so what it wipes it cannot fully replace.
 #[tokio::test]
 async fn re_detect_preserves_the_model_authored_description() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("desckeep_{}", uuid::Uuid::new_v4())).await;
     let n1 = s
         .seed_node(&fid, "function", "a", "a.rs", None, Some("()"), Some(1), Some(2))
@@ -62,7 +62,7 @@ async fn re_detect_preserves_the_model_authored_description() {
 /// real one. The hub set is the evidence; when it differs the text goes.
 #[tokio::test]
 async fn re_detect_discards_a_description_whose_cluster_changed() {
-    let s = pg_store().await;
+    let s = PgStore::test_store().await;
     let fid = create_test_folder(&s, &format!("descdrop_{}", uuid::Uuid::new_v4())).await;
     let a = s
         .seed_node(&fid, "function", "a", "a.rs", None, Some("()"), Some(1), Some(2))

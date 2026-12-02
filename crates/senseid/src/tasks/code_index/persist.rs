@@ -2015,7 +2015,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use crate::db::pg_store::PgStore;
-    use crate::db::pg_store::tests::create_test_folder;
+    use crate::db::pg_store::test_support::create_test_folder;
     use crate::tasks::code_index::persist;
     use sensei_indexer::lang::Source;
     use sensei_indexer::lang::rust;

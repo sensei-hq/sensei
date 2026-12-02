@@ -800,7 +800,7 @@ mod tests {
     async fn a_folder_in_no_workspace_is_404() {
         let h = harness().await;
         world(&h, FakeBoard::standard().with(AUTH_2, 0, auth_2())).await;
-        let loose = crate::db::pg_store::tests::create_test_folder(
+        let loose = crate::db::pg_store::test_support::create_test_folder(
             &h.state.pg,
             &format!("tg5-loose-{}", uuid::Uuid::new_v4().simple()),
         )

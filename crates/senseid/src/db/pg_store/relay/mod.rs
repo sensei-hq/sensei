@@ -2269,4 +2269,34 @@ pub(crate) mod test_support {
         .await
         .unwrap()
     }
+
+    /// An approved agent task `task` on `lane` and its ready gate task
+    /// `gate`, as approval mints it. Returns the gate spec.
+    pub(crate) async fn fx_gate(
+        pg: &PgStore,
+        crew: Uuid,
+        lane: Uuid,
+        task: Uuid,
+        gate: Uuid,
+    ) -> GateSpec {
+        fx_task(pg, u1(), task, crew, Some(lane), "approved", "impl", 1).await;
+        let spec = json!({
+            "action": "gate", "task_id": task.to_string(), "branch": "lane/x",
+            "base_checkout": "/tmp/base", "base_branch": "develop", "verify_cmd": "make test-fast",
+        });
+        sqlx_core::query::query(
+            "insert into relay.tasks
+               (user_id, id, crew_id, repo_key, title, phase, state, round, executor, deterministic)
+             values ($1, $2, $3, 'github.com/o/r', 'gate: T', 'impl'::relay.task_phase,
+                     'ready'::relay.task_state, 1, 'broker'::relay.task_executor, $4)",
+        )
+        .bind(u1())
+        .bind(gate)
+        .bind(crew)
+        .bind(&spec)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+        GateSpec::parse(&spec).unwrap()
+    }
 }

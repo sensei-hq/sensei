@@ -3062,7 +3062,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         assert!(created1, "first repo mints its workspace");
         // The scan links the repo after resolving; mirror that so the second
         // resolve sees the anchor it must not reuse.
-        let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fa, _) = crate::db::pg_store::test_support::create_test_repo_folder(
             ctx.pg(),
             &name,
             &repo_a.to_string_lossy(),
@@ -3121,7 +3121,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_a, &leaf)
                 .await
                 .unwrap();
-        let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fa, _) = crate::db::pg_store::test_support::create_test_repo_folder(
             ctx.pg(),
             &leaf,
             &repo_a.to_string_lossy(),

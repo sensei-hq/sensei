@@ -315,7 +315,7 @@ async fn a_stack_pack_adopted_at_a_repository_governs_its_folders() {
     let pool = pg.pool();
     let uniq = uuid::Uuid::new_v4().simple().to_string();
     let suffix = format!("r6-stack-{}", &uniq[..8]);
-    let fid = super::tests::create_test_folder(&pg, &suffix).await;
+    let fid = super::test_support::create_test_folder(&pg, &suffix).await;
     let rid = pg
         .repository_id_for_folder(&fid)
         .await
@@ -375,7 +375,7 @@ async fn the_repository_rung_resolves_on_first_use() {
     let pg = PgStore::test_store().await;
     let uniq = uuid::Uuid::new_v4().simple().to_string();
     let suffix = format!("r6-first-{}", &uniq[..8]);
-    let fid = super::tests::create_test_folder(&pg, &suffix).await;
+    let fid = super::test_support::create_test_folder(&pg, &suffix).await;
 
     let first = pg.namespace_for_folder_scope(&fid, "repository").await.unwrap();
     assert!(first.is_some(), "the repository rung resolves without a prior stack");
@@ -385,9 +385,11 @@ async fn the_repository_rung_resolves_on_first_use() {
         "the same namespace every time"
     );
 
-    let loose =
-        super::tests::create_test_folder_unattributed(&pg, &format!("r6-loose-{}", &uniq[..8]))
-            .await;
+    let loose = super::test_support::create_test_folder_unattributed(
+        &pg,
+        &format!("r6-loose-{}", &uniq[..8]),
+    )
+    .await;
     assert_eq!(
         pg.namespace_for_folder_scope(&loose, "repository").await.unwrap(),
         None,
