@@ -374,6 +374,29 @@ mod tests {
         assert!(cycles.len() <= CEILING, "{} module cycles: {cycles:?}", cycles.len());
     }
 
+    /// Step 8: the bottom layer's core — the model and the four modules it is
+    /// built on — is the `sensei-model` crate, so nothing in it can reach up
+    /// into the daemon: a crate boundary is a compile error where this file's
+    /// other guards are a test.
+    ///
+    /// Breaking mutation: move `model` back under `senseid/src`.
+    #[test]
+    fn the_model_is_its_own_crate() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let crate_src =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sensei-model/src");
+        for module in ["model", "util", "paths", "runs", "canonical_json"] {
+            assert!(
+                !src.join(module).exists() && !src.join(format!("{module}.rs")).exists(),
+                "`{module}` is still a senseid module"
+            );
+            assert!(
+                crate_src.join(module).exists() || crate_src.join(format!("{module}.rs")).exists(),
+                "`{module}` is not in sensei-model"
+            );
+        }
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose.
     ///
     /// Breaking mutation: let an unmapped module through.
