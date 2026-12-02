@@ -483,6 +483,31 @@ mod tests {
         }
     }
 
+    /// Step 9c prep: the gateway's setup (init, config loading, the embedded
+    /// engines, model provisioning) is no part of the HTTP API. The workers use
+    /// it too, so it lives below them, in `gateway_setup`; the API keeps only
+    /// its handlers.
+    ///
+    /// Breaking mutation: move `gateway_init.rs` back under `api/`.
+    #[test]
+    fn the_gateway_setup_is_below_the_api() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for gone in [
+            "api/gateway_init.rs",
+            "api/gateway_config_loader.rs",
+            "api/gateway_embedded.rs",
+            "api/model_provisioning.rs",
+        ] {
+            assert!(!src.join(gone).exists(), "`{gone}` is still in the API");
+        }
+        for here in ["init.rs", "config_loader.rs", "embedded.rs", "provisioning.rs"] {
+            assert!(
+                src.join("gateway_setup").join(here).exists(),
+                "`gateway_setup/{here}` is missing"
+            );
+        }
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose. A
     /// module only a test build compiles (`#[cfg(test)] mod store_tests;`) is
     /// test code, and test code is in no layer.
