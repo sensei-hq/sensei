@@ -287,10 +287,14 @@ mod tests {
     /// `transcript` into `tasks::handlers::transcript`; `TranscriptGranularity`
     /// moved to `model::transcript`.
     ///
+    /// Lowered 26 -> 23 on 2026-12-01: the tracker-discovery task entry points
+    /// (the ingest hook and the `TrackerDiscover` handler) moved from
+    /// `tracker::discover` into `tasks::handlers::tracker_discover`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 26;
+        const CEILING: usize = 23;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
