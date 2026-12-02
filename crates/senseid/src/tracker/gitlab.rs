@@ -8,10 +8,10 @@
 use crate::model::tracker::http::normalize_base_url;
 use crate::model::tracker::sprint::SprintState;
 use crate::model::tracker::{
-    AccountRef, ApiToken, Audience, AuthScheme, BoardScope, Capabilities, ConnectParams,
-    Discovered, FieldCheck, FieldValue, GetTransport, KnownTask, Link, OwnerLookup, ParamError,
-    PrevState, SessionText, Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError,
-    TrackerKind, ValidateError, Validated, WriteMethod, WriteTransport, is_numeric_id,
+    AccountRef, ApiToken, Audience, AuthScheme, BoardScope, ConnectParams, Discovered, FieldCheck,
+    FieldValue, GetTransport, KnownTask, Link, OwnerLookup, ParamError, PrevState, SessionText,
+    Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError, TrackerKind,
+    ValidateError, Validated, WriteMethod, WriteTransport, is_numeric_id,
 };
 use crate::tracker::forge::{date, midnight, text, timestamp};
 
@@ -324,10 +324,6 @@ fn path_in_board(path: &str, board: BoardId, board_path: &str) -> bool {
 impl TrackerAdapter for GitlabAdapter {
     fn kind(&self) -> TrackerKind {
         TrackerKind::Gitlab
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities { history: false, comment: true, fields: false }
     }
 
     fn connect_params(&self, body: &serde_json::Value) -> Result<ConnectParams, ParamError> {

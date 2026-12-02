@@ -8,10 +8,10 @@
 use crate::model::tracker::graphql::GraphqlQuery;
 use crate::model::tracker::sprint::SprintState;
 use crate::model::tracker::{
-    AccountRef, ApiToken, Audience, AuthScheme, BoardScope, Capabilities, ConnectParams,
-    Discovered, FieldCheck, FieldValue, GetTransport, KnownTask, Link, OwnerLookup, ParamError,
-    PrevState, SessionText, Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError,
-    TrackerKind, ValidateError, Validated, WriteMethod, WriteTransport, is_numeric_id,
+    AccountRef, ApiToken, Audience, AuthScheme, BoardScope, ConnectParams, Discovered, FieldCheck,
+    FieldValue, GetTransport, KnownTask, Link, OwnerLookup, ParamError, PrevState, SessionText,
+    Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError, TrackerKind,
+    ValidateError, Validated, WriteMethod, WriteTransport, is_numeric_id,
 };
 use crate::tracker::forge::{date, midnight, text, timestamp};
 
@@ -476,10 +476,6 @@ async fn issue_on_board(
 impl TrackerAdapter for GithubAdapter {
     fn kind(&self) -> TrackerKind {
         TrackerKind::Github
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities { history: false, comment: true, fields: false }
     }
 
     fn reads_graphql(&self) -> bool {
@@ -1136,7 +1132,7 @@ mod tests {
         assert!(GithubAdapter.reads_graphql());
         assert_eq!(
             GithubAdapter.capabilities(),
-            Capabilities { history: false, comment: true, fields: false }
+            crate::model::tracker::Capabilities { history: false, comment: true, fields: false }
         );
     }
 

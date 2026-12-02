@@ -5,27 +5,8 @@ use std::collections::HashMap;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::tracker_usage::{SessionBrief, StoredSprint};
-use crate::model::tracker::sprint::SprintState;
+use crate::model::tracker::sprint::{SprintState, sprint_window};
 use crate::model::tracker::usage::Usage;
-
-/// A sprint's session window `[from, to)`, or why it has no usage.
-pub fn sprint_window(
-    state: SprintState,
-    start_at: Option<chrono::DateTime<chrono::Utc>>,
-    end_at: Option<chrono::DateTime<chrono::Utc>>,
-    complete_at: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>), &'static str> {
-    let from = match state {
-        SprintState::Future => return Err("not_started"),
-        _ => start_at.ok_or("no_dates")?,
-    };
-    let to = match state {
-        SprintState::Active => now,
-        _ => complete_at.or(end_at).ok_or("no_dates")?,
-    };
-    Ok((from, to))
-}
 
 /// A ticket's usage within one repository of the workspace.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -261,29 +242,6 @@ mod tests {
 
     fn at(m: u32, d: u32, h: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, m, d, h, 0, 0).unwrap()
-    }
-
-    #[test]
-    fn sprint_windows() {
-        let now = at(10, 17, 12);
-        let (s, e, c) = (Some(at(10, 1, 0)), Some(at(10, 15, 0)), Some(at(10, 15, 10)));
-        assert_eq!(
-            sprint_window(SprintState::Active, s, e, None, now),
-            Ok((at(10, 1, 0), now)),
-            "an active sprint runs to now, past its end date"
-        );
-        assert_eq!(
-            sprint_window(SprintState::Closed, s, e, c, now),
-            Ok((at(10, 1, 0), at(10, 15, 10)))
-        );
-        assert_eq!(
-            sprint_window(SprintState::Closed, s, e, None, now),
-            Ok((at(10, 1, 0), at(10, 15, 0))),
-            "no completion date: the end date"
-        );
-        assert_eq!(sprint_window(SprintState::Future, s, e, None, now), Err("not_started"));
-        assert_eq!(sprint_window(SprintState::Active, None, e, None, now), Err("no_dates"));
-        assert_eq!(sprint_window(SprintState::Closed, s, None, None, now), Err("no_dates"));
     }
 
     #[test]

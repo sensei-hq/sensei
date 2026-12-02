@@ -20,6 +20,17 @@ pub enum TrackerKind {
 }
 
 impl TrackerKind {
+    /// What this kind's adapter supports beyond sync (§G8). The one table:
+    /// an adapter reports its kind's row.
+    pub fn capabilities(self) -> Capabilities {
+        match self {
+            TrackerKind::Jira => Capabilities { history: true, comment: true, fields: true },
+            TrackerKind::Gitlab | TrackerKind::Github => {
+                Capabilities { history: false, comment: true, fields: false }
+            }
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             TrackerKind::Jira => "jira",
@@ -513,8 +524,10 @@ pub struct Link {
 #[async_trait::async_trait]
 pub trait TrackerAdapter: Send + Sync {
     fn kind(&self) -> TrackerKind;
-    /// What this adapter supports beyond sync (§G8).
-    fn capabilities(&self) -> Capabilities;
+    /// What this adapter supports beyond sync (§G8): its kind's.
+    fn capabilities(&self) -> Capabilities {
+        self.kind().capabilities()
+    }
     /// Whether this adapter reads with GraphQL; only then may its transport POST to
     /// `/graphql` (tracker-github §H2.2).
     fn reads_graphql(&self) -> bool {

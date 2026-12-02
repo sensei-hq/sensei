@@ -349,7 +349,7 @@ fn figures_by_sprint(
             let state = SprintState::parse(&s.state)
                 .ok_or_else(|| format!("sprint {} has unknown state {}", s.id, s.state))?;
             // R7's window and reasons; `not_started` is named for the sprint (A7).
-            let window = crate::tracker::usage::sprint_window(
+            let window = crate::model::tracker::sprint::sprint_window(
                 state,
                 s.start_at,
                 s.end_at,

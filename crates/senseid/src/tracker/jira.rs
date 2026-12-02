@@ -73,10 +73,6 @@ impl TrackerAdapter for JiraAdapter {
         TrackerKind::Jira
     }
 
-    fn capabilities(&self) -> crate::model::tracker::Capabilities {
-        crate::model::tracker::Capabilities { history: true, comment: true, fields: true }
-    }
-
     fn connect_params(&self, body: &serde_json::Value) -> Result<ConnectParams, ParamError> {
         let text =
             |k: &str| body.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
