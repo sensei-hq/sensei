@@ -256,8 +256,8 @@ pub(crate) async fn task_events(
 
     let (snapshot, children) = match snapshot_read {
         Ok((attempts, children)) => (
-            crate::api::events::StateEvent::new(
-                crate::api::events::Action::Set,
+            crate::model::events::StateEvent::new(
+                crate::model::events::Action::Set,
                 "job",
                 id.to_string(),
                 serde_json::json!({
@@ -275,8 +275,8 @@ pub(crate) async fn task_events(
             // read failure and "nothing has happened yet" must not look alike.
             tracing::warn!(error = %e, task_id = id, "task_events: snapshot read failed");
             (
-                crate::api::events::StateEvent::new(
-                    crate::api::events::Action::Set,
+                crate::model::events::StateEvent::new(
+                    crate::model::events::Action::Set,
                     "job",
                     id.to_string(),
                     serde_json::json!({ "taskId": id }),

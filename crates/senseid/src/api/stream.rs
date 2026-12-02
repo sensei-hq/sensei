@@ -12,7 +12,7 @@ use tokio::sync::broadcast;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
-use crate::api::events::{Action, FrameError, StateEvent};
+use crate::model::events::{Action, FrameError, StateEvent};
 use crate::tasks::progress::TaskEvent;
 
 /// Envelope version. Daemon and app ship together, so frames never
@@ -481,7 +481,7 @@ mod tests {
     /// action, key, payload — terminals and errors only when set.
     #[test]
     fn frame_serializes_the_uniform_envelope() {
-        let event = crate::api::events::StateEvent::relay("message");
+        let event = crate::model::events::StateEvent::relay("message");
         let frame = StreamFrame::live(41, event);
         let json = serde_json::to_value(&frame).unwrap();
         assert_eq!(json["v"], 1);
@@ -623,8 +623,8 @@ mod tests {
         assert!(!complete, "id 1 evicted: the client must re-read");
     }
 
-    fn test_event(entity: &str, key: &str) -> crate::api::events::StateEvent {
-        let mut e = crate::api::events::StateEvent::relay("test");
+    fn test_event(entity: &str, key: &str) -> crate::model::events::StateEvent {
+        let mut e = crate::model::events::StateEvent::relay("test");
         e.entity = entity.to_string();
         e.key = key.to_string();
         e

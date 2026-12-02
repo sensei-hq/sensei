@@ -3,8 +3,8 @@
 
 use super::super::executor::TaskContext;
 use super::super::{Task, TaskKind};
-use crate::api::events::*;
 use crate::indexer::scan_logic::{self, under};
+use crate::model::events::*;
 use std::path::Path;
 use std::time::Instant;
 

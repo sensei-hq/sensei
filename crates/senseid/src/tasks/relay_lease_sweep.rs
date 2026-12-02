@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 
-use crate::api::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::relay::{RelaySweepReport, RelaySweptTask};
+use crate::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use crate::relay::RelayError;
 use crate::relay::gate::GateRunner;
 use crate::relay::rows::{decision_asked, with_lane_row, with_run_row, with_task_row};

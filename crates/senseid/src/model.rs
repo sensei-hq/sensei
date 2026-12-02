@@ -7,6 +7,7 @@ pub mod code_graph;
 pub mod code_read;
 pub mod collective;
 pub mod dojo;
+pub mod events;
 pub mod libraries;
 pub mod mcp;
 pub mod sdlc;

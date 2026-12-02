@@ -786,7 +786,7 @@ pub(crate) async fn resolve_workspace(
 /// gate fans out once every manifest has been read — because a file cannot be
 /// placed, and therefore cannot be given an fqn, until its package is known.
 pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::api::events::ActivityLevel;
+    use crate::model::events::ActivityLevel;
     use crate::tasks::progress_emitter as msg;
 
     let started = std::time::Instant::now();
@@ -1104,8 +1104,8 @@ pub(crate) async fn build_core_into(
 fn emitter(
     ctx: &TaskContext,
     started: std::time::Instant,
-) -> impl Fn(crate::api::events::ActivityLevel, String) + Sync + '_ {
-    use crate::api::events::{ActivityEvent, StateEvent};
+) -> impl Fn(crate::model::events::ActivityLevel, String) + Sync + '_ {
+    use crate::model::events::{ActivityEvent, StateEvent};
     move |level, message: String| {
         let _ = ctx.app_state.event_tx.send(StateEvent::activity(ActivityEvent::new(
             level,
@@ -1135,10 +1135,10 @@ async fn walk_and_record(
     root_id: &uuid::Uuid,
     folder_id: uuid::Uuid,
     name: &str,
-    emit: &(dyn Fn(crate::api::events::ActivityLevel, String) + Sync),
+    emit: &(dyn Fn(crate::model::events::ActivityLevel, String) + Sync),
 ) -> Result<Walked, String> {
-    use crate::api::events::ActivityLevel;
     use crate::indexer::repo;
+    use crate::model::events::ActivityLevel;
     use crate::tasks::progress_emitter as msg;
     let repo_abs = Path::new(&task.folder_path);
     let name = name.to_string();

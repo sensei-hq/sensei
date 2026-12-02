@@ -22,7 +22,7 @@
 //!   or every N files" pacing. Only consulted when `THROTTLE_ENABLED` is
 //!   `true`.
 
-use crate::api::events::{
+use crate::model::events::{
     ActivityEvent, ActivityLevel, FolderKind, FolderStatus, ScanFolder, StateEvent,
 };
 use crate::tasks::progress::TaskEvent;
@@ -302,13 +302,13 @@ async fn run(
                         && check
                     {
                         let _ = state_events.send(
-                            StateEvent::workspace_update(crate::api::events::ScanWorkspace {
+                            StateEvent::workspace_update(crate::model::events::ScanWorkspace {
                                 id: workspace_id_str.clone(),
                                 name: String::new(),
-                                status: crate::api::events::WorkspaceStatus::Active,
+                                status: crate::model::events::WorkspaceStatus::Active,
                                 folders: vec![],
                                 auto_detected: true,
-                                confidence: crate::api::events::Confidence::High,
+                                confidence: crate::model::events::Confidence::High,
                             })
                             .done(),
                         );

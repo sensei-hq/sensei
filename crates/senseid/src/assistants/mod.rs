@@ -11,8 +11,8 @@ pub use health::{
 };
 pub use watchdog::{BreakerMap, CaptureWindow, health_report, resolve_adapter, run_sweep};
 
-use crate::api::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
 use crate::model::catalogue::CatalogueNames;
+use crate::model::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
 use claude_code::ClaudeCodeAssistant;
 use helpers::find_mcp_binary;
 use mcp_file::{McpEntryFormat, McpFileAssistant};

@@ -1,5 +1,5 @@
-use crate::api::events::StateEvent;
 use crate::db::pg_store::PgStore;
+use crate::model::events::StateEvent;
 use crate::tasks::queue::TaskQueue;
 use gateway::Gateway;
 use std::sync::Arc;
