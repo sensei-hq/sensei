@@ -4,7 +4,7 @@
 //! Discovery differs by assistant, so it is a trait ([`ToolDiscovery`]) with one
 //! impl per assistant family (Claude Code, Zed, Cursor) — mirroring the assistant
 //! adapters. Each impl knows where that assistant stores MCP config; the actual
-//! config parsing is reused from [`crate::tasks::mcp_discovery`]. The capture
+//! config parsing is reused from [`crate::tool_discovery::mcp_discovery`]. The capture
 //! then probes each discovered server for its tool list and explodes it into
 //! `assistant_tools`, plus a per-harness built-in catalog derived from observed
 //! usage.
@@ -16,8 +16,11 @@
 //! We pick the usage prefix whose tool set best matches the probed set, so the
 //! inventory's `source_key` + `invoked_name` line up with `tool_usage_stats`.
 
+pub mod mcp_discovery;
+pub mod mcp_probe;
+
 use crate::db::pg_store::PgStore;
-use crate::tasks::mcp_discovery::{self, AcpFamily, DiscoveredMcp};
+use mcp_discovery::{AcpFamily, DiscoveredMcp};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -299,8 +302,10 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
             .map(PathBuf::from)
             .and_then(|p| p.parent().map(Path::to_path_buf));
 
-        match crate::tasks::mcp_probe::probe_tools(&command, &args, &env, cwd.as_deref()).await {
-            crate::tasks::mcp_probe::ProbeOutcome::Ok(manifest) => {
+        match crate::tool_discovery::mcp_probe::probe_tools(&command, &args, &env, cwd.as_deref())
+            .await
+        {
+            crate::tool_discovery::mcp_probe::ProbeOutcome::Ok(manifest) => {
                 probed_ok += 1;
                 let tools_val = Value::Array(manifest.tools.clone());
                 let _ = pg
@@ -340,7 +345,7 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
                     }
                 }
             }
-            crate::tasks::mcp_probe::ProbeOutcome::Error(msg) => {
+            crate::tool_discovery::mcp_probe::ProbeOutcome::Error(msg) => {
                 probed_err += 1;
                 let empty = Value::Array(vec![]);
                 let _ = pg

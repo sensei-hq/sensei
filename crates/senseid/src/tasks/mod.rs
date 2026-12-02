@@ -34,8 +34,6 @@ pub mod handlers;
 pub mod index_audit;
 pub mod library_update_scheduler;
 pub mod log_pruner;
-pub mod mcp_discovery;
-pub mod mcp_probe;
 pub mod metrics_scheduler;
 pub mod processors;
 pub mod progress;

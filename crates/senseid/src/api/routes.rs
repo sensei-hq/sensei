@@ -1107,7 +1107,7 @@ mod tests {
     #[tokio::test]
     async fn a_tool_runs_through_its_mcp_server() {
         let (app, state) = test_app().await;
-        let (command, args) = crate::tasks::mcp_probe::fake::server();
+        let (command, args) = crate::tool_discovery::mcp_probe::fake::server();
         let key = format!("fake-{}", uuid::Uuid::new_v4().simple());
         let server = |command: &'static str| crate::db::pg_store::McpServerRow {
             acp_family: "claude",
@@ -1447,7 +1447,7 @@ mod tests {
     #[tokio::test]
     async fn a_tool_runs_in_the_workspace_it_is_called_for() {
         let (app, state) = test_app().await;
-        let (command, args) = crate::tasks::mcp_probe::fake::cwd_server();
+        let (command, args) = crate::tool_discovery::mcp_probe::fake::cwd_server();
         let key = format!("cwd-{}", uuid::Uuid::new_v4().simple());
         let args = serde_json::json!(args);
         let env = serde_json::json!({});
@@ -1492,7 +1492,7 @@ mod tests {
     #[tokio::test]
     async fn a_hand_registered_mcp_server_is_listed_run_and_kept() {
         let (app, state) = test_app().await;
-        let (command, args) = crate::tasks::mcp_probe::fake::server();
+        let (command, args) = crate::tool_discovery::mcp_probe::fake::server();
         let name = format!("manual-{}", uuid::Uuid::new_v4().simple());
         let body = serde_json::json!({"name": name, "command": command, "args": args, "env": {}});
 
