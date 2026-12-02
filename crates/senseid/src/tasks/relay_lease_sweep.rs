@@ -17,7 +17,7 @@ use crate::db::pg_store::relay::{RelaySweepReport, RelaySweptTask};
 use crate::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use crate::relay::RelayError;
 use crate::relay::gate::GateRunner;
-use crate::relay::rows::{decision_asked, with_lane_row, with_run_row, with_task_row};
+use crate::relay_events::{decision_asked, with_lane_row, with_run_row, with_task_row};
 
 /// One pass at wall-clock now.
 pub async fn tick<G: GateRunner>(

@@ -68,14 +68,14 @@ use crate::db::pg_store::relay::{
 };
 use crate::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use crate::relay::envelope::{LaneEnvelope, empty_envelope};
-use crate::relay::rows::{
-    decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
-    with_task_row,
-};
 use crate::relay::{
     DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
     RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
     clamp_wait_timeout,
+};
+use crate::relay_events::{
+    decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
+    with_task_row,
 };
 
 type RelayResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;

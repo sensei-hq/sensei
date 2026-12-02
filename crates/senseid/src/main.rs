@@ -50,6 +50,7 @@ mod qlty;
 pub mod ranking;
 mod relay;
 pub mod relay_drivers;
+mod relay_events;
 pub mod resolution;
 mod review;
 mod rework_hotspots;
