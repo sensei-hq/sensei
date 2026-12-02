@@ -1354,7 +1354,7 @@ mod tests {
         // that declares the type they anchor on.
         let sources: Vec<(String, String)> = sensei_indexer::corpus_rust_sources()
             .into_iter()
-            .filter(|(path, _)| path.contains("db/pg_store/"))
+            .filter(|(path, _)| path.contains("store/src/pg_store/"))
             .take(6)
             .collect();
         assert!(sources.len() >= 4, "the corpus slice must be real: {}", sources.len());

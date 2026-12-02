@@ -2993,7 +2993,7 @@ public class ShopContext : DbContext {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let sources = [
             ("tasks/code_index/persist.rs", root.join("src/tasks/code_index/persist.rs")),
-            ("db/pg_store/indexer.rs", root.join("src/db/pg_store/indexer.rs")),
+            ("store/src/pg_store/indexer.rs", root.join("../store/src/pg_store/indexer.rs")),
         ];
         // Every type that crosses the fact/row boundary in either direction.
         let required = [
