@@ -282,10 +282,15 @@ mod tests {
     /// Lowered 40 -> 36 on 2026-12-01: MCP config discovery and the MCP probe
     /// moved from `tasks` into `tool_discovery`, the domain that uses them.
     ///
+    /// Lowered 36 -> 26 on 2026-12-01: the transcript task handlers (backfill
+    /// dispatch, per-unit ingest, the wave barrier, watch sync) moved from
+    /// `transcript` into `tasks::handlers::transcript`; `TranscriptGranularity`
+    /// moved to `model::transcript`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 36;
+        const CEILING: usize = 26;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
