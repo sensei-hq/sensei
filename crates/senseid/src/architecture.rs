@@ -412,10 +412,13 @@ mod tests {
     /// moved from the workspace handlers to `watcher::root_watcher`, so the
     /// scan handler no longer calls into the API to do it.
     ///
+    /// Lowered 2 -> 1 on 2026-12-01: the relay stream's row reads moved out of
+    /// `relay` (Model) into the new domain module `relay_events`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 2;
+        const CEILING: usize = 1;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
