@@ -275,10 +275,14 @@ mod tests {
     /// `api::events` to `model::events`, so workers, relay and assistants name
     /// the events without naming the API.
     ///
+    /// Lowered 44 -> 40 on 2026-12-01: the memory-generalisation contract
+    /// (prompts, request, reply parsing) moved from `api::handlers::knowledge`
+    /// to `model::collective::generalise`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 44;
+        const CEILING: usize = 40;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
