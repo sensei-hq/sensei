@@ -24,8 +24,8 @@ use crate::db::pg_store::delivery::{PartKey, WithdrawalKey};
 use crate::db::pg_store::sync::SyncMark;
 use crate::dojo::delivery::{
     BoardFacts, Effort, FactSprint, FactTicket, board_key, effort_from, effort_hash, effort_json,
-    eligibility, facts_hash, facts_json, project_effort, request_body, sized_body, sprint_effort,
-    sync_age, ticket_effort,
+    eligibility, facts_hash, facts_json, pending_tickets, project_effort, request_body, sized_body,
+    sprint_effort, sync_age, ticket_effort,
 };
 use crate::dojo_client::user_plane::{DeliveryError, SyncPlan, UserPlane};
 use crate::model::dojo::delivery::is_due;
@@ -145,7 +145,7 @@ pub(crate) async fn build_one(
     let facts = BoardFacts {
         history_at: t.history_at,
         synced_age_s,
-        pending_tickets: before.pending,
+        pending_tickets: pending_tickets(history, before.pending),
         predictability: figures.predictability.ok(),
         predictability_reason: figures.predictability.err().map(str::to_string),
         sprints: fact_sprints,

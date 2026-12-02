@@ -169,6 +169,13 @@ pub fn facts_hash(kind: &str, board_name: &str, facts: &Value) -> String {
     effort_hash(&json!({ "kind": kind, "board_name": board_name, "facts": facts }))
 }
 
+/// The tickets a board still waits on the history task for: the store's due
+/// count when the tracker reads history, none when it does not (G8), since the
+/// history task never reads those.
+pub fn pending_tickets(history: bool, due: i64) -> i64 {
+    if history { due } else { 0 }
+}
+
 /// What a board sends as `synced_age_s` (A5), or `None` to skip it this tick.
 /// `token_at` is the consistency token's `last_success_at`; `read` is the
 /// `(last_success_at, age)` read after the facts. A null or moved sync skips the
