@@ -271,10 +271,14 @@ mod tests {
     /// the manifest adapters, moved from `config::detector` to
     /// `adapters::manifest`.
     ///
+    /// Lowered 52 -> 44 on 2026-12-01: the state-event types moved from
+    /// `api::events` to `model::events`, so workers, relay and assistants name
+    /// the events without naming the API.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 52;
+        const CEILING: usize = 44;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
