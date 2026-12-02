@@ -12,6 +12,7 @@ mod engine_boot;
 mod federation;
 pub mod gateway_keys;
 pub mod gateway_routers;
+mod gateway_setup;
 pub mod git_identity;
 mod http;
 pub mod insights;

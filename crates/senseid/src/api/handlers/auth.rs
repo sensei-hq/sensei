@@ -1879,7 +1879,7 @@ mod tests {
         std::sync::Arc::new(SharedState {
             task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
             pg: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
-            gateway: crate::api::gateway_init::init_gateway_test().await,
+            gateway: crate::gateway_setup::init::init_gateway_test().await,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),

@@ -955,7 +955,7 @@ mod tests {
 
     async fn make_state() -> Option<super::AppState> {
         let queue = Arc::new(crate::tasks::queue::TaskQueue::new());
-        let gateway = crate::api::gateway_init::init_gateway_test().await;
+        let gateway = crate::gateway_setup::init::init_gateway_test().await;
         let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(SharedState {
             task_queue: queue,

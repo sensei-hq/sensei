@@ -31,7 +31,7 @@ pub(crate) async fn make_ctx_with_trackers(
     Arc::new(crate::tasks::executor::TaskContext {
         queue,
         store: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
-        gateway: crate::api::gateway_init::init_gateway_test().await,
+        gateway: crate::gateway_setup::init::init_gateway_test().await,
         event_tx: {
             let (tx, _) = tokio::sync::broadcast::channel(16);
             tx

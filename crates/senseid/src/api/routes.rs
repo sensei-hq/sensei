@@ -728,7 +728,7 @@ mod tests {
     async fn test_app_with_toggles(
         toggles: std::sync::Arc<crate::toggles::ToggleState>,
     ) -> (Router, AppState) {
-        let gateway = crate::api::gateway_init::init_gateway_test().await;
+        let gateway = crate::gateway_setup::init::init_gateway_test().await;
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         let state = Arc::new(SharedState {
             task_queue: Arc::new(TaskQueue::new()),

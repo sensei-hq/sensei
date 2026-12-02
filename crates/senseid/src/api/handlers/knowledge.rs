@@ -2046,7 +2046,7 @@ mod tests {
         std::sync::Arc::new(crate::api::state::SharedState {
             task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
             pg,
-            gateway: crate::api::gateway_init::init_gateway_test().await,
+            gateway: crate::gateway_setup::init::init_gateway_test().await,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx

@@ -775,7 +775,7 @@ mod tests {
 
     async fn make_ctx() -> Arc<TaskContext> {
         let queue = Arc::new(TaskQueue::new());
-        let gateway = crate::api::gateway_init::init_gateway_test().await;
+        let gateway = crate::gateway_setup::init::init_gateway_test().await;
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         Arc::new(TaskContext {
             queue,
@@ -792,7 +792,7 @@ mod tests {
     async fn make_ctx_with_events()
     -> (Arc<TaskContext>, tokio::sync::broadcast::Receiver<StateEvent>) {
         let queue = Arc::new(TaskQueue::new());
-        let gateway = crate::api::gateway_init::init_gateway_test().await;
+        let gateway = crate::gateway_setup::init::init_gateway_test().await;
         let (event_tx, event_rx) = tokio::sync::broadcast::channel(256);
         let ctx = Arc::new(TaskContext {
             queue,

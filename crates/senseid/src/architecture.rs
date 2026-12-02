@@ -72,6 +72,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("dojo", Layer::Domain),
     ("dojo_client", Layer::Domain),
     ("federation", Layer::Domain),
+    ("gateway_setup", Layer::Domain),
     ("installer", Layer::Domain),
     ("relay_drivers", Layer::Domain),
     ("relay_events", Layer::Domain),

@@ -61,7 +61,7 @@ fn family_for_baseline(id: &str) -> Option<String> {
 /// Initialize the gateway with detected adapters and a config.
 ///
 /// `db_config` is the table-driven config loaded from the `gateway.*` tables
-/// (see [`crate::api::gateway_config_loader`]). When `None` — the DB has no
+/// (see [`crate::gateway_setup::config_loader`]). When `None` — the DB has no
 /// chains configured, or the load failed — the in-code
 /// [`baseline_production_config`] is used as a last-resort fallback so the
 /// daemon always starts with *some* working routing.
@@ -74,7 +74,7 @@ fn family_for_baseline(id: &str) -> Option<String> {
 /// - Noop: always registered as graceful degradation fallback
 ///
 /// Returns the gateway plus an optional on-demand model-provisioning service
-/// ([`crate::api::model_provisioning::ModelProvisioning`], sensei-owned; pulls
+/// ([`crate::gateway_setup::provisioning::ModelProvisioning`], sensei-owned; pulls
 /// via the Ollama registry). The service is `Some` only in an
 /// `embedded-llama-cpp` build running the DEFAULT instance — the same conditions
 /// under which the `embedded-llama` adapter is registered. When present it is
@@ -85,7 +85,7 @@ fn family_for_baseline(id: &str) -> Option<String> {
 /// exactly as before.
 pub async fn init_gateway(
     db_config: Option<GatewayConfig>,
-) -> (Arc<Gateway>, Option<Arc<crate::api::model_provisioning::ModelProvisioning>>) {
+) -> (Arc<Gateway>, Option<Arc<crate::gateway_setup::provisioning::ModelProvisioning>>) {
     let adapters = AdapterRegistry::new();
 
     // Always register noop as fallback
@@ -101,7 +101,7 @@ pub async fn init_gateway(
     if let Ok(dir) = std::env::var("SENSEI_FASTEMBED_DIR") {
         let model_id = std::env::var("SENSEI_FASTEMBED_MODEL_ID")
             .unwrap_or_else(|_| "fastembed-default".to_string());
-        match crate::api::gateway_embedded::register_fastembed(&adapters, &dir, &model_id).await {
+        match crate::gateway_setup::embedded::register_fastembed(&adapters, &dir, &model_id).await {
             Ok(id) => tracing::info!(
                 "Gateway: FastembedAdapter registered as '{}' for model '{}' from {}",
                 id,
@@ -119,7 +119,7 @@ pub async fn init_gateway(
     if let Ok(dir) = std::env::var("SENSEI_ORT_DIR") {
         let model_id =
             std::env::var("SENSEI_ORT_MODEL_ID").unwrap_or_else(|_| "ort-default".to_string());
-        match crate::api::gateway_embedded::register_ort(&adapters, &dir, &model_id).await {
+        match crate::gateway_setup::embedded::register_ort(&adapters, &dir, &model_id).await {
             Ok(id) => tracing::info!(
                 "Gateway: OrtAdapter registered as '{}' for model '{}' from {}",
                 id,
@@ -156,7 +156,7 @@ pub async fn init_gateway(
     // leaves it `None`, so silence the unused-mut lint there.
     #[allow(unused_mut)]
     let mut provisioning_service: Option<
-        Arc<crate::api::model_provisioning::ModelProvisioning>,
+        Arc<crate::gateway_setup::provisioning::ModelProvisioning>,
     > = None;
     // The managed-store dir the provisioning service downloads into (== the dir
     // the embedded-llama adapter resolves from). `Some` only when the embedded
@@ -322,7 +322,7 @@ pub async fn init_gateway(
             catalog.iter().map(|(id, _)| id).collect::<Vec<_>>()
         );
         provisioning_service = Some(Arc::new(
-            crate::api::model_provisioning::ModelProvisioning::new(managed_dir, catalog),
+            crate::gateway_setup::provisioning::ModelProvisioning::new(managed_dir, catalog),
         ));
         tracing::info!("Gateway: on-demand model-provisioning service wired (readiness probe)");
     }

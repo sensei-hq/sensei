@@ -17,14 +17,14 @@ pub struct SharedState {
     pub breaker: std::sync::Arc<crate::assistants::BreakerMap>,
     /// On-demand model-provisioning service (sensei-owned; downloads via the
     /// Ollama registry). `Some` only in an `embedded-llama-cpp` build on the
-    /// default instance (see [`crate::api::gateway_init::init_gateway`]); `None`
+    /// default instance (see [`crate::gateway_setup::init::init_gateway`]); `None`
     /// otherwise — the provisioning HTTP handlers report "not available in this
     /// build" then. The
-    /// [`ModelProvisioning`](crate::api::model_provisioning::ModelProvisioning)
+    /// [`ModelProvisioning`](crate::gateway_setup::provisioning::ModelProvisioning)
     /// type is present in every build (its deps — `local-engine`'s resolvers +
     /// `kernel::ReadinessProbe` — are non-optional); only its construction is
     /// feature-gated, so the field type is unconditional.
-    pub provisioning: Option<Arc<crate::api::model_provisioning::ModelProvisioning>>,
+    pub provisioning: Option<Arc<crate::gateway_setup::provisioning::ModelProvisioning>>,
     /// Diagram payloads already computed, keyed by question AND by the
     /// workspace's graph version (#233).
     ///

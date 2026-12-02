@@ -336,7 +336,7 @@ mod measure {
             .try_init();
         let url = std::env::var("GATEWAY_LOADER_TEST_URL").expect("GATEWAY_LOADER_TEST_URL");
         let pg = sensei_store::pg_store::PgStore::connect(&url).await.expect("connect");
-        let cfg = crate::api::gateway_config_loader::load_gateway_config(&pg)
+        let cfg = crate::gateway_setup::config_loader::load_gateway_config(&pg)
             .await
             .expect("load")
             .expect("the database seeds chains");
@@ -368,7 +368,7 @@ mod measure {
         .unwrap();
         let url = std::env::var("GATEWAY_LOADER_TEST_URL").expect("GATEWAY_LOADER_TEST_URL");
         let pg = sensei_store::pg_store::PgStore::connect(&url).await.expect("connect");
-        let cfg = crate::api::gateway_config_loader::load_gateway_config(&pg)
+        let cfg = crate::gateway_setup::config_loader::load_gateway_config(&pg)
             .await
             .expect("load")
             .expect("the database seeds chains");

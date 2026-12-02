@@ -34,7 +34,7 @@ async fn router_key_snapshot()
     tokio::task::spawn_blocking(|| {
         REGISTRY
             .iter()
-            .map(|r| (r.id.to_string(), crate::api::gateway_init::keychain_api_key(r.id)))
+            .map(|r| (r.id.to_string(), crate::gateway_setup::init::keychain_api_key(r.id)))
             .collect()
     })
     .await

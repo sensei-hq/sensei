@@ -17,7 +17,7 @@
 //! — over sensei's [`Provisioner`](crate::model_provision::Provisioner).
 //!
 //! Wired as the gateway's readiness probe at startup (see
-//! [`crate::api::gateway_init`]), so a chain leg whose model is still being
+//! [`crate::gateway_setup::init`]), so a chain leg whose model is still being
 //! pulled degrades to a terminal `ModelNotReady { model, phase }` while
 //! `gemma2:2b` downloads, then serves the instant the pull reaches `Ready`.
 //! Once a model lands in the managed store, the already-registered
@@ -30,7 +30,7 @@
 //!
 //! The service is only *constructed* in an `embedded-llama-cpp` build (it's
 //! useful only when the embedded-llama adapter exists to serve the result — see
-//! [`crate::api::gateway_init`]), but the [`ModelProvisioning`] type itself
+//! [`crate::gateway_setup::init`]), but the [`ModelProvisioning`] type itself
 //! compiles in every build: its deps ([`Provisioner`], `kernel::ReadinessProbe`,
 //! [`gateway::ProvisionPhase`]) are all non-optional. So [`crate::api::state`]
 //! can carry an `Option<Arc<ModelProvisioning>>` unconditionally and simply hold
@@ -61,7 +61,7 @@ use crate::model_provision::Provisioner;
 /// spawned download job, the readiness probe, and the status endpoint.
 ///
 /// The provisionable catalog is **config-derived** per instance (not a fixed
-/// constant): [`crate::api::gateway_init`] scans the final [`GatewayConfig`]
+/// constant): [`crate::gateway_setup::init`] scans the final [`GatewayConfig`]
 /// for every chain leg routed through the `embedded-llama` adapter and hands
 /// the resulting `(pullable_id, display_name)` pairs to [`Self::new`]. Because
 /// the catalog is also what constrains a pull — [`Self::is_in_catalog`] gates

@@ -382,7 +382,7 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
     // Table-driven gateway config (#76): load routers/models/chains from the
     // `gateway.*` tables. A load error is logged and degrades to the in-code
     // baseline rather than failing daemon startup.
-    let db_config = match super::gateway_config_loader::load_gateway_config(&pg).await {
+    let db_config = match crate::gateway_setup::config_loader::load_gateway_config(&pg).await {
         Ok(Some(cfg)) => {
             tracing::info!(
                 "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
@@ -401,7 +401,7 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
             None
         }
     };
-    let (gateway, provisioning) = super::gateway_init::init_gateway(db_config).await;
+    let (gateway, provisioning) = crate::gateway_setup::init::init_gateway(db_config).await;
 
     // One toggle-config read at boot. A read FAILURE is not absence: it is
     // said (warn) and the manifest stands for that layer — never a silent

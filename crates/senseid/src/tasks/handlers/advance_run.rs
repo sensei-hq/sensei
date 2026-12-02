@@ -553,7 +553,7 @@ mod tests {
 
     async fn make_ctx() -> Option<Arc<TaskContext>> {
         let queue = Arc::new(TaskQueue::new());
-        let gateway = crate::api::gateway_init::init_gateway_test().await;
+        let gateway = crate::gateway_setup::init::init_gateway_test().await;
         let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(TaskContext {
             queue,
