@@ -109,7 +109,9 @@ pub(crate) async fn scan_manifests(
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-        match crate::libraries::ingest_manifest_at(&state.pg, &lib_id, &lib_root).await {
+        match crate::tasks::code_index::libraries::ingest_manifest_at(&state.pg, &lib_id, &lib_root)
+            .await
+        {
             Some((ns, na, np)) => registered.push(serde_json::json!({
                 "library": m.library,
                 "path": root_str,

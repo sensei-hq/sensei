@@ -10,9 +10,11 @@
 //! - `workspace`: the workspace a scanned repository belongs to.
 //! - `community`: community detection over the stored graph.
 //! - `ef_core`: the EF Core schema derived from stored C# symbols.
+//! - `libraries`: a library's manifest and a dependency's library, written.
 
 pub mod community;
 pub mod ef_core;
+pub mod libraries;
 pub mod persist;
 pub mod pipeline;
 pub mod reconcile;

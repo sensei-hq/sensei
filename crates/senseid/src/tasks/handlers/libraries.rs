@@ -381,7 +381,12 @@ pub async fn index_library(ctx: &TaskContext, task: &Task) -> Result<u32, String
         // Through the shared ingestion so this path also records `local_path` and
         // the declared `packages`. It used to write capabilities only, which is why
         // nothing could ever re-read a manifest: the location was never stored.
-        match crate::libraries::ingest_manifest_at(ctx.pg(), &lib_id, std::path::Path::new(p)).await
+        match crate::tasks::code_index::libraries::ingest_manifest_at(
+            ctx.pg(),
+            &lib_id,
+            std::path::Path::new(p),
+        )
+        .await
         {
             Some((ns, na, np)) => tracing::info!(
                 "index_library: {lib_name} sensei.library.json → {ns} skill(s), {na} agent(s), {np} package(s)"

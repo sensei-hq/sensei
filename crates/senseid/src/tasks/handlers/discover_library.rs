@@ -50,7 +50,8 @@ where
     let Some(m) = read_remote_manifest(&dep, fetch).await? else {
         return Ok(0); // not a library — the common case
     };
-    let id = crate::libraries::register_dependency_library(ctx.pg(), &dep, &m).await?;
+    let id = crate::tasks::code_index::libraries::register_dependency_library(ctx.pg(), &dep, &m)
+        .await?;
     // Its docs, through the one docs route: index_library reads a GitHub tree.
     if let Some(path) = m.llms_path.as_deref().filter(|p| !p.contains("..")) {
         let url = format!(

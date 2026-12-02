@@ -652,7 +652,8 @@ pub(crate) async fn ingest_library(
         }
     };
 
-    match crate::libraries::ingest_manifest_at(pg, &library_id, repo_root).await {
+    match crate::tasks::code_index::libraries::ingest_manifest_at(pg, &library_id, repo_root).await
+    {
         Some((_, _, np)) => out.library_packages = np,
         None => out.errors.push(format!("ingest_manifest_at({}): returned nothing", m.library)),
     }
