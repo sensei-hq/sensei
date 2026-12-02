@@ -458,7 +458,7 @@ impl TaskKind {
                 // One compiler's memory and CPU each: the machine's compile slots
                 // are taken in the QUEUE, so a waiting compile does not spend its
                 // budget queued (#586).
-                max_running: Some(crate::indexer::compiler_session::MAX_CONCURRENT_COMPILES),
+                max_running: Some(sensei_indexer::compiler_session::MAX_CONCURRENT_COMPILES),
             },
             Self::BuildCore => KindInfo {
                 name: "build_core",

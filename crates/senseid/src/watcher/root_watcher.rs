@@ -241,7 +241,7 @@ pub(crate) fn watcher_is_stalled(
 /// `None` if `path` is outside every root. Pure — reused by the branch-switch
 /// and rescan reconcile paths to pick which root to re-scan.
 ///
-/// Delegates to [`incremental::owning_root`](crate::indexer::incremental::owning_root),
+/// Delegates to [`incremental::owning_root`](sensei_indexer::incremental::owning_root),
 /// which owns the longest-prefix rule. Two root sets, one rule: this answers
 /// "which WATCH root" and stage 9 answers "which REPOSITORY", and the sets
 /// genuinely differ — a watch root holds many repos. What must not differ is
@@ -249,7 +249,7 @@ pub(crate) fn watcher_is_stalled(
 /// exactly how that drifts. The component-wise `Path::starts_with` that stops
 /// `/a/proj` matching `/a/workspace` lives there too, tested there.
 pub(crate) fn watch_root_for_path(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
-    crate::indexer::incremental::owning_root(path, roots).cloned()
+    sensei_indexer::incremental::owning_root(path, roots).cloned()
 }
 
 /// The path to reconcile after a branch switch: the REPOSITORY whose `.git/HEAD`
@@ -783,7 +783,7 @@ impl RootWatcher {
         // supported only the first — so a bare exclusion gated the watcher here
         // and pruned nothing in the scanner. Delegating is what keeps the two
         // from disagreeing again.
-        if crate::indexer::scan_logic::is_excluded(path, exclusions) {
+        if sensei_indexer::scan_logic::is_excluded(path, exclusions) {
             return false;
         }
 
@@ -792,7 +792,7 @@ impl RootWatcher {
             .and_then(|e| e.to_str())
             .map(|e| format!(".{}", e))
             .unwrap_or_default();
-        let is_code = crate::indexer::lang::adapter_for_ext(&ext).is_some();
+        let is_code = sensei_indexer::lang::adapter_for_ext(&ext).is_some();
         let is_doc = ext == ".md" || ext == ".mdx";
         is_code || is_doc
     }
@@ -1002,7 +1002,7 @@ fn canonical_root(root: &Path) -> PathBuf {
 /// Read current branch from .git/HEAD file.
 pub(crate) fn read_git_head(head_path: &str) -> Option<String> {
     let content = std::fs::read_to_string(head_path).ok()?;
-    crate::indexer::scan_logic::branch_from_head(&content)
+    sensei_indexer::scan_logic::branch_from_head(&content)
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────

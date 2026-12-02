@@ -51,7 +51,7 @@ pub fn process_file(
 
         // Config — the ConfigAdapter registry decides which extensions count
         // as config files (currently json / jsonl / toml / yaml / yml).
-        e if crate::adapters::config::config_adapter_for_ext(e).is_some() => {
+        e if sensei_indexer::adapters::config::config_adapter_for_ext(e).is_some() => {
             Ok(config::process(abs_path, &rel_path, ext))
         }
 

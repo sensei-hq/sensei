@@ -79,7 +79,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     // The store.
     ("db", Layer::DataAccess),
     // Domain services.
-    ("adapters", Layer::Domain),
     ("analysis", Layer::Domain),
     ("assistants", Layer::Domain),
     ("checker", Layer::Domain),
@@ -88,9 +87,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("dojo", Layer::Domain),
     ("dojo_client", Layer::Domain),
     ("federation", Layer::Domain),
-    ("indexer", Layer::Domain),
     ("installer", Layer::Domain),
-    ("libraries", Layer::Domain),
     ("relay_drivers", Layer::Domain),
     ("relay_events", Layer::Domain),
     ("sdlc", Layer::Domain),
@@ -350,10 +347,14 @@ mod tests {
     /// to `model::collective`, breaking `collective`/`dojo`/`dojo_client`/
     /// `federation`.
     ///
+    /// Lowered 2 -> 1 on 2026-12-02: `indexer`, `adapters` and `libraries` are
+    /// the `sensei-indexer` crate, where their two-way pair is one crate's
+    /// business. Left: `tasks`/`watcher`, both workers.
+    ///
     /// Breaking mutation: reference `model` from `util`, which `model` uses.
     #[test]
     fn module_cycles_only_go_down() {
-        const CEILING: usize = 2;
+        const CEILING: usize = 1;
         let (_, refs) = production_references();
         let cycles = module_cycles(&refs);
         println!(

@@ -30,8 +30,8 @@ pub async fn resolve_workspace(
     repo_path: &Path,
     folder_name: &str,
 ) -> Result<(uuid::Uuid, bool), String> {
-    crate::adapters::metadata::migrate_readme_workspace_key(repo_path)?;
-    let fm = crate::adapters::metadata::read_frontmatter(repo_path).unwrap_or_default();
+    sensei_indexer::adapters::metadata::migrate_readme_workspace_key(repo_path)?;
+    let fm = sensei_indexer::adapters::metadata::read_frontmatter(repo_path).unwrap_or_default();
     let (name, reuse_by_name): (String, bool) = match folder_name.split_once(':') {
         Some((parent_repo, _)) if fm.workspace.is_none() => {
             let parent_workspace = pg

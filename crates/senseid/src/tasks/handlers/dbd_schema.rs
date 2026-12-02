@@ -16,19 +16,20 @@ use super::super::executor::TaskContext;
 /// same search every other walk uses, under the filename the dbd manifest
 /// adapter claims.
 pub fn designs_under(repo_root: &Path) -> Result<Vec<String>, String> {
-    let Some(adapter) =
-        crate::adapters::manifest::registered_adapters().iter().find(|a| a.ecosystem() == "dbd")
+    let Some(adapter) = sensei_indexer::adapters::manifest::registered_adapters()
+        .iter()
+        .find(|a| a.ecosystem() == "dbd")
     else {
         return Err("no dbd manifest adapter is registered".to_string());
     };
     let names: Vec<String> =
         adapter.manifest_filenames().iter().map(|s| (*s).to_string()).collect();
-    Ok(crate::indexer::search::search(&crate::indexer::search::SearchSpec {
+    Ok(sensei_indexer::search::search(&sensei_indexer::search::SearchSpec {
         root: repo_root,
         patterns: &names,
-        kinds: crate::indexer::search::Kinds::Files,
+        kinds: sensei_indexer::search::Kinds::Files,
         exclusions: &[],
-        prunes: &crate::indexer::repo::default_prunes(),
+        prunes: &sensei_indexer::repo::default_prunes(),
         gitignore: false,
         hidden: false,
     })?
@@ -56,7 +57,7 @@ pub async fn import_dbd_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
         .map_err(|e| format!("import_dbd_schema: {}: {e}", design.display()))?;
     // The package the SQL walk placed this design's DDL under. A manifest that
     // names none placed nothing, so there are no nodes to describe.
-    let Some(package) = crate::indexer::placement::package_named_by(&design, &text) else {
+    let Some(package) = sensei_indexer::placement::package_named_by(&design, &text) else {
         tracing::info!(design = %design.display(), "import_dbd_schema: the design names no workspace — its DDL is not placed either");
         return Ok(0);
     };
@@ -70,7 +71,7 @@ pub async fn import_dbd_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
     let imported = {
         let design = design.clone();
         tokio::task::spawn_blocking(move || {
-            crate::indexer::dbd_import::import_design(&design, &package)
+            sensei_indexer::dbd_import::import_design(&design, &package)
         })
         .await
         .map_err(|e| format!("import_dbd_schema: the import task failed: {e}"))??

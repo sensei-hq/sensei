@@ -47,9 +47,11 @@ RAW="$(mktemp)"
 # Pure, DB-free senseid modules (verified: their tests run with no Postgres).
 # Directory modules and single-file modules are treated the same for selection;
 # the SF allowlist below distinguishes `mod/` from `mod.rs`.
+# `adapters`, `libraries` (sensei-indexer) and `languages`, `classifiers`, `ir`
+# (sensei-model) left senseid in architecture step 8; their crates measure them.
 PURE_MODULES=(
-  adapters languages assistants installer libraries config
-  agent_spawn classifiers git_identity ir maturity memory_slot model_insight
+  assistants installer config
+  agent_spawn git_identity maturity memory_slot model_insight
   model_provision observatory_home pattern_effectiveness plan_graph planner
   playbook project_overview ranking resolution review run_limits secret_scan
   stance verdicts

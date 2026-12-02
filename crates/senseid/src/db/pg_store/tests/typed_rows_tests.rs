@@ -1247,7 +1247,7 @@ async fn a_file_fingerprint_lands_field_for_field() {
 #[tokio::test]
 async fn library_capabilities_land_with_their_source_and_range() {
     use crate::db::pg_store::{LibraryCapabilities, LibraryRow};
-    use crate::libraries::manifest::{ProvidedAgent, ProvidedSkill};
+    use sensei_indexer::libraries::manifest::{ProvidedAgent, ProvidedSkill};
     let s = super::pg_store().await;
     let lib = s
         .upsert_library(&LibraryRow {

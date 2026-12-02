@@ -1,7 +1,7 @@
 //! Document file processor — .md, .mdx files with frontmatter + classification.
 
 use super::types::*;
-use crate::indexer::doc_indexer;
+use sensei_indexer::doc_indexer;
 
 /// Process a markdown/mdx document file.
 pub fn process(

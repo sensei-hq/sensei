@@ -1540,16 +1540,16 @@ async fn a_symlinked_checkout_is_grouped_and_then_reported_as_one_repository() {
         .expect("the real checkout is linked to a repository");
 
     // Both paths canonicalise to the same real directory, so they group.
-    let identities: Vec<crate::indexer::scan_logic::FolderPathIdentity> = ids
+    let identities: Vec<sensei_indexer::scan_logic::FolderPathIdentity> = ids
         .into_iter()
-        .map(|(id, abs_path, repository_id)| crate::indexer::scan_logic::FolderPathIdentity {
+        .map(|(id, abs_path, repository_id)| sensei_indexer::scan_logic::FolderPathIdentity {
             id,
             real_path: format!("/tmp/symrepo-{tag}/gateway"),
             abs_path,
             repository_id,
         })
         .collect();
-    let links = crate::indexer::scan_logic::symlink_repository_links(&identities);
+    let links = sensei_indexer::scan_logic::symlink_repository_links(&identities);
     assert_eq!(links, vec![(link, repo_id)], "the symlink adopts the real dir's repository");
 
     assert_eq!(s.link_folders_to_repositories(&links).await.unwrap(), 1, "one row changed");

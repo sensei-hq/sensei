@@ -80,14 +80,17 @@ pub(crate) async fn scan_manifests(
         return Err(StatusCode::NOT_FOUND);
     }
 
-    let roots = crate::libraries::find_manifests(root_path, crate::libraries::MANIFEST_SCAN_DEPTH);
+    let roots = sensei_indexer::libraries::find_manifests(
+        root_path,
+        sensei_indexer::libraries::MANIFEST_SCAN_DEPTH,
+    );
     let mut registered = Vec::new();
     let mut skipped = 0u32;
 
     for lib_root in roots {
         // One read, which now carries the library name too — there is no second
         // reader to fall out of step with.
-        let Some(m) = crate::libraries::read_manifest(&lib_root) else {
+        let Some(m) = sensei_indexer::libraries::read_manifest(&lib_root) else {
             skipped += 1;
             continue;
         };
@@ -144,7 +147,7 @@ pub(crate) async fn index_lib(
     Json(body): Json<IndexLibBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     // Fetch content (async)
-    let content = crate::indexer::lib_indexer::fetch_lib_url(&body.url)
+    let content = sensei_indexer::lib_indexer::fetch_lib_url(&body.url)
         .await
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
 

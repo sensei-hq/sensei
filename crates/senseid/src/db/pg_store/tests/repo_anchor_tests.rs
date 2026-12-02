@@ -369,7 +369,7 @@ async fn update_folder_remotes_populates_and_is_matchable() {
 /// held 5, 3 and 94. A library that owns packages still resolves to itself.
 #[tokio::test]
 async fn a_claimed_package_resolves_to_its_library_over_its_own_detected_row() {
-    use crate::libraries::manifest::ProvidedSkill;
+    use sensei_indexer::libraries::manifest::ProvidedSkill;
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
     let parent = format!("_testlib_claim_{uniq}");
@@ -445,7 +445,7 @@ async fn a_claimed_package_resolves_to_its_library_over_its_own_detected_row() {
 /// the list was built from repo references alone and nothing references `rokkit`.
 #[tokio::test]
 async fn the_library_list_is_libraries_with_their_packages_and_content() {
-    use crate::libraries::manifest::ProvidedSkill;
+    use sensei_indexer::libraries::manifest::ProvidedSkill;
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
     let (parent, pkg, solo) =
@@ -523,7 +523,7 @@ async fn a_declared_package_resolves_to_its_parent_library() {
     // while the manifest calls itself `rokkit` and the skills hang off THAT row.
     // So a workspace depending on `@rokkit/ui` could not reach rokkit's four curated
     // skills — nothing connected the name it knows to the name they live under.
-    use crate::libraries::manifest::ProvidedSkill;
+    use sensei_indexer::libraries::manifest::ProvidedSkill;
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
     let parent = format!("_testlib_parent_{uniq}");
@@ -595,7 +595,7 @@ async fn a_declared_package_resolves_to_its_parent_library() {
 
 #[tokio::test]
 async fn replace_library_capabilities_is_manifest_authoritative() {
-    use crate::libraries::manifest::{ProvidedAgent, ProvidedSkill};
+    use sensei_indexer::libraries::manifest::{ProvidedAgent, ProvidedSkill};
     let s = pg_store().await;
     let lib = format!("_testlib_{}", uuid::Uuid::new_v4());
     let lid = s
@@ -686,7 +686,7 @@ async fn replace_library_capabilities_is_manifest_authoritative() {
 
 #[tokio::test]
 async fn list_workspace_library_capabilities_suggests_from_a_workspaces_deps() {
-    use crate::libraries::manifest::ProvidedSkill;
+    use sensei_indexer::libraries::manifest::ProvidedSkill;
     let s = pg_store().await;
     let pid =
         s.create_workspace(&format!("_libcap_{}", uuid::Uuid::new_v4()), None, None).await.unwrap();

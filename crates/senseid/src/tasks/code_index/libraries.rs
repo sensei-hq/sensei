@@ -1,6 +1,6 @@
 //! Writing what the library readers find into the store: a library's manifest
 //! (its location, skills, agents and package grouping) and a dependency's
-//! library. The readers (`crate::libraries`) take paths and return data; this
+//! library. The readers (`sensei_indexer::libraries`) take paths and return data; this
 //! is the worker half that keeps the `libraries` tables (architecture step 8).
 
 use std::path::Path;
@@ -27,7 +27,7 @@ pub async fn ingest_manifest_at(
     library_id: &uuid::Uuid,
     root: &Path,
 ) -> Option<(u32, u32, u64)> {
-    let m = crate::libraries::read_manifest(root)?;
+    let m = sensei_indexer::libraries::read_manifest(root)?;
 
     // The location first — see above.
     if let Err(e) = pg.set_library_local_path(library_id, &root.to_string_lossy()).await {
@@ -74,13 +74,13 @@ pub async fn ingest_manifest_at(
     // library at all. `private` still decides: rokkit's root (`rokkit`) and
     // kavach's (`kavach-workspace`) are both private container names and stay
     // out.
-    let mut members = crate::adapters::manifest::members::detect_workspace_members(root);
+    let mut members = sensei_indexer::adapters::manifest::members::detect_workspace_members(root);
     members.extend(
-        crate::adapters::manifest::registered_adapters()
+        sensei_indexer::adapters::manifest::registered_adapters()
             .iter()
             .filter_map(|a| a.root_package(root)),
     );
-    let from_workspace = crate::libraries::group_from_workspace(&members);
+    let from_workspace = sensei_indexer::libraries::group_from_workspace(&members);
     if !from_workspace.is_empty() {
         match pg.replace_library_packages(library_id, "workspace", &from_workspace).await {
             Ok(n) => np += n,
@@ -97,7 +97,7 @@ pub async fn ingest_manifest_at(
 async fn write_capabilities(
     pg: &crate::db::pg_store::PgStore,
     library_id: &uuid::Uuid,
-    m: &crate::libraries::ResolvedManifest,
+    m: &sensei_indexer::libraries::ResolvedManifest,
 ) -> Result<(u32, u32), String> {
     pg.replace_library_capabilities(
         library_id,
@@ -117,8 +117,8 @@ async fn write_capabilities(
 /// docs are not read here — they are a separate fetch.
 pub async fn register_dependency_library(
     pg: &crate::db::pg_store::PgStore,
-    dep: &crate::libraries::dependencies::DependencyRepo,
-    m: &crate::libraries::ResolvedManifest,
+    dep: &sensei_indexer::libraries::dependencies::DependencyRepo,
+    m: &sensei_indexer::libraries::ResolvedManifest,
 ) -> Result<uuid::Uuid, String> {
     let id = pg
         .upsert_library(&crate::db::pg_store::LibraryRow {
@@ -143,7 +143,7 @@ pub async fn register_dependency_library(
 
 #[cfg(test)]
 mod tests {
-    use crate::libraries::registry::{HttpVersionSource, VersionSource};
+    use sensei_indexer::libraries::registry::{HttpVersionSource, VersionSource};
 
     /// The WHOLE S8 path against a live registry: fetch, extract, persist.
     ///

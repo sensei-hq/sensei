@@ -1573,7 +1573,7 @@ pub(crate) fn file_identity_of(
     module: &str,
     path: &str,
 ) -> Result<String, String> {
-    let fqn = crate::indexer::lang::adapter_for(language).file_fqn(package, module, path);
+    let fqn = sensei_indexer::lang::adapter_for(language).file_fqn(package, module, path);
     fqn.map(|fqn| fqn.as_str().to_string())
         .map_err(|e| format!("{path} ({package}::{module}) has no file identity: {e:?}"))
 }
@@ -2016,10 +2016,10 @@ mod tests {
 
     use crate::db::pg_store::PgStore;
     use crate::db::pg_store::tests::create_test_folder;
-    use crate::indexer::lang::Source;
-    use crate::indexer::lang::rust;
-    use crate::indexer::resolve::{World, resolve};
     use crate::tasks::code_index::persist;
+    use sensei_indexer::lang::Source;
+    use sensei_indexer::lang::rust;
+    use sensei_indexer::resolve::{World, resolve};
     use sensei_model::model::code_graph::facts::{
         DeclaredType, FileFacts, Language, Param, Reason, RelationKind, Rung, SchemaFact,
         SchemaSource, Symbol,
@@ -2079,7 +2079,7 @@ pub fn widest(a: u32) -> u32 {
         walk_of("gadget", FILE_PATH, FIXTURE)
     }
 
-    use crate::indexer::walked_rust as walk_of;
+    use sensei_indexer::walked_rust as walk_of;
 
     async fn a_folder(store: &PgStore, test: &str) -> uuid::Uuid {
         create_test_folder(store, &format!("persist_{test}_{}", uuid::Uuid::new_v4())).await
@@ -2518,8 +2518,8 @@ pub fn widest(a: u32) -> u32 {
     /// both kinds of receiver — walked by the real C# walker.
     fn calls_walked(text: &str) -> FileFacts {
         let source = Source { package: "Shop", module: "", path: "src/ShopContext.cs", text };
-        crate::indexer::lang::adapter_for(Language::CSharp)
-            .read(&source, &crate::indexer::lang::TypeHomes::unknown())
+        sensei_indexer::lang::adapter_for(Language::CSharp)
+            .read(&source, &sensei_indexer::lang::TypeHomes::unknown())
             .expect("the fixture parses")
     }
 
@@ -2587,10 +2587,10 @@ public class ShopContext : DbContext {
                     REFERENCES app.customers(id) ON DELETE CASCADE, placed_at timestamptz);";
         let source =
             Source { package: "pkg", module: "database/app.ddl", path: "database/app.ddl", text };
-        let mut facts = crate::indexer::lang::sql::facts::read(
+        let mut facts = sensei_indexer::lang::sql::facts::read(
             dbd_core::parser::Dialect::PostgreSql,
             &source,
-            &crate::indexer::lang::TypeHomes::unknown(),
+            &sensei_indexer::lang::TypeHomes::unknown(),
         )
         .expect("the fixture parses");
         let fqn_of = |name: &str| {
@@ -2782,7 +2782,7 @@ public class ShopContext : DbContext {
         let bystander = |package: &str, name: &str, source: SchemaSource| {
             let mut f = facts.schema[0].clone();
             f.fqn =
-                crate::indexer::lang::sql::facts::object_identity(package, "app", name).unwrap();
+                sensei_indexer::lang::sql::facts::object_identity(package, "app", name).unwrap();
             f.source = source;
             f.refs.clear();
             f
@@ -3017,7 +3017,7 @@ public class ShopContext : DbContext {
             for (name, path) in &sources {
                 let body = std::fs::read_to_string(path)
                     .unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
-                let body = crate::indexer::outside_tests(&body).to_string();
+                let body = sensei_indexer::outside_tests(&body).to_string();
                 let mut from = 0;
                 while let Some(at) = body[from..].find(&needle) {
                     let start = from + at;
@@ -3105,9 +3105,9 @@ public class ShopContext : DbContext {
         let mut symbols = 0usize;
         let mut lost = 0usize;
         let mut named: Vec<String> = Vec::new();
-        for (path, text) in crate::indexer::corpus_rust_sources() {
-            let package = crate::indexer::package_of(&path);
-            let module = crate::indexer::module_of(&path);
+        for (path, text) in sensei_indexer::corpus_rust_sources() {
+            let package = sensei_indexer::package_of(&path);
+            let module = sensei_indexer::module_of(&path);
             let facts = rust::read(&Source {
                 package: &package,
                 module: &module,
@@ -3204,7 +3204,7 @@ public class ShopContext : DbContext {
         use std::collections::{BTreeMap, BTreeSet};
 
         let mut sites: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for read in crate::indexer::quality::corpus::read_the_corpus() {
+        for read in sensei_indexer::quality::corpus::read_the_corpus() {
             if read.facts.language != Language::TypeScript {
                 continue;
             }
@@ -3240,9 +3240,9 @@ public class ShopContext : DbContext {
 
         let mut sites: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut symbols = 0usize;
-        for (path, text) in crate::indexer::corpus_rust_sources() {
-            let package = crate::indexer::package_of(&path);
-            let module = crate::indexer::module_of(&path);
+        for (path, text) in sensei_indexer::corpus_rust_sources() {
+            let package = sensei_indexer::package_of(&path);
+            let module = sensei_indexer::module_of(&path);
             let facts = rust::read(&Source {
                 package: &package,
                 module: &module,
@@ -3374,7 +3374,7 @@ public class ShopContext : DbContext {
     /// they will in a real scan.
     #[tokio::test]
     async fn no_fact_is_lost_when_real_files_from_this_repo_are_persisted() {
-        let sources = crate::indexer::corpus_rust_sources();
+        let sources = sensei_indexer::corpus_rust_sources();
         // Roughly a thirteenth of the corpus: a spread across crates and sizes
         // that is FIXED rather than randomly sampled, so a failure is
         // reproducible. Every file would be a truer measurement and a
@@ -3407,7 +3407,7 @@ public class ShopContext : DbContext {
         }
 
         let first_party: BTreeSet<String> =
-            sources.iter().map(|(path, _)| crate::indexer::package_of(path)).collect();
+            sources.iter().map(|(path, _)| sensei_indexer::package_of(path)).collect();
         let scanned = BTreeSet::new();
         let world = World {
             first_party: &first_party,
@@ -3434,15 +3434,15 @@ public class ShopContext : DbContext {
             // The package comes off the ABSOLUTE path — `package_of` finds the
             // nearest `Cargo.toml` on disk, which a relative path cannot reach
             // from the crate directory cargo runs the test in.
-            let package = crate::indexer::package_of(path);
+            let package = sensei_indexer::package_of(path);
             // Everything else uses the FOLDER-RELATIVE path, which is the grain
             // a real walk produces and the grain `sensei.files` is keyed by
             // (R13). Feeding the absolute path here made the fixture's file rows
             // unreachable to `file_id_for`, which resolves a leading `/` against
             // `folders.abs_path` — a fixture that never looked like a scan.
-            let path = crate::indexer::workspace_relative(path);
+            let path = sensei_indexer::workspace_relative(path);
             let path = path.as_str();
-            let module = crate::indexer::module_of(path);
+            let module = sensei_indexer::module_of(path);
             let facts = rust::read(&Source { package: &package, module: &module, path, text })
                 .unwrap_or_else(|e| panic!("{path}: {e:?}"));
             let facts = resolve(facts, &rust::GRAMMAR, &world);

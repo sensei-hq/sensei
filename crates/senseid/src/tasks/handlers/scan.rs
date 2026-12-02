@@ -3,7 +3,7 @@
 
 use super::super::executor::TaskContext;
 use super::super::{Task, TaskKind};
-use crate::indexer::scan_logic::{self, under};
+use sensei_indexer::scan_logic::{self, under};
 use sensei_model::model::events::*;
 use std::path::Path;
 use std::time::Instant;
@@ -77,7 +77,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     let walk_root = root.to_path_buf();
     let walk_exclusions = exclusions.clone();
     let discovered = tokio::task::spawn_blocking(move || {
-        crate::indexer::repo::discover(&walk_root, &walk_exclusions)
+        sensei_indexer::repo::discover(&walk_root, &walk_exclusions)
     })
     .await
     .map_err(|e| format!("root discovery walk panicked: {e}"))?
@@ -221,13 +221,13 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     // assignment above: a symlink we cannot resolve is simply not grouped.
     let symlinks_linked = match ctx.pg().folder_identities_for_root(&root_id).await {
         Ok(rows) => {
-            let identities: Vec<crate::indexer::scan_logic::FolderPathIdentity> = rows
+            let identities: Vec<sensei_indexer::scan_logic::FolderPathIdentity> = rows
                 .into_iter()
                 .map(|(id, abs_path, repository_id)| {
                     let real_path = std::fs::canonicalize(&abs_path)
                         .map(|p| p.to_string_lossy().to_string())
                         .unwrap_or_else(|_| abs_path.clone());
-                    crate::indexer::scan_logic::FolderPathIdentity {
+                    sensei_indexer::scan_logic::FolderPathIdentity {
                         id,
                         abs_path,
                         real_path,
@@ -235,7 +235,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
                     }
                 })
                 .collect();
-            let links = crate::indexer::scan_logic::symlink_repository_links(&identities);
+            let links = sensei_indexer::scan_logic::symlink_repository_links(&identities);
             ctx.pg().link_folders_to_repositories(&links).await.unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "scan_root: link_folders_to_repositories failed");
                 0
@@ -666,7 +666,7 @@ pub(crate) fn repos_in_scope(
         crate::tasks::Scope::Full => repos,
         crate::tasks::Scope::Events { changed, deleted } => {
             let touched: Vec<std::path::PathBuf> = changed.iter().chain(deleted).cloned().collect();
-            crate::indexer::repo::narrow(repos, &touched)
+            sensei_indexer::repo::narrow(repos, &touched)
         }
     }
 }

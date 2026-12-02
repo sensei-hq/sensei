@@ -1,4 +1,3 @@
-mod adapters;
 pub mod agent_spawn;
 mod analysis;
 mod api;
@@ -22,11 +21,9 @@ pub mod git_identity;
 mod governance;
 mod graph_facts;
 mod http;
-mod indexer;
 pub mod insights;
 pub mod installer;
 pub mod instruments;
-mod libraries;
 mod materialize;
 pub mod maturity;
 pub mod memory_slot;

@@ -8,9 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::libraries::dependencies::{DependencyRepo, dependency_repos, read_remote_manifest};
 use crate::tasks::executor::TaskContext;
 use crate::tasks::{Task, TaskKind};
+use sensei_indexer::libraries::dependencies::{
+    DependencyRepo, dependency_repos, read_remote_manifest,
+};
 
 /// How long a repository's answer stands before a scan asks it again.
 pub const RECHECK_HOURS: i32 = 24;

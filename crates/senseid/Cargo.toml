@@ -17,6 +17,7 @@ embedded-ort = ["local-engine/ort", "local-providers/ort"]
 
 [dependencies]
 sensei-transcript-formats = { path = "../transcript-formats" }
+sensei-indexer = { path = "../indexer" }
 sensei-model = { path = "../model" }
 # HTTP server
 axum = { version = "0.8", features = ["json"] }
@@ -154,10 +155,8 @@ scip = "0.10"
 protobuf = "3.7"
 ed25519-dalek = "3"
 
-[build-dependencies]
-cc = "1"
-
 [dev-dependencies]
+sensei-indexer = { path = "../indexer", features = ["test-support"] }
 sensei-model = { path = "../model", features = ["test-support"] }
 serial_test = "3"
 tempfile = { workspace = true }

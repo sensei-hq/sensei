@@ -201,7 +201,7 @@ pub fn derive(input: &Input) -> Result<Derived, String> {
                 skipped.push(Skipped { entity: entity.clone(), reason: SkipReason::NoSchema });
                 continue;
             };
-            let fqn = crate::indexer::lang::sql::facts::object_identity(&package, &schema, &table)
+            let fqn = sensei_indexer::lang::sql::facts::object_identity(&package, &schema, &table)
                 .map_err(|e| format!("ef core: {schema}.{table}: {e:?}"))?;
             let properties = ix.properties(&class.fqn);
             let key = match config.key.get(entity.as_str()) {
@@ -663,8 +663,8 @@ fn package_of(fqn: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::lang::sql::facts::object_identity;
-    use crate::indexer::lang::{Source, TypeHomes};
+    use sensei_indexer::lang::sql::facts::object_identity;
+    use sensei_indexer::lang::{Source, TypeHomes};
     use sensei_model::model::code_graph::facts::{FileFacts, Language, RelationKind, Resolution};
 
     const CONTEXT: &str = r#"namespace Shop;
@@ -710,7 +710,7 @@ public class LineConfig : IEntityTypeConfiguration<Line> {
 
     fn walk(path: &str, text: &str) -> FileFacts {
         let source = Source { package: "Shop", module: "", path, text };
-        crate::indexer::lang::adapter_for(Language::CSharp)
+        sensei_indexer::lang::adapter_for(Language::CSharp)
             .read(&source, &TypeHomes::unknown())
             .expect("the fixture parses")
     }

@@ -694,7 +694,7 @@ async fn every_manifest_ecosystem_is_a_library_ecosystem() {
             .fetch_one(s.pool())
             .await
             .unwrap();
-    let missing: Vec<&str> = crate::adapters::manifest::registered_adapters()
+    let missing: Vec<&str> = sensei_indexer::adapters::manifest::registered_adapters()
         .iter()
         .map(|a| a.ecosystem())
         .filter(|e| !known.iter().any(|k| k == e))

@@ -5050,7 +5050,7 @@ mod tests {
 
     #[tokio::test]
     async fn library_skills_endpoints_serve_capabilities() {
-        use crate::libraries::manifest::ProvidedSkill;
+        use sensei_indexer::libraries::manifest::ProvidedSkill;
         let (app, state) = test_app().await;
         let lib = format!("_libep_{}", uuid::Uuid::new_v4());
         let lid = state

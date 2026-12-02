@@ -49,7 +49,7 @@ use sensei_model::model::code_graph::facts::{FileFacts, Language};
 /// Where a file is, in the terms its own identity is minted from.
 ///
 /// A file cannot state its package or its module path; the processor supplies
-/// both from the manifest and the path, and [`crate::indexer::lang::rust::read`] carries
+/// both from the manifest and the path, and [`sensei_indexer::lang::rust::read`] carries
 /// them through onto the facts. Reconcile needs them for a file that is GONE,
 /// where there are no facts to carry them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,7 +401,7 @@ mod tests {
     use crate::tasks::code_index::persist::TargetRow;
     use sensei_model::model::code_graph::facts::RelationKind;
 
-    use crate::indexer::walked_rust as walk_of;
+    use sensei_indexer::walked_rust as walk_of;
 
     fn stated(module: &str, path: &str, text: &str) -> Stated {
         Stated::Parsed(walk_of(module, path, text))
@@ -1352,7 +1352,7 @@ mod tests {
 
         // The files that produce the split-`impl` anchoring, plus the module
         // that declares the type they anchor on.
-        let sources: Vec<(String, String)> = crate::indexer::corpus_rust_sources()
+        let sources: Vec<(String, String)> = sensei_indexer::corpus_rust_sources()
             .into_iter()
             .filter(|(path, _)| path.contains("db/pg_store/"))
             .take(6)
@@ -1364,9 +1364,9 @@ mod tests {
             // The package is found on DISK, from the absolute path; everything
             // else uses the folder-relative one, which is the grain a real walk
             // produces and `sensei.files` is keyed by (R13).
-            let package = crate::indexer::package_of(path);
-            let path = &crate::indexer::workspace_relative(path);
-            let module = crate::indexer::module_of(path);
+            let package = sensei_indexer::package_of(path);
+            let path = &sensei_indexer::workspace_relative(path);
+            let module = sensei_indexer::module_of(path);
             let facts = walk_of(&module, path, text);
             reconciled(&store, &folder, &Stated::Parsed(facts), &never_again)
                 .await
@@ -1429,8 +1429,8 @@ mod tests {
     fn nothing_but_a_language_read_can_produce_file_facts() {
         let mut constructors = 0usize;
         let mut readers = 0usize;
-        for (path, body) in crate::indexer::guard_sources() {
-            let production = crate::indexer::outside_tests(&body).to_string();
+        for (path, body) in sensei_indexer::guard_sources() {
+            let production = sensei_indexer::outside_tests(&body).to_string();
             for line in production.lines() {
                 let trimmed = line.trim();
                 // A signature is not a construction, and neither is the type's

@@ -22,7 +22,7 @@ pub async fn reconcile_repo_identity(
     ctx: &TaskContext,
     repo_abs_path: &str,
 ) -> Result<u32, String> {
-    use crate::adapters::metadata;
+    use sensei_indexer::adapters::metadata;
     let repo_path = Path::new(repo_abs_path);
 
     let Some(folder) = ctx.pg().get_repo_by_path(repo_abs_path).await.ok().flatten() else {
@@ -39,9 +39,9 @@ pub async fn reconcile_repo_identity(
 
     let fm = metadata::read_frontmatter(repo_path).unwrap_or_default();
     let icon = metadata::scan_icons(repo_path);
-    let links = crate::adapters::external_links::scan_external_links(repo_path);
+    let links = sensei_indexer::adapters::external_links::scan_external_links(repo_path);
     let summary = metadata::extract_summary(repo_path);
-    let stack = crate::indexer::scan_logic::detect_stack(repo_path);
+    let stack = sensei_indexer::scan_logic::detect_stack(repo_path);
 
     // Folder props: scanned metadata + the parsed frontmatter blob. The
     // frontmatter snapshot here is what reconcile_repo_metadata compares against to
@@ -99,7 +99,7 @@ pub async fn reconcile_repo_identity(
             .role
             .as_deref()
             .and_then(metadata::folder_role_from_frontmatter)
-            .or_else(|| crate::indexer::scan_logic::infer_role(repo_path));
+            .or_else(|| sensei_indexer::scan_logic::infer_role(repo_path));
         if let Some(role_arg) = role_reconciliation(folder_role, fm.role.as_deref()) {
             ctx.pg().update_folder_role(&folder_id, role_arg).await.unwrap_or_else(
                 |e| tracing::warn!(folder_id = %folder_id, error = %e, "update_folder_role failed"),
@@ -229,11 +229,11 @@ pub async fn reconcile_repo_identity(
     // crates and apps are individually typed (library / tool / website). Only
     // runs for monorepo roots — a single-package repo has nothing nested to
     // find. Role assignment is independent of workspace membership.
-    if crate::indexer::scan_logic::is_monorepo(repo_path)
+    if sensei_indexer::scan_logic::is_monorepo(repo_path)
         && let Some(root_id) = sensei_model::util::json_uuid(&folder["root_id"])
     {
-        for sub in crate::indexer::scan_logic::find_subprojects(repo_path, 3) {
-            let Some(role) = crate::indexer::scan_logic::infer_role(&sub) else { continue };
+        for sub in sensei_indexer::scan_logic::find_subprojects(repo_path, 3) {
+            let Some(role) = sensei_indexer::scan_logic::infer_role(&sub) else { continue };
             let sub_abs = sub.to_string_lossy().to_string();
             let rel = sub.strip_prefix(repo_path).unwrap_or(&sub).to_string_lossy().to_string();
             let name = sub.file_name().and_then(|n| n.to_str()).unwrap_or(rel.as_str()).to_string();
@@ -274,7 +274,7 @@ pub async fn reconcile_repo_identity(
 /// event neither loops nor churns the DB. `task.path` is the workspace-root abs
 /// path (set by the watcher).
 pub async fn reconcile_repo_metadata(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::adapters::metadata;
+    use sensei_indexer::adapters::metadata;
     let repo_path = Path::new(&task.path);
 
     let fresh = serde_json::to_value(metadata::read_frontmatter(repo_path).unwrap_or_default())
@@ -439,7 +439,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // trailing `mod`/`lib` — javascript KEEPS a trailing `index`), silently
     // minting the wrong fqn for every symbol in the file.
     if let Some(language) =
-        crate::indexer::lang::production_adapter_for_ext(&format!(".{ext}")).map(|a| a.language())
+        sensei_indexer::lang::production_adapter_for_ext(&format!(".{ext}")).map(|a| a.language())
     {
         // A production language NEVER falls through to v1, and the missing
         // folder is not an exception to that.
@@ -481,7 +481,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         }
 
         let Some(placement) =
-            crate::indexer::placement_on_disk::placement_on_disk(fpath, repo_root, language)
+            sensei_indexer::placement_on_disk::placement_on_disk(fpath, repo_root, language)
         else {
             tracing::debug!(file = %rel, "v2: no manifest names a package — not indexed");
             return Ok(0);
@@ -524,7 +524,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                     tracing::warn!(error = %e, folder_id = %fid,
                         "world unavailable — resolving with this file's package alone, so \
                          cross-package and receiver-typed edges will not place");
-                    std::sync::Arc::new(crate::indexer::tell_file::TellFile::about(
+                    std::sync::Arc::new(sensei_indexer::tell_file::TellFile::about(
                         &placement.package,
                     ))
                 }
@@ -533,23 +533,23 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         .instrument(tracing::debug_span!("indexer.phase", phase = "world_load", file = %rel))
         .await;
         let world_ms = t0.elapsed().as_millis() as i64;
-        crate::indexer::phases::PhaseSplits::record(|p| p.world_load_ms = Some(world_ms));
+        sensei_indexer::phases::PhaseSplits::record(|p| p.world_load_ms = Some(world_ms));
         // THE COMPILER, for a language whose adapter declares one: this file's
         // project compiled once per scan (the first file to ask waits for it,
         // the rest share it). A failure is logged with its cause and the file's
         // calls then say `engine_not_run` — never the walk's answer standing in.
-        let engine = crate::indexer::lang::adapter_for_ext(
+        let engine = sensei_indexer::lang::adapter_for_ext(
             &fpath.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default(),
         )
         .and_then(|a| a.compiler());
-        let sessions = crate::indexer::compiler_session::CompilerSessions::shared(fid, repo_root)?;
+        let sessions = sensei_indexer::compiler_session::CompilerSessions::shared(fid, repo_root)?;
         // A LIVE first pass never waits for its compile (add-two-phase-placement
         // D1): with a current compile at hand it places now, without one it
         // indexes the symbols and queues a placement pass for the calls.
         let mut pending = false;
         let project = match engine {
             Some(engine) => {
-                match crate::indexer::placement_on_disk::owning_manifest_on_disk(
+                match sensei_indexer::placement_on_disk::owning_manifest_on_disk(
                     fpath, repo_root, language,
                 ) {
                     Some((package_dir, _)) if task.live && !task.awaits_compile => {
@@ -589,7 +589,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                         ))
                         .await;
                         let ms = t0.elapsed().as_millis() as i64;
-                        crate::indexer::phases::PhaseSplits::record(|p| {
+                        sensei_indexer::phases::PhaseSplits::record(|p| {
                             p.compile_wait_ms = Some(ms)
                         });
                         out
@@ -639,14 +639,14 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                     "could not tell whether this file's compile is current — placing with it"),
             }
         }
-        let canonical_file = crate::indexer::compiler_session::canonical(fpath);
+        let canonical_file = sensei_indexer::compiler_session::canonical(fpath);
         let path_in_project = project
             .as_ref()
             .and_then(|p| canonical_file.strip_prefix(&p.root).ok())
             .map(|p| p.to_string_lossy().into_owned());
         let declarations = project.as_ref().map(|p| sessions.declarations(p));
         let compiled = match (&project, &path_in_project, &declarations) {
-            (Some(p), Some(path), Some(d)) => Some(crate::indexer::lang::compiler::Compiled {
+            (Some(p), Some(path), Some(d)) => Some(sensei_indexer::lang::compiler::Compiled {
                 index: &p.index,
                 path,
                 declarations: d,
@@ -656,16 +656,16 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         let written = crate::tasks::code_index::pipeline::index_and_persist(
             ctx.pg(),
             fid,
-            crate::indexer::index::FileInput {
+            sensei_indexer::index::FileInput {
                 repo: &task.folder_path,
                 path: &rel,
-                mode: crate::indexer::index::Mode::Update,
+                mode: sensei_indexer::index::Mode::Update,
                 package: &placement.package,
                 module: &placement.module,
                 text: &text,
                 world: &told.world(),
                 compiled: if pending {
-                    crate::indexer::index::Compile::Pending
+                    sensei_indexer::index::Compile::Pending
                 } else {
                     compiled.as_ref().into()
                 },
@@ -752,7 +752,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     .instrument(tracing::debug_span!("indexer.phase", phase = "parse", file = %abs_path))
     .await;
     let parse_ms = t_parse.elapsed().as_millis() as i64;
-    crate::indexer::phases::PhaseSplits::record(|p| p.parse_ms = Some(parse_ms));
+    sensei_indexer::phases::PhaseSplits::record(|p| p.parse_ms = Some(parse_ms));
     let result = match parsed {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
@@ -1175,7 +1175,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         .await;
 
     let write_ms = t_write.elapsed().as_millis() as i64;
-    crate::indexer::phases::PhaseSplits::record(|p| p.write_ms = Some(write_ms));
+    sensei_indexer::phases::PhaseSplits::record(|p| p.write_ms = Some(write_ms));
 
     if let Err(e) = write_result {
         return fail_folder(ctx, &folder_id, &result.rel_path, e).await;
@@ -1937,7 +1937,7 @@ mod tests {
     /// nodes with an fqn, swift 0/8, c 1/322.
     ///
     /// **THE THREE NO LONGER TAKE ONE PATH.** Kotlin and swift are still v1's;
-    /// C cut over to `crate::indexer::lang::c` and is routed to v2 before v1 is
+    /// C cut over to `sensei_indexer::lang::c` and is routed to v2 before v1 is
     /// reached. The assertion is the same either way — a node with an fqn
     /// starting with its language — which is what makes it worth keeping as one
     /// test rather than splitting it.
@@ -2337,7 +2337,7 @@ mod tests {
         // must survive from the seed to its last assertion.
         // THE END-TO-END PROOF OF THE TYPESCRIPT CUTOVER. A `.ts` file with a
         // package.json goes in and nodes come out — through
-        // `crate::indexer::lang`, because TypeScript is in PRODUCTION_LANGUAGES
+        // `sensei_indexer::lang`, because TypeScript is in PRODUCTION_LANGUAGES
         // now, not through the legacy producer this test was written against.
         //
         // The expectations gained a REACH SEGMENT (`·item`) and nothing else,
@@ -3702,7 +3702,7 @@ mod tests {
     //
     // Each built a `.ts` package and asserted how V1'S import emission behaved —
     // its stub minting, its candidate probing, its lib/local split. `.ts` routes
-    // to `crate::indexer::lang` now, so they were asserting one producer's
+    // to `sensei_indexer::lang` now, so they were asserting one producer's
     // behaviour against another's output.
     //
     // Each property is held in v2, and by a test that was checked to exist

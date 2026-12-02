@@ -95,7 +95,7 @@ async fn run_task(
     worker_id: usize,
     task: Task,
 ) -> Option<tokio::task::JoinHandle<Option<u64>>> {
-    match crate::indexer::phases::scope(execute_task(ctx, &task)).await {
+    match sensei_indexer::phases::scope(execute_task(ctx, &task)).await {
         Ok(_items) => {
             ctx.queue.complete(task.id).await;
             tracing::debug!("[task-worker-{}] completed {} #{}", worker_id, task.kind, task.id);
@@ -232,7 +232,7 @@ async fn execute_task(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     // Update task_executions. Only terminal failures log to public.logs (#194).
     match &result {
         Ok(items) => {
-            let phases = crate::indexer::phases::PhaseSplits::take_json();
+            let phases = sensei_indexer::phases::PhaseSplits::take_json();
             if let Some(eid) = &exec_id
                 && let Err(e) = ctx
                     .pg()

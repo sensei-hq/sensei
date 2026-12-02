@@ -2070,8 +2070,8 @@ pub struct FolderDependencyRow<'a> {
 pub struct LibraryCapabilities<'a> {
     pub source: &'a str,
     pub version_range: Option<&'a str>,
-    pub skills: &'a [crate::libraries::manifest::ProvidedSkill],
-    pub agents: &'a [crate::libraries::manifest::ProvidedAgent],
+    pub skills: &'a [sensei_indexer::libraries::manifest::ProvidedSkill],
+    pub agents: &'a [sensei_indexer::libraries::manifest::ProvidedAgent],
 }
 
 // Written by `logs.rs`.

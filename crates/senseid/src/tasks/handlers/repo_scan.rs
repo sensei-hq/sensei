@@ -97,7 +97,7 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     // The adapter that CLAIMS this file decides the ecosystem — `accepts`
     // covers both fixed names and the extension-only ecosystems (.NET).
     let Some(adapter) =
-        crate::adapters::manifest::registered_adapters().iter().find(|a| a.accepts(name))
+        sensei_indexer::adapters::manifest::registered_adapters().iter().find(|a| a.accepts(name))
     else {
         tracing::debug!(manifest = %task.path, "process_manifest: no adapter claims it");
         return Ok(0);
@@ -124,17 +124,17 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
 
     // Lockfile candidates, found through the SAME search every other walk uses.
     // `nearest_lockfile` then picks the one this adapter can actually read.
-    let lock_names = crate::adapters::manifest::all_lockfile_filenames()
+    let lock_names = sensei_indexer::adapters::manifest::all_lockfile_filenames()
         .iter()
         .map(|s| (*s).to_string())
         .collect::<Vec<_>>();
     let lockfiles: Vec<PathBuf> =
-        crate::indexer::search::search(&crate::indexer::search::SearchSpec {
+        sensei_indexer::search::search(&sensei_indexer::search::SearchSpec {
             root: repo_root,
             patterns: &lock_names,
-            kinds: crate::indexer::search::Kinds::Files,
+            kinds: sensei_indexer::search::Kinds::Files,
             exclusions: &[],
-            prunes: &crate::indexer::repo::default_prunes(),
+            prunes: &sensei_indexer::repo::default_prunes(),
             gitignore: false,
             hidden: false,
         })?
@@ -205,19 +205,19 @@ pub async fn compile_projects(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     };
     let repo_root = Path::new(&task.folder_path);
     let sessions =
-        crate::indexer::compiler_session::CompilerSessions::shared(&folder_id, repo_root)?;
+        sensei_indexer::compiler_session::CompilerSessions::shared(&folder_id, repo_root)?;
     // Each package directory once, with the engine its files' language
     // declares; the session dedups packages that share one project.
     let mut packages: std::collections::BTreeMap<
         (&'static str, std::path::PathBuf),
-        &'static dyn crate::indexer::lang::compiler::CompilerEngine,
+        &'static dyn sensei_indexer::lang::compiler::CompilerEngine,
     > = std::collections::BTreeMap::new();
     for rel in ctx.pg().list_unparsed_files(&folder_id).await? {
         let abs = repo_root.join(&rel);
         let ext = abs.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-        let Some(adapter) = crate::indexer::lang::adapter_for_ext(&ext) else { continue };
+        let Some(adapter) = sensei_indexer::lang::adapter_for_ext(&ext) else { continue };
         let Some(engine) = adapter.compiler() else { continue };
-        if let Some((dir, _)) = crate::indexer::placement_on_disk::owning_manifest_on_disk(
+        if let Some((dir, _)) = sensei_indexer::placement_on_disk::owning_manifest_on_disk(
             &abs,
             repo_root,
             adapter.language(),
@@ -502,7 +502,7 @@ async fn write_folder_tree(
     root_id: &uuid::Uuid,
     repo_folder_id: uuid::Uuid,
     repo_abs: &Path,
-    tree: &[crate::indexer::repo::PlannedFolder],
+    tree: &[sensei_indexer::repo::PlannedFolder],
 ) -> BTreeMap<PathBuf, uuid::Uuid> {
     let mut ids: BTreeMap<PathBuf, uuid::Uuid> = BTreeMap::new();
     // The repo root's row already exists — it IS the repo folder.
@@ -576,10 +576,10 @@ async fn write_file_rows(
     ctx: &TaskContext,
     folder_id: &uuid::Uuid,
     repo_abs: &Path,
-    contents: &crate::indexer::repo::RepoContents,
+    contents: &sensei_indexer::repo::RepoContents,
 ) -> FileRowOutcome {
     use crate::db::pg_store::folders::{BARRIER_HASH, BARRIER_MTIME};
-    use crate::indexer::repo::EntryClass;
+    use sensei_indexer::repo::EntryClass;
 
     let mut out = FileRowOutcome::default();
     let mut written = 0u32;
@@ -839,7 +839,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     //
     // The same gitlink names the checkout's repository store
     // (`folders.git_common_dir`): a main checkout and its worktrees share one.
-    let gitlink = match crate::indexer::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
+    let gitlink = match sensei_indexer::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
         Ok(g) => g,
         Err(e) => {
             tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: gitlink unreadable");
@@ -895,7 +895,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         .filter(|e| e.rel_path.parent().is_none_or(|p| p.as_os_str().is_empty()))
         .filter_map(|e| {
             let file = e.rel_path.file_name()?.to_str()?;
-            let adapter = crate::adapters::manifest::manifest_adapter_for_filename(file)?;
+            let adapter = sensei_indexer::adapters::manifest::manifest_adapter_for_filename(file)?;
             Some((repo_abs.join(&e.rel_path), adapter.ecosystem()))
         })
         .collect();
@@ -981,7 +981,7 @@ pub(crate) async fn build_core_into(
     let branches = {
         let store_path = store_path.clone();
         tokio::task::spawn_blocking(move || {
-            crate::indexer::scan_logic::active_branches(&store_path)
+            sensei_indexer::scan_logic::active_branches(&store_path)
         })
         .await
         .map_err(|e| format!("build_core: active_branches panicked: {e}"))??
@@ -1009,7 +1009,7 @@ pub(crate) async fn build_core_into(
         let (store_path, commit, partial) =
             (store_path.clone(), bottom.commit.clone(), partial.clone());
         tokio::task::spawn_blocking(move || {
-            crate::indexer::scan_logic::extract_tree(&store_path, &commit, &partial)
+            sensei_indexer::scan_logic::extract_tree(&store_path, &commit, &partial)
         })
         .await
         .map_err(|e| format!("build_core: extract panicked: {e}"))??;
@@ -1066,11 +1066,11 @@ fn emitter(
 
 /// What [`walk_and_record`] walked and wrote.
 struct Walked {
-    contents: crate::indexer::repo::RepoContents,
+    contents: sensei_indexer::repo::RepoContents,
     folders: std::collections::BTreeMap<std::path::PathBuf, uuid::Uuid>,
     files: u32,
     pruned: u64,
-    counts: crate::indexer::repo::Counts,
+    counts: sensei_indexer::repo::Counts,
 }
 
 /// Index a tree's STRUCTURE: mark the folder in flight, walk it, write its
@@ -1086,8 +1086,8 @@ async fn walk_and_record(
     name: &str,
     emit: &(dyn Fn(sensei_model::model::events::ActivityLevel, String) + Sync),
 ) -> Result<Walked, String> {
-    use crate::indexer::repo;
     use crate::tasks::progress_emitter as msg;
+    use sensei_indexer::repo;
     use sensei_model::model::events::ActivityLevel;
     let repo_abs = Path::new(&task.folder_path);
     let name = name.to_string();

@@ -3,7 +3,7 @@
 use super::super::Task;
 use super::super::executor::TaskContext;
 use crate::db::pg_store::LibraryPageRow;
-use crate::libraries::local::{local_source_protocol, resolve_local_target};
+use sensei_indexer::libraries::local::{local_source_protocol, resolve_local_target};
 
 // ── Resolve Libs ──────────────────────────────────────────────────────────
 
@@ -43,7 +43,7 @@ pub async fn resolve_libs(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 // The INDEXER's registry, which is the only one now. Its
                 // adapters read a whole file into facts rather than exposing a
                 // bespoke `parse`, so the import list comes off `FileFacts`.
-                let adapter = match crate::indexer::lang::adapter_for_ext(&ext) {
+                let adapter = match sensei_indexer::lang::adapter_for_ext(&ext) {
                     Some(a) => a,
                     None => continue,
                 };
@@ -61,14 +61,14 @@ pub async fn resolve_libs(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 // Package and module are irrelevant here: this asks only what
                 // the file IMPORTS, and a specifier is the same string whatever
                 // the file is called. An unreadable file is skipped, as before.
-                let source = crate::indexer::lang::Source {
+                let source = sensei_indexer::lang::Source {
                     package: "",
                     module: "",
                     path: &rel_path,
                     text: &content,
                 };
                 let parsed =
-                    match adapter.read(&source, &crate::indexer::lang::TypeHomes::unknown()) {
+                    match adapter.read(&source, &sensei_indexer::lang::TypeHomes::unknown()) {
                         Ok(facts) => facts,
                         Err(_) => continue,
                     };
@@ -302,7 +302,7 @@ pub(crate) async fn stamp_docs_applied_if_indexed(
 /// resolver fetches + derives pages (`component` set per page). Each page's
 /// `component` is what makes `get_lib_docs(name, component)` resolve.
 pub async fn index_library(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::indexer::lib_indexer::{LibSource, detect_lib_source, resolve_library_pages};
+    use sensei_indexer::lib_indexer::{LibSource, detect_lib_source, resolve_library_pages};
 
     let lib_name = &task.path;
     let url = task.url.as_deref().unwrap_or("");
@@ -479,16 +479,17 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
 
     let repo_path = folder["abs_path"].as_str().ok_or("Folder has no abs_path")?;
 
-    let deps = crate::indexer::lib_indexer::extract_dep_versions(folder_name, repo_path)?;
+    let deps = sensei_indexer::lib_indexer::extract_dep_versions(folder_name, repo_path)?;
 
     let mut count = 0u32;
     let mut local_edge_count = 0u32;
     for dep in &deps {
         // Route the manifest filename through the ManifestAdapter registry —
         // one source of truth for the manifest→ecosystem mapping.
-        let ecosystem = crate::adapters::manifest::manifest_adapter_for_filename(&dep.source)
-            .map(|a| a.ecosystem())
-            .unwrap_or("npm");
+        let ecosystem =
+            sensei_indexer::adapters::manifest::manifest_adapter_for_filename(&dep.source)
+                .map(|a| a.ecosystem())
+                .unwrap_or("npm");
 
         // Local-protocol deps (link: / workspace: / file: / path=) do NOT
         // resolve to external registry libraries; skip the library upsert and
@@ -577,7 +578,7 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // packages/*). Register the PUBLIC ones so they appear in the Libraries
     // view attributed to this folder, independent of whether any indexed repo
     // depends on them. Private (non-publishable) members are skipped (#63).
-    let members = crate::adapters::manifest::members::detect_workspace_members(
+    let members = sensei_indexer::adapters::manifest::members::detect_workspace_members(
         std::path::Path::new(repo_path),
     );
     let mut member_count = 0u32;
@@ -644,7 +645,7 @@ async fn extract_and_persist_commands(
 ) -> u32 {
     let repo = std::path::Path::new(repo_path);
     let mut written: u32 = 0;
-    for adapter in crate::adapters::manifest::registered_adapters() {
+    for adapter in sensei_indexer::adapters::manifest::registered_adapters() {
         for filename in adapter.manifest_filenames() {
             let path = repo.join(filename);
             let Ok(content) = std::fs::read_to_string(&path) else { continue };

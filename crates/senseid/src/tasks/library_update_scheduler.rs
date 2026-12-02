@@ -15,9 +15,9 @@ use super::queue::TaskQueue;
 use super::{Task, TaskKind};
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::RecommendationRow;
-use crate::libraries::advisory::{Advisory, OsvVulnSource, VulnSource, security_verdict};
-use crate::libraries::registry::{HttpVersionSource, VersionSource};
 use crate::tasks::ticker;
+use sensei_indexer::libraries::advisory::{Advisory, OsvVulnSource, VulnSource, security_verdict};
+use sensei_indexer::libraries::registry::{HttpVersionSource, VersionSource};
 use sensei_model::model::libraries::version::{Bump, UpdateAction, classify_bump, update_action};
 
 /// True iff the docs still need a re-index for `latest` — the applied marker is
@@ -308,8 +308,8 @@ mod tests {
             _e: &str,
             _n: &str,
             _l: Option<&str>,
-        ) -> Option<crate::libraries::registry::LatestInfo> {
-            self.0.clone().map(crate::libraries::registry::LatestInfo::version_only)
+        ) -> Option<sensei_indexer::libraries::registry::LatestInfo> {
+            self.0.clone().map(sensei_indexer::libraries::registry::LatestInfo::version_only)
         }
     }
 
@@ -329,7 +329,7 @@ mod tests {
         StubVuln(vec![Advisory {
             id: "GHSA-test".into(),
             high: true,
-            ranges: vec![crate::libraries::advisory::AffectedRange {
+            ranges: vec![sensei_indexer::libraries::advisory::AffectedRange {
                 introduced: None,
                 fixed: sensei_model::model::libraries::version::parse_semver(fixed),
             }],

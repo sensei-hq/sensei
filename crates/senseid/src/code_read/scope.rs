@@ -207,7 +207,7 @@ pub async fn resolve_code_scope(
     } else {
         ScopeReason::OutsideWatchRoots
     };
-    let main = match crate::indexer::scan_logic::parse_gitlink(checkout)? {
+    let main = match sensei_indexer::scan_logic::parse_gitlink(checkout)? {
         Some(link) => pg.main_checkout_of_store(&link.common_dir().to_string_lossy()).await?,
         None => None,
     };

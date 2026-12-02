@@ -4,8 +4,8 @@
 //! `03-structure-write.md`.
 //!
 //! This is the IO half. The decisions all live in the pure functions those
-//! stages already provide — [`crate::indexer::repo::discover`],
-//! [`crate::indexer::scan_repo::scan_repo_files`], [`crate::indexer::structure::plan_structure`]
+//! stages already provide — [`sensei_indexer::repo::discover`],
+//! [`sensei_indexer::scan_repo::scan_repo_files`], [`sensei_indexer::structure::plan_structure`]
 //! — and this module only executes a plan it does not think about. That split
 //! is why the interesting behaviour is testable without a database.
 //!
@@ -25,10 +25,10 @@ use tracing::Instrument;
 
 use crate::db::pg_store::LibraryPageRow;
 use crate::db::pg_store::PgStore;
-use crate::indexer::repo;
-use crate::indexer::scan_repo::{self, RepoScan};
-use crate::indexer::structure::{self, ChangeKind, FileFacts};
-use crate::indexer::tell_file::TellFile;
+use sensei_indexer::repo;
+use sensei_indexer::scan_repo::{self, RepoScan};
+use sensei_indexer::structure::{self, ChangeKind, FileFacts};
+use sensei_indexer::tell_file::TellFile;
 use sensei_model::model::task::progress::StageEvents;
 
 /// What one repo's structure write produced. Counts only — the rows are in
@@ -141,7 +141,7 @@ fn file_facts(path: &std::path::Path, previous: Option<&FileFacts>) -> Option<Fi
 /// globs), which is why it lives here in the IO half rather than inside
 /// [`structure::plan_folders`], which stays pure and is handed the result.
 fn declared_workspace_members(repo_root: &std::path::Path) -> BTreeSet<String> {
-    crate::adapters::manifest::members::detect_workspace_members(repo_root)
+    sensei_indexer::adapters::manifest::members::detect_workspace_members(repo_root)
         .into_iter()
         .map(|m| m.path)
         .collect()
@@ -396,7 +396,7 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
 
     // The adapter is resolved from the ECOSYSTEM the classifier already
     // determined, so the two cannot disagree about which adapter owns a file.
-    let Some(adapter) = crate::adapters::manifest::registered_adapters()
+    let Some(adapter) = sensei_indexer::adapters::manifest::registered_adapters()
         .iter()
         .find(|a| a.ecosystem() == job.ecosystem)
     else {
@@ -410,7 +410,7 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
 
     // The package this manifest names — the PLACEMENT half, which is why every
     // manifest must be read before any file is parsed.
-    out.package = crate::indexer::placement::package_named_by(job.manifest, &content);
+    out.package = sensei_indexer::placement::package_named_by(job.manifest, &content);
 
     // The named commands this ecosystem exposes for THIS manifest — the
     // workspace window's action buttons and the `get_commands` MCP tool read
@@ -461,9 +461,11 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
         // must never reach `libraries`, or a monorepo's own packages get
         // registered as external dependencies of themselves.
         if let Some(target) = &dep.local_source {
-            let protocol =
-                crate::libraries::local::local_source_protocol(&dep.source, &dep.raw_version);
-            let Some(abs) = crate::libraries::local::resolve_local_target(
+            let protocol = sensei_indexer::libraries::local::local_source_protocol(
+                &dep.source,
+                &dep.raw_version,
+            );
+            let Some(abs) = sensei_indexer::libraries::local::resolve_local_target(
                 &dir.to_string_lossy(),
                 protocol,
                 target,
@@ -598,7 +600,7 @@ pub(crate) async fn ingest_library(
     root_manifests: &[(std::path::PathBuf, &'static str)],
     out: &mut RepoResult,
 ) {
-    let Some(m) = crate::libraries::read_manifest(repo_root) else {
+    let Some(m) = sensei_indexer::libraries::read_manifest(repo_root) else {
         return; // not a library. The common case, and not an error.
     };
     out.library = Some(m.library.clone());
@@ -626,7 +628,7 @@ pub(crate) async fn ingest_library(
         .iter()
         .find_map(|(p, eco)| {
             let content = std::fs::read_to_string(p).ok()?;
-            let a = crate::adapters::manifest::registered_adapters()
+            let a = sensei_indexer::adapters::manifest::registered_adapters()
                 .iter()
                 .find(|a| a.ecosystem() == *eco)?;
             a.parse_manifest(&content).version.or_else(|| workspace_inherited_version(&content))
@@ -679,7 +681,7 @@ async fn ingest_library_pages(
     lib_name: &str,
     out: &mut RepoResult,
 ) {
-    use crate::indexer::lib_indexer::{LibSource, local_llms_pages, resolve_library_pages};
+    use sensei_indexer::lib_indexer::{LibSource, local_llms_pages, resolve_library_pages};
 
     // A docs folder the manifest STATES is read there (#341); otherwise the
     // conventional guess — the repo root as an llms root, else `docs/llms`.
@@ -902,11 +904,11 @@ async fn write_structure(
 pub async fn index_and_persist(
     pg: &PgStore,
     folder_id: &uuid::Uuid,
-    input: crate::indexer::index::FileInput<'_>,
+    input: sensei_indexer::index::FileInput<'_>,
 ) -> Result<Option<crate::tasks::code_index::persist::Written>, String> {
-    let index = crate::indexer::index::index_file(input);
+    let index = sensei_indexer::index::index_file(input);
     match index.indexed {
-        crate::indexer::index::Indexed::Read(facts) => {
+        sensei_indexer::index::Indexed::Read(facts) => {
             // **RECONCILE, NOT A BARE WRITE.** `persist::write` only ADDS, so a
             // call deleted from a source file would keep its edge for ever.
             // `reconcile` is the re-index primitive — "write what it says now,
@@ -931,7 +933,7 @@ pub async fn index_and_persist(
             .instrument(tracing::debug_span!("indexer.phase", phase = "write"))
             .await?;
             let write_ms = t0.elapsed().as_millis() as i64;
-            crate::indexer::phases::PhaseSplits::record(|p| p.write_ms = Some(write_ms));
+            sensei_indexer::phases::PhaseSplits::record(|p| p.write_ms = Some(write_ms));
             Ok(match reconciled.wrote {
                 crate::tasks::code_index::reconcile::Wrote::Facts(w) => Some(w),
                 crate::tasks::code_index::reconcile::Wrote::Nothing => None,
@@ -941,7 +943,7 @@ pub async fn index_and_persist(
         // nothing is the correct outcome, so it is `Ok` — and it is `None`
         // rather than an empty `Written`, which a caller could not tell from a
         // file that genuinely wrote zero rows.
-        crate::indexer::index::Indexed::Empty(_) => Ok(None),
+        sensei_indexer::index::Indexed::Empty(_) => Ok(None),
     }
 }
 
@@ -1142,11 +1144,11 @@ mod parse_task {
         let text = "pub struct Widget;\npub fn make() -> Widget { Widget }\n";
         std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"p\"\n[workspace]\n").unwrap();
         std::fs::write(root.join("src/lib.rs"), text).unwrap();
-        let engine = &crate::indexer::lang::rust::compiler::RUST_ENGINE;
-        let sessions = crate::indexer::compiler_session::CompilerSessions::new(root);
+        let engine = &sensei_indexer::lang::rust::compiler::RUST_ENGINE;
+        let sessions = sensei_indexer::compiler_session::CompilerSessions::new(root);
         let project = sessions.project_for(engine, root).await.expect("rust-analyzer compiles");
         let declarations = sessions.declarations(&project);
-        let compiled = crate::indexer::lang::compiler::Compiled {
+        let compiled = sensei_indexer::lang::compiler::Compiled {
             index: &project.index,
             path: "src/lib.rs",
             declarations: &declarations,
@@ -1155,15 +1157,15 @@ mod parse_task {
         let written = index_and_persist(
             &pg,
             &folder_id,
-            crate::indexer::index::FileInput {
+            sensei_indexer::index::FileInput {
                 repo: &repo,
                 path: "src/lib.rs",
-                mode: crate::indexer::index::Mode::New,
+                mode: sensei_indexer::index::Mode::New,
                 package: "p",
                 module: "lib",
                 text,
                 world: &world,
-                compiled: crate::indexer::index::Compile::Ran(&compiled),
+                compiled: sensei_indexer::index::Compile::Ran(&compiled),
             },
         )
         .await
@@ -1266,24 +1268,24 @@ mod parse_task {
         let told = TellFile::about("p");
         let world = told.world();
         let text = "pub struct Widget;\npub fn make() -> Widget { Widget }\n";
-        let phases = crate::indexer::phases::scope(async {
+        let phases = sensei_indexer::phases::scope(async {
             index_and_persist(
                 &pg,
                 &folder_id,
-                crate::indexer::index::FileInput {
+                sensei_indexer::index::FileInput {
                     repo: &repo,
                     path: "src/lib.rs",
-                    mode: crate::indexer::index::Mode::New,
+                    mode: sensei_indexer::index::Mode::New,
                     package: "p",
                     module: "lib",
                     text,
                     world: &world,
-                    compiled: crate::indexer::index::Compile::NotRun,
+                    compiled: sensei_indexer::index::Compile::NotRun,
                 },
             )
             .await
             .expect("the seam writes");
-            crate::indexer::phases::PhaseSplits::take_json()
+            sensei_indexer::phases::PhaseSplits::take_json()
         })
         .await;
         let phases = phases.expect("splits recorded");
@@ -1501,7 +1503,7 @@ mod corpus {
             // guard unable to say what it guards against. Same split the fqn
             // guard uses, and the same reason.
             let body = std::fs::read_to_string(entry.path()).expect("a source file reads");
-            let body = crate::indexer::outside_tests(&body);
+            let body = sensei_indexer::outside_tests(&body);
             let relative = entry.path().strip_prefix(&root).unwrap().display().to_string();
             read += 1;
             for banned in ["scan-progress", "scan_progress", "progress.jsonl"] {
@@ -1519,7 +1521,7 @@ mod corpus {
     #[tokio::test]
     #[ignore]
     async fn three_routes_ingest_the_same_libraries() {
-        use crate::indexer::lib_indexer::{LibSource, resolve_library_pages};
+        use sensei_indexer::lib_indexer::{LibSource, resolve_library_pages};
 
         let pg = PgStore::connect_test().await.expect("connect");
 

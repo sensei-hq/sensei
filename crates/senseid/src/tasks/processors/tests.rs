@@ -202,7 +202,7 @@ fn a_pg_dump_archive_is_still_not_text() {
 ///
 /// `c_parser_large_file` stood here and routed a `.c` file through this
 /// router, which now reaches a `DetectionOnly` whose `parse` is
-/// `unreachable!()` — C is produced by `crate::indexer::lang::c` and
+/// `unreachable!()` — C is produced by `sensei_indexer::lang::c` and
 /// `process_file` routes it there first.
 ///
 /// What replaces it is the case this router DOES still own: `.cpp` is claimed
@@ -259,6 +259,6 @@ fn src_file_default() {
 // `svelte_page_route`, `svelte_ts_appstate`, `page_svelte_route`,
 // `svelte_component_step_header`. They exercised v1's Svelte parser, which was
 // deleted when TypeScript cut over; `.svelte` is read by
-// `crate::indexer::lang::svelte` now, whose own tests cover the script block,
+// `sensei_indexer::lang::svelte` now, whose own tests cover the script block,
 // the dialect, markup interpolations and block tags in more detail than these
 // did.

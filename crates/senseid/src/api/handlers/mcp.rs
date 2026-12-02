@@ -382,7 +382,7 @@ pub(crate) async fn mcp_call_tool(
                 // classify it and store the matching source_type. If no url is
                 // given, fall back to the auto-discovery probes.
                 let (target, source_type): (Option<String>, &str) = if !explicit_url.is_empty() {
-                    use crate::indexer::lib_indexer::{LibSource, detect_lib_source};
+                    use sensei_indexer::lib_indexer::{LibSource, detect_lib_source};
                     let st = match detect_lib_source(explicit_url) {
                         LibSource::LocalDir(_) => "local",
                         LibSource::GitHubTree { .. } => "http",
@@ -504,7 +504,7 @@ pub(crate) async fn mcp_call_tool(
                 // says which languages are even capable of resolving. A repo that
                 // is mostly Kotlin and a Kotlin adapter with no FQN support explain
                 // a disappointing number far better than the number alone.
-                "languageCapabilities": crate::indexer::lang::capability_matrix(),
+                "languageCapabilities": sensei_indexer::lang::capability_matrix(),
             })
         }
         "get_metrics" => {
@@ -608,7 +608,7 @@ async fn code_scope_for_call(
     let (checkout, unreadable, in_no_checkout) = if cwd.is_empty() {
         (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false, false)
     } else {
-        match crate::indexer::scan_logic::checkout_root(std::path::Path::new(cwd)) {
+        match sensei_indexer::scan_logic::checkout_root(std::path::Path::new(cwd)) {
             Ok(Some(root)) => (root, false, false),
             Ok(None) => (std::path::PathBuf::new(), false, true),
             Err(e) => {
@@ -711,7 +711,7 @@ async fn discover_lib_url(name: &str, explicit_url: &str) -> Option<String> {
 
     for url in &urls {
         if let Ok(content) =
-            crate::indexer::lib_indexer::fetch_lib_url_with_timeout(url, timeout).await
+            sensei_indexer::lib_indexer::fetch_lib_url_with_timeout(url, timeout).await
             && content.len() > 50
         {
             return Some(url.clone());

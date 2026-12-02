@@ -13,12 +13,12 @@ use super::super::executor::TaskContext;
 /// Whether a repository holds a .NET project, found by the same search every
 /// other walk uses.
 pub fn has_dotnet_project(repo_root: &Path) -> Result<bool, String> {
-    Ok(!crate::indexer::search::search(&crate::indexer::search::SearchSpec {
+    Ok(!sensei_indexer::search::search(&sensei_indexer::search::SearchSpec {
         root: repo_root,
         patterns: &["*.csproj".to_string()],
-        kinds: crate::indexer::search::Kinds::Files,
+        kinds: sensei_indexer::search::Kinds::Files,
         exclusions: &[],
-        prunes: &crate::indexer::repo::default_prunes(),
+        prunes: &sensei_indexer::repo::default_prunes(),
         gitignore: false,
         hidden: false,
     })?
