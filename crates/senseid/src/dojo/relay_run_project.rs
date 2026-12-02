@@ -1,7 +1,7 @@
 //! Project a daemon-owned run (`activity.runs`) into the relay status snapshot.
 //!
 //! This is the PURE, testable core of the P1 run→relay supervision bridge: it
-//! maps a [`crate::runs::Run`] (plus the timestamp of its newest cadence event)
+//! maps a [`sensei_model::runs::Run`] (plus the timestamp of its newest cadence event)
 //! onto the [`dojo_protocol::relay::RelaySessionUpdate`] wire type the phone /
 //! console render. The impure part (read the run + latest event from Postgres,
 //! resolve the owning membership's session, then publish via
@@ -20,10 +20,10 @@
 //! tool output. `goal` is the run's own short goal string (already a human label,
 //! not a prompt body); the daemon set it, so it is safe to mirror.
 
-use crate::runs::{Run, RunEvent, RunEventKind};
 use dojo_protocol::relay::{
     RelayConstitution, RelaySegment, RelaySessionUpdate, RelayWorkspaceInfo, SegmentState,
 };
+use sensei_model::runs::{Run, RunEvent, RunEventKind};
 
 /// A short, single-line label bounded to `max` chars (ellipsized). Keeps the
 /// mirrored `goal` a human phrase, never an unbounded prompt body. Shares the

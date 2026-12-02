@@ -33,7 +33,7 @@ pub fn language_for_ext_slug(ext: &str) -> Option<&'static str> {
     // import across them merges to one identity, while `nodes.language` is what
     // a reader filters on and "javascript" is a distinction they want kept.
     // Collapsing the two relabelled every .js node typescript.
-    if let Some(d) = crate::model::code_graph::adapters::descriptor_for_ext(&dotted) {
+    if let Some(d) = sensei_model::model::code_graph::adapters::descriptor_for_ext(&dotted) {
         return Some(d.name);
     }
     match ext {
@@ -112,7 +112,7 @@ pub fn language_for_path(file_path: &str) -> Option<&'static str> {
     // adapters' descriptors declare the compound forms, so asking them by the
     // longest matching suffix keeps one answer rather than two.
     let lower = file_path.to_ascii_lowercase();
-    if let Some(d) = crate::model::code_graph::adapters::DESCRIPTORS
+    if let Some(d) = sensei_model::model::code_graph::adapters::DESCRIPTORS
         .iter()
         .flat_map(|d| d.extensions.iter().map(move |e| (*e, *d)))
         .filter(|(ext, _)| lower.ends_with(*ext))

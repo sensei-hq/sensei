@@ -24,7 +24,7 @@
 
 use serde_json::json;
 
-use crate::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
+use sensei_model::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
 
 use super::narration_cache::{self, CopyLimits};
 use crate::db::pg_store::PgStore;
@@ -229,11 +229,11 @@ mod tests {
         let b =
             SessionMetricFacts::from_session_row(&base, "duplication", "Dup", "m1").to_facts_json();
         assert_ne!(
-            crate::model::analysis::narration::facts_hash(
+            sensei_model::model::analysis::narration::facts_hash(
                 InsightKind::SessionMetricObservation,
                 &a
             ),
-            crate::model::analysis::narration::facts_hash(
+            sensei_model::model::analysis::narration::facts_hash(
                 InsightKind::SessionMetricObservation,
                 &b
             ),

@@ -56,7 +56,7 @@ fn now_lane_json(
     id: &Uuid,
     crew_id: &Uuid,
     payload: &serde_json::Value,
-    names: &crate::model::catalogue::CatalogueNames,
+    names: &sensei_model::model::catalogue::CatalogueNames,
 ) -> serde_json::Value {
     let family = payload.get("family").and_then(|v| v.as_str());
     let host = payload.get("host").and_then(|v| v.as_str());
@@ -103,7 +103,10 @@ fn now_lane_json(
 
 /// Add the catalogue's name for a run-task lane's family (#455), in place; a
 /// null lane stays null.
-fn name_family(lane: &mut serde_json::Value, names: &crate::model::catalogue::CatalogueNames) {
+fn name_family(
+    lane: &mut serde_json::Value,
+    names: &sensei_model::model::catalogue::CatalogueNames,
+) {
     let Some(family) = lane.get("family").and_then(|f| f.as_str()).map(str::to_owned) else {
         return;
     };

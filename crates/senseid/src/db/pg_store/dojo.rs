@@ -276,7 +276,7 @@ impl PgStore {
     }
 
     /// The stable local contributor key (a machine-local secret that NEVER leaves
-    /// the machine — only its rotated hash does, via [`crate::model::collective::anonymize`]).
+    /// the machine — only its rotated hash does, via [`sensei_model::model::collective::anonymize`]).
     /// Get-or-create in `sensei.config` under `collective.contributor_key`.
     pub async fn get_or_create_contributor_key(&self) -> Result<String, String> {
         const KEY: &str = "collective.contributor_key";
@@ -359,7 +359,7 @@ impl PgStore {
     /// (no sqlx json feature needed on the bind side).
     pub async fn upsert_dojo_inbox(
         &self,
-        row: &crate::model::collective::inbox::InboxRow,
+        row: &sensei_model::model::collective::inbox::InboxRow,
     ) -> Result<bool, String> {
         let scope = serde_json::to_string(&row.scope).map_err(|e| e.to_string())?;
         let attribution = serde_json::to_string(&row.attribution).map_err(|e| e.to_string())?;
@@ -397,7 +397,7 @@ impl PgStore {
     pub async fn get_dojo_inbox(
         &self,
         inbox_id: uuid::Uuid,
-    ) -> Result<Option<crate::model::collective::inbox::InboxItem>, String> {
+    ) -> Result<Option<sensei_model::model::collective::inbox::InboxItem>, String> {
         let row: Option<(
             uuid::Uuid,
             uuid::Uuid,
@@ -421,12 +421,12 @@ impl PgStore {
 
     /// The daemon's downstream inbox across all memberships, ordered for the
     /// Upgrades list (pinned first, then newest; muted hidden unless
-    /// `include_muted`). Reuses [`crate::model::collective::inbox::order_and_filter`] so
+    /// `include_muted`). Reuses [`sensei_model::model::collective::inbox::order_and_filter`] so
     /// the ordering contract has a single home.
     pub async fn list_dojo_inbox(
         &self,
         include_muted: bool,
-    ) -> Result<Vec<crate::model::collective::inbox::InboxItem>, String> {
+    ) -> Result<Vec<sensei_model::model::collective::inbox::InboxItem>, String> {
         let rows: Vec<(
             uuid::Uuid,
             uuid::Uuid,
@@ -448,7 +448,7 @@ impl PgStore {
         .await
         .map_err(|e| e.to_string())?;
         let items: Vec<_> = rows.into_iter().map(Self::map_dojo_inbox_row).collect();
-        Ok(crate::model::collective::inbox::order_and_filter(items, include_muted))
+        Ok(sensei_model::model::collective::inbox::order_and_filter(items, include_muted))
     }
 
     /// Land an Applied principle/pattern: insert the memory (reusing

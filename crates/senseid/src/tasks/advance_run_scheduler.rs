@@ -25,10 +25,10 @@
 use std::sync::Arc;
 
 use crate::db::pg_store::PgStore;
-use crate::runs::RunEventKind;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::ticker;
 use crate::tasks::{Task, TaskKind};
+use sensei_model::runs::RunEventKind;
 
 /// Enqueue an `AdvanceRun` tick for one run id — de-duped. Skips the enqueue if
 /// an `AdvanceRun` for this run (id in `task.path`) is already pending, blocked,
@@ -183,7 +183,7 @@ mod tests {
         let pg = PgStore::test_store().await;
         let queue = TaskQueue::with_max_repos(16);
 
-        use crate::runs::NewRun;
+        use sensei_model::runs::NewRun;
         let a = pg.create_run(&NewRun::default()).await.unwrap();
         let b = pg.create_run(&NewRun::default()).await.unwrap();
 
@@ -236,7 +236,7 @@ mod tests {
         let pg = PgStore::test_store().await;
         let queue = TaskQueue::with_max_repos(16);
 
-        use crate::runs::NewRun;
+        use sensei_model::runs::NewRun;
         let run = pg.create_run(&NewRun::default()).await.unwrap();
 
         // Two ticks, nothing dequeued in between.
@@ -283,8 +283,8 @@ mod tests {
         let pg = PgStore::test_store().await;
         let queue = TaskQueue::with_max_repos(16);
 
-        use crate::runs::NewRun;
         use dojo_protocol::relay::RelayRunStatus;
+        use sensei_model::runs::NewRun;
         // Drain any pre-existing due pauses left by other tests so our resume_due
         // sees a clean slate and provably resumes only the run we create.
         pg.resume_due_runs().await.unwrap();

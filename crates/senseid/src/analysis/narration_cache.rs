@@ -28,7 +28,9 @@
 //! Spec: `docs/spec/pipeline/narration-cache.md`.
 
 use crate::db::pg_store::PgStore;
-use crate::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind, facts_hash};
+use sensei_model::model::analysis::narration::{
+    FallbackCopy, InsightCopy, InsightKind, facts_hash,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 

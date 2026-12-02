@@ -4,7 +4,7 @@
 //! as `host_detected`; the lane may also report a `host` itself. [`resolve_host`]
 //! decides which one the lane keeps: a detection the catalogue knows as an editor
 //! wins, the self-report is the fallback, and nothing is ever guessed.
-use crate::model::catalogue::CatalogueNames;
+use sensei_model::model::catalogue::CatalogueNames;
 
 /// What [`resolve_host`] decided, and what it set aside.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +59,7 @@ pub fn resolve_host(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::catalogue::CatalogueWordRow;
+    use sensei_model::model::catalogue::CatalogueWordRow;
 
     fn catalogue() -> CatalogueNames {
         let row = |word: &str, id: &str, name: &str, kind: &str| CatalogueWordRow {

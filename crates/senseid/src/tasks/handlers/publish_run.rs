@@ -34,7 +34,7 @@ use crate::dojo::relay_nudge::pickup_nudges;
 use crate::dojo::relay_run_project::{
     plan_events_to_segments, run_to_session_update, segment_progress,
 };
-use crate::runs::Run;
+use sensei_model::runs::Run;
 
 /// How many of a run's newest cadence events to read for the plan→segments
 /// projection. The outline is a handful of phases; this bound keeps the read
@@ -275,9 +275,9 @@ pub(crate) async fn resolve_run_memberships(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::NewRun;
     use crate::tasks::TaskKind;
     use crate::tasks::queue::TaskQueue;
+    use sensei_model::runs::NewRun;
     use std::sync::Arc;
 
     async fn make_ctx() -> Option<Arc<TaskContext>> {
@@ -361,9 +361,9 @@ mod tests {
     #[tokio::test]
     async fn full_bridge_publishes_status_segments_and_persists_session_id() {
         use crate::db::pg_store::NewDojoMembership;
-        use crate::runs::RunEventKind;
         use axum::{Json, Router, extract::Query, routing::get, routing::post};
         use dojo_protocol::relay::{RelayInboxPull, RelaySegmentsPublish, RelaySessionUpdate};
+        use sensei_model::runs::RunEventKind;
         use std::collections::HashMap;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};

@@ -174,5 +174,5 @@ impl PgStore {
     // `$N::sensei.assistant_family` cast on `insert_assistant_event`). `kind` is
     // `sensei.run_event_kind`, bound the same way. Timestamps come back as
     // RFC-3339 `::text` (like `DojoMembership.last_heartbeat_at`). See
-    // `crate::runs` for the row types.
+    // `sensei_model::runs` for the row types.
 }

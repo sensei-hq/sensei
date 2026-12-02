@@ -2,7 +2,7 @@ use sensei_bootstrap::{MCP_REGISTRY_KEY, SENSEI_MCP_BIN};
 use std::path::PathBuf;
 
 pub(crate) fn home() -> PathBuf {
-    crate::paths::home()
+    sensei_model::paths::home()
 }
 
 /// Default integration check for assistants that wire sensei as an MCP

@@ -23,12 +23,12 @@ use std::collections::BTreeMap;
 use tree_sitter::Node;
 
 use super::super::{Home, ReadError, Source, TypeHomes};
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     Binding, DeclaredType, Evidence, FileFacts, Fqn, Import, ImportOrigin, Language, Observation,
     Param, Reason, RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, Symbol,
     SymbolKind, Visibility,
 };
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach};
 
 /// Read one Python file.
 pub fn read(source: &Source<'_>, types: &TypeHomes) -> Result<FileFacts, ReadError> {

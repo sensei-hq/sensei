@@ -96,7 +96,7 @@ pub async fn maybe_rescan_on_version_change(
                 // unchanged" immediately after a fresh install. Cleared even
                 // for a root whose scan is already queued: that scan, or the
                 // next, then re-derives every file it has not yet indexed.
-                match crate::util::json_uuid(&r["id"]) {
+                match sensei_model::util::json_uuid(&r["id"]) {
                     Some(rid) => match pg.clear_scan_state_for_root(&rid).await {
                         Ok(n) if n > 0 => tracing::info!(
                             root = %path,

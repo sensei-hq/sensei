@@ -104,9 +104,9 @@ mod tests {
     use super::*;
     use crate::analysis::metric_day_explainer::MetricDayFacts;
     use crate::db::pg_store::MetricRow;
-    use crate::model::analysis::narration::{InsightKind, facts_hash};
     use crate::tasks::test_support::{make_ctx, seed_metrics_workspace_folder};
     use crate::tasks::{Task, TaskKind};
+    use sensei_model::model::analysis::narration::{InsightKind, facts_hash};
     use serde_json::json;
     use sqlx_core::query_as::query_as;
 

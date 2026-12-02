@@ -46,12 +46,12 @@ use oxc_span::{GetSpan, SourceType, Span as OxcSpan};
 use super::common::{Miss, considered};
 use super::{Home, LanguageAdapter, ReadError, Source, TypeHomes};
 use crate::indexer::resolve::{Grammar, Root, rooted_against};
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     Binding, DeclaredType, FileFacts, Fqn, Import, ImportOrigin, Language, Observation, Param,
     Reason, RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, Symbol, SymbolKind,
     Visibility,
 };
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, SEPARATOR};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, SEPARATOR};
 
 /// TypeScript: the dialect that STATES types, and the canonical adapter for
 /// [`Language::TypeScript`] — the identity rules the other two are checked
@@ -72,8 +72,8 @@ impl LanguageAdapter for TypeScriptAdapter {
         Language::TypeScript
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::TYPESCRIPT
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::TYPESCRIPT
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -106,8 +106,8 @@ impl LanguageAdapter for JavaScriptAdapter {
         Language::TypeScript
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::JAVASCRIPT
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::JAVASCRIPT
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -3557,7 +3557,7 @@ fn types_declared_in(body: &[Statement<'_>]) -> Vec<String> {
 ///
 /// The TypeScript half of what `Walk::imported_from` is for rust: the file
 /// states a home, so the identity minted from it is
-/// [`Observation::Named`](crate::model::code_graph::facts::Observation::Named) and may
+/// [`Observation::Named`](sensei_model::model::code_graph::facts::Observation::Named) and may
 /// become an edge with nothing else agreeing.
 ///
 /// **THE LAST SEGMENT IS THE MODULE, AND THE CLAUSE NAMES THE MEMBER.** A
@@ -3727,7 +3727,7 @@ impl LineIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::code_graph::facts::Evidence;
+    use sensei_model::model::code_graph::facts::Evidence;
 
     fn facts(text: &str) -> FileFacts {
         read(

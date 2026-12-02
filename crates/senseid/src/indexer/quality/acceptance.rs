@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::reachability;
 use crate::indexer::lang;
 use crate::indexer::resolve::member_names_of;
-use crate::model::code_graph::facts::{RefKind, RelationKind, Resolution, SymbolKind};
-use crate::model::code_graph::fqn::Reach;
+use sensei_model::model::code_graph::facts::{RefKind, RelationKind, Resolution, SymbolKind};
+use sensei_model::model::code_graph::fqn::Reach;
 
 /// THE REPORT. Every reason, every language, one table, the same shape on every
 /// run.
@@ -48,8 +48,10 @@ fn report() {
 
     // Every language the registry reads, in a fixed order, whether or not the
     // corpus happened to contain one.
-    let languages: Vec<&'static str> =
-        crate::model::code_graph::facts::Language::all().iter().map(|l| l.as_str()).collect();
+    let languages: Vec<&'static str> = sensei_model::model::code_graph::facts::Language::all()
+        .iter()
+        .map(|l| l.as_str())
+        .collect();
     // Every reason, in a fixed order, whether or not it occurred.
     let reasons = [
         "Unplaced",
@@ -93,10 +95,10 @@ fn report() {
             .count();
         for import in &read.facts.imports {
             match import.origin {
-                crate::model::code_graph::facts::ImportOrigin::Local => {
+                sensei_model::model::code_graph::facts::ImportOrigin::Local => {
                     *imports_local.entry(language).or_default() += 1
                 }
-                crate::model::code_graph::facts::ImportOrigin::External { .. } => {
+                sensei_model::model::code_graph::facts::ImportOrigin::External { .. } => {
                     *imports_external.entry(language).or_default() += 1
                 }
             }
@@ -199,14 +201,14 @@ fn report() {
     // has to invent a word for it — and the words invented so far collided with
     // `Unplaced`, which is a real variant meaning something else entirely.
     let doubt = |l: &str| -> usize {
-        crate::model::code_graph::facts::Reason::ALL
+        sensei_model::model::code_graph::facts::Reason::ALL
             .iter()
             .filter(|r| r.casts_doubt())
             .map(|r| cells.get(&(l, format!("{r:?}"))).copied().unwrap_or(0))
             .sum()
     };
     let verdicts = |l: &str| -> usize {
-        crate::model::code_graph::facts::Reason::ALL
+        sensei_model::model::code_graph::facts::Reason::ALL
             .iter()
             .filter(|r| !r.casts_doubt())
             .map(|r| cells.get(&(l, format!("{r:?}"))).copied().unwrap_or(0))
@@ -222,7 +224,7 @@ fn report() {
     println!("\n## Resolved references, by the rung that placed them\n");
     println!("{header}");
     println!("{rule}");
-    for rung in crate::model::code_graph::facts::Rung::ALL {
+    for rung in sensei_model::model::code_graph::facts::Rung::ALL {
         row(rung.as_label(), &|l| rungs.get(&(l, rung.as_label())).copied().unwrap_or(0));
     }
 
@@ -243,7 +245,7 @@ fn report() {
     println!("\n## Placed imports, by the rung that placed them\n");
     println!("{header}");
     println!("{rule}");
-    for rung in crate::model::code_graph::facts::Rung::ALL {
+    for rung in sensei_model::model::code_graph::facts::Rung::ALL {
         row(rung.as_label(), &|l| import_rungs.get(&(l, rung.as_label())).copied().unwrap_or(0));
     }
 
@@ -505,8 +507,10 @@ fn every_first_party_edge_names_a_declaration_this_scan_holds() {
             // An external names a package we never open, so there is no
             // declaration of ours for it to match and counting it either way
             // would be meaningless.
-            match crate::model::code_graph::fqn::parse(fqn.as_str()) {
-                Ok(parsed) if parsed.origin == crate::model::code_graph::fqn::Origin::Lib => {
+            match sensei_model::model::code_graph::fqn::parse(fqn.as_str()) {
+                Ok(parsed)
+                    if parsed.origin == sensei_model::model::code_graph::fqn::Origin::Lib =>
+                {
                     continue;
                 }
                 // An identity that will not parse is a defect of its own, and
@@ -606,7 +610,7 @@ fn what_the_unimported_names_are() {
             .facts
             .imports
             .iter()
-            .any(|i| i.binds == crate::model::code_graph::facts::Binding::Glob);
+            .any(|i| i.binds == sensei_model::model::code_graph::facts::Binding::Glob);
 
         for reference in &read.facts.references {
             let Resolution::Unresolved { reason, evidence } = &reference.target else { continue };
@@ -748,7 +752,9 @@ fn what_the_untyped_receivers_are() {
                 continue;
             }
             let receiver = evidence.saw.iter().find_map(|o| match o {
-                crate::model::code_graph::facts::Observation::Receiver(text) => Some(text.as_str()),
+                sensei_model::model::code_graph::facts::Observation::Receiver(text) => {
+                    Some(text.as_str())
+                }
                 _ => None,
             });
             let Some(receiver) = receiver else { continue };
@@ -895,7 +901,7 @@ fn every_function_carries_what_a_reader_needs() {
             }
             if matches!(
                 symbol.declared_type,
-                crate::model::code_graph::facts::DeclaredType::Stated(_)
+                sensei_model::model::code_graph::facts::DeclaredType::Stated(_)
             ) {
                 counts[3] += 1;
             }
@@ -1036,8 +1042,8 @@ fn no_two_declarations_mint_one_identity() {
     // grand total would still sit under any single number.
     let mut per_language: BTreeMap<&str, usize> = BTreeMap::new();
     for (fqn, _) in &collisions {
-        if let Ok(parsed) = crate::model::code_graph::fqn::parse(fqn)
-            && let crate::model::code_graph::fqn::Origin::Local { lang, .. } = parsed.origin
+        if let Ok(parsed) = sensei_model::model::code_graph::fqn::parse(fqn)
+            && let sensei_model::model::code_graph::fqn::Origin::Local { lang, .. } = parsed.origin
         {
             *per_language.entry(lang.as_str()).or_default() += 1;
         }
@@ -1167,7 +1173,7 @@ fn the_facts_the_seven_patterns_need_are_all_emitted_and_two_are_derived() {
         for symbol in &read.facts.symbols {
             let stated = matches!(
                 symbol.declared_type,
-                crate::model::code_graph::facts::DeclaredType::Stated(_)
+                sensei_model::model::code_graph::facts::DeclaredType::Stated(_)
             );
             match symbol.kind {
                 SymbolKind::Field | SymbolKind::Property if stated => field_types += 1,
@@ -1181,7 +1187,7 @@ fn the_facts_the_seven_patterns_need_are_all_emitted_and_two_are_derived() {
                 .filter(|p| {
                     matches!(
                         p.declared_type,
-                        crate::model::code_graph::facts::DeclaredType::Stated(_)
+                        sensei_model::model::code_graph::facts::DeclaredType::Stated(_)
                     )
                 })
                 .count();
@@ -1342,12 +1348,12 @@ fn every_import_is_classified_as_ours_or_a_librarys() {
     for read in &corpus {
         for import in &read.facts.imports {
             match &import.origin {
-                crate::model::code_graph::facts::ImportOrigin::Local => local += 1,
-                crate::model::code_graph::facts::ImportOrigin::External { package } => {
+                sensei_model::model::code_graph::facts::ImportOrigin::Local => local += 1,
+                sensei_model::model::code_graph::facts::ImportOrigin::External { package } => {
                     *external.entry(package.clone()).or_default() += 1;
                 }
             }
-            if import.binds == crate::model::code_graph::facts::Binding::Glob {
+            if import.binds == sensei_model::model::code_graph::facts::Binding::Glob {
                 globs += 1;
             }
         }
@@ -1403,7 +1409,8 @@ fn every_type_owned_declaration_says_which_type_owns_it() {
             .symbols
             .iter()
             .filter(|s| {
-                crate::model::code_graph::fqn::parse(s.fqn.as_str()).is_ok_and(|p| p.tail.len() > 1)
+                sensei_model::model::code_graph::fqn::parse(s.fqn.as_str())
+                    .is_ok_and(|p| p.tail.len() > 1)
             })
             .count();
         *owns.entry(language).or_default() +=
@@ -1411,7 +1418,7 @@ fn every_type_owned_declaration_says_which_type_owns_it() {
     }
 
     println!("\n## Owns, per language\n");
-    for language in crate::model::code_graph::facts::Language::all() {
+    for language in sensei_model::model::code_graph::facts::Language::all() {
         let l = language.as_str();
         println!(
             "  {l:<12} members {:>7} | owns {:>7}",
@@ -1420,7 +1427,7 @@ fn every_type_owned_declaration_says_which_type_owns_it() {
         );
     }
 
-    for language in crate::model::code_graph::facts::Language::all() {
+    for language in sensei_model::model::code_graph::facts::Language::all() {
         let l = language.as_str();
         let declared = members.get(l).copied().unwrap_or(0);
         if declared == 0 {

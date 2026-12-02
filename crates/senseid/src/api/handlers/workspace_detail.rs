@@ -42,7 +42,7 @@ pub(crate) async fn get_folder_commands(
     let uuid = if let Some(row) =
         state.pg.get_workspace_by_name(&id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
-        crate::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        sensei_model::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
     } else if let Ok(uid) = uuid::Uuid::parse_str(&id) {
         state
             .pg
@@ -186,8 +186,8 @@ pub(crate) async fn get_workspace_overview(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
     use crate::workspace_overview as po;
+    use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let uuid = crate::api::util::resolve_workspace_uuid(&state, &id)
         .await?

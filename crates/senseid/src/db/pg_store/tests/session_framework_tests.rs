@@ -3,8 +3,8 @@
 //! its own database, so pass counts are exact.
 use super::*;
 use crate::db::pg_store::session_signals::SignalMark;
-use crate::model::sdlc::signals::DERIVE_VERSION;
 use crate::tasks::session_signals::{Probe, pass, pass_with};
+use sensei_model::model::sdlc::signals::DERIVE_VERSION;
 use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

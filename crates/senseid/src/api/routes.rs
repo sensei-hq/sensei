@@ -3697,7 +3697,7 @@ mod tests {
     #[tokio::test]
     async fn get_workspace_metric_day_sessions_attaches_observation() {
         use crate::analysis::session_metric_note::SessionMetricFacts;
-        use crate::model::analysis::narration::{InsightKind, facts_hash};
+        use sensei_model::model::analysis::narration::{InsightKind, facts_hash};
 
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
@@ -4734,7 +4734,7 @@ mod tests {
                     provider: None,
                     model: Some("test-model"),
                 },
-                &[crate::model::transcript::TranscriptTurn {
+                &[sensei_model::model::transcript::TranscriptTurn {
                     turn_index: 1,
                     user_text: Some(user.into()),
                     assistant_text: asst.into(),

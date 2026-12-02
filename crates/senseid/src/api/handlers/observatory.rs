@@ -338,7 +338,7 @@ pub(crate) async fn add_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     state
         .pg
@@ -360,7 +360,7 @@ pub(crate) async fn remove_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Clear the workspace association by setting workspace_id to null via props
     state
@@ -585,7 +585,7 @@ pub(crate) async fn transcript_export(
     let Some(b) = bundle else {
         return Err(StatusCode::NOT_FOUND);
     };
-    let lines = crate::model::transcript::export::export_turns(
+    let lines = sensei_model::model::transcript::export::export_turns(
         &b.source,
         &session,
         &b.turns,
@@ -792,7 +792,7 @@ pub(crate) async fn get_metrics(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let sessions = state.pg.list_sessions_by_folder(&folder_id, 100).await
         .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: list_sessions_by_folder failed"); StatusCode::INTERNAL_SERVER_ERROR })?;
     let session_count = sessions.len();
@@ -801,7 +801,7 @@ pub(crate) async fn get_metrics(
     // Phase-7 endpoints serve. Honest-absent (null) when the folder isn't
     // attached to a workspace or the workspace has no ftr rows in the window; NEVER a
     // fabricated 0. A read error is a 500, never masked.
-    let ftr: Option<f64> = match crate::util::json_uuid(&folder["workspace_id"]) {
+    let ftr: Option<f64> = match sensei_model::util::json_uuid(&folder["workspace_id"]) {
         Some(pid) => state.pg.get_workspace_ftr_rate(&pid).await
             .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: get_workspace_ftr_rate failed"); StatusCode::INTERNAL_SERVER_ERROR })?,
         None => None,
@@ -936,7 +936,7 @@ pub(crate) async fn tool_signals(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::model::tool_signals as ts;
+    use sensei_model::model::tool_signals as ts;
 
     let rows = state.pg.get_tool_usage_stats().await.map_err(|e| {
         tracing::error!(error = %e, "tool_signals: get_tool_usage_stats failed");
@@ -1049,8 +1049,8 @@ pub(crate) async fn observatory_today(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
     use crate::observatory_home as home;
+    use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let now_local = chrono::Local::now();
     let greeting = home::greeting(now_local.hour());
@@ -1239,7 +1239,7 @@ pub(crate) async fn get_insights(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
     use crate::insights as ins;
-    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
+    use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let workspace: Option<uuid::Uuid> = match q.workspace.as_deref() {
         Some(p) if !p.trim().is_empty() => {

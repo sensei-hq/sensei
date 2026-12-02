@@ -49,8 +49,8 @@ use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -199,8 +199,8 @@ impl LanguageAdapter for CSharpAdapter {
         Language::CSharp
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::CSHARP
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::CSHARP
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -599,7 +599,7 @@ mod tests {
     fn nothing_is_dropped_and_every_miss_is_named() {
         use std::collections::BTreeMap;
 
-        use crate::model::code_graph::facts::{RefKind, Resolution};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution};
 
         let sources = sources();
         if sources.is_empty() {

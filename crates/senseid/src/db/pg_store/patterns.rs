@@ -658,9 +658,9 @@ impl PgStore {
         &self,
         tool_name: &str,
         metrics: &serde_json::Value,
-        signal: Option<&crate::model::tool_signals::Signal>,
+        signal: Option<&sensei_model::model::tool_signals::Signal>,
     ) -> Result<(), String> {
-        use crate::model::tool_signals::variant_str;
+        use sensei_model::model::tool_signals::variant_str;
         let (variant, title, detail) = match signal {
             Some(s) => {
                 (Some(variant_str(s.variant)), Some(s.title.as_str()), Some(s.detail.as_str()))

@@ -9,8 +9,8 @@
 //! named and never opened).
 
 use crate::indexer::lang::compiler::{CompilerEngine, CompilerIndex, Declarations, Invocation};
-use crate::model::code_graph::facts::{Fqn, Reason};
-use crate::model::code_graph::fqn::{self, Form};
+use sensei_model::model::code_graph::facts::{Fqn, Reason};
+use sensei_model::model::code_graph::fqn::{self, Form};
 
 /// The driver, embedded: the daemon carries it, so nothing is installed beside
 /// the binary but the npm packages it loads — which sensei-bootstrap installs

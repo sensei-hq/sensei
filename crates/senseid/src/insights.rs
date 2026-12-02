@@ -5,7 +5,7 @@
 //!
 //! The UI trusts the column label the daemon assigns; it does not re-bucket.
 
-use crate::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
+use sensei_model::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
 
 /// The three triage columns.
 pub const NOW: &str = "now";
@@ -90,7 +90,7 @@ pub fn apply_rec_copy(r: &mut serde_json::Value, copy: InsightCopy) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::analysis::narration::facts_hash;
+    use sensei_model::model::analysis::narration::facts_hash;
     use serde_json::json;
 
     #[test]

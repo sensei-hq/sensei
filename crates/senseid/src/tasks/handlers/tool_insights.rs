@@ -12,7 +12,7 @@
 use super::super::Task;
 use super::super::executor::TaskContext;
 use crate::analysis::narration_cache::{CopyLimits, generate_and_cache};
-use crate::model::tool_signals::{
+use sensei_model::model::tool_signals::{
     Signal, SignalThresholds, ToolUsageRow, derive_signals, signal_copy_inputs,
 };
 

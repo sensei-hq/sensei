@@ -1,5 +1,5 @@
 //! Workspace resolution for API handlers (name-or-uuid). The pure helpers
-//! these build on live in [`crate::util`].
+//! these build on live in [`sensei_model::util`].
 
 /// Resolve `id` (from a path segment) as either a workspace UUID or a
 /// workspace *name* → workspace UUID. Every `GET /api/workspaces/{id}/...`
@@ -29,7 +29,7 @@ pub(crate) async fn resolve_workspace_uuid(
         .get_workspace_by_name(id)
         .await
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(row.and_then(|r| crate::util::json_uuid(&r["id"])))
+    Ok(row.and_then(|r| sensei_model::util::json_uuid(&r["id"])))
 }
 
 /// Resolve `{id}` to its workspace uuid AND confirm the workspace row exists — the

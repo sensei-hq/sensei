@@ -67,7 +67,7 @@ pub(crate) async fn set_enabled(
     Ok(Json(serde_json::json!({"id": uuid, "enabled": new_state})))
 }
 
-/// Trigger a discovery pass. Reads `$HOME` (via `crate::paths::home()`) and
+/// Trigger a discovery pass. Reads `$HOME` (via `sensei_model::paths::home()`) and
 /// every registered workspace's absolute path; scans each for known ACP
 /// configs; upserts + prunes stale.
 /// GET /api/instruments/mcp-servers/{id}/tools — Slice B. Return the cached
@@ -306,7 +306,7 @@ pub(crate) async fn remove(
 pub(crate) async fn refresh(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let home = crate::paths::home();
+    let home = sensei_model::paths::home();
 
     // Registered workspaces — need (id, abs_path). Some workspaces are
     // multi-folder; use the first git-kind folder as the "workspace root"

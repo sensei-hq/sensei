@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use crate::db::pg_store::PgStore;
-use crate::model::task::schedule::poll_secs;
+use sensei_model::model::task::schedule::poll_secs;
 
 /// Build a ticker for an already-resolved interval.
 /// Every ticker fires immediately and then every `secs`.
@@ -146,7 +146,7 @@ async fn run_scheduled_inner<F, Fut>(
     F: Fn() -> Fut,
     Fut: std::future::Future<Output = Result<(), String>>,
 {
-    use crate::model::task::schedule::{Skip, should_run};
+    use sensei_model::model::task::schedule::{Skip, should_run};
 
     // Poll cadence comes from the schedule, but a missing row must not stop the
     // loop from ever looking again — the row may be seeded by a later deploy.

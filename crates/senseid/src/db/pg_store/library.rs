@@ -114,7 +114,7 @@ impl PgStore {
     /// the caller has no version in play and WRONG the moment they do: a
     /// workspace on 1.2 handed 3.0's docs gets a confident answer about an API it
     /// does not have. This resolves the pin from `referenced_libraries`, lets
-    /// [`choose_docs`](crate::model::libraries::docs_source::choose_docs) pick the
+    /// [`choose_docs`](sensei_model::model::libraries::docs_source::choose_docs) pick the
     /// source that can actually serve it, and returns the label when it cannot.
     ///
     /// `folder_abs` is the asking folder. `None` means the caller stated no
@@ -126,7 +126,7 @@ impl PgStore {
         component: Option<&str>,
         folder_abs: Option<&str>,
     ) -> Result<LibraryDocs, String> {
-        use crate::model::libraries::docs_source::{DocCandidate, DocRoute, choose_docs};
+        use sensei_model::model::libraries::docs_source::{DocCandidate, DocRoute, choose_docs};
 
         let Some(lib_id) = self.library_id_for(name).await? else {
             return Ok(LibraryDocs::default());
@@ -436,7 +436,7 @@ impl PgStore {
         // total and repeatable even among unparseable values.
         let Some((winner, _)) = rows
             .iter()
-            .map(|(id, v)| (*id, crate::model::libraries::version::parse_semver(v), v))
+            .map(|(id, v)| (*id, sensei_model::model::libraries::version::parse_semver(v), v))
             .max_by(|a, b| {
                 a.1.is_some()
                     .cmp(&b.1.is_some())
@@ -1406,7 +1406,7 @@ impl PgStore {
     pub async fn set_library_urls(
         &self,
         library_id: &uuid::Uuid,
-        urls: &crate::model::libraries::registry::RegistryUrls,
+        urls: &sensei_model::model::libraries::registry::RegistryUrls,
     ) -> Result<(), String> {
         sqlx_core::query::query(
             "UPDATE sensei.libraries

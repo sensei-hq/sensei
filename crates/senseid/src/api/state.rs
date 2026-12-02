@@ -1,7 +1,7 @@
 use crate::db::pg_store::PgStore;
-use crate::model::events::StateEvent;
 use crate::tasks::queue::TaskQueue;
 use gateway::Gateway;
+use sensei_model::model::events::StateEvent;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 

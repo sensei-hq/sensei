@@ -9,7 +9,7 @@
 //!   `/-/work_items/`) matches in any session, only a task whose scope is `<host>/<path>`.
 //! - A path with an empty, `.` or `..` segment is not a key.
 
-use crate::model::tracker::{KnownTask, Link, LinkSource, SessionText};
+use sensei_model::model::tracker::{KnownTask, Link, LinkSource, SessionText};
 
 /// A path character: `[A-Za-z0-9_.\-/]`.
 fn is_path_byte(b: u8) -> bool {
@@ -171,7 +171,7 @@ pub fn match_links(session: &SessionText, known: &[KnownTask]) -> Vec<Link> {
         }
         found
     };
-    crate::model::tracker::link::tally_links(session, known, tasks_in)
+    sensei_model::model::tracker::link::tally_links(session, known, tasks_in)
 }
 
 /// The forge `unknown_keys` (§G6, R11): full references only, lowercased, whose path is
@@ -202,11 +202,11 @@ pub fn unknown_keys(session: &SessionText, known: &[KnownTask]) -> Vec<String> {
 /// Who can see a repository or project, from its `visibility` (GitHub repository,
 /// GitLab project): only `private` is private; `public`, `internal` and a missing value
 /// are not (tracker-forge-comment-writeback F7).
-pub(crate) fn audience_of(v: &serde_json::Value) -> crate::model::tracker::Audience {
+pub(crate) fn audience_of(v: &serde_json::Value) -> sensei_model::model::tracker::Audience {
     if text(v, "visibility") == Some("private") {
-        crate::model::tracker::Audience::Private
+        sensei_model::model::tracker::Audience::Private
     } else {
-        crate::model::tracker::Audience::Visible
+        sensei_model::model::tracker::Audience::Visible
     }
 }
 
@@ -221,7 +221,7 @@ pub(crate) fn id_text(v: &serde_json::Value) -> Option<String> {
 pub(crate) fn sensei_comment(
     c: &serde_json::Value,
     author_pointer: &str,
-    owner: &crate::model::tracker::AccountRef,
+    owner: &sensei_model::model::tracker::AccountRef,
 ) -> Option<String> {
     let by_owner = c.pointer(author_pointer).and_then(|a| a.as_u64()).map(|a| a.to_string())
         == Some(owner.as_str().to_string());
@@ -236,12 +236,12 @@ pub(crate) fn sensei_comment(
 /// REST `id` = the `databaseId` sync stored), and the ticket is gone from this address.
 pub(crate) fn same_ticket(
     issue: &serde_json::Value,
-    task: &crate::model::tracker::TaskRef<'_>,
-) -> Result<(), crate::model::tracker::TrackerError> {
+    task: &sensei_model::model::tracker::TaskRef<'_>,
+) -> Result<(), sensei_model::model::tracker::TrackerError> {
     match id_text(issue) {
         Some(id) if id == task.external_id => Ok(()),
-        Some(_) => Err(crate::model::tracker::TrackerError::NotFound),
-        None => Err(crate::model::tracker::TrackerError::Decode),
+        Some(_) => Err(sensei_model::model::tracker::TrackerError::NotFound),
+        None => Err(sensei_model::model::tracker::TrackerError::Decode),
     }
 }
 
@@ -254,8 +254,8 @@ pub(crate) fn text<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a str> {
 pub(crate) fn date(
     v: &serde_json::Value,
     key: &str,
-) -> Result<Option<chrono::NaiveDate>, crate::model::tracker::TrackerError> {
-    use crate::model::tracker::TrackerError;
+) -> Result<Option<chrono::NaiveDate>, sensei_model::model::tracker::TrackerError> {
+    use sensei_model::model::tracker::TrackerError;
     match v.get(key) {
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(serde_json::Value::String(s)) => chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
@@ -274,8 +274,8 @@ pub(crate) fn midnight(d: chrono::NaiveDate) -> chrono::DateTime<chrono::Utc> {
 pub(crate) fn timestamp(
     v: &serde_json::Value,
     key: &str,
-) -> Result<Option<chrono::DateTime<chrono::Utc>>, crate::model::tracker::TrackerError> {
-    use crate::model::tracker::TrackerError;
+) -> Result<Option<chrono::DateTime<chrono::Utc>>, sensei_model::model::tracker::TrackerError> {
+    use sensei_model::model::tracker::TrackerError;
     match v.get(key) {
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(serde_json::Value::String(s)) => chrono::DateTime::parse_from_rfc3339(s)
@@ -297,7 +297,7 @@ pub fn tracker_for_key<'a>(
     key: &str,
     host: Option<&str>,
 ) -> Option<&'a crate::db::pg_store::trackers::TrackerRow> {
-    use crate::model::tracker::TrackerKind;
+    use sensei_model::model::tracker::TrackerKind;
     let (path, _) = parse_key(key)?;
     let on_host = |t: &crate::db::pg_store::trackers::TrackerRow| {
         host.is_none_or(|h| {
@@ -332,7 +332,7 @@ pub fn candidates_for_key<'a>(
     host: Option<&str>,
     holding: &[uuid::Uuid],
 ) -> Vec<&'a crate::db::pg_store::trackers::TrackerRow> {
-    use crate::model::tracker::TrackerKind;
+    use sensei_model::model::tracker::TrackerKind;
     // A project spans repositories, so the path cannot pick a GitHub board: those
     // holding the repository first, then the rest; containment decides (§H5.3).
     let github = || {
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn only_a_private_visibility_is_private() {
-        use crate::model::tracker::Audience;
+        use sensei_model::model::tracker::Audience;
         let of = |v: serde_json::Value| audience_of(&v);
         assert_eq!(of(serde_json::json!({"visibility": "private"})), Audience::Private);
         assert_eq!(of(serde_json::json!({"visibility": "public"})), Audience::Visible);

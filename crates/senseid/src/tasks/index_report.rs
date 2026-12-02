@@ -6,9 +6,9 @@ use std::path::Path;
 use crate::code_read::envelope::{self, IndexFacts};
 use crate::code_read::scope::CodeScope;
 use crate::db::pg_store::PgStore;
-use crate::model::code_read::provenance;
 use crate::tasks::queue::TaskQueue;
 use crate::watcher::root_watcher::RootWatcher;
+use sensei_model::model::code_read::provenance;
 
 /// How many pending files the block lists by name.
 const PENDING_SAMPLE: i64 = 20;

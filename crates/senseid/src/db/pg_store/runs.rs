@@ -184,7 +184,7 @@ impl PgStore {
     }
 
     /// Bridge a workflow phase transition onto a workspace's active run: append the
-    /// pairing cadence events ([`crate::runs::phase_transition_events`]) and move
+    /// pairing cadence events ([`sensei_model::runs::phase_transition_events`]) and move
     /// the run's `current_phase`, so the run streams phases→segments to the relay
     /// while an agent works (`drive` stays OFF — this is status only). If the run
     /// had gone `stalled` (agent quiet), this fresh progress **revives** it to
@@ -202,7 +202,8 @@ impl PgStore {
         let Some(run) = self.active_run_for_workspace(workspace_id).await? else {
             return Ok(None);
         };
-        let events = crate::runs::phase_transition_events(run.current_phase.as_deref(), phase);
+        let events =
+            sensei_model::runs::phase_transition_events(run.current_phase.as_deref(), phase);
         if events.is_empty() {
             return Ok(None);
         }
@@ -219,7 +220,7 @@ impl PgStore {
             self.append_run_event(
                 &run.id,
                 &crate::db::pg_store::RunEventRow {
-                    kind: crate::runs::RunEventKind::Recovered,
+                    kind: sensei_model::runs::RunEventKind::Recovered,
                     phase: Some(phase),
                     feature: None,
                     detail: &serde_json::json!({ "via": "update_phase", "revived": true }),
@@ -249,12 +250,12 @@ impl PgStore {
     /// (`RunEventKind::is_progress() == false`, built from the enum so it never
     /// drifts) so the every-tick `housekeeping` marker can't mask an agent stall.
     /// Also excludes the hook gate's own records (`detail.via =`
-    /// [`crate::model::dojo::gate::GATE_EVENT_VIA`]): a step retrying a denied call
+    /// [`sensei_model::model::dojo::gate::GATE_EVENT_VIA`]): a step retrying a denied call
     /// writes one per try, and counting them would keep a stuck run "fresh".
     /// `None` when the run has emitted no progress event yet (caller falls back to
     /// `started_at`).
     pub async fn last_progress_at(&self, run_id: &uuid::Uuid) -> Result<Option<String>, String> {
-        let excluded: Vec<String> = crate::runs::RunEventKind::ALL
+        let excluded: Vec<String> = sensei_model::runs::RunEventKind::ALL
             .iter()
             .filter(|k| !k.is_progress())
             .map(|k| k.as_db_str().to_string())
@@ -270,7 +271,7 @@ impl PgStore {
         )
         .bind(run_id)
         .bind(&excluded)
-        .bind(crate::model::dojo::gate::GATE_EVENT_VIA)
+        .bind(sensei_model::model::dojo::gate::GATE_EVENT_VIA)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| e.to_string())?;

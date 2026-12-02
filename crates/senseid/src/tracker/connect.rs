@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::{ConnectDbError, NewTracker};
-use crate::model::tracker::{
+use crate::tracker::secret::{KEYRING_TIMEOUT, SecretStore, bounded};
+use sensei_model::model::tracker::{
     ConnectParams, GetTransport, TrackerAdapter, TrackerLevel, ValidateError,
 };
-use crate::tracker::secret::{KEYRING_TIMEOUT, SecretStore, bounded};
 
 /// How long a new secret's pending tombstone waits before a drain may act on it.
 pub const PENDING_GRACE: Duration = Duration::from_secs(10 * 60);
@@ -206,10 +206,10 @@ pub async fn drain_matching(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::model::tracker::{ApiToken, TrackerError, TrackerLevel};
     use crate::tracker::jira::JiraAdapter;
     use crate::tracker::secret::test_support::MemoryStore;
     use crate::tracker::test_support::FakeBoard;
+    use sensei_model::model::tracker::{ApiToken, TrackerError, TrackerLevel};
 
     pub(crate) async fn workspace(pg: &PgStore) -> uuid::Uuid {
         pg.create_workspace(&format!("_test:tracker-connect:{}", uuid::Uuid::new_v4()), None, None)
@@ -372,10 +372,10 @@ pub(crate) mod tests {
     ) -> &'static crate::tracker::test_support::FakeAdapter {
         crate::tracker::test_support::leak(crate::tracker::test_support::FakeAdapter {
             scopes: [String::new(), String::new()],
-            validated: Some(crate::model::tracker::Validated {
+            validated: Some(sensei_model::model::tracker::Validated {
                 external_scope: "acme/platform".into(),
                 board_name: "Platform".into(),
-                owner: crate::model::tracker::OwnerLookup::Unknown,
+                owner: sensei_model::model::tracker::OwnerLookup::Unknown,
                 account: Some(account.into()),
                 board_ref: Some(board_ref.into()),
                 params: serde_json::from_value(serde_json::json!({"full_path": "acme/platform"}))
@@ -1028,7 +1028,7 @@ pub(crate) mod tests {
             board_ref: "42".into(),
             params: serde_json::json!({}),
             secret_service: format!("com.sensei.tracker.jira.{}", uuid::Uuid::new_v4()),
-            owner: crate::model::tracker::OwnerLookup::Unknown,
+            owner: sensei_model::model::tracker::OwnerLookup::Unknown,
         };
         // No pending tombstone was written (or a drain removed it).
         assert_eq!(

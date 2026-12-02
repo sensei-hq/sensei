@@ -11,8 +11,6 @@ use crate::api::state::AppState;
 
 use crate::api::handlers::err;
 use crate::db::pg_store::trackers::TrackerRow;
-use crate::model::tracker::status::{WritebackFacts, status, writeback_state};
-use crate::model::tracker::{TrackerError, TrackerKind, TrackerLevel, ValidateError};
 use crate::sdlc::ticket::ticket_figures;
 use crate::tracker::adapter_for_kind;
 use crate::tracker::connect::{ConnectError, connect, disconnect};
@@ -21,6 +19,8 @@ use crate::tracker::sync::SyncError;
 use crate::tracker::usage::{
     sprint_usages, ticket_usage_by_repo, ticket_usages, unlinked_in_sprint,
 };
+use sensei_model::model::tracker::status::{WritebackFacts, status, writeback_state};
+use sensei_model::model::tracker::{TrackerError, TrackerKind, TrackerLevel, ValidateError};
 
 /// One-second waits a first sync spends on a running sync before leaving it to the tick.
 const FIRST_SYNC_BUSY_RETRIES: u32 = 15 * 60;
@@ -301,8 +301,8 @@ fn connect_failure(e: ConnectError, base_url: &str, board_ref: &str) -> ApiErr {
 /// The status a tracker route answers a `TrackerError` with (W7): the credential was
 /// refused (401/403), sensei could not read its own keyring (500), or the tracker
 /// failed (502).
-fn tracker_error_status(e: crate::model::tracker::TrackerError) -> StatusCode {
-    use crate::model::tracker::TrackerError as E;
+fn tracker_error_status(e: sensei_model::model::tracker::TrackerError) -> StatusCode {
+    use sensei_model::model::tracker::TrackerError as E;
     match e {
         E::Unauthorized => StatusCode::UNAUTHORIZED,
         E::Forbidden => StatusCode::FORBIDDEN,
@@ -385,7 +385,7 @@ pub(crate) async fn put_tracker_fields(
         Ok(row) => row,
         Err(r) => return r.into_response(),
     };
-    let Some(adapter) = crate::model::tracker::TrackerKind::parse(&row.kind)
+    let Some(adapter) = sensei_model::model::tracker::TrackerKind::parse(&row.kind)
         .and_then(crate::tracker::adapter_for_kind)
     else {
         return fail(StatusCode::UNPROCESSABLE_ENTITY, "unsupported_tracker").into_response();
@@ -417,7 +417,7 @@ pub(crate) async fn put_tracker_fields(
             _ => true,
         })
     };
-    let tracker_failed = |e: crate::model::tracker::TrackerError| {
+    let tracker_failed = |e: sensei_model::model::tracker::TrackerError| {
         fail(tracker_error_status(e), e.code()).into_response()
     };
     let t = match crate::tracker::runtime::transport_for(&state.trackers, adapter, &row, 0).await {
@@ -478,12 +478,15 @@ fn writeback_refusal(kind: &str, enabling: bool) -> Result<Option<ApiErr>, Strin
 
 /// Pure: the 409 for turning write-back on with an adapter that cannot write the comment
 /// (tracker-forge-comment-writeback F1).
-fn toggle_refusal(caps: crate::model::tracker::Capabilities, enabling: bool) -> Option<ApiErr> {
+fn toggle_refusal(
+    caps: sensei_model::model::tracker::Capabilities,
+    enabling: bool,
+) -> Option<ApiErr> {
     (enabling && !caps.comment).then(|| fail(StatusCode::CONFLICT, "writeback_unsupported"))
 }
 
 /// Pure: the 409 for mapping fields on an adapter that cannot write them (F1).
-fn fields_refusal(caps: crate::model::tracker::Capabilities) -> Option<ApiErr> {
+fn fields_refusal(caps: sensei_model::model::tracker::Capabilities) -> Option<ApiErr> {
     (!caps.fields).then(|| fail(StatusCode::CONFLICT, "fields_unsupported"))
 }
 
@@ -888,7 +891,7 @@ mod tests {
     fn an_ambiguous_iteration_field_is_422_with_the_names_to_choose_from() {
         let (status, axum::Json(body)) = super::connect_failure(
             crate::tracker::connect::ConnectError::Validate(
-                crate::model::tracker::ValidateError::IterationFieldAmbiguous(vec![
+                sensei_model::model::tracker::ValidateError::IterationFieldAmbiguous(vec![
                     "Sprint".into(),
                     "Release".into(),
                 ]),
@@ -912,7 +915,7 @@ mod tests {
     /// fields needs the fields surface. Turning write-back off is always allowed.
     #[test]
     fn write_back_is_refused_only_when_enabling_it_on_an_adapter_that_cannot() {
-        use crate::model::tracker::Capabilities;
+        use sensei_model::model::tracker::Capabilities;
         let none = Capabilities { history: false, comment: false, fields: false };
         let comment_only = Capabilities { history: false, comment: true, fields: false };
         let fields_only = Capabilities { history: false, comment: false, fields: true };
@@ -941,10 +944,10 @@ mod tests {
         assert!(super::writeback_refusal("not-a-kind", true).is_err());
     }
 
-    use crate::model::tracker::TrackerError;
     use crate::tracker::runtime::test_support::{FakeFactory, fake_runtime};
     use crate::tracker::secret::test_support::MemoryStore;
     use crate::tracker::test_support::FakeBoard;
+    use sensei_model::model::tracker::TrackerError;
 
     const SENTINEL: &str = "SENTINEL-TOKEN-XYZ";
 

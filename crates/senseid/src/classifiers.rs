@@ -560,7 +560,8 @@ impl FileClassifier for DefaultClassifier {
             return true;
         }
         // Anything a language adapter claims, by its descriptor.
-        if crate::model::code_graph::adapters::descriptor_for_ext(&format!(".{e}")).is_some() {
+        if sensei_model::model::code_graph::adapters::descriptor_for_ext(&format!(".{e}")).is_some()
+        {
             return true;
         }
         // Common source languages we recognise without a parser adapter.

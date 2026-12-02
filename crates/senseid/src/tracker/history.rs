@@ -9,9 +9,9 @@
 use std::time::Duration;
 
 use crate::db::pg_store::PgStore;
-use crate::model::tracker::{BoardScope, GetTransport, TrackerAdapter, TrackerError};
 use crate::tracker::runtime::SYNC_RETRIES;
 use crate::tracker::secret::{KEYRING_TIMEOUT, bounded};
+use sensei_model::model::tracker::{BoardScope, GetTransport, TrackerAdapter, TrackerError};
 
 /// How long one run may take: the rest continues after the next sync.
 pub const HISTORY_DEADLINE: Duration = Duration::from_secs(5 * 60);
@@ -335,9 +335,9 @@ mod tests {
 #[cfg(test)]
 mod learning_tests {
     use super::*;
-    use crate::model::tracker::Estimation;
     use crate::tracker::jira::JiraAdapter;
     use crate::tracker::test_support::FakeBoard;
+    use sensei_model::model::tracker::Estimation;
     use serde_json::json;
 
     /// A run that could not read the board's terms must not be taken for "no
@@ -579,7 +579,7 @@ mod store_tests {
         let row = pg.tracker_by_id(t).await.unwrap().unwrap();
         let adapter =
             crate::tracker::test_support::leak(crate::tracker::test_support::FakeAdapter {
-                capabilities: crate::model::tracker::Capabilities {
+                capabilities: sensei_model::model::tracker::Capabilities {
                     history: false,
                     comment: false,
                     fields: false,

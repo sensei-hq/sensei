@@ -620,7 +620,7 @@ async fn dojo_inbox_upsert_apply_and_state_roundtrip() {
         org: None,
         anonymous_id: Some("anon-1".into()),
     };
-    let row = |sig: &str, title: &str| crate::model::collective::inbox::InboxRow {
+    let row = |sig: &str, title: &str| sensei_model::model::collective::inbox::InboxRow {
         membership_id: mid,
         artifact_seq: 3,
         signature: sig.into(),

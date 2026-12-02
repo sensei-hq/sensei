@@ -50,7 +50,7 @@ use std::collections::BTreeSet;
 
 use super::lang::{self, Source, TypeHomes};
 use super::resolve::{self, World, member_names_of, members_declared_by, returns_declared_by};
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
 
 /// One file of a repository: where the scan decided it sits, and its text.
 ///
@@ -485,7 +485,7 @@ pub enum Empty {
 
 impl Empty {
     /// The stable label this reason is written and read under — one labeling,
-    /// for the reason [`crate::model::code_graph::facts::Rung::as_label`] gives.
+    /// for the reason [`sensei_model::model::code_graph::facts::Rung::as_label`] gives.
     pub fn as_label(&self) -> &'static str {
         match self {
             Self::Deleted => "deleted",
@@ -505,8 +505,8 @@ impl Empty {
 ///
 /// It carries [`FileFacts`] rather than the flat `nodes[]`/`edges[]` of
 /// `docs/spec/indexer/11-file-index.md` §4 ON PURPOSE. One spec `Edge` is three
-/// current types — [`crate::model::code_graph::facts::Relation`], [`crate::model::code_graph::facts::Reference`] and
-/// [`crate::model::code_graph::facts::Import`] — and `persist::edge_rows_of` is already the
+/// current types — [`sensei_model::model::code_graph::facts::Relation`], [`sensei_model::model::code_graph::facts::Reference`] and
+/// [`sensei_model::model::code_graph::facts::Import`] — and `persist::edge_rows_of` is already the
 /// flattening between them, guarded by
 /// `every_conversion_between_a_fact_and_a_row_names_every_field`. Reshaping here
 /// would rewrite that flattening before anything in this stage has pinned the
@@ -547,7 +547,7 @@ impl FileIndex {
 
     /// The stable label of [`FileIndex::empty`].
     ///
-    /// A LABEL, the way [`crate::model::code_graph::facts::Rung::as_label`] is one: it is what a
+    /// A LABEL, the way [`sensei_model::model::code_graph::facts::Rung::as_label`] is one: it is what a
     /// report prints, and it is what an assertion can read before a variant
     /// exists.
     pub fn why_empty(&self) -> Option<&'static str> {
@@ -649,7 +649,7 @@ pub fn index_file(input: FileInput<'_>) -> FileIndex {
                     }
                     Compile::Pending => lang::compiler::unplaced(
                         references,
-                        crate::model::code_graph::facts::Reason::PlacementPending,
+                        sensei_model::model::code_graph::facts::Reason::PlacementPending,
                     ),
                     Compile::NotRun => lang::compiler::place_with(engine, None, references, text),
                 };
@@ -670,7 +670,7 @@ pub fn index_file(input: FileInput<'_>) -> FileIndex {
 mod tests {
     use super::*;
 
-    use crate::model::code_graph::facts::{RefKind, Resolution};
+    use sensei_model::model::code_graph::facts::{RefKind, Resolution};
 
     /// The sets a single-file index is TOLD, owned so a `World` can borrow them.
     ///
@@ -682,9 +682,9 @@ mod tests {
     struct Told {
         first_party: BTreeSet<String>,
         members: BTreeSet<String>,
-        declared: BTreeSet<crate::model::code_graph::facts::Fqn>,
-        returns: std::collections::BTreeMap<crate::model::code_graph::facts::Fqn, String>,
-        scanned: BTreeSet<crate::model::code_graph::facts::Fqn>,
+        declared: BTreeSet<sensei_model::model::code_graph::facts::Fqn>,
+        returns: std::collections::BTreeMap<sensei_model::model::code_graph::facts::Fqn, String>,
+        scanned: BTreeSet<sensei_model::model::code_graph::facts::Fqn>,
     }
 
     impl Told {
@@ -736,7 +736,7 @@ mod tests {
     #[test]
     fn a_call_through_a_renamed_import_is_placed_by_its_spelled_name() {
         use crate::indexer::lang::compiler::{Compiled, CompilerIndex, Declarations};
-        use crate::model::code_graph::facts::{Reason, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{Reason, Resolution, Rung};
 
         const BIND: &str = "rust-analyzer cargo p 0.1 net/bind().";
         let text = "use crate::net::bind as open;\npub fn go() {\n    open();\n}\n";
@@ -764,15 +764,17 @@ mod tests {
                 path: &str,
                 line: u32,
                 name: &str,
-            ) -> Result<crate::model::code_graph::facts::Fqn, Reason> {
+            ) -> Result<sensei_model::model::code_graph::facts::Fqn, Reason> {
                 assert_eq!((path, line, name), ("src/net.rs", 1, "bind"));
-                crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Item {
-                    lang: Language::Rust,
-                    package: "p",
-                    module: "net",
-                    name: "bind",
-                    reach: crate::model::code_graph::fqn::Reach::Item,
-                })
+                sensei_model::model::code_graph::fqn::refer(
+                    &sensei_model::model::code_graph::fqn::Form::Item {
+                        lang: Language::Rust,
+                        package: "p",
+                        module: "net",
+                        name: "bind",
+                        reach: sensei_model::model::code_graph::fqn::Reach::Item,
+                    },
+                )
                 .map_err(|_| Reason::SymbolUnnamed)
             }
         }
@@ -797,13 +799,13 @@ mod tests {
         assert_eq!(
             call.target,
             Resolution::Resolved {
-                fqn: crate::model::code_graph::fqn::refer(
-                    &crate::model::code_graph::fqn::Form::Item {
+                fqn: sensei_model::model::code_graph::fqn::refer(
+                    &sensei_model::model::code_graph::fqn::Form::Item {
                         lang: Language::Rust,
                         package: "p",
                         module: "net",
                         name: "bind",
-                        reach: crate::model::code_graph::fqn::Reach::Item,
+                        reach: sensei_model::model::code_graph::fqn::Reach::Item,
                     }
                 )
                 .unwrap(),
@@ -839,7 +841,7 @@ mod tests {
                 matches!(
                     c.target,
                     Resolution::Unresolved {
-                        reason: crate::model::code_graph::facts::Reason::PlacementPending,
+                        reason: sensei_model::model::code_graph::facts::Reason::PlacementPending,
                         ..
                     }
                 ),
@@ -1120,7 +1122,8 @@ mod tests {
         }
         println!("╠═ NODES (referenced, not declared here → STUB) ──────────────");
         for r in &facts.references {
-            if let crate::model::code_graph::facts::Resolution::Resolved { fqn, .. } = &r.target
+            if let sensei_model::model::code_graph::facts::Resolution::Resolved { fqn, .. } =
+                &r.target
                 && !facts.symbols.iter().any(|s| s.fqn == *fqn)
             {
                 println!("║  {:<42} stub", fqn);
@@ -1129,7 +1132,7 @@ mod tests {
         println!("╠═ EDGES ─────────────────────────────────────────────────────");
         for rel in &facts.relations {
             let parent = match &rel.parent {
-                crate::model::code_graph::facts::Resolution::Resolved { fqn, .. } => {
+                sensei_model::model::code_graph::facts::Resolution::Resolved { fqn, .. } => {
                     fqn.to_string()
                 }
                 _ => "?".into(),
@@ -1138,14 +1141,19 @@ mod tests {
         }
         for r in &facts.references {
             match &r.target {
-                crate::model::code_graph::facts::Resolution::Resolved { fqn, via } => println!(
-                    "║  {:?}  {} → {}   [resolved via {:?}]",
-                    r.kind,
-                    r.from.as_str(),
-                    fqn,
-                    via
-                ),
-                crate::model::code_graph::facts::Resolution::Unresolved { reason, evidence } => {
+                sensei_model::model::code_graph::facts::Resolution::Resolved { fqn, via } => {
+                    println!(
+                        "║  {:?}  {} → {}   [resolved via {:?}]",
+                        r.kind,
+                        r.from.as_str(),
+                        fqn,
+                        via
+                    )
+                }
+                sensei_model::model::code_graph::facts::Resolution::Unresolved {
+                    reason,
+                    evidence,
+                } => {
                     println!(
                         "║  {:?}  {} → ??   [HANGING: {:?}, saw {:?}]",
                         r.kind,
@@ -1260,7 +1268,7 @@ mod tests {
         let indexed = index_repo(&[importer, declarer], &packages(&["p"]));
         let a = indexed.iter().find(|f| f.path == "src/a.rs").expect("the importer was indexed");
 
-        let imports: Vec<&crate::model::code_graph::facts::Reference> =
+        let imports: Vec<&sensei_model::model::code_graph::facts::Reference> =
             a.references.iter().filter(|r| r.kind == RefKind::Imports).collect();
         assert!(
             !imports.is_empty(),
@@ -1296,7 +1304,7 @@ mod tests {
     /// requiring exactly one.
     #[test]
     fn a_path_both_readings_answer_is_refused_with_a_reason() {
-        use crate::model::code_graph::facts::Reason;
+        use sensei_model::model::code_graph::facts::Reason;
 
         let importer = Placed {
             path: "src/a.rs",
@@ -1322,7 +1330,7 @@ mod tests {
         let indexed = index_repo(&[importer, item, module], &packages(&["p"]));
         let a = indexed.iter().find(|f| f.path == "src/a.rs").expect("the importer was indexed");
 
-        let settled: Vec<&crate::model::code_graph::facts::Reference> =
+        let settled: Vec<&sensei_model::model::code_graph::facts::Reference> =
             a.references.iter().filter(|r| r.kind == RefKind::Imports).collect();
 
         for r in &settled {
@@ -1542,7 +1550,7 @@ mod tests {
 #[cfg(test)]
 mod corpus {
     use super::*;
-    use crate::model::code_graph::facts::{Reason, Resolution};
+    use sensei_model::model::code_graph::facts::{Reason, Resolution};
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
@@ -1600,7 +1608,8 @@ mod corpus {
                         // A FILE IMPORTING ITSELF is the shape that exposed
                         // python's relative-import defect, and it is invisible
                         // in any count of misses: it resolves.
-                        if reference.kind == crate::model::code_graph::facts::RefKind::Imports
+                        if reference.kind
+                            == sensei_model::model::code_graph::facts::RefKind::Imports
                             && own.as_deref() == Ok(fqn.to_string().as_str())
                         {
                             let spec = facts
@@ -1700,7 +1709,7 @@ mod corpus {
 #[cfg(test)]
 mod barrier_necessity {
     use super::*;
-    use crate::model::code_graph::facts::{
+    use sensei_model::model::code_graph::facts::{
         Binding, Evidence, FileFacts, Observation, Resolution, SymbolKind,
     };
     use std::collections::{BTreeMap, BTreeSet};
@@ -1860,7 +1869,9 @@ mod barrier_necessity {
             for reference in &facts.references {
                 let Resolution::Resolved { fqn, .. } = &reference.target else { continue };
                 let encoded = fqn.to_string();
-                let Ok(parsed) = crate::model::code_graph::fqn::parse(&encoded) else { continue };
+                let Ok(parsed) = sensei_model::model::code_graph::fqn::parse(&encoded) else {
+                    continue;
+                };
                 // A MEMBER form ends in <Type> <member>; the type is the
                 // second-from-last tail segment and must be a type the corpus
                 // declares, which is what keeps a module segment from being
@@ -1931,7 +1942,9 @@ mod barrier_necessity {
     ) -> Option<(String, &'static str)> {
         for fqn in evidence.identities() {
             let encoded = fqn.to_string();
-            let Ok(parsed) = crate::model::code_graph::fqn::parse(&encoded) else { continue };
+            let Ok(parsed) = sensei_model::model::code_graph::fqn::parse(&encoded) else {
+                continue;
+            };
             if parsed.tail.len() < 2 {
                 continue;
             }

@@ -45,7 +45,7 @@ use super::super::executor::TaskContext;
 use crate::agent_spawn::AgentOutput;
 use crate::relay_drivers::{DriveConfig, DriveStep, RunDriver, driver_for};
 use crate::run_limits::{LimitHit, detect_limit, resolve_paused_until};
-use crate::runs::{Run, RunEventKind};
+use sensei_model::runs::{Run, RunEventKind};
 
 /// P3.4 limit-pause tuning. `LIMIT_JITTER_SECS` spreads the resume herd so many
 /// paused runs don't all wake on the same instant (added to the parsed reset).
@@ -485,7 +485,7 @@ async fn resolve_run_stance(
         .await
         .ok()
         .flatten()
-        .and_then(|f| crate::util::json_uuid(&f["id"]));
+        .and_then(|f| sensei_model::util::json_uuid(&f["id"]));
     ctx.pg()
         .resolve_stance(&author_email, folder_id.as_ref())
         .await
@@ -541,10 +541,10 @@ fn short_label(goal: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::NewRun;
     use crate::tasks::TaskKind;
     use crate::tasks::queue::TaskQueue;
     use dojo_protocol::relay::RelayRunStatus;
+    use sensei_model::runs::NewRun;
     use std::sync::Arc;
     use std::time::Duration;
 

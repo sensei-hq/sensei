@@ -6,12 +6,12 @@
 
 use crate::analysis::codemap::{COCHANGE_MIN, CODEMAP_KINDS};
 use crate::api::state::AppState;
-use crate::model::analysis::neighbourhood::Side;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
+use sensei_model::model::analysis::neighbourhood::Side;
 use serde::Deserialize;
 
 /// The levels the Structure diagram can be rolled up to.
@@ -309,7 +309,7 @@ async fn walk(
     focus: uuid::Uuid,
     side: Side,
     depth: u8,
-) -> Result<(Vec<crate::model::analysis::neighbourhood::Call>, usize), StatusCode> {
+) -> Result<(Vec<sensei_model::model::analysis::neighbourhood::Call>, usize), StatusCode> {
     let mut claimed = std::collections::HashSet::from([focus]);
     let mut frontier = std::collections::HashSet::from([focus]);
     let mut calls = vec![];
@@ -324,7 +324,7 @@ async fn walk(
             .neighbourhood_hop(workspace_id, &ids, side)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let ring = crate::model::analysis::neighbourhood::step(
+        let ring = sensei_model::model::analysis::neighbourhood::step(
             &hop,
             &frontier,
             side,
@@ -342,7 +342,7 @@ async fn walk(
 /// one fqn decoder, so a card's tint says which crate or package it lives in —
 /// the first thing a reader wants to know about a call crossing a boundary.
 fn card(n: &crate::db::pg_store::NeighbourNode) -> serde_json::Value {
-    let parsed = n.fqn.as_deref().and_then(|f| crate::model::code_graph::fqn::parse(f).ok());
+    let parsed = n.fqn.as_deref().and_then(|f| sensei_model::model::code_graph::fqn::parse(f).ok());
     serde_json::json!({
         "id": n.id,
         "label": n.name,
@@ -431,10 +431,12 @@ pub(crate) async fn layering(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let ranked = crate::model::analysis::layering::analyse(&units, &deps);
+        let ranked = sensei_model::model::analysis::layering::analyse(&units, &deps);
 
-        let placed: std::collections::HashMap<&str, &crate::model::analysis::layering::Placed> =
-            ranked.units.iter().map(|p| (p.id.as_str(), p)).collect();
+        let placed: std::collections::HashMap<
+            &str,
+            &sensei_model::model::analysis::layering::Placed,
+        > = ranked.units.iter().map(|p| (p.id.as_str(), p)).collect();
         let out_nodes: Vec<serde_json::Value> = nodes
             .iter()
             .map(|n| {
@@ -565,7 +567,7 @@ pub(crate) async fn codemap(
         let roles = crate::analysis::codemap::role_counts(&paths);
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let ranked = crate::model::analysis::layering::analyse(&units, &deps);
+        let ranked = sensei_model::model::analysis::layering::analyse(&units, &deps);
         let layer_of: std::collections::HashMap<&str, usize> =
             ranked.units.iter().map(|p| (p.id.as_str(), p.layer)).collect();
         let direction: std::collections::HashMap<(&str, &str), _> = ranked
@@ -710,7 +712,7 @@ pub(crate) async fn codemap_module(
             .collect();
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let ranked = crate::model::analysis::layering::analyse(&units, &deps);
+        let ranked = sensei_model::model::analysis::layering::analyse(&units, &deps);
         let side = |outbound: bool| -> Vec<serde_json::Value> {
             let mut out: Vec<_> = ranked
                 .deps
@@ -949,7 +951,7 @@ async fn resolve_workspace_id(state: &AppState, id: &str) -> Result<uuid::Uuid, 
     if let Some(row) =
         state.pg.get_workspace_by_name(id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
-        return crate::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR);
+        return sensei_model::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR);
     }
     let uid = uuid::Uuid::parse_str(id).map_err(|_| StatusCode::NOT_FOUND)?;
     state

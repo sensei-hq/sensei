@@ -28,14 +28,14 @@
 //! scan declares. That is strictly more than JavaScript (which has the
 //! constructor case and little else) and strictly less than Java (which states
 //! a type at nearly every binding). The walk records what it read and codes the
-//! rest as [`Reason::ReceiverTypeUnknown`](crate::model::code_graph::facts::Reason) — it
+//! rest as [`Reason::ReceiverTypeUnknown`](sensei_model::model::code_graph::facts::Reason) — it
 //! does not guess, because a wrong edge outranks a missing one (R4).
 
 mod walk;
 
 use super::{Grammar, LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 /// Python, from `.py` and `.pyi`.
 pub struct PythonAdapter;
@@ -45,8 +45,8 @@ impl LanguageAdapter for PythonAdapter {
         Language::Python
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::PYTHON
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::PYTHON
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -359,7 +359,7 @@ pub fn file_fqn(package: &str, module: &str, path: &str) -> Result<Fqn, FqnError
 mod tests {
     use super::*;
     use crate::indexer::index::{Placed, index_repo};
-    use crate::model::code_graph::facts::{RefKind, Resolution};
+    use sensei_model::model::code_graph::facts::{RefKind, Resolution};
 
     /// A LOCAL inside a method is not an attribute of the class.
     ///
@@ -427,7 +427,7 @@ mod tests {
     }
 
     /// One file, read the way the corpus reads it.
-    fn one(text: &str) -> crate::model::code_graph::facts::FileFacts {
+    fn one(text: &str) -> sensei_model::model::code_graph::facts::FileFacts {
         let placed = Placed { path: "pkg/m.py", package: "p", module: "pkg.m", text };
         index_repo(&[placed], &["p".to_string()].into_iter().collect())
             .into_iter()
@@ -782,7 +782,7 @@ mod tests {
 mod corpus {
     use super::*;
     use crate::indexer::placement;
-    use crate::model::code_graph::facts::Resolution;
+    use sensei_model::model::code_graph::facts::Resolution;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 

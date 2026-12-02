@@ -24,7 +24,7 @@
 
 use serde_json::json;
 
-use crate::model::analysis::narration::InsightKind;
+use sensei_model::model::analysis::narration::InsightKind;
 
 use super::narration_cache::{self, CopyLimits};
 use crate::db::pg_store::PgStore;
@@ -66,7 +66,7 @@ impl MetricDayFacts {
     /// `value`/`prev_value`/`delta` ARE part of the facts — that is what makes the
     /// hash change iff the value changes (cache miss → regenerate) and stay stable
     /// when the value is unchanged (cache hit → reuse, no model call). Key order is
-    /// irrelevant — [`crate::model::analysis::narration::facts_hash`] canonicalises it.
+    /// irrelevant — [`sensei_model::model::analysis::narration::facts_hash`] canonicalises it.
     pub fn to_facts_json(&self) -> serde_json::Value {
         json!({
             "metric": self.metric,
@@ -190,16 +190,28 @@ mod tests {
         let mut b = a.clone();
         b["value"] = json!(0.80);
         assert_ne!(
-            crate::model::analysis::narration::facts_hash(InsightKind::MetricDayExplainer, &a),
-            crate::model::analysis::narration::facts_hash(InsightKind::MetricDayExplainer, &b),
+            sensei_model::model::analysis::narration::facts_hash(
+                InsightKind::MetricDayExplainer,
+                &a
+            ),
+            sensei_model::model::analysis::narration::facts_hash(
+                InsightKind::MetricDayExplainer,
+                &b
+            ),
             "the value is part of the hash — a changed value must miss the cache",
         );
         // Two independently-built identical facts hash identically (cache hit →
         // reuse, NO model call for an unchanged value).
         let a2 = facts(0.75, Some(0.5)).to_facts_json();
         assert_eq!(
-            crate::model::analysis::narration::facts_hash(InsightKind::MetricDayExplainer, &a),
-            crate::model::analysis::narration::facts_hash(InsightKind::MetricDayExplainer, &a2),
+            sensei_model::model::analysis::narration::facts_hash(
+                InsightKind::MetricDayExplainer,
+                &a
+            ),
+            sensei_model::model::analysis::narration::facts_hash(
+                InsightKind::MetricDayExplainer,
+                &a2
+            ),
             "identical facts (unchanged value) hash identically — no regeneration",
         );
     }

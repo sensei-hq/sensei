@@ -22,7 +22,7 @@ use crate::indexer::compiler_session::{CompilerSessions, canonical};
 use crate::indexer::index::{FileInput, Indexed, Mode, index_file};
 use crate::indexer::lang::compiler::Compiled;
 use crate::indexer::repo::EntryClass;
-use crate::model::code_graph::facts::{RefKind, Resolution};
+use sensei_model::model::code_graph::facts::{RefKind, Resolution};
 
 /// Nothing placed by a compiler engine may fall below this share.
 const FLOOR: f64 = 0.90;

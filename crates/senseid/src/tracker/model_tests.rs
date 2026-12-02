@@ -3,8 +3,8 @@
 //! reach up to them, so they live here.
 
 mod tracker {
-    use crate::model::tracker::http::*;
-    use crate::model::tracker::*;
+    use sensei_model::model::tracker::http::*;
+    use sensei_model::model::tracker::*;
 
     fn jira(host: &str) -> bool {
         crate::tracker::jira::is_jira_cloud_host(host)
@@ -128,9 +128,9 @@ mod tracker {
 }
 
 mod ticket {
-    use crate::model::tracker::ticket::*;
-    use crate::model::tracker::{TrackerError, TrackerKind};
     use crate::tracker::test_support::FakeBoard;
+    use sensei_model::model::tracker::ticket::*;
+    use sensei_model::model::tracker::{TrackerError, TrackerKind};
     use serde_json::json;
 
     const ISSUE: &str = "/rest/agile/1.0/issue/AUTH-7";

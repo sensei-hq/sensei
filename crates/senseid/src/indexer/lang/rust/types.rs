@@ -10,11 +10,11 @@
 //! not encoding: `&mut dyn Trait` is a fact about Rust's grammar and means
 //! nothing to the other languages sharing the fqn builder.
 
-use crate::model::code_graph::fqn::{FqnError, Segment};
+use sensei_model::model::code_graph::fqn::{FqnError, Segment};
 
 /// FQN segment separator — the one character a segment may never contain.
 /// Duplicated nowhere: this is read from `fqn.rs`, which owns it.
-use crate::model::code_graph::fqn::SEPARATOR;
+use sensei_model::model::code_graph::fqn::SEPARATOR;
 
 /// A type spelled as a SIMPLE name, or `None`.
 ///

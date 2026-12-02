@@ -1211,7 +1211,7 @@ impl PgStore {
     /// language", and the gap is not subtle — measured on sensei 2026-09-30, the
     /// kind filter answers 8,911 and the relation answers 1,806.
     ///
-    /// `returns` is normalised through [`crate::model::code_graph::fqn::stated_return_type`],
+    /// `returns` is normalised through [`sensei_model::model::code_graph::fqn::stated_return_type`],
     /// the SAME function the fresh-parse builder uses, so a type read back out
     /// of the database cannot drift from one read off source.
     ///
@@ -1289,7 +1289,7 @@ impl PgStore {
         let returns = stated
             .into_iter()
             .filter_map(|(fqn, name, ty)| {
-                crate::model::code_graph::fqn::stated_return_type(&fqn, &name, &ty)
+                sensei_model::model::code_graph::fqn::stated_return_type(&fqn, &name, &ty)
                     .map(|t| (fqn, t))
             })
             .collect();
@@ -2556,7 +2556,10 @@ impl PgStore {
         &self,
         node_ids: &[uuid::Uuid],
     ) -> Result<
-        std::collections::HashMap<uuid::Uuid, crate::model::code_read::provenance::Provenance>,
+        std::collections::HashMap<
+            uuid::Uuid,
+            sensei_model::model::code_read::provenance::Provenance,
+        >,
         String,
     > {
         type Row = (uuid::Uuid, String, Option<String>, String, i64);
@@ -2584,7 +2587,7 @@ impl PgStore {
             .map(|(id, checkout, branch, file, indexed_mtime)| {
                 (
                     id,
-                    crate::model::code_read::provenance::Provenance {
+                    sensei_model::model::code_read::provenance::Provenance {
                         checkout,
                         branch,
                         file,
@@ -2709,7 +2712,7 @@ impl PgStore {
 
         // (1) Try workspace name lookup first.
         if let Some(proj) = self.get_workspace_by_name(ident).await? {
-            let pid = crate::util::json_uuid(&proj["id"]).ok_or_else(|| {
+            let pid = sensei_model::util::json_uuid(&proj["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: workspace row missing id for '{}'", ident)
             })?;
             return self.folder_ids_for_workspace(&pid).await;
@@ -2724,7 +2727,7 @@ impl PgStore {
 
         // (3) Try folder/repo lookup by name.
         if let Some(folder) = self.get_repo_by_name(ident).await? {
-            let fid = crate::util::json_uuid(&folder["id"]).ok_or_else(|| {
+            let fid = sensei_model::util::json_uuid(&folder["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: folder row missing id for '{}'", ident)
             })?;
             // A linked worktree named by its folder name: that worktree alone.
@@ -2732,7 +2735,7 @@ impl PgStore {
             if !worktree.is_empty() {
                 return Ok(worktree);
             }
-            if let Some(pid) = crate::util::json_uuid(&folder["workspace_id"]) {
+            if let Some(pid) = sensei_model::util::json_uuid(&folder["workspace_id"]) {
                 return self.folder_ids_for_workspace(&pid).await;
             }
             return Ok(vec![fid]);

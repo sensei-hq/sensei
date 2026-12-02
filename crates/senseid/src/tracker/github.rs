@@ -5,15 +5,15 @@
 //! links are [`crate::tracker::forge`]'s. History and mapped fields are unsupported (§H6);
 //! write-back writes the comment, over REST (tracker-forge-comment-writeback F6).
 
-use crate::model::tracker::graphql::GraphqlQuery;
-use crate::model::tracker::sprint::SprintState;
-use crate::model::tracker::{
+use crate::tracker::forge::{date, midnight, text, timestamp};
+use sensei_model::model::tracker::graphql::GraphqlQuery;
+use sensei_model::model::tracker::sprint::SprintState;
+use sensei_model::model::tracker::{
     AccountRef, ApiToken, Audience, AuthScheme, BoardScope, ConnectParams, Discovered, FieldCheck,
     FieldValue, GetTransport, KnownTask, Link, OwnerLookup, ParamError, PrevState, SessionText,
     Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError, TrackerKind,
     ValidateError, Validated, WriteMethod, WriteTransport, is_numeric_id,
 };
-use crate::tracker::forge::{date, midnight, text, timestamp};
 
 pub struct GithubAdapter;
 
@@ -635,7 +635,7 @@ impl TrackerAdapter for GithubAdapter {
         &self,
         w: &dyn WriteTransport,
         task: &TaskRef<'_>,
-        report: &crate::model::tracker::Report,
+        report: &sensei_model::model::tracker::Report,
     ) -> Result<String, TrackerError> {
         let path = format!("{}/comments", issue_rest(task)?);
         let body = serde_json::json!({"body": crate::tracker::writeback::markdown(report)});
@@ -647,7 +647,7 @@ impl TrackerAdapter for GithubAdapter {
         w: &dyn WriteTransport,
         task: &TaskRef<'_>,
         comment_ref: &str,
-        report: &crate::model::tracker::Report,
+        report: &sensei_model::model::tracker::Report,
     ) -> Result<(), TrackerError> {
         let (owner, name, _) = github_key(task.key).ok_or(TrackerError::BadRequest)?;
         if !is_numeric_id(comment_ref) {
@@ -725,12 +725,12 @@ pub struct GithubTicketReader<'a> {
 }
 
 #[async_trait::async_trait]
-impl crate::model::tracker::ticket::TicketReader for GithubTicketReader<'_> {
+impl sensei_model::model::tracker::ticket::TicketReader for GithubTicketReader<'_> {
     async fn read_ticket(
         &self,
         key: &str,
-    ) -> Result<Option<crate::model::tracker::ticket::TicketDetail>, TrackerError> {
-        use crate::model::tracker::ticket::{AcceptanceCriteriaSource, TicketDetail};
+    ) -> Result<Option<sensei_model::model::tracker::ticket::TicketDetail>, TrackerError> {
+        use sensei_model::model::tracker::ticket::{AcceptanceCriteriaSource, TicketDetail};
         let Some((owner, name, n)) = github_key(key) else { return Ok(None) };
         let id = node_id(&self.board)?;
         let Some((issue, node)) =
@@ -761,8 +761,8 @@ impl crate::model::tracker::ticket::TicketReader for GithubTicketReader<'_> {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use crate::model::tracker::graphql::GraphqlQuery;
-    use crate::model::tracker::{GetTransport, TrackerError};
+    use sensei_model::model::tracker::graphql::GraphqlQuery;
+    use sensei_model::model::tracker::{GetTransport, TrackerError};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -860,8 +860,8 @@ mod tests {
     use super::test_support::RecordedGithub;
     use super::*;
 
-    fn report() -> crate::model::tracker::Report {
-        crate::model::tracker::Report { title: "T".into(), lines: vec!["a: 1".into()] }
+    fn report() -> sensei_model::model::tracker::Report {
+        sensei_model::model::tracker::Report { title: "T".into(), lines: vec!["a: 1".into()] }
     }
 
     const ISSUE: &str = "/repos/acme/platform/issues/12";
@@ -950,8 +950,8 @@ mod tests {
     /// PATCH and the shared Markdown body.
     #[tokio::test]
     async fn a_comment_is_created_then_edited_with_patch() {
-        use crate::model::tracker::WriteMethod;
         use crate::tracker::test_support::CannedWrites;
+        use sensei_model::model::tracker::WriteMethod;
         let body = serde_json::json!({"body": crate::tracker::writeback::markdown(&report())});
         let edit = "/repos/acme/platform/issues/comments/4242";
         let w = CannedWrites::default()
@@ -1027,8 +1027,8 @@ mod tests {
     /// and one GET reads its visibility.
     #[tokio::test]
     async fn a_repository_s_visibility_is_read_by_its_name() {
-        use crate::model::tracker::{Audience, TaskRef};
         use crate::tracker::test_support::Canned;
+        use sensei_model::model::tracker::{Audience, TaskRef};
         let ticket = TaskRef { external_id: "3001", key: "sensei-hq/sensei#12" };
         assert_eq!(GithubAdapter.audience_key(&ticket).as_deref(), Some("sensei-hq/sensei"));
         let bad = TaskRef { external_id: "3001", key: "acme/a/b#1" };
@@ -1132,7 +1132,11 @@ mod tests {
         assert!(GithubAdapter.reads_graphql());
         assert_eq!(
             GithubAdapter.capabilities(),
-            crate::model::tracker::Capabilities { history: false, comment: true, fields: false }
+            sensei_model::model::tracker::Capabilities {
+                history: false,
+                comment: true,
+                fields: false
+            }
         );
     }
 
@@ -1486,7 +1490,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_ticket_reader_returns_only_a_contained_issue() {
-        use crate::model::tracker::ticket::{AcceptanceCriteriaSource, TicketReader};
+        use sensei_model::model::tracker::ticket::{AcceptanceCriteriaSource, TicketReader};
         let gh = RecordedGithub::load(&["issue-on", "issue-off", "pr", "missing-repo"]);
         let reader = GithubTicketReader { transport: &gh, board: board(Some("Sprint")) };
         let t = reader.read_ticket("Acme/Platform#2").await.unwrap().unwrap();

@@ -57,7 +57,7 @@ pub enum DriveCapability {
 
 /// The run-drive backend seam. One `RunDriver` per backend; P5.1 ships exactly
 /// one (`ClaudeDriver`). Async is expressed via return-position `impl Future`
-/// (the crate's house async-trait style — see [`crate::model::collective::anonymize`] /
+/// (the crate's house async-trait style — see [`sensei_model::model::collective::anonymize`] /
 /// [`crate::dojo::contribute`]), so no `async-trait` dep is needed and dispatch
 /// stays static for the single backend that exists today.
 pub trait RunDriver: Send + Sync {

@@ -212,7 +212,7 @@ pub struct CaptureCounts {
 /// inventory (MCP tools + a built-in catalog from observed usage). Idempotent —
 /// safe to run at daemon startup and from the refresh endpoint.
 pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
-    let home = crate::paths::home();
+    let home = sensei_model::paths::home();
 
     // Workspace roots (the assistants' project-scope MCP config: .mcp.json, .cursor/…, .zed/…).
     let workspaces = pg.list_workspaces().await?;

@@ -627,7 +627,7 @@ impl PgStore {
         days: i32,
         worst: i64,
     ) -> Result<Abandonments, String> {
-        let prefix = format!("{}%", crate::model::task::WATCHDOG_ABANDONED);
+        let prefix = format!("{}%", sensei_model::model::task::WATCHDOG_ABANDONED);
         let by_day: Vec<(chrono::NaiveDate, String, i64)> = sqlx_core::query_as::query_as(
             "SELECT started_at::date, task_kind::text, count(*)
                FROM activity.task_executions
@@ -881,7 +881,7 @@ impl PgStore {
         days: i32,
         limit: i64,
     ) -> Result<Vec<serde_json::Value>, String> {
-        let prefix = format!("{}%", crate::model::task::WATCHDOG_ABANDONED);
+        let prefix = format!("{}%", sensei_model::model::task::WATCHDOG_ABANDONED);
         let sql = format!(
             "SELECT {TASK_EXECUTION_COLUMNS} FROM activity.task_executions
               WHERE status = 'failed' AND error_message LIKE $1

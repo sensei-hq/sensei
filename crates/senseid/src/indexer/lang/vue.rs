@@ -33,8 +33,8 @@
 use super::javascript::{self, Markup};
 use super::{LanguageAdapter, ReadError, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::FqnError;
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::FqnError;
 
 /// Vue, as the registry sees it. It DELEGATES to TypeScript rather than
 /// inheriting from it — see [`LanguageAdapter::host`] — which is why a `.vue`
@@ -46,8 +46,8 @@ impl LanguageAdapter for VueAdapter {
         Language::TypeScript
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::VUE
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::VUE
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -111,7 +111,7 @@ pub fn read(source: &Source<'_>, types: &TypeHomes) -> Result<FileFacts, ReadErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::code_graph::facts::{Observation, RefKind, Resolution};
+    use sensei_model::model::code_graph::facts::{Observation, RefKind, Resolution};
 
     fn facts(text: &str) -> FileFacts {
         read(

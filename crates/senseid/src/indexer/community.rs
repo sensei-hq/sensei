@@ -409,7 +409,7 @@ async fn generate_description(
     facts: &serde_json::Value,
 ) -> Option<(String, &'static str)> {
     use crate::analysis::narration_cache::{self, CopyLimits};
-    use crate::model::analysis::narration::InsightKind;
+    use sensei_model::model::analysis::narration::InsightKind;
 
     let copy = match narration_cache::read_cached_copy(pg, InsightKind::CommunityDescription, facts)
         .await

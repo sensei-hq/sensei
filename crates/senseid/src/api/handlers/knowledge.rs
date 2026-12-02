@@ -3,13 +3,13 @@
 use crate::api::handlers::err;
 use crate::api::state::AppState;
 use crate::db::pg_store::{InsertMemory, OutcomeRow};
-use crate::model::collective::generalise::{
-    Generalisation, build_generalise_request, parse_generalise_response,
-};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
+};
+use sensei_model::model::collective::generalise::{
+    Generalisation, build_generalise_request, parse_generalise_response,
 };
 use serde::Deserialize;
 
@@ -309,7 +309,7 @@ pub(crate) async fn materialize_global_rules(
 pub(crate) async fn materialize_rules(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let dir = crate::paths::sensei_dir();
+    let dir = sensei_model::paths::sensei_dir();
     let (path, count) = materialize_global_rules(&state.pg, &dir)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
@@ -1007,7 +1007,7 @@ pub(crate) async fn approve_consolidated(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "ruleset not found"))?;
     // The approved global merge now feeds ~/.sensei/rules.md.
     if scope == "global" {
-        materialize_global_rules(&state.pg, &crate::paths::sensei_dir())
+        materialize_global_rules(&state.pg, &sensei_model::paths::sensei_dir())
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
     }
@@ -1291,7 +1291,7 @@ pub(crate) async fn create_source(
     let url = b.url.trim().to_string();
     // Require https unless the host is exactly a loopback — see
     // `util::require_secure_url` (shared with the Dōjō registration path).
-    crate::util::require_secure_url(&url, "source url")
+    sensei_model::util::require_secure_url(&url, "source url")
         .map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
     let namespace_id = match b.namespace_id.as_deref() {
         Some(s) => Some(
@@ -1537,7 +1537,7 @@ pub(crate) async fn resolve_folder(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "folder not indexed"))?;
-    let folder_id = crate::util::json_uuid(&folder["id"])
+    let folder_id = sensei_model::util::json_uuid(&folder["id"])
         .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "folder has no id"))?;
     Ok((folder_path, folder_id))
 }
@@ -1626,7 +1626,7 @@ pub(crate) async fn get_constitution(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::collective::generalise::{
+    use sensei_model::model::collective::generalise::{
         GENERALISE_MAX_CONTENT, GENERALISE_REPLY_CONTRACT, build_generalise_message,
         system_prompt_of,
     };
@@ -1836,8 +1836,9 @@ mod tests {
         // this test composed for itself — otherwise a call site could quietly
         // stop using the shared contract and nothing would notice.
         let initial = system_prompt_of(&build_generalise_request("a title", "a body"));
-        let polish =
-            system_prompt_of(&crate::model::collective::anonymize::build_polish_request("text"));
+        let polish = system_prompt_of(
+            &sensei_model::model::collective::anonymize::build_polish_request("text"),
+        );
         assert!(initial.contains(GENERALISE_REPLY_CONTRACT), "stage 1 sends the contract");
         assert!(polish.contains(GENERALISE_REPLY_CONTRACT), "stage 2 sends the same contract");
         // ...while each keeps the framing its own stage needs.

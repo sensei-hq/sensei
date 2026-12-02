@@ -366,7 +366,7 @@ struct GateRecord<'a> {
     run_id: Option<&'a str>,
     session_id: &'a str,
     tool: &'a str,
-    hard_block: Option<&'a crate::model::dojo::gate::HardBlock>,
+    hard_block: Option<&'a sensei_model::model::dojo::gate::HardBlock>,
     unattended: bool,
 }
 
@@ -376,13 +376,18 @@ impl GateRecord<'_> {
     /// never changes the gate's answer.
     async fn record(
         &self,
-        outcome: crate::model::dojo::gate::GateOutcome,
+        outcome: sensei_model::model::dojo::gate::GateOutcome,
         why: Option<&str>,
         reason: &str,
     ) {
         let Some(run_id) = self.run_id else { return };
-        let (kind, detail) =
-            crate::model::dojo::gate::gate_event(outcome, self.tool, self.hard_block, why, reason);
+        let (kind, detail) = sensei_model::model::dojo::gate::gate_event(
+            outcome,
+            self.tool,
+            self.hard_block,
+            why,
+            reason,
+        );
         let row =
             crate::db::pg_store::RunEventRow { kind, phase: None, feature: None, detail: &detail };
         let appended = match uuid::Uuid::parse_str(run_id) {
@@ -404,8 +409,11 @@ impl GateRecord<'_> {
     /// reply (`why` names which). Fails open, except a hard-block in an
     /// unattended run, which is denied with its reason (#312, D28). Recorded.
     async fn unanswered(&self, why: &str) -> Json<serde_json::Value> {
-        let (decision, reason) =
-            crate::model::dojo::gate::unanswered_decision(self.unattended, self.hard_block, why);
+        let (decision, reason) = sensei_model::model::dojo::gate::unanswered_decision(
+            self.unattended,
+            self.hard_block,
+            why,
+        );
         if decision == "deny" {
             tracing::warn!(
                 session_id = self.session_id,
@@ -415,7 +423,7 @@ impl GateRecord<'_> {
             );
         }
         self.record(
-            crate::model::dojo::gate::GateOutcome::unanswered(decision),
+            sensei_model::model::dojo::gate::GateOutcome::unanswered(decision),
             Some(why),
             &reason,
         )
@@ -434,7 +442,7 @@ impl GateRecord<'_> {
         cwd: Option<&str>,
         wait: std::time::Duration,
     ) -> Json<serde_json::Value> {
-        use crate::model::dojo::gate::{
+        use sensei_model::model::dojo::gate::{
             GateOutcome, Reply, UNCLEAR_REPLY, answered_decision, read_reply,
         };
         let tool = self.tool;
@@ -556,7 +564,7 @@ pub(crate) async fn hook_gate(
     State(state): State<AppState>,
     Json(payload): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
-    use crate::model::dojo::gate::{
+    use sensei_model::model::dojo::gate::{
         classify_hard_block, gated_tools_from_env, needs_semantic_review, parse_semantic_verdict,
         semantic_system_prompt, semantic_user_message, should_gate,
     };
@@ -1084,7 +1092,7 @@ mod hook_gate_tests {
     /// A fresh run on the test DB the router reads, and the state to post with.
     async fn run() -> (std::sync::Arc<crate::tasks::executor::TaskContext>, uuid::Uuid) {
         let ctx = crate::tasks::test_support::make_ctx().await;
-        let new = crate::runs::NewRun {
+        let new = sensei_model::runs::NewRun {
             workspace_id: None,
             plan_ref: None,
             goal: Some("hook gate record (#312)".into()),
@@ -1103,7 +1111,7 @@ mod hook_gate_tests {
     async fn gate_events(
         ctx: &crate::tasks::executor::TaskContext,
         run_id: &uuid::Uuid,
-    ) -> Vec<crate::runs::RunEvent> {
+    ) -> Vec<sensei_model::runs::RunEvent> {
         let events = ctx.pg().list_run_events(run_id, 100).await.expect("events");
         events.into_iter().filter(|e| e.detail["via"] == "hook_gate").collect()
     }
@@ -1124,7 +1132,7 @@ mod hook_gate_tests {
         let events = gate_events(&ctx, &run_id).await;
         assert_eq!(events.len(), 1, "{events:?}");
         let e = &events[0];
-        assert_eq!(e.kind, crate::runs::RunEventKind::Flagged);
+        assert_eq!(e.kind, sensei_model::runs::RunEventKind::Flagged);
         assert_eq!(e.detail["outcome"], "denied", "{}", e.detail);
         assert_eq!(e.detail["category"], "deploy", "{}", e.detail);
         assert_eq!(e.detail["tool"], "Bash", "{}", e.detail);
@@ -1141,7 +1149,7 @@ mod hook_gate_tests {
 
         let events = gate_events(&ctx, &run_id).await;
         assert_eq!(events.len(), 1, "{events:?}");
-        assert_eq!(events[0].kind, crate::runs::RunEventKind::Flagged);
+        assert_eq!(events[0].kind, sensei_model::runs::RunEventKind::Flagged);
         assert_eq!(events[0].detail["outcome"], "allowed", "{}", events[0].detail);
     }
 
@@ -1255,12 +1263,12 @@ mod hook_gate_tests {
     async fn put_deploy(
         reply: Option<Value>,
         unattended: bool,
-    ) -> (Value, Vec<crate::runs::RunEvent>, Vec<Value>) {
+    ) -> (Value, Vec<sensei_model::runs::RunEvent>, Vec<Value>) {
         let (ctx, run_id) = run().await;
         let raised = std::sync::Arc::default();
         let phone = Phone { reply, raised: std::sync::Arc::clone(&raised) };
         let client = crate::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
-        let hard_block = crate::model::dojo::gate::classify_hard_block(
+        let hard_block = sensei_model::model::dojo::gate::classify_hard_block(
             "Bash",
             &json!({ "command": "make deploy TARGET=arg-marker-312" }),
         );
@@ -1282,13 +1290,13 @@ mod hook_gate_tests {
         (out.0["hookSpecificOutput"].clone(), events, raised)
     }
 
-    fn kinds(events: &[crate::runs::RunEvent]) -> Vec<crate::runs::RunEventKind> {
+    fn kinds(events: &[sensei_model::runs::RunEvent]) -> Vec<sensei_model::runs::RunEventKind> {
         events.iter().map(|e| e.kind).collect()
     }
 
     #[tokio::test]
     async fn an_approved_gate_allows_and_records_raised_then_passed() {
-        use crate::runs::RunEventKind::{GatePassed, GateRaised};
+        use sensei_model::runs::RunEventKind::{GatePassed, GateRaised};
         let (out, events, raised) = put_deploy(Some(json!({ "verdict": "approve" })), true).await;
         assert_eq!(out["permissionDecision"], "allow", "{out}");
         assert_eq!(kinds(&events), [GateRaised, GatePassed], "{events:?}");
@@ -1305,7 +1313,7 @@ mod hook_gate_tests {
 
     #[tokio::test]
     async fn a_declined_gate_denies_and_records_flagged_declined() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(Some(json!({ "verdict": "deny" })), false).await;
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
@@ -1316,29 +1324,29 @@ mod hook_gate_tests {
     /// Spec: "Unattended deploy with a garbled reply" — `/hook/gate` denies.
     #[tokio::test]
     async fn an_unattended_deploy_with_a_garbled_reply_is_denied() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(Some(json!({ "text": "sure" })), true).await;
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
         assert_eq!(events[1].detail["outcome"], "denied", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], crate::model::dojo::gate::UNCLEAR_REPLY);
+        assert_eq!(events[1].detail["why"], sensei_model::model::dojo::gate::UNCLEAR_REPLY);
         assert_eq!(events[1].detail["reason"], out["permissionDecisionReason"]);
     }
 
     /// Spec: "Interactive deploy with a garbled reply" — `/hook/gate` allows.
     #[tokio::test]
     async fn an_interactive_deploy_with_a_garbled_reply_is_allowed() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(Some(json!({ "text": "sure" })), false).await;
         assert_eq!(out["permissionDecision"], "allow", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
         assert_eq!(events[1].detail["outcome"], "allowed", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], crate::model::dojo::gate::UNCLEAR_REPLY);
+        assert_eq!(events[1].detail["why"], sensei_model::model::dojo::gate::UNCLEAR_REPLY);
     }
 
     #[tokio::test]
     async fn an_unattended_deploy_with_no_reply_in_time_is_denied() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(None, true).await;
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");

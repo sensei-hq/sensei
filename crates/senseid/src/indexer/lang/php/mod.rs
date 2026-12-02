@@ -45,8 +45,8 @@ use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -287,8 +287,8 @@ impl LanguageAdapter for PhpAdapter {
         Language::Php
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::PHP
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::PHP
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -364,7 +364,7 @@ mod tests {
     /// path-derived identity would trade these collisions for thousands of
     /// dangling edges, which R4 ranks worse.
     const A7_BOUND: usize = 312;
-    use crate::model::code_graph::facts::{
+    use sensei_model::model::code_graph::facts::{
         Binding, DeclaredType, ImportOrigin, RefKind, RelationKind, Resolution, SymbolKind,
         Visibility,
     };

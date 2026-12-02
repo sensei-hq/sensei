@@ -28,12 +28,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::Node;
 
 use super::super::{LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     Binding, DeclaredType, Evidence, FileFacts, Fqn, Import, ImportOrigin, Language, Param, Reason,
     RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, Symbol, SymbolKind,
     Visibility,
 };
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach};
 
 /// Whether a `.h` is actually a C++ HEADER.
 ///

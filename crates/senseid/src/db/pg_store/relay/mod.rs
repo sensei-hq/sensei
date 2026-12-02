@@ -1184,7 +1184,7 @@ impl PgStore {
     /// read, never an unnamed lane (#455).
     async fn relay_catalogue_names(
         &self,
-    ) -> Result<crate::model::catalogue::CatalogueNames, RelayError> {
+    ) -> Result<sensei_model::model::catalogue::CatalogueNames, RelayError> {
         self.catalogue_names().await.map_err(RelayError::Internal)
     }
 

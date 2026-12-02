@@ -6,7 +6,7 @@
 //!
 //! ## Why the durable log and not only the live stream
 //!
-//! The queue broadcasts [`TaskEvent`](crate::model::task::progress::TaskEvent)s, and
+//! The queue broadcasts [`TaskEvent`](sensei_model::model::task::progress::TaskEvent)s, and
 //! `/api/tasks/progress` streams them. That is genuinely live, but it is also
 //! ephemeral and unaddressed: a subscriber who connects one second after its
 //! task finished sees nothing at all, forever, because the events already fired.
@@ -256,8 +256,8 @@ pub(crate) async fn task_events(
 
     let (snapshot, children) = match snapshot_read {
         Ok((attempts, children)) => (
-            crate::model::events::StateEvent::new(
-                crate::model::events::Action::Set,
+            sensei_model::model::events::StateEvent::new(
+                sensei_model::model::events::Action::Set,
                 "job",
                 id.to_string(),
                 serde_json::json!({
@@ -275,8 +275,8 @@ pub(crate) async fn task_events(
             // read failure and "nothing has happened yet" must not look alike.
             tracing::warn!(error = %e, task_id = id, "task_events: snapshot read failed");
             (
-                crate::model::events::StateEvent::new(
-                    crate::model::events::Action::Set,
+                sensei_model::model::events::StateEvent::new(
+                    sensei_model::model::events::Action::Set,
                     "job",
                     id.to_string(),
                     serde_json::json!({ "taskId": id }),
@@ -416,7 +416,7 @@ pub(crate) async fn list_kinds() -> Json<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::task::progress::TaskEvent;
+    use sensei_model::model::task::progress::TaskEvent;
 
     fn child(status: &str) -> serde_json::Value {
         serde_json::json!({ "taskId": 1, "status": status })

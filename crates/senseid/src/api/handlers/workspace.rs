@@ -313,7 +313,7 @@ pub(crate) async fn sync_readme_frontmatter(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?
         .ok_or((StatusCode::NOT_FOUND, "folder not indexed".to_string()))?;
-    let folder_id = crate::util::json_uuid(&folder["id"])
+    let folder_id = sensei_model::util::json_uuid(&folder["id"])
         .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "folder has no id".to_string()))?;
 
     let fm = crate::adapters::metadata::Frontmatter {

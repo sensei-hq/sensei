@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use tracing::{info, warn};
 
 use crate::assistants::health::{AdapterCheck, CheckStatus};
-use crate::paths::MARKETPLACE_REPO as SENSEI_MARKETPLACE_REPO;
+use sensei_model::paths::MARKETPLACE_REPO as SENSEI_MARKETPLACE_REPO;
 
 /// Pure helper: read `installed_plugins.json` and confirm that a plugin
 /// `{plugin_name}@*` is recorded. Returns false on any read/parse failure

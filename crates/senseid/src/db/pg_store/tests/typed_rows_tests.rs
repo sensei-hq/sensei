@@ -621,7 +621,7 @@ async fn an_extension_row_lands_field_for_field() {
 async fn a_transcript_source_lands_on_every_turn() {
     use crate::db::pg_store::TranscriptSource;
     let s = super::pg_store().await;
-    let turn = crate::model::transcript::TranscriptTurn {
+    let turn = sensei_model::model::transcript::TranscriptTurn {
         turn_index: 1,
         origin: "human".to_string(),
         prompt_id: None,
@@ -734,7 +734,7 @@ async fn a_session_metadata_patch_lands_field_for_field() {
         .execute(s.pool())
         .await
         .unwrap();
-    let split = crate::model::transcript::SessionTokens {
+    let split = sensei_model::model::transcript::SessionTokens {
         input: 11,
         output: 12,
         cache_read: Some(13),
@@ -1368,13 +1368,14 @@ async fn a_turn_origin_and_prompt_id_round_trip() {
     use crate::db::pg_store::TranscriptSource;
     let s = super::pg_store().await;
     let sid = format!("sess-origin-{}", uuid::Uuid::new_v4());
-    let turn = |i: i32, origin: &str, prompt: &str| crate::model::transcript::TranscriptTurn {
-        turn_index: i,
-        origin: origin.to_string(),
-        prompt_id: Some(prompt.to_string()),
-        user_text: Some("x".into()),
-        ..Default::default()
-    };
+    let turn =
+        |i: i32, origin: &str, prompt: &str| sensei_model::model::transcript::TranscriptTurn {
+            turn_index: i,
+            origin: origin.to_string(),
+            prompt_id: Some(prompt.to_string()),
+            user_text: Some("x".into()),
+            ..Default::default()
+        };
     s.upsert_transcript_turns(
         &TranscriptSource {
             source: "claude_code",

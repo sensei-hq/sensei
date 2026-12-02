@@ -40,11 +40,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     Binding, DeclaredType, Evidence, FileFacts, Fqn, Import, ImportOrigin, Language, Observation,
     Reason, RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, SymbolKind,
 };
-use crate::model::code_graph::fqn::{self, Form, Origin, Reach};
+use sensei_model::model::code_graph::fqn::{self, Form, Origin, Reach};
 
 /// One language's vocabulary, as DATA rather than as behaviour.
 ///
@@ -1650,10 +1650,10 @@ mod tests {
         World, member_names_of, members_declared_by, resolve, returns_declared_by,
     };
     use crate::indexer::{module_of, package_of};
-    use crate::model::code_graph::facts::{
+    use sensei_model::model::code_graph::facts::{
         FileFacts, RefKind, Reference, RelationKind, Resolution, Rung,
     };
-    use crate::model::code_graph::fqn;
+    use sensei_model::model::code_graph::fqn;
 
     fn placed(reference: &Reference) -> &str {
         match &reference.target {
@@ -1708,7 +1708,9 @@ mod tests {
     /// Landed BEFORE the emission, so the doubling never reaches a corpus.
     #[test]
     fn a_files_own_module_symbol_does_not_extend_the_module_path_of_what_it_contains() {
-        use crate::model::code_graph::facts::{DeclaredType, Span, Symbol, SymbolKind, Visibility};
+        use sensei_model::model::code_graph::facts::{
+            DeclaredType, Span, Symbol, SymbolKind, Visibility,
+        };
 
         let text = "pub fn helper() -> u32 { 1 }\npub fn go() -> u32 { self::helper() }\n";
         let mut facts =
@@ -1818,7 +1820,7 @@ mod tests {
     /// declaration has to come from somewhere this file did not write.
     #[test]
     fn a_glob_import_lands_on_the_module_another_file_declares() {
-        use crate::model::code_graph::facts::RefKind;
+        use sensei_model::model::code_graph::facts::RefKind;
 
         let scanned = scan(&[
             ("other", "src/other.rs", "pub fn deep() {}\n"),
@@ -1930,7 +1932,7 @@ mod tests {
     /// rows and every count over the kind saw both.
     #[test]
     fn a_module_specifier_and_its_import_reference_place_alike() {
-        use crate::model::code_graph::facts::RefKind;
+        use sensei_model::model::code_graph::facts::RefKind;
 
         let scanned = scan(&[
             ("other", "src/other.rs", "pub fn deep() {}\n"),
@@ -3610,7 +3612,7 @@ mod tests {
     /// whose project was never compiled into what read as a deliberate refusal.
     #[test]
     fn a_reason_the_compiler_stated_is_never_renamed_by_the_ladder() {
-        use crate::model::code_graph::facts::Reason;
+        use sensei_model::model::code_graph::facts::Reason;
         for reason in [
             Reason::EngineNotRun,
             Reason::CompilerNoSymbol,
@@ -3653,7 +3655,7 @@ mod tests {
     /// no producer and no entry here stops this test.
     #[test]
     fn every_reason_the_ladder_can_reach_is_produced_by_something() {
-        use crate::model::code_graph::facts::Reason;
+        use sensei_model::model::code_graph::facts::Reason;
 
         let cases: Vec<(Reason, &str, &str)> = vec![
             (
@@ -3743,8 +3745,8 @@ mod tests {
             .filter(|r| {
                 !matches!(
                     r.kind,
-                    crate::model::code_graph::facts::RelationKind::Owns
-                        | crate::model::code_graph::facts::RelationKind::Contains
+                    sensei_model::model::code_graph::facts::RelationKind::Owns
+                        | sensei_model::model::code_graph::facts::RelationKind::Contains
                 )
             })
             .map(|r| match &r.parent {
@@ -3888,7 +3890,7 @@ mod tests {
                         unresolved += 1;
                         assert_ne!(
                             *reason,
-                            crate::model::code_graph::facts::Reason::Unplaced,
+                            sensei_model::model::code_graph::facts::Reason::Unplaced,
                             "{path}: `{}` is still Unplaced, so the ladder did not run on it — \
                              that bucket says only that resolution has not happened yet",
                             evidence.name
@@ -3914,7 +3916,7 @@ mod tests {
                     Resolution::Unresolved { reason, evidence } => {
                         assert_ne!(
                             *reason,
-                            crate::model::code_graph::facts::Reason::Unplaced,
+                            sensei_model::model::code_graph::facts::Reason::Unplaced,
                             "{path}: the {:?} edge from `{}` is still Unplaced, so the ladder \
                              did not run on structure",
                             relation.kind,
@@ -3992,7 +3994,7 @@ mod tests {
     #[test]
     fn every_ownership_edge_points_at_a_type_declared_somewhere_in_its_own_package() {
         let (first_party, walked) = corpus();
-        let declared: BTreeSet<crate::model::code_graph::facts::Fqn> = walked
+        let declared: BTreeSet<sensei_model::model::code_graph::facts::Fqn> = walked
             .iter()
             .flat_map(|(_, facts)| facts.symbols.iter().map(|s| s.fqn.clone()))
             .collect();
@@ -4018,7 +4020,7 @@ mod tests {
         let mut invented: Vec<String> = Vec::new();
         for (path, facts) in walked {
             for relation in &resolve(facts, &rust::GRAMMAR, &world).relations {
-                if relation.kind != crate::model::code_graph::facts::RelationKind::Owns {
+                if relation.kind != sensei_model::model::code_graph::facts::RelationKind::Owns {
                     continue;
                 }
                 total += 1;
@@ -4302,7 +4304,8 @@ mod tests {
         let (first_party, walked) = corpus();
 
         let run = |order: Vec<(String, FileFacts)>| {
-            let mut scanned: BTreeSet<crate::model::code_graph::facts::Fqn> = BTreeSet::new();
+            let mut scanned: BTreeSet<sensei_model::model::code_graph::facts::Fqn> =
+                BTreeSet::new();
             let mut out: BTreeMap<String, FileFacts> = BTreeMap::new();
             for (path, facts) in order {
                 let placed = resolve(
@@ -4780,8 +4783,18 @@ mod tests {
         // `PgStore::relay_*` methods now declared in a split `impl PgStore`
         // under `relay/` (the split-`impl` mis-anchoring cause). Every other
         // identity is unchanged.
+        //
+        // Lowered 1,193 -> 1,165 on 2026-12-02 (layering step 8), measured
+        // 1,165 over 231 identities against 1,193 over 239, per identity: the
+        // model became the `sensei-model` crate and the daemon names it as
+        // `sensei_model::…`. The model's identities moved package (`senseid` ->
+        // `sensei-model`) at their counts, and the derive-generated members of
+        // its types no longer dangle from the daemon: `Fqn·clone` 16,
+        // `Symbol·clone` 4, `Evidence·clone` 3, and one each of
+        // `Resolution·clone`, `AssistantPartStatus·clone`, `ApiToken·clone`,
+        // `WorkspaceShape·clone` and `FallbackCopy·into` (-28).
         assert!(
-            other <= 1_193,
+            other <= 1_165,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),

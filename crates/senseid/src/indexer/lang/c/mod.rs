@@ -84,8 +84,8 @@ use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -263,8 +263,8 @@ impl LanguageAdapter for CAdapter {
         Language::C
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::C
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::C
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -329,7 +329,7 @@ impl LanguageAdapter for CAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::code_graph::facts::{
+    use sensei_model::model::code_graph::facts::{
         Binding, ImportOrigin, RefKind, Resolution, SymbolKind, Visibility,
     };
 

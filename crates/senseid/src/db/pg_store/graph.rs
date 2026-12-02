@@ -90,8 +90,8 @@ pub enum CallDirection {
 /// `None` when the parts do not form a nameable identity; the caller treats
 /// that as "not placeable", which is what it is.
 pub(super) fn receiver_type_fqn(package: &str, module: &str, name: &str) -> Option<String> {
-    use crate::model::code_graph::facts::Language;
-    use crate::model::code_graph::fqn::{Form, Reach, refer};
+    use sensei_model::model::code_graph::facts::Language;
+    use sensei_model::model::code_graph::fqn::{Form, Reach, refer};
 
     refer(&Form::Item { lang: Language::Rust, package, module, name, reach: Reach::Item })
         .ok()
@@ -479,7 +479,7 @@ impl PgStore {
 
         use crate::languages::fqn::{ReceiverHint, SEP};
         use crate::languages::rust_receiver::ReceiverType;
-        use crate::model::code_graph::facts::Language;
+        use sensei_model::model::code_graph::facts::Language;
 
         // The language's own label, from the enum that owns it — not a `const
         // RUST_LANG` in a legacy walker, which is a second place for the string
@@ -3094,7 +3094,7 @@ impl PgStore {
         &self,
         workspace_id: &uuid::Uuid,
     ) -> Result<serde_json::Value, String> {
-        use crate::model::analysis::doc_drift::{
+        use sensei_model::model::analysis::doc_drift::{
             extract_identifier_mentions, extract_mention_from_detail, is_broken_drift,
         };
 
@@ -4182,7 +4182,7 @@ impl PgStore {
 
     /// The dependency graph one Layers or Cycles screen ranks, at `level`.
     ///
-    /// Returns [`crate::model::analysis::layering::Dep`] directly rather than a third
+    /// Returns [`sensei_model::model::analysis::layering::Dep`] directly rather than a third
     /// near-identical row struct: `(source, target, occurrences)` is already
     /// what the analysis takes, and a transform in between would be a place for
     /// the two to drift.
@@ -4210,7 +4210,7 @@ impl PgStore {
         workspace_id: &uuid::Uuid,
         level: &str,
         kinds: &[String],
-    ) -> Result<Vec<crate::model::analysis::layering::Dep>, String> {
+    ) -> Result<Vec<sensei_model::model::analysis::layering::Dep>, String> {
         let sql = if level == "module" {
             "SELECT source_module, target_module, sum(occurrences)::bigint
                FROM sensei.module_edges
@@ -4248,7 +4248,11 @@ impl PgStore {
             .into_iter()
             .filter_map(|(s, t, w)| match (s, t) {
                 (Some(source), Some(target)) => {
-                    Some(crate::model::analysis::layering::Dep { source, target, occurrences: w })
+                    Some(sensei_model::model::analysis::layering::Dep {
+                        source,
+                        target,
+                        occurrences: w,
+                    })
                 }
                 _ => None,
             })

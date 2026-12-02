@@ -721,7 +721,7 @@ pub const COCHANGE_MAX_MODULES: i64 = 20;
 pub async fn module_dependencies(
     pg: &crate::db::pg_store::PgStore,
     workspace_id: &uuid::Uuid,
-) -> Result<Vec<crate::model::analysis::layering::Dep>, String> {
+) -> Result<Vec<sensei_model::model::analysis::layering::Dep>, String> {
     let kinds: Vec<String> = CODEMAP_KINDS.iter().map(|k| k.to_string()).collect();
     pg.dependency_graph(workspace_id, "module", &kinds).await
 }

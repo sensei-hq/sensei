@@ -15,7 +15,7 @@ pub(crate) async fn reads_history(
         .tracker_by_id(tracker_id)
         .await?
         .ok_or_else(|| format!("tracker {tracker_id} not found"))?;
-    crate::model::tracker::TrackerKind::parse(&row.kind)
+    sensei_model::model::tracker::TrackerKind::parse(&row.kind)
         .map(|k| k.capabilities().history)
         .ok_or_else(|| format!("no adapter registered for tracker kind {:?}", row.kind))
 }

@@ -757,7 +757,7 @@ impl PgStore {
                     "assistant_family": family,
                     "source_type": stype,
                     "source_key": skey,
-                    "name": crate::model::mcp::pretty_source_name(&stype, &skey),
+                    "name": sensei_model::model::mcp::pretty_source_name(&stype, &skey),
                     "connected": connected,
                     "connection_state": conn,
                     "server_id": server_id,

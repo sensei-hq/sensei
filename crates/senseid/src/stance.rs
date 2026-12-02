@@ -48,7 +48,7 @@ impl StanceInput {
             return Err("body must be a JSON object".to_string());
         }
         let d = ResolvedStance::fallback();
-        use crate::util::parse_enum_field;
+        use sensei_model::util::parse_enum_field;
         Ok(Self {
             autonomy: parse_enum_field(body, "autonomy", &AUTONOMY_VALUES, &d.autonomy)?,
             sharing: parse_enum_field(body, "sharing", &SHARING_VALUES, &d.sharing)?,

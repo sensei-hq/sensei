@@ -133,14 +133,14 @@ fn gate_claims_inner(
 /// One pass: probe, warn or clean, escalate when cleaning is not enough.
 pub async fn tick(
     pg: std::sync::Arc<crate::db::pg_store::PgStore>,
-    event_tx: &tokio::sync::broadcast::Sender<crate::model::events::StateEvent>,
+    event_tx: &tokio::sync::broadcast::Sender<sensei_model::model::events::StateEvent>,
     notifier: std::sync::Arc<dyn crate::notifications::Notifier>,
 ) {
     let (disk, swap) = probe();
     match classify(disk, swap) {
         Health::Normal => {}
         Health::Warning => {
-            let _ = event_tx.send(crate::model::events::StateEvent::relay("health_warning"));
+            let _ = event_tx.send(sensei_model::model::events::StateEvent::relay("health_warning"));
             let store = pg.clone();
             tokio::spawn(async move {
                 crate::tasks::relay_janitor::run(&store).await;
@@ -172,7 +172,7 @@ pub async fn tick(
 /// schedule owns the 15 s cadence).
 pub fn spawn(
     pg: std::sync::Arc<crate::db::pg_store::PgStore>,
-    event_tx: tokio::sync::broadcast::Sender<crate::model::events::StateEvent>,
+    event_tx: tokio::sync::broadcast::Sender<sensei_model::model::events::StateEvent>,
     notifier: std::sync::Arc<dyn crate::notifications::Notifier>,
 ) {
     tokio::spawn(async move {

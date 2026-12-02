@@ -41,8 +41,8 @@ use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -159,8 +159,8 @@ impl LanguageAdapter for KotlinAdapter {
         Language::Kotlin
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::KOTLIN
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::KOTLIN
     }
 
     fn grammar(&self) -> &'static Grammar {

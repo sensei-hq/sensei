@@ -9,7 +9,7 @@
 //! - [`attribution`] (C5) — the deterministic client-work DEREFERENCE: the
 //!   confidentiality safety net that strips every known + generic identifier and
 //!   fails closed on residual risk. Prose generalisation on top lives in
-//!   [`crate::model::collective::anonymize`].
+//!   [`sensei_model::model::collective::anonymize`].
 //!
 //! Not here (later chunks): artifact publish/pull (C6/C7), downstream inbox
 //! (C7). The daemon uses a Keychain-backed Bearer token for the Dōjō service —

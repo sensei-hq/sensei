@@ -333,12 +333,13 @@ pub(super) async fn compute_workspace(ctx: &TaskContext, task: &Task) -> Result<
         );
         // An empty wave still states its size and ends, so followers never
         // wait on a wave that will emit nothing more.
-        let _ = ctx.queue.sender().send(crate::model::task::progress::TaskEvent::WaveTotals {
-            wave: "metric".into(),
-            key: task.id.to_string(),
-            total: 0,
-            repaired: None,
-        });
+        let _ =
+            ctx.queue.sender().send(sensei_model::model::task::progress::TaskEvent::WaveTotals {
+                wave: "metric".into(),
+                key: task.id.to_string(),
+                total: 0,
+                repaired: None,
+            });
         crate::tasks::progress::open_wave(pg, "metric", &task.id.to_string(), Some(task.id), 0)
             .await;
         crate::tasks::progress::emit_wave_done(
@@ -356,7 +357,7 @@ pub(super) async fn compute_workspace(ctx: &TaskContext, task: &Task) -> Result<
     let n_children = child_ids.len();
     // The wave states its size before the group tail — the denominator
     // progress needs from the first frame.
-    let _ = ctx.queue.sender().send(crate::model::task::progress::TaskEvent::WaveTotals {
+    let _ = ctx.queue.sender().send(sensei_model::model::task::progress::TaskEvent::WaveTotals {
         wave: "metric".into(),
         key: task.id.to_string(),
         total: n_children as u64,

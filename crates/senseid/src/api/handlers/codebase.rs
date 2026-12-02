@@ -19,7 +19,7 @@ async fn repo_folder_id(state: &AppState, name: &str) -> Result<Option<uuid::Uui
         tracing::warn!(error = %e, name = %name, "repo_folder_id: get_repo_by_name failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok(folder.as_ref().and_then(|f| crate::util::json_uuid(&f["id"])))
+    Ok(folder.as_ref().and_then(|f| sensei_model::util::json_uuid(&f["id"])))
 }
 
 /// A pattern read names a workspace, or a repository by name; one the daemon

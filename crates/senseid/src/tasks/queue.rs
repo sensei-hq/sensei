@@ -4,7 +4,7 @@
 //! automatically become Pending when all dependencies complete.
 
 use super::{Task, TaskStatus};
-use crate::model::task::progress::TaskEvent;
+use sensei_model::model::task::progress::TaskEvent;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -528,9 +528,11 @@ impl TaskQueue {
     }
 
     /// Get progress counts per repo.
-    pub async fn progress(&self) -> HashMap<String, crate::model::task::progress::RepoProgress> {
+    pub async fn progress(
+        &self,
+    ) -> HashMap<String, sensei_model::model::task::progress::RepoProgress> {
         let state = self.inner.lock().await;
-        let mut result: HashMap<String, crate::model::task::progress::RepoProgress> =
+        let mut result: HashMap<String, sensei_model::model::task::progress::RepoProgress> =
             HashMap::new();
 
         for t in &state.pending {

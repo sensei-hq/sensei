@@ -39,7 +39,7 @@ pub async fn resolve_workspace(
                 .await
                 .ok()
                 .flatten()
-                .and_then(|f| crate::util::json_uuid(&f["workspace_id"]));
+                .and_then(|f| sensei_model::util::json_uuid(&f["workspace_id"]));
             let parent_name = match parent_workspace {
                 Some(pid) => pg
                     .get_workspace(&pid)

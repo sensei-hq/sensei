@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::db::pg_store::tracker_history::HISTORY_DUE;
-use crate::model::dojo::delivery::MarkState;
+use sensei_model::model::dojo::delivery::MarkState;
 
 /// A synced sprint board, with what identifies it canonically.
 #[derive(Debug, Clone)]

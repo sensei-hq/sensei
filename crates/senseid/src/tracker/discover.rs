@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::ApplyError;
-use crate::model::tracker::link::known_tasks;
-use crate::model::tracker::{
+use crate::tracker::sync::{TrackerLocks, links_to, scan_sessions};
+use sensei_model::model::tracker::link::known_tasks;
+use sensei_model::model::tracker::{
     Discovered, GetTransport, KnownTask, Link, SessionText, TrackerAdapter, TrackerError,
 };
-use crate::tracker::sync::{TrackerLocks, links_to, scan_sessions};
 
 /// A key the board does not have is not asked for again within this.
 pub const UNKNOWN_KEY_TTL: Duration = Duration::from_secs(6 * 60 * 60);

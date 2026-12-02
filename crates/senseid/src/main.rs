@@ -1,7 +1,3 @@
-// The model and its base live in the `sensei-model` crate (step 8); the
-// daemon names them by the paths it always has.
-pub use sensei_model::{canonical_json, model, paths, runs, util};
-
 mod adapters;
 pub mod agent_spawn;
 mod analysis;
@@ -118,7 +114,7 @@ enum Commands {
 }
 
 fn sensei_dir() -> PathBuf {
-    paths::sensei_dir()
+    sensei_model::paths::sensei_dir()
 }
 
 /// What the daemon logs when `RUST_LOG` says nothing.

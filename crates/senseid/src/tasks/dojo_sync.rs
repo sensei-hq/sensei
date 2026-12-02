@@ -172,7 +172,7 @@ const PLAN_ENTITY: &str = "dojo_sync_plan";
 pub async fn tick(
     pg: Arc<PgStore>,
     trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
-    tx: &tokio::sync::broadcast::Sender<crate::model::task::progress::TaskEvent>,
+    tx: &tokio::sync::broadcast::Sender<sensei_model::model::task::progress::TaskEvent>,
     toggles: std::sync::Arc<crate::toggles::ToggleState>,
     key: ed25519_dalek::VerifyingKey,
 ) -> Result<(), String> {
@@ -197,12 +197,12 @@ pub async fn tick(
 async fn run_pass(
     pg: &Arc<PgStore>,
     trackers: &Arc<crate::tracker::runtime::TrackerRuntime>,
-    tx: &tokio::sync::broadcast::Sender<crate::model::task::progress::TaskEvent>,
+    tx: &tokio::sync::broadcast::Sender<sensei_model::model::task::progress::TaskEvent>,
     personas: Vec<String>,
     toggles: &std::sync::Arc<crate::toggles::ToggleState>,
     key: &ed25519_dalek::VerifyingKey,
 ) -> Result<(), String> {
-    use crate::model::task::progress::{StageEvents, TaskEvent};
+    use sensei_model::model::task::progress::{StageEvents, TaskEvent};
     let events = StageEvents::to(tx);
     let pass = uuid::Uuid::new_v4().to_string();
     let total = personas.len();
@@ -3858,7 +3858,7 @@ mod tests {
     /// fails deterministically and each persona is skipped, never run).
     #[tokio::test]
     async fn a_pass_states_its_size_and_ends_on_the_stream() {
-        use crate::model::task::progress::TaskEvent;
+        use sensei_model::model::task::progress::TaskEvent;
         let pg = Arc::new(PgStore::connect_test().await.unwrap());
         let (tx, mut rx) = tokio::sync::broadcast::channel(64);
         let out = run_pass(
@@ -5088,7 +5088,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 mark,
-                Some(crate::model::dojo::delivery::MarkState::default()),
+                Some(sensei_model::model::dojo::delivery::MarkState::default()),
                 "attempted before sending, nothing acknowledged"
             );
             push_delivery(&pg, SLOT, "tok", &lost, &p, &[], &boards(&pg).await).await.unwrap();

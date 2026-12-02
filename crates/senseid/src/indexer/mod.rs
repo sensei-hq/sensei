@@ -330,7 +330,7 @@ pub(crate) fn walked_rust(
     module: &str,
     path: &str,
     text: &str,
-) -> crate::model::code_graph::facts::FileFacts {
+) -> sensei_model::model::code_graph::facts::FileFacts {
     use std::collections::BTreeSet;
 
     use lang::{Source, rust};

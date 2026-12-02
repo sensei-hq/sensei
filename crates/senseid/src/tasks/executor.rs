@@ -3,7 +3,7 @@
 use super::handlers;
 use super::queue::TaskQueue;
 use super::{Task, TaskKind};
-use crate::model::task::WATCHDOG_ABANDONED;
+use sensei_model::model::task::WATCHDOG_ABANDONED;
 use std::sync::Arc;
 
 /// What a task handler works with: the queue, the store, the gateway, the
@@ -15,7 +15,7 @@ pub struct TaskContext {
     /// The store; handlers reach it through [`TaskContext::pg`].
     pub store: crate::db::pg_store::PgStore,
     pub gateway: Arc<gateway::Gateway>,
-    pub event_tx: tokio::sync::broadcast::Sender<crate::model::events::StateEvent>,
+    pub event_tx: tokio::sync::broadcast::Sender<sensei_model::model::events::StateEvent>,
     pub trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
     pub _graph_path: Option<std::path::PathBuf>,
     pub logger: sensei_logger::Logger,

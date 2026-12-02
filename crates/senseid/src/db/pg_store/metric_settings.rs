@@ -1,7 +1,7 @@
 //! A workspace's SDLC metric settings (`sensei.workspace_metric_settings`, spec S1).
 
 use super::*;
-use crate::model::sdlc::settings::MetricSettings;
+use sensei_model::model::sdlc::settings::MetricSettings;
 
 impl PgStore {
     /// The workspace's settings, or the defaults when it has no row.

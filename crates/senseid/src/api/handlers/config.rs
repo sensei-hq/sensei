@@ -126,7 +126,7 @@ pub(crate) async fn marketplace_install(
 /// The catalogue's names, or a 500: a detection list is never served unnamed (#455).
 async fn catalogue_names(
     state: &AppState,
-) -> Result<crate::model::catalogue::CatalogueNames, StatusCode> {
+) -> Result<sensei_model::model::catalogue::CatalogueNames, StatusCode> {
     state.pg.catalogue_names().await.map_err(|e| {
         tracing::warn!(error = %e, "assistants: catalogue read failed");
         StatusCode::INTERNAL_SERVER_ERROR

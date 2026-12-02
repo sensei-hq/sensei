@@ -134,7 +134,7 @@ impl SharedBuildSerial {
 /// Shared compiler caches for broker builds (#444 §10.3): one target dir,
 /// one sccache, one pnpm store across every verify worktree.
 pub fn shared_build_env() -> Vec<(String, String)> {
-    let dir = crate::paths::sensei_dir().join("build-cache");
+    let dir = sensei_model::paths::sensei_dir().join("build-cache");
     vec![
         ("CARGO_TARGET_DIR".into(), dir.join("cargo-target").display().to_string()),
         ("SCCACHE_DIR".into(), dir.join("sccache").display().to_string()),

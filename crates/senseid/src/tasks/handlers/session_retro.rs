@@ -19,7 +19,7 @@
 use super::analyze::{HookEvent, SessionMetrics, parent_dir};
 use crate::analysis::narration_cache::{CopyLimits, generate_and_cache};
 use crate::db::pg_store::PgStore;
-use crate::model::analysis::narration::{InsightCopy, InsightKind};
+use sensei_model::model::analysis::narration::{InsightCopy, InsightKind};
 
 /// How many of a session's most-used tools to name in the facts. Ranked by
 /// PostToolUse count (the completed calls), so the mix reflects real work.

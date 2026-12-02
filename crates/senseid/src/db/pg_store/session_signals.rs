@@ -2,13 +2,13 @@
 //! `activity.session_signal_marks`; spec tracker-sdlc-metrics S2).
 
 use super::*;
-use crate::model::sdlc::classify::Category;
-use crate::model::sdlc::classify::FolderCommand;
-use crate::model::sdlc::framework::{Detection, DetectionSource, SddFramework};
-use crate::model::sdlc::signals::{
+use sensei_model::model::sdlc::classify::Category;
+use sensei_model::model::sdlc::classify::FolderCommand;
+use sensei_model::model::sdlc::framework::{Detection, DetectionSource, SddFramework};
+use sensei_model::model::sdlc::signals::{
     DERIVE_VERSION, HoldReason, Signal, SignalEvent, SignalKind, TEXT_TAIL_BYTES,
 };
-use crate::model::sdlc::ticket::SessionSignals;
+use sensei_model::model::sdlc::ticket::SessionSignals;
 
 /// A session's derivation mark (`activity.session_signal_marks`): the inputs its
 /// signals reflect, or failed on.

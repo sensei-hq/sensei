@@ -251,7 +251,7 @@ const TICKET_WIRE: [&str; 28] = [
 /// travels as 0. A null without a reason is a fault, never sent as unknown.
 pub fn ticket_effort(
     t: &crate::sdlc::ticket::TicketSdlc,
-    u: &crate::model::tracker::usage::Usage,
+    u: &sensei_model::model::tracker::usage::Usage,
 ) -> Result<EffortRow, String> {
     // The figures as the app serves them (timestamps RFC 3339), so a value never
     // means one thing locally and another in the dōjō.
@@ -319,7 +319,7 @@ pub fn ticket_effort(
 
 /// A sprint's row values: its `linked_sprint` usage over provable sessions, whose
 /// `_n` fields carry their own coverage (A3).
-pub fn sprint_effort(u: &crate::model::tracker::usage::Usage) -> Result<EffortRow, String> {
+pub fn sprint_effort(u: &sensei_model::model::tracker::usage::Usage) -> Result<EffortRow, String> {
     match serde_json::to_value(u).map_err(|e| format!("sprint usage: {e}"))? {
         Value::Object(values) => Ok(EffortRow { values, ..Default::default() }),
         other => Err(format!("sprint usage is not an object: {other}")),
@@ -384,7 +384,7 @@ pub fn effort_json(e: &Effort) -> Value {
 /// facts' once their kept fields are chosen.
 pub fn effort_hash(effort: &Value) -> String {
     use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(crate::canonical_json::canonical_json(effort).as_bytes()))
+    hex::encode(Sha256::digest(sensei_model::canonical_json::canonical_json(effort).as_bytes()))
 }
 
 /// The effort part as sent: this install's id beside the rows, so one person's two
@@ -715,9 +715,10 @@ mod tests {
         assert!(err.bytes > MAX_BYTES);
     }
 
-    fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::model::tracker::usage::Usage) {
-        use crate::model::sdlc::classify::Category;
-        use crate::model::sdlc::signals::{Signal, SignalKind as K};
+    fn ticket_figures()
+    -> (crate::sdlc::ticket::TicketSdlc, sensei_model::model::tracker::usage::Usage) {
+        use sensei_model::model::sdlc::classify::Category;
+        use sensei_model::model::sdlc::signals::{Signal, SignalKind as K};
         let sig = |kind, min: i64, until: Option<i64>, category| Signal {
             kind,
             at: min * 60_000,
@@ -727,7 +728,7 @@ mod tests {
             reference: None,
         };
         // Worked 0–2, a build failed and recovered, never submitted.
-        let sessions = [crate::model::sdlc::ticket::SessionSignals {
+        let sessions = [sensei_model::model::sdlc::ticket::SessionSignals {
             current: true,
             failed: false,
             signals: vec![
@@ -737,13 +738,13 @@ mod tests {
                 sig(K::Slice, 0, Some(2), None),
             ],
         }];
-        let usage = crate::model::tracker::usage::Usage {
+        let usage = sensei_model::model::tracker::usage::Usage {
             sessions: 1,
             api_cost: None,
             api_cost_n: 0,
             ..Default::default()
         };
-        let settings = crate::model::sdlc::settings::MetricSettings {
+        let settings = sensei_model::model::sdlc::settings::MetricSettings {
             idle_threshold_minutes: 15,
             hourly_rate: Some(90.0),
             minutes_per_point: Some(30.0),
@@ -817,7 +818,7 @@ mod tests {
 
     #[test]
     fn a_sprint_row_is_its_usage_with_coverage_in_the_n_fields() {
-        let u = crate::model::tracker::usage::Usage {
+        let u = sensei_model::model::tracker::usage::Usage {
             sessions: 2,
             active_secs: Some(60.0),
             active_n: 1,

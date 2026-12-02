@@ -177,15 +177,15 @@ pub async fn init_gateway(
         // resolves + lazy-loads on the next inference request (no coldboot). Kept
         // as a single binding (DRY): the adapter's resolver and the provisioning
         // service are both derived from it below.
-        let managed_dir = crate::paths::sensei_dir().join("models");
+        let managed_dir = sensei_model::paths::sensei_dir().join("models");
 
         // Resolver: sensei-managed files first, then a read-through view of the
         // local ollama cache. Built once as `Arc<dyn ModelResolver>` for the
         // embedded-llama adapter.
         let resolver: Arc<dyn local_engine::registry::ModelResolver> = Arc::new(
-            ChainedResolver::new()
-                .push(Arc::new(ManagedResolver::new(managed_dir.clone())))
-                .push(Arc::new(OllamaResolver::new(crate::paths::home().join(".ollama/models")))),
+            ChainedResolver::new().push(Arc::new(ManagedResolver::new(managed_dir.clone()))).push(
+                Arc::new(OllamaResolver::new(sensei_model::paths::home().join(".ollama/models"))),
+            ),
         );
 
         match EmbeddedLlamaAdapter::with_shared_backend("embedded-llama", resolver) {

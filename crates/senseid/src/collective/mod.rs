@@ -7,7 +7,7 @@
 //! (`docs/spec/pipeline/collective-intelligence.md`).
 //!
 //! Global-dojo anonymisation is **stricter than a client-Dōjō dereference**:
-//! - the deterministic [`crate::model::dojo::attribution`] strip runs FIRST (the
+//! - the deterministic [`sensei_model::model::dojo::attribution`] strip runs FIRST (the
 //!   confidentiality guarantee — never trust the LLM to strip);
 //! - the workspace name is replaced with a workspace-*shape* descriptor
 //!   (`{stack, size, kind}` — never the name);
@@ -19,7 +19,7 @@
 //! Not here yet: [`promote`] (C8, receiving side) — the pipeline owner-files list
 //! it. [`inbox`] (C7, the downstream distribution / Upgrades inbox) now lives
 //! here; anonymisation is pure and lives in
-//! [`crate::model::collective::anonymize`].
+//! [`sensei_model::model::collective::anonymize`].
 
 pub mod inbox;
 pub mod preferences;

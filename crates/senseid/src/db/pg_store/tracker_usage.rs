@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::trackers::candidate_sessions;
-use crate::model::tracker::usage::Usage;
+use sensei_model::model::tracker::usage::Usage;
 
 type Ts = chrono::DateTime<chrono::Utc>;
 

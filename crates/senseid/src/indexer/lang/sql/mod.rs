@@ -87,8 +87,8 @@ use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 pub(crate) mod facts;
 
@@ -185,8 +185,8 @@ impl LanguageAdapter for SqlAdapter {
         Language::Sql
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::SQL
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::SQL
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -382,13 +382,13 @@ mod tests {
             let objects: Vec<_> = facts
                 .symbols
                 .iter()
-                .filter(|s| s.kind != crate::model::code_graph::facts::SymbolKind::Module)
+                .filter(|s| s.kind != sensei_model::model::code_graph::facts::SymbolKind::Module)
                 .collect();
             if !objects.is_empty() {
                 declaring += 1;
             }
             for s in objects {
-                if let crate::model::code_graph::facts::DeclaredType::Stated(label) =
+                if let sensei_model::model::code_graph::facts::DeclaredType::Stated(label) =
                     &s.declared_type
                 {
                     *kinds.entry(label.clone()).or_default() += 1;
@@ -400,9 +400,9 @@ mod tests {
             }
             for r in &facts.references {
                 match r.kind {
-                    crate::model::code_graph::facts::RefKind::Reads => reads += 1,
-                    crate::model::code_graph::facts::RefKind::Writes => writes += 1,
-                    crate::model::code_graph::facts::RefKind::Calls => calls += 1,
+                    sensei_model::model::code_graph::facts::RefKind::Reads => reads += 1,
+                    sensei_model::model::code_graph::facts::RefKind::Writes => writes += 1,
+                    sensei_model::model::code_graph::facts::RefKind::Calls => calls += 1,
                     _ => structural += 1,
                 }
             }
@@ -544,10 +544,12 @@ mod tests {
                 };
                 tsql_files += 1;
                 text_of.insert(rel.to_string(), text.clone());
-                let objects: Vec<&crate::model::code_graph::facts::Symbol> = facts
+                let objects: Vec<&sensei_model::model::code_graph::facts::Symbol> = facts
                     .symbols
                     .iter()
-                    .filter(|s| s.kind != crate::model::code_graph::facts::SymbolKind::Module)
+                    .filter(|s| {
+                        s.kind != sensei_model::model::code_graph::facts::SymbolKind::Module
+                    })
                     .collect();
                 if objects.is_empty() {
                     // **CLASSIFY THE FAILURES.** A file that declares nothing
@@ -590,7 +592,7 @@ mod tests {
                 }
                 for s in &objects {
                     declared += 1;
-                    if let crate::model::code_graph::facts::DeclaredType::Stated(label) =
+                    if let sensei_model::model::code_graph::facts::DeclaredType::Stated(label) =
                         &s.declared_type
                     {
                         *kinds.entry(label.clone()).or_default() += 1;
@@ -607,7 +609,7 @@ mod tests {
                     .filter(|r| {
                         matches!(
                             r.target,
-                            crate::model::code_graph::facts::Resolution::Resolved { .. }
+                            sensei_model::model::code_graph::facts::Resolution::Resolved { .. }
                         )
                     })
                     .count();

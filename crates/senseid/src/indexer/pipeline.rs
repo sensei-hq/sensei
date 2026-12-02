@@ -28,7 +28,7 @@ use super::scan_repo::{self, RepoScan};
 use super::structure::{self, ChangeKind, FileFacts};
 use crate::db::pg_store::LibraryPageRow;
 use crate::db::pg_store::PgStore;
-use crate::model::task::progress::StageEvents;
+use sensei_model::model::task::progress::StageEvents;
 
 /// What one repo's structure write produced. Counts only — the rows are in
 /// the database, which is where they are inspected.
@@ -963,9 +963,9 @@ pub async fn index_and_persist(
 pub struct TellFile {
     first_party: std::collections::BTreeSet<String>,
     members: std::collections::BTreeSet<String>,
-    declared: std::collections::BTreeSet<crate::model::code_graph::facts::Fqn>,
-    returns: std::collections::BTreeMap<crate::model::code_graph::facts::Fqn, String>,
-    scanned: std::collections::BTreeSet<crate::model::code_graph::facts::Fqn>,
+    declared: std::collections::BTreeSet<sensei_model::model::code_graph::facts::Fqn>,
+    returns: std::collections::BTreeMap<sensei_model::model::code_graph::facts::Fqn, String>,
+    scanned: std::collections::BTreeSet<sensei_model::model::code_graph::facts::Fqn>,
 }
 
 /// Per-repo world cache. See [`TellFile::shared`] for why it exists and
@@ -1023,11 +1023,13 @@ impl TellFile {
         // encoder put them. Re-deriving them here would be a second minting site
         // and the two would drift — which is the whole reason fqn minting has one
         // owner.
-        let declared =
-            declared_names.into_iter().map(crate::model::code_graph::fqn::from_stored).collect();
+        let declared = declared_names
+            .into_iter()
+            .map(sensei_model::model::code_graph::fqn::from_stored)
+            .collect();
         let returns = returns_by_name
             .into_iter()
-            .map(|(f, t)| (crate::model::code_graph::fqn::from_stored(f), t))
+            .map(|(f, t)| (sensei_model::model::code_graph::fqn::from_stored(f), t))
             .collect();
 
         let built = std::sync::Arc::new(Self {
@@ -1117,7 +1119,7 @@ impl TellFile {
 pub fn placement_on_disk(
     file: &std::path::Path,
     repo_root: &std::path::Path,
-    language: crate::model::code_graph::facts::Language,
+    language: sensei_model::model::code_graph::facts::Language,
 ) -> Option<crate::indexer::placement::Placement> {
     let (dir, package) = owning_manifest_on_disk(file, repo_root, language)?;
     Some(crate::indexer::placement::placement_of(file, &package, &dir, language))
@@ -1130,7 +1132,7 @@ pub fn placement_on_disk(
 pub fn owning_manifest_on_disk(
     file: &std::path::Path,
     repo_root: &std::path::Path,
-    language: crate::model::code_graph::facts::Language,
+    language: sensei_model::model::code_graph::facts::Language,
 ) -> Option<(std::path::PathBuf, String)> {
     let mut dir = file.parent()?;
     loop {
@@ -1175,7 +1177,7 @@ pub fn owning_manifest_on_disk(
 #[cfg(test)]
 mod placement_on_disk_tests {
     use super::placement_on_disk;
-    use crate::model::code_graph::facts::Language;
+    use sensei_model::model::code_graph::facts::Language;
 
     /// **A C# FILE IS PLACED BY ITS `.csproj`.** The walk up used to try only
     /// the FIXED manifest filenames, so an extension-named manifest was never
@@ -1415,7 +1417,7 @@ mod parse_task {
                 matches!(
                     &r.target,
                     crate::indexer::persist::TargetRow::Unresolved {
-                        reason: crate::model::code_graph::facts::Reason::Unplaced,
+                        reason: sensei_model::model::code_graph::facts::Reason::Unplaced,
                         ..
                     }
                 )
@@ -1504,7 +1506,7 @@ mod parse_task {
 #[cfg(test)]
 mod corpus {
     use super::*;
-    use crate::model::task::progress::TaskEvent;
+    use sensei_model::model::task::progress::TaskEvent;
 
     /// What to scan: `SENSEI_SCAN_DIR` if set, else the repo this crate lives
     /// in (`crates/senseid` up two levels). The override is how the same
@@ -1864,7 +1866,7 @@ mod corpus {
         // precedence had never ranked more than one candidate. dbd now holds
         // 0.13.0 (local, its working tree), 0.12.6 (github, the tag) and
         // `latest` (website) — three sources, three versions.
-        use crate::model::libraries::docs_source::{
+        use sensei_model::model::libraries::docs_source::{
             DocCandidate, DocRoute, VersionFit, choose_docs,
         };
         let dbd = [

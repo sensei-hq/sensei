@@ -1,4 +1,4 @@
-use crate::runs::{NewRun, Run, RunEvent, RunEventKind};
+use sensei_model::runs::{NewRun, Run, RunEvent, RunEventKind};
 
 /// How a sensei workspace is named to the dōjō: its namespace on the ladder's
 /// `workspace` rung, matched on the workspace's name (the namespaces' documented
@@ -1112,7 +1112,7 @@ impl PgStore {
             Option<String>,
             String,
         ),
-    ) -> crate::model::collective::inbox::InboxItem {
+    ) -> sensei_model::model::collective::inbox::InboxItem {
         let (
             id,
             membership_id,
@@ -1139,7 +1139,7 @@ impl PgStore {
                 author: None, org: None, anonymous_id: None,
             }
         });
-        crate::model::collective::inbox::InboxItem {
+        sensei_model::model::collective::inbox::InboxItem {
             id,
             membership_id,
             kind,
@@ -1234,7 +1234,7 @@ impl PgStore {
     ) -> Result<Vec<uuid::Uuid>, String> {
         let folders = self.list_folders_by_workspace(workspace_id).await?;
         let mut ids: Vec<uuid::Uuid> =
-            folders.iter().filter_map(|f| crate::util::json_uuid(&f["id"])).collect();
+            folders.iter().filter_map(|f| sensei_model::util::json_uuid(&f["id"])).collect();
         // folders.id is the PK so dupes can't occur today, but sort+dedup keeps
         // this robust if list_folders_by_workspace ever grows a join.
         ids.sort_unstable();
@@ -1309,7 +1309,7 @@ pub struct IntentCandidateRow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LabelledPrompt {
     pub text: String,
-    pub intent: Option<crate::model::transcript::intent::TurnIntent>,
+    pub intent: Option<sensei_model::model::transcript::intent::TurnIntent>,
     pub answers_reply: Option<bool>,
 }
 
@@ -1843,7 +1843,7 @@ pub struct SessionMetadataPatch<'a> {
     /// All input the model processed, cache included.
     pub tokens_in: Option<i64>,
     pub tokens_out: Option<i64>,
-    pub split: Option<&'a crate::model::transcript::SessionTokens>,
+    pub split: Option<&'a sensei_model::model::transcript::SessionTokens>,
     /// The editor the session ran in (#455); `None` keeps the stored host.
     pub host: Option<&'a str>,
 }
@@ -1930,8 +1930,8 @@ pub struct RuleAcceptance<'a> {
 /// applies it. Applied only while `secret_service` is still the tracker's.
 pub struct DiscoveryApply<'a> {
     pub secret_service: &'a str,
-    pub discovered: &'a crate::model::tracker::Discovered,
-    pub links: &'a [crate::model::tracker::Link],
+    pub discovered: &'a sensei_model::model::tracker::Discovered,
+    pub links: &'a [sensei_model::model::tracker::Link],
     /// Keys the tracker said do not exist.
     pub not_found: &'a [String],
     pub watermark: Option<chrono::DateTime<chrono::Utc>>,
@@ -2119,9 +2119,9 @@ pub struct LibNodeRow<'a> {
 /// One tracker sync's result, as [`PgStore::apply_tracker_snapshot`] applies it (only while `secret_service` is still the tracker's).
 pub struct TrackerSnapshotApply<'a> {
     pub secret_service: &'a str,
-    pub snapshot: &'a crate::model::tracker::Snapshot,
+    pub snapshot: &'a sensei_model::model::tracker::Snapshot,
     pub params_patch: &'a serde_json::Value,
-    pub links: &'a [crate::model::tracker::Link],
+    pub links: &'a [sensei_model::model::tracker::Link],
 }
 
 // Read by `governance.rs`.

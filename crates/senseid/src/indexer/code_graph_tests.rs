@@ -2,7 +2,7 @@
 //! and the indexer's own sources: the model crate cannot reach the indexer
 //! that `guard_sources` and the grammars belong to, so they live here.
 
-use crate::model::code_graph::fqn::{self, *};
+use sensei_model::model::code_graph::fqn::*;
 
 /// The needles are assembled rather than written out, because this test
 /// lives in one of the files it reads and a literal would match itself.
@@ -92,9 +92,9 @@ fn no_fqn_is_built_by_string_formatting_outside_this_file() {
     // The separator, spelled the ways rust source can spell it. The plain
     // character is the accident; the escapes are the evasion.
     let separators = [
-        fqn::SEPARATOR.to_string(),
-        format!("\\u{{{:x}}}", fqn::SEPARATOR as u32),
-        format!("\\u{{{:X}}}", fqn::SEPARATOR as u32),
+        SEPARATOR.to_string(),
+        format!("\\u{{{:x}}}", SEPARATOR as u32),
+        format!("\\u{{{:X}}}", SEPARATOR as u32),
     ];
     let mut read = 0;
     for (path, body) in crate::indexer::guard_sources() {
@@ -174,7 +174,7 @@ fn only_a_trait_member_carries_two_type_naming_segments_before_its_name() {
             continue;
         }
         let Ok(fqn) = define(&form) else { panic!("{label}: a well-formed arm must encode") };
-        let segments: Vec<&str> = fqn.as_str().split(fqn::SEPARATOR).collect();
+        let segments: Vec<&str> = fqn.as_str().split(SEPARATOR).collect();
         // lang · package · [module] · ty · qualifier · name · reach
         let qualifier = segments.len().checked_sub(3).expect("an arm has seven segments");
         checked += 1;

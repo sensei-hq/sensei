@@ -16,7 +16,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::model::analysis::narration::InsightKind;
+use sensei_model::model::analysis::narration::InsightKind;
 
 use super::narration_cache::{self, CopyLimits};
 use crate::db::pg_store::PgStore;

@@ -2,7 +2,7 @@
 //! a datafile row is all it takes to classify a new toolchain, and any change to
 //! the catalogue changes its hash, so every session is derived again.
 use super::*;
-use crate::model::sdlc::classify::{Category, Exit, RunSignal, classify};
+use sensei_model::model::sdlc::classify::{Category, Exit, RunSignal, classify};
 
 #[tokio::test]
 async fn command_catalogue_import() {

@@ -7,7 +7,7 @@
 use super::graph_seed::SeedGraph;
 use super::*;
 use crate::db::pg_store::{EdgeRow, EdgeTarget};
-use crate::model::analysis::neighbourhood::{Call, Side};
+use sensei_model::model::analysis::neighbourhood::{Call, Side};
 
 struct Corpus {
     workspace: uuid::Uuid,

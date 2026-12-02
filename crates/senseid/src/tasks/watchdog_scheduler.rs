@@ -38,9 +38,9 @@ use dojo_protocol::relay::RelayRunStatus;
 
 use crate::db::pg_store::PgStore;
 use crate::run_watchdog::{WatchdogAction, WatchdogConfig, assess_run};
-use crate::runs::RunEventKind;
 use crate::tasks::advance_run_scheduler::enqueue_advance;
 use crate::tasks::queue::TaskQueue;
+use sensei_model::runs::RunEventKind;
 
 /// Parse an RFC-3339 timestamp (as produced by `to_json(col)#>>'{}'`) into a
 /// UTC instant. `None` on a malformed value so the caller can warn+skip rather
@@ -185,7 +185,7 @@ async fn run(queue: Arc<TaskQueue>, pg: Arc<PgStore>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::NewRun;
+    use sensei_model::runs::NewRun;
 
     #[test]
     fn parse_rfc3339_roundtrips_and_rejects_garbage() {
@@ -316,7 +316,7 @@ mod tests {
     /// declined, allowed).
     #[tokio::test]
     async fn tick_stalls_a_run_whose_only_recent_events_are_gate_records() {
-        use crate::model::dojo::gate::{GateOutcome, classify_hard_block, gate_event};
+        use sensei_model::model::dojo::gate::{GateOutcome, classify_hard_block, gate_event};
 
         let pg = PgStore::test_store().await;
         let queue = TaskQueue::with_max_repos(16);

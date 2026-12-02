@@ -4,7 +4,7 @@
 use super::super::executor::TaskContext;
 use super::super::{Task, TaskKind};
 use crate::indexer::scan_logic::{self, under};
-use crate::model::events::*;
+use sensei_model::model::events::*;
 use std::path::Path;
 use std::time::Instant;
 
@@ -468,7 +468,7 @@ async fn reconcile_roots(
         if live.contains(&p) {
             continue; // re-discovered this scan
         }
-        let Some(id) = crate::util::json_uuid(&r["id"]) else { continue };
+        let Some(id) = sensei_model::util::json_uuid(&r["id"]) else { continue };
         let exists = p.exists();
         let has_content = exists && scan_logic::dir_has_indexable_content(&p);
         let base = scan_logic::classify_stale_root(&p, live, exists, has_content);
@@ -614,7 +614,7 @@ pub(crate) async fn detect_vanished_folders(
         if dir_present(std::path::Path::new(abs)) {
             continue;
         }
-        let Some(id) = crate::util::json_uuid(&r["id"]) else { continue };
+        let Some(id) = sensei_model::util::json_uuid(&r["id"]) else { continue };
         ghosts.push((id, abs.to_string()));
     }
     ghosts

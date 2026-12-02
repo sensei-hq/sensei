@@ -9,8 +9,8 @@
 //! FAIL-CLOSED: any fetch/parse miss returns `None` — the caller sends no notice and
 //! never fabricates a latest version.
 
-use crate::model::libraries::registry::RegistryUrls;
 use async_trait::async_trait;
+use sensei_model::model::libraries::registry::RegistryUrls;
 
 /// What one registry lookup yielded: the latest version, and the URLs the SAME
 /// response carried (02b S8).

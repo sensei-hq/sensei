@@ -1419,7 +1419,7 @@ impl PgStore {
     }
 
     /// Gather every KNOWN sensitive identifier for a workspace into a
-    /// [`crate::model::dojo::attribution::WorkspaceIdentifiers`] — the deterministic
+    /// [`sensei_model::model::dojo::attribution::WorkspaceIdentifiers`] — the deterministic
     /// client-work dereference (C5) needs these to strip source references before
     /// anything leaves the machine. Reads only; the strip itself is DB-free.
     ///
@@ -1429,8 +1429,8 @@ impl PgStore {
     pub async fn workspace_identifiers(
         &self,
         workspace_id: &uuid::Uuid,
-    ) -> Result<crate::model::dojo::attribution::WorkspaceIdentifiers, String> {
-        use crate::model::dojo::attribution::WorkspaceIdentifiers;
+    ) -> Result<sensei_model::model::dojo::attribution::WorkspaceIdentifiers, String> {
+        use sensei_model::model::dojo::attribution::WorkspaceIdentifiers;
 
         let proj: Option<(String, Option<String>)> = sqlx_core::query_as::query_as(
             "SELECT name, client FROM sensei.workspaces WHERE id = $1",

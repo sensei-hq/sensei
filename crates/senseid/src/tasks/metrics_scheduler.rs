@@ -137,7 +137,7 @@ pub async fn enqueue_backfill_all(queue: &TaskQueue, pg: &PgStore) -> Result<u32
         .list_workspaces()
         .await?
         .iter()
-        .filter_map(|p| crate::util::json_uuid(&p["id"]))
+        .filter_map(|p| sensei_model::util::json_uuid(&p["id"]))
         .collect();
     let enqueued = enqueue_workspace_wave(queue, &workspace_ids).await;
     tracing::info!(
@@ -162,7 +162,7 @@ async fn metrics_tick(queue: &TaskQueue, pg: &PgStore) -> Result<u32, String> {
         .list_workspaces()
         .await?
         .iter()
-        .filter_map(|p| crate::util::json_uuid(&p["id"]))
+        .filter_map(|p| sensei_model::util::json_uuid(&p["id"]))
         .collect();
 
     // Read for observability (and to establish the config key + default). The

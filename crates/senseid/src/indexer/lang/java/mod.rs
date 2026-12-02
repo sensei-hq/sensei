@@ -44,9 +44,9 @@ use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
 use crate::indexer::resolve::Grammar;
-use crate::model::code_graph::facts::FileFacts;
-use crate::model::code_graph::facts::{Fqn, Language};
-use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
+use sensei_model::model::code_graph::facts::FileFacts;
+use sensei_model::model::code_graph::facts::{Fqn, Language};
+use sensei_model::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -101,7 +101,7 @@ const PRELUDE: &[(&str, &str, &str)] = &[
 ///
 /// `Object`'s methods are on literally every receiver, and Java's collection
 /// and stream vocabulary is nearly as universal. Filtered with its own
-/// [`crate::model::code_graph::facts::Reason`], so a reader can exclude them without also
+/// [`sensei_model::model::code_graph::facts::Reason`], so a reader can exclude them without also
 /// excluding genuine misses.
 const PLUMBING: &[&str] = &[
     // java.lang.Object — on every receiver there is.
@@ -231,8 +231,8 @@ impl LanguageAdapter for JavaAdapter {
         Language::Java
     }
 
-    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
-        &crate::model::code_graph::adapters::JAVA
+    fn descriptor(&self) -> &'static sensei_model::model::code_graph::adapters::Descriptor {
+        &sensei_model::model::code_graph::adapters::JAVA
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -328,7 +328,7 @@ mod tests {
         let modules: Vec<&str> = facts
             .symbols
             .iter()
-            .filter(|s| s.kind == crate::model::code_graph::facts::SymbolKind::Module)
+            .filter(|s| s.kind == sensei_model::model::code_graph::facts::SymbolKind::Module)
             .map(|s| s.fqn.as_str())
             .collect();
         assert_eq!(
@@ -342,12 +342,12 @@ mod tests {
         let contains: Vec<String> = facts
             .relations
             .iter()
-            .filter(|r| r.kind == crate::model::code_graph::facts::RelationKind::Contains)
+            .filter(|r| r.kind == sensei_model::model::code_graph::facts::RelationKind::Contains)
             .map(|r| match &r.parent {
-                crate::model::code_graph::facts::Resolution::Resolved { fqn, .. } => {
+                sensei_model::model::code_graph::facts::Resolution::Resolved { fqn, .. } => {
                     format!("{} -> {}", r.child.as_str(), fqn.as_str())
                 }
-                crate::model::code_graph::facts::Resolution::Unresolved { .. } => {
+                sensei_model::model::code_graph::facts::Resolution::Unresolved { .. } => {
                     "UNRESOLVED".to_string()
                 }
             })
@@ -386,7 +386,7 @@ mod tests {
     /// overloaded call in the corpus.
     #[test]
     fn an_overload_set_is_one_callable_and_an_arm_per_signature() {
-        use crate::model::code_graph::facts::RelationKind;
+        use sensei_model::model::code_graph::facts::RelationKind;
 
         let facts = twice(
             "package p;\n\
@@ -416,7 +416,7 @@ mod tests {
             "the callable is emitted ONCE however many arms there are: {msg:?}"
         );
 
-        let arms: Vec<&crate::model::code_graph::facts::Relation> =
+        let arms: Vec<&sensei_model::model::code_graph::facts::Relation> =
             facts.relations.iter().filter(|r| r.kind == RelationKind::Variant).collect();
         assert_eq!(arms.len(), 2, "one Variant relation per arm: {arms:?}");
 
@@ -478,7 +478,7 @@ mod tests {
     /// Read a fixture the way the corpus does: once to learn where the types
     /// live, then again with those homes, because `refer_to_member` places a
     /// member only when the scan DECLARES its type.
-    fn twice(text: &str) -> crate::model::code_graph::facts::FileFacts {
+    fn twice(text: &str) -> sensei_model::model::code_graph::facts::FileFacts {
         let source =
             Source { package: "unnamed", module: "", path: "src/main/java/p/F.java", text };
         let first = walk::read(&source, &TypeHomes::unknown()).expect("the fixture parses");
@@ -490,8 +490,8 @@ mod tests {
         walk::read(&source, &homes).expect("the fixture parses")
     }
 
-    fn resolved_reads(facts: &crate::model::code_graph::facts::FileFacts) -> Vec<String> {
-        use crate::model::code_graph::facts::{RefKind, Resolution};
+    fn resolved_reads(facts: &sensei_model::model::code_graph::facts::FileFacts) -> Vec<String> {
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution};
         facts
             .references
             .iter()
@@ -504,8 +504,8 @@ mod tests {
     }
 
     fn declared_of(
-        facts: &crate::model::code_graph::facts::FileFacts,
-        kind: crate::model::code_graph::facts::SymbolKind,
+        facts: &sensei_model::model::code_graph::facts::FileFacts,
+        kind: sensei_model::model::code_graph::facts::SymbolKind,
     ) -> Vec<String> {
         facts
             .symbols
@@ -535,7 +535,7 @@ mod tests {
 
         assert_eq!(
             resolved_reads(&facts),
-            declared_of(&facts, crate::model::code_graph::facts::SymbolKind::Field),
+            declared_of(&facts, sensei_model::model::code_graph::facts::SymbolKind::Field),
             "the read must name the identity the declaration minted, segment for segment"
         );
     }
@@ -566,8 +566,11 @@ mod tests {
         assert_eq!(
             resolved_reads(&facts),
             vec![
-                declared_of(&facts, crate::model::code_graph::facts::SymbolKind::EnumVariant)[0]
-                    .clone()
+                declared_of(
+                    &facts,
+                    sensei_model::model::code_graph::facts::SymbolKind::EnumVariant
+                )[0]
+                .clone()
             ],
             "the constant read must name the constant declaration"
         );
@@ -582,7 +585,7 @@ mod tests {
     /// function.
     #[test]
     fn a_method_call_still_names_an_item() {
-        use crate::model::code_graph::facts::{RefKind, Resolution};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution};
         let facts = twice(
             "package p;\n\
              class Holder {\n\
@@ -635,7 +638,7 @@ mod tests {
     /// the Northwind corpus came to be labelled "unexplained".
     #[test]
     fn an_interface_states_its_supertypes_where_no_field_name_reaches() {
-        use crate::model::code_graph::facts::{RelationKind, Resolution};
+        use sensei_model::model::code_graph::facts::{RelationKind, Resolution};
 
         let text = "package p;\n\
                     public interface UserRepository extends JpaRepository<User, Long>, Audited {\n\
@@ -733,7 +736,7 @@ mod corpus {
 
     use super::*;
     use crate::indexer::lang::{Source, TypeHomes};
-    use crate::model::code_graph::facts::{RefKind, RelationKind, Resolution, SymbolKind};
+    use sensei_model::model::code_graph::facts::{RefKind, RelationKind, Resolution, SymbolKind};
 
     /// Every `.java` file under `SENSEI_CORPUS`, and whether it looks generated.
     ///
@@ -832,7 +835,7 @@ mod corpus {
     pub(super) struct Placed {
         pub(super) path: String,
         pub(super) text: String,
-        pub(super) facts: crate::model::code_graph::facts::FileFacts,
+        pub(super) facts: sensei_model::model::code_graph::facts::FileFacts,
     }
 
     /// The whole hand-written corpus, read twice and placed ONCE.
@@ -875,7 +878,7 @@ mod corpus {
     fn no_two_declarations_in_this_corpus_mint_one_identity() {
         use std::collections::{BTreeMap, BTreeSet};
 
-        use crate::model::code_graph::facts::FileFacts;
+        use sensei_model::model::code_graph::facts::FileFacts;
 
         let sources = sources();
         let hand_written: Vec<&(String, String, bool)> =
@@ -1069,7 +1072,7 @@ mod corpus {
         use std::collections::BTreeSet;
 
         use crate::indexer::resolve::{World, resolve};
-        use crate::model::code_graph::facts::FileFacts;
+        use sensei_model::model::code_graph::facts::FileFacts;
 
         let sources = sources();
         let hand_written: Vec<&(String, String, bool)> =
@@ -1492,8 +1495,8 @@ mod corpus {
     fn the_first_party_edges_that_name_no_declaration_are_a_measured_and_split_set() {
         use std::collections::BTreeSet;
 
-        use crate::model::code_graph::facts::{RelationKind, SymbolKind};
-        use crate::model::code_graph::fqn::{self, Form, Reach};
+        use sensei_model::model::code_graph::facts::{RelationKind, SymbolKind};
+        use sensei_model::model::code_graph::fqn::{self, Form, Reach};
 
         let corpus = placed_corpus();
         if corpus.is_empty() {
@@ -1732,7 +1735,7 @@ mod corpus {
         let mut reads_landing: BTreeMap<&'static str, usize> = BTreeMap::new();
         for Placed { facts, .. } in &corpus {
             for reference in &facts.references {
-                if reference.kind != crate::model::code_graph::facts::RefKind::Reads {
+                if reference.kind != sensei_model::model::code_graph::facts::RefKind::Reads {
                     continue;
                 }
                 let Resolution::Resolved { fqn, .. } = &reference.target else { continue };

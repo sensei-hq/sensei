@@ -1,7 +1,7 @@
 //! Wave history: a wave's opening and closing rows in `activity.wave_runs`,
-//! and its terminal event. The event types live in `crate::model::task::progress`.
+//! and its terminal event. The event types live in `sensei_model::model::task::progress`.
 
-use crate::model::task::progress::TaskEvent;
+use sensei_model::model::task::progress::TaskEvent;
 use tokio::sync::broadcast;
 
 /// Emit a wave's terminal event: settled/total children of `parent` as of

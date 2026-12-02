@@ -710,7 +710,10 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // ~/.sensei/events.jsonl by the hook fallback. Import them into
     // activity.assistant_events so analysis isn't missing them; runs on boot +
     // every tick of the `capture_drain` schedule (seeded 300s).
-    crate::tasks::capture_drain::spawn(Arc::new(state.pg.clone()), crate::paths::sensei_dir());
+    crate::tasks::capture_drain::spawn(
+        Arc::new(state.pg.clone()),
+        sensei_model::paths::sensei_dir(),
+    );
     crate::tasks::session_signals::spawn(Arc::new(state.pg.clone()));
 
     // Transcript ingestion: a boot pass, then the `ingest_captures` cadence.
@@ -747,7 +750,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     {
         let pg = state.pg.clone();
         tokio::spawn(async move {
-            let sensei_dir = crate::paths::sensei_dir();
+            let sensei_dir = sensei_model::paths::sensei_dir();
             match crate::api::handlers::knowledge::materialize_global_rules(&pg, &sensei_dir).await
             {
                 Ok((rules_path, n)) => {
@@ -755,7 +758,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
                         "startup: materialized {n} global rule(s) → {}",
                         rules_path.display()
                     );
-                    let claude_md = crate::paths::home().join(".claude/CLAUDE.md");
+                    let claude_md = sensei_model::paths::home().join(".claude/CLAUDE.md");
                     if !crate::api::handlers::knowledge::writes_user_claude_md(
                         sensei_bootstrap::SenseiConfig::from_env().is_isolated_instance(),
                     ) {
@@ -924,7 +927,7 @@ async fn spawn_root_watchers(state: &Arc<SharedState>, queue: Arc<TaskQueue>) {
         .iter()
         .filter_map(|r| {
             let path = r["path"].as_str()?.to_string();
-            let id = crate::util::json_uuid(&r["id"])?;
+            let id = sensei_model::util::json_uuid(&r["id"])?;
             Some((id, path))
         })
         .filter(|(_, p)| std::path::Path::new(p).exists())

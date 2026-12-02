@@ -102,7 +102,7 @@ impl ManifestAdapter for PyprojectManifestAdapter {
                 out.push(super::DiscoveredCommand {
                     raw_name: name.clone(),
                     command_line: format!("{runner} {name}"),
-                    category: crate::model::command_category::categorise(name),
+                    category: sensei_model::model::command_category::categorise(name),
                 });
             }
         };

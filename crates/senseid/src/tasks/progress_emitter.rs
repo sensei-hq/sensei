@@ -22,10 +22,10 @@
 //!   or every N files" pacing. Only consulted when `THROTTLE_ENABLED` is
 //!   `true`.
 
-use crate::model::events::{
+use sensei_model::model::events::{
     ActivityEvent, ActivityLevel, FolderKind, FolderStatus, ScanFolder, StateEvent,
 };
-use crate::model::task::progress::TaskEvent;
+use sensei_model::model::task::progress::TaskEvent;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -302,14 +302,16 @@ async fn run(
                         && check
                     {
                         let _ = state_events.send(
-                            StateEvent::workspace_update(crate::model::events::ScanWorkspace {
-                                id: workspace_id_str.clone(),
-                                name: String::new(),
-                                status: crate::model::events::WorkspaceStatus::Active,
-                                folders: vec![],
-                                auto_detected: true,
-                                confidence: crate::model::events::Confidence::High,
-                            })
+                            StateEvent::workspace_update(
+                                sensei_model::model::events::ScanWorkspace {
+                                    id: workspace_id_str.clone(),
+                                    name: String::new(),
+                                    status: sensei_model::model::events::WorkspaceStatus::Active,
+                                    folders: vec![],
+                                    auto_detected: true,
+                                    confidence: sensei_model::model::events::Confidence::High,
+                                },
+                            )
                             .done(),
                         );
                     }

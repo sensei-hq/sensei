@@ -7,13 +7,13 @@
 //! FAIL-CLOSED by construction: any fetch/parse miss, an unmapped ecosystem, or
 //! a non-exact pin yields NO advisories → `is_security` stays false → the safe v1
 //! behavior. A security flag only ever ESCALATES a real bump (via
-//! [`crate::model::libraries::version::update_action`]); it never invents one, and the apply path is
+//! [`sensei_model::model::libraries::version::update_action`]); it never invents one, and the apply path is
 //! ALWAYS docs/skills refresh only — never the consuming project's code.
 
 use async_trait::async_trait;
 use semver::Version;
 
-use crate::model::libraries::version::parse_semver;
+use sensei_model::model::libraries::version::parse_semver;
 
 /// One vulnerability advisory affecting a library. Version-agnostic: the raw set
 /// is resolved once per library and a per-pin verdict is recomputed from the
@@ -157,7 +157,7 @@ fn range_affects<'a>(range: &'a AffectedRange, current: &Version) -> Option<&'a 
 /// FIXED at a version `<= available` (so the available upgrade actually resolves
 /// it). Non-exact `current`/`available` → no verdict (fail-closed). The security
 /// flag escalates a REAL bump only; a `None`/`Unknown` bump stays `Ignore` in
-/// [`crate::model::libraries::version::update_action`] regardless.
+/// [`sensei_model::model::libraries::version::update_action`] regardless.
 pub fn security_verdict(
     advisories: &[Advisory],
     current: &str,

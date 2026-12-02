@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::model::sdlc::framework;
 use crate::types::NodeKind;
+use sensei_model::model::sdlc::framework;
 
 /// Frontmatter parsed from YAML between --- fences.
 #[derive(Default, serde::Deserialize)]

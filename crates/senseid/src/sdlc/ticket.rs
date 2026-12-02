@@ -8,10 +8,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::sdlc::settings::MetricSettings;
-use crate::model::sdlc::signals::{HoldReason, Signal};
-use crate::model::sdlc::ticket::SessionSignals;
-use crate::model::tracker::usage::Usage;
+use sensei_model::model::sdlc::settings::MetricSettings;
+use sensei_model::model::sdlc::signals::{HoldReason, Signal};
+use sensei_model::model::sdlc::ticket::SessionSignals;
+use sensei_model::model::tracker::usage::Usage;
 
 /// Why a set of linked sessions has no signal figures yet: one still waits for
 /// derivation (`not_derived`), or one failed on its current inputs
@@ -216,7 +216,7 @@ pub fn compute(input: &TicketInput) -> TicketSdlc {
 
 /// The signal-based figures, once every session is current.
 fn from_signals(input: &TicketInput, t: &mut TicketSdlc) {
-    use crate::model::sdlc::signals::SignalKind as K;
+    use sensei_model::model::sdlc::signals::SignalKind as K;
     let threshold = i64::from(input.settings.idle_threshold_minutes) * 60_000;
 
     // Signals merged across sessions by time; ties by session order, then sequence.
@@ -510,7 +510,7 @@ struct Interval {
 /// union across sessions. An interval ending where another does keeps the reason
 /// of the later session that has one.
 fn union_slices(sessions: &[SessionSignals], threshold: i64) -> Vec<Interval> {
-    use crate::model::sdlc::signals::SignalKind as K;
+    use sensei_model::model::sdlc::signals::SignalKind as K;
     let mut merged: Vec<Interval> = Vec::new();
     for (si, s) in sessions.iter().enumerate() {
         let mut base: Vec<&Signal> = s.signals.iter().filter(|x| x.kind == K::Slice).collect();
@@ -612,8 +612,8 @@ pub async fn ticket_figures_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::sdlc::classify::Category;
-    use crate::model::sdlc::signals::SignalKind::{self, *};
+    use sensei_model::model::sdlc::classify::Category;
+    use sensei_model::model::sdlc::signals::SignalKind::{self, *};
 
     const MIN: i64 = 60_000;
 

@@ -18,7 +18,7 @@ use std::path::Path;
 
 use dbd_core::schema_model::{SchemaModel, TableNode};
 
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     FkAction, Naming, SchemaColumn, SchemaFact, SchemaIndex, SchemaKind, SchemaRef, SchemaSource,
 };
 
@@ -187,7 +187,7 @@ fn identity(
     package: &str,
     schema: &str,
     name: &str,
-) -> Result<crate::model::code_graph::facts::Fqn, String> {
+) -> Result<sensei_model::model::code_graph::facts::Fqn, String> {
     super::lang::sql::facts::object_identity(package, schema, name)
         .map_err(|e| format!("dbd import: {schema}.{name}: {e:?}"))
 }

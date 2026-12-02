@@ -5,8 +5,8 @@ const COMMUNITIES_LIMIT: usize = 50;
 use crate::api::state::AppState;
 use crate::db::pg_store::CallDirection;
 use crate::db::pg_store::SessionOutcomeRow;
-use crate::util::json_uuid;
 use axum::{extract::State, http::StatusCode, response::Json};
+use sensei_model::util::json_uuid;
 
 // ── MCP Tool Proxy ──────────────────────────────────────────────────────────
 

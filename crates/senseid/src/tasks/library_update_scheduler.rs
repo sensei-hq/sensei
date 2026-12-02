@@ -17,8 +17,8 @@ use crate::db::pg_store::PgStore;
 use crate::db::pg_store::RecommendationRow;
 use crate::libraries::advisory::{Advisory, OsvVulnSource, VulnSource, security_verdict};
 use crate::libraries::registry::{HttpVersionSource, VersionSource};
-use crate::model::libraries::version::{Bump, UpdateAction, classify_bump, update_action};
 use crate::tasks::ticker;
+use sensei_model::model::libraries::version::{Bump, UpdateAction, classify_bump, update_action};
 
 /// True iff the docs still need a re-index for `latest` — the applied marker is
 /// absent or stale. Equal marker ⇒ `index_library` already stamped a confirmed,
@@ -331,7 +331,7 @@ mod tests {
             high: true,
             ranges: vec![crate::libraries::advisory::AffectedRange {
                 introduced: None,
-                fixed: crate::model::libraries::version::parse_semver(fixed),
+                fixed: sensei_model::model::libraries::version::parse_semver(fixed),
             }],
         }])
     }

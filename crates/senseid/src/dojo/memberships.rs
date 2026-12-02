@@ -12,8 +12,8 @@
 //! set-sync-status orchestration the API handlers call.
 
 use crate::db::pg_store::{DojoMembership, NewDojoMembership, PgStore};
-use crate::util::require_member_of;
 pub use dojo_protocol::AttributionMode;
+use sensei_model::util::require_member_of;
 
 /// The relationship a membership represents — the daemon-side analogue of the
 /// `dojo.membership_kind` enum. The `dojo` schema (and its enum types) does NOT

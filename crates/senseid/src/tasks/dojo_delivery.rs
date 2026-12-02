@@ -28,8 +28,8 @@ use crate::dojo::delivery::{
     sprint_effort, sync_age, ticket_effort,
 };
 use crate::dojo_client::user_plane::{DeliveryError, SyncPlan, UserPlane};
-use crate::model::dojo::delivery::is_due;
 use crate::tracker::sync::TrackerLocks;
+use sensei_model::model::dojo::delivery::is_due;
 
 /// The sync-state entity a board's push is recorded under, keyed by `board_key`.
 const ENTITY: &str = "tracker_board";

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::model::sdlc::replay::{Change, ChangeField, ReplayTask};
+use sensei_model::model::sdlc::replay::{Change, ChangeField, ReplayTask};
 
 /// A sprint of the tracker: its id and creation order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,7 +336,7 @@ fn figures_by_sprint(
     now: chrono::DateTime<chrono::Utc>,
     history: bool,
 ) -> Result<HashMap<uuid::Uuid, SprintSdlc>, String> {
-    use crate::model::tracker::sprint::SprintState;
+    use sensei_model::model::tracker::sprint::SprintState;
     let refs: Vec<SprintRef> = inputs
         .sprints
         .iter()
@@ -349,7 +349,7 @@ fn figures_by_sprint(
             let state = SprintState::parse(&s.state)
                 .ok_or_else(|| format!("sprint {} has unknown state {}", s.id, s.state))?;
             // R7's window and reasons; `not_started` is named for the sprint (A7).
-            let window = crate::model::tracker::sprint::sprint_window(
+            let window = sensei_model::model::tracker::sprint::sprint_window(
                 state,
                 s.start_at,
                 s.end_at,
@@ -491,7 +491,7 @@ pub async fn session_totals(
         None => Ok(signals
             .iter()
             .flat_map(|(_, s)| s.signals.iter())
-            .filter(|x| x.kind == crate::model::sdlc::signals::SignalKind::Prompt)
+            .filter(|x| x.kind == sensei_model::model::sdlc::signals::SignalKind::Prompt)
             .count() as i64),
     };
     Ok(SessionTotals { tokens, without_tokens, prompts })

@@ -20,7 +20,7 @@ use axum::{
 use crate::api::handlers::err;
 use crate::api::state::AppState;
 use crate::dojo::contribute;
-use crate::model::collective::anonymize::ContributorIdentity;
+use sensei_model::model::collective::anonymize::ContributorIdentity;
 
 /// GET /api/share-review/next-batch — the next approved-but-unsent batch preview,
 /// or `{ "batch": null }` when nothing is pending.

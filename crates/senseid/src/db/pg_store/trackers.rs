@@ -4,9 +4,9 @@
 //! logic and calls these methods.
 
 use crate::db::pg_store::{DiscoveryApply, PgStore, TrackerSnapshotApply};
-use crate::model::tracker::link::StoredAlias;
-use crate::model::tracker::sprint::{SprintRank, SprintState, pick_current_sprint};
-use crate::model::tracker::{Link, PrevState, SessionText, TaskRow};
+use sensei_model::model::tracker::link::StoredAlias;
+use sensei_model::model::tracker::sprint::{SprintRank, SprintState, pick_current_sprint};
+use sensei_model::model::tracker::{Link, PrevState, SessionText, TaskRow};
 
 /// One `sensei.trackers` row.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +28,7 @@ pub struct TrackerRow {
     /// R11: transcript turns ingested up to here have been checked for unknown keys.
     pub discovered_through: chrono::DateTime<chrono::Utc>,
     /// The token owner's provider id (W1); NULL until known.
-    pub owner_ref: Option<crate::model::tracker::AccountRef>,
+    pub owner_ref: Option<sensei_model::model::tracker::AccountRef>,
     /// Why `owner_ref` is NULL (`sensei.tracker_owner_state`).
     pub owner_state: Option<String>,
     /// The last owner lookup's failure code (`sensei.tracker_error`).
@@ -41,8 +41,8 @@ pub struct TrackerRow {
 
 impl TrackerRow {
     /// The board this tracker row names.
-    pub fn board_scope(&self) -> crate::model::tracker::BoardScope {
-        crate::model::tracker::BoardScope {
+    pub fn board_scope(&self) -> sensei_model::model::tracker::BoardScope {
+        sensei_model::model::tracker::BoardScope {
             base_url: self.base_url.clone(),
             board_ref: self.board_ref.clone(),
             params: self.params.clone(),
@@ -98,7 +98,7 @@ impl<'r> sqlx_core::from_row::FromRow<'r, sqlx_postgres::PgRow> for TrackerRow {
             discovered_through: r.try_get("discovered_through")?,
             owner_ref: r
                 .try_get::<Option<String>, _>("owner_ref")?
-                .map(crate::model::tracker::AccountRef::new),
+                .map(sensei_model::model::tracker::AccountRef::new),
             owner_state: r.try_get("owner_state")?,
             owner_error: r.try_get("owner_error")?,
             writeback_enabled: r.try_get("writeback_enabled")?,
@@ -166,7 +166,7 @@ pub struct NewTracker {
     pub params: serde_json::Value,
     pub secret_service: String,
     /// Who the token belongs to, from `validate` (W1).
-    pub owner: crate::model::tracker::OwnerLookup,
+    pub owner: sensei_model::model::tracker::OwnerLookup,
 }
 
 /// Why persisting a connect failed.
@@ -690,9 +690,9 @@ impl PgStore {
         .map_err(|e| e.to_string())?
         .unwrap_or((None, false));
         let estimation = match (learned, field) {
-            (false, _) => crate::model::tracker::Estimation::NotLearned,
-            (true, None) => crate::model::tracker::Estimation::NoField,
-            (true, Some(f)) => crate::model::tracker::Estimation::Field(f),
+            (false, _) => sensei_model::model::tracker::Estimation::NotLearned,
+            (true, None) => sensei_model::model::tracker::Estimation::NoField,
+            (true, Some(f)) => sensei_model::model::tracker::Estimation::Field(f),
         };
         Ok(PrevState {
             members_fetched_state: rows
@@ -1367,7 +1367,7 @@ impl PgStore {
         &self,
         id: uuid::Uuid,
         secret_service: &str,
-        owner: &crate::model::tracker::OwnerLookup,
+        owner: &sensei_model::model::tracker::OwnerLookup,
     ) -> Result<bool, String> {
         let (owner_ref, owner_state) = owner.columns();
         sqlx_core::query::query(
@@ -1850,7 +1850,7 @@ pub(crate) mod schema_tests {
     /// when they were asked for.
     #[tokio::test]
     async fn the_apply_stores_times_category_and_points_only_when_asked() {
-        use crate::model::tracker::{Snapshot, TaskRow};
+        use sensei_model::model::tracker::{Snapshot, TaskRow};
         let pg = PgStore::test_store().await;
         let w = pg
             .create_workspace(&format!("_test:apply:{}", uuid::Uuid::new_v4()), None, None)

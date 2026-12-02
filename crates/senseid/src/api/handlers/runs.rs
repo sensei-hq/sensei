@@ -21,8 +21,8 @@ use axum::{
 };
 
 use crate::api::state::AppState;
-use crate::runs::{NewRun, RunEventKind};
 use dojo_protocol::relay::{RelayRunStatus, SegmentState};
+use sensei_model::runs::{NewRun, RunEventKind};
 
 /// Cap on the cadence events returned for a single run — the recent tail is what
 /// the timeline renders; older events page in later if we need them.
@@ -109,7 +109,7 @@ async fn resolve_workspace_and_author(
 /// the URL is a courtesy, never a reason to fail run creation.
 async fn run_created_response(
     state: &AppState,
-    run: crate::runs::Run,
+    run: sensei_model::runs::Run,
 ) -> (StatusCode, Json<serde_json::Value>) {
     let memberships =
         crate::tasks::handlers::resolve_run_memberships(&state.pg, &run).await.unwrap_or_default();
@@ -514,8 +514,8 @@ pub(crate) async fn get_pending_nudges(
 mod tests {
     use super::*;
     use crate::api::state::SharedState;
-    use crate::runs::{NewRun, RunEventKind};
     use crate::tasks::queue::TaskQueue;
+    use sensei_model::runs::{NewRun, RunEventKind};
     use std::sync::Arc;
 
     async fn make_state() -> Option<AppState> {

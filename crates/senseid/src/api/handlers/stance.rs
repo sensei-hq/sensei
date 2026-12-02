@@ -63,7 +63,7 @@ pub(crate) async fn get_stance(
         .await
         .ok()
         .flatten()
-        .and_then(|f| crate::util::json_uuid(&f["id"]));
+        .and_then(|f| sensei_model::util::json_uuid(&f["id"]));
 
     let stance = state
         .pg
@@ -114,7 +114,7 @@ pub(crate) async fn set_stance(
                 .await
                 .ok()
                 .flatten()
-                .and_then(|f| crate::util::json_uuid(&f["id"]))
+                .and_then(|f| sensei_model::util::json_uuid(&f["id"]))
                 .ok_or_else(|| {
                     err(
                         StatusCode::BAD_REQUEST,

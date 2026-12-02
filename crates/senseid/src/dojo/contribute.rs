@@ -39,16 +39,16 @@ use crate::db::pg_store::{DojoMembership, PgStore, ShareBatchItem};
 use crate::dojo::client::{DojoClient, DojoClientError};
 use crate::dojo::memberships::MembershipKind;
 use crate::dojo::routing::{Contribution, MembershipRef, RoutingDecision, client_precedence_route};
-use crate::model::collective::anonymize::{
-    ContributorIdentity, GatewayGeneralizer, Generalizer, WorkspaceShape, anonymize_for_global,
-    current_rotation_bucket,
-};
-use crate::model::dojo::attribution::{Dereferenced, WorkspaceIdentifiers};
 use dojo_protocol::{
     ArtifactKind, ArtifactPayload, ArtifactScope, Attribution, AttributionMode, PatternFamily,
     PatternPayload, PrinciplePayload, PublishArtifactResponse, PublishedArtifact,
     artifact_signature,
 };
+use sensei_model::model::collective::anonymize::{
+    ContributorIdentity, GatewayGeneralizer, Generalizer, WorkspaceShape, anonymize_for_global,
+    current_rotation_bucket,
+};
+use sensei_model::model::dojo::attribution::{Dereferenced, WorkspaceIdentifiers};
 
 /// The global-collective tenant key — the special-case public Dōjō everyone may
 /// join (seeded from `database/import/staging/tenants.jsonl` with a FIXED uuid, so the
@@ -856,7 +856,7 @@ impl Generalizer for NoLlm {
     async fn generalize(
         &self,
         _text: &str,
-    ) -> Option<crate::model::collective::generalise::Generalisation> {
+    ) -> Option<sensei_model::model::collective::generalise::Generalisation> {
         None
     }
 }
@@ -1009,7 +1009,7 @@ mod tests {
     // The model seam is mocked ONCE, next to the anonymiser it defends. Reused
     // here so both layers agree on what "the model returned this" looks like.
     use crate::dojo::routing::{RouteTarget, RoutingDecision};
-    use crate::model::collective::anonymize::tests::{MockGeneralizer, polish_with};
+    use sensei_model::model::collective::anonymize::tests::{MockGeneralizer, polish_with};
 
     fn ctx() -> WorkspaceIdentifiers {
         WorkspaceIdentifiers {

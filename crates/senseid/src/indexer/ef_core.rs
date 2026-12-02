@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::persist::{BatchScope, CallSiteRow, SymbolRow};
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     CallArg, DeclaredType, Naming, Receiver, SchemaColumn, SchemaFact, SchemaKind, SchemaRef,
     SchemaSource, Span, SymbolKind,
 };
@@ -94,7 +94,7 @@ pub async fn load(
     folder_id: &uuid::Uuid,
     repo_abs: &str,
 ) -> Result<Input, String> {
-    let language = crate::model::code_graph::facts::Language::CSharp;
+    let language = sensei_model::model::code_graph::facts::Language::CSharp;
     let symbols: Vec<SymbolRow> = super::persist::symbols_of(store, folder_id)
         .await?
         .into_iter()
@@ -329,7 +329,7 @@ struct Placed {
     package: String,
     schema: String,
     naming: Naming,
-    fqn: crate::model::code_graph::facts::Fqn,
+    fqn: sensei_model::model::code_graph::facts::Fqn,
     properties: Vec<(String, String)>,
     key: Option<String>,
 }
@@ -655,7 +655,7 @@ fn contains(outer: Span, inner: Span) -> bool {
 }
 
 fn package_of(fqn: &str) -> Result<String, String> {
-    crate::model::code_graph::fqn::parse(fqn)
+    sensei_model::model::code_graph::fqn::parse(fqn)
         .map(|p| p.package.to_string())
         .map_err(|e| format!("ef core: {fqn}: {e:?}"))
 }
@@ -665,7 +665,7 @@ mod tests {
     use super::*;
     use crate::indexer::lang::sql::facts::object_identity;
     use crate::indexer::lang::{Source, TypeHomes};
-    use crate::model::code_graph::facts::{FileFacts, Language, RelationKind, Resolution};
+    use sensei_model::model::code_graph::facts::{FileFacts, Language, RelationKind, Resolution};
 
     const CONTEXT: &str = r#"namespace Shop;
 public class ShopContext : DbContext {

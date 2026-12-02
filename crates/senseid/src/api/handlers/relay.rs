@@ -66,7 +66,6 @@ use crate::db::pg_store::relay::{
     RelayReviewInput, RelayStartedRun, RelayStepInput, RelayStepOutput, RelayTicketInput,
     RelayTriageInput,
 };
-use crate::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use crate::relay::envelope::{LaneEnvelope, empty_envelope};
 use crate::relay::{
     DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
@@ -77,6 +76,7 @@ use crate::relay_events::{
     decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
     with_task_row,
 };
+use sensei_model::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
 
 type RelayResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
 
@@ -3425,7 +3425,7 @@ mod tests {
         assert_eq!(planned, item_event("remove", "planned", "backlog", &item, None));
     }
 
-    fn task_op(event: &crate::model::events::StateEvent) -> (String, String, String) {
+    fn task_op(event: &sensei_model::model::events::StateEvent) -> (String, String, String) {
         (
             event.entity.clone(),
             event.data["op"].as_str().unwrap_or("").to_string(),
@@ -4769,8 +4769,8 @@ mod tests {
     // ── F8-C: relay SSE ──
 
     async fn next_event(
-        rx: &mut tokio::sync::broadcast::Receiver<crate::model::events::StateEvent>,
-    ) -> crate::model::events::StateEvent {
+        rx: &mut tokio::sync::broadcast::Receiver<sensei_model::model::events::StateEvent>,
+    ) -> sensei_model::model::events::StateEvent {
         tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("event arrives")
@@ -4863,7 +4863,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let event = next_event(&mut rx).await;
         assert_eq!(event.entity, "step");
-        assert!(matches!(event.action, crate::model::events::Action::Add));
+        assert!(matches!(event.action, sensei_model::model::events::Action::Add));
         assert_eq!(event.data["task_id"], task_id);
         assert_eq!(event.data["step"]["key"], "scaffold");
         let (status, _) = post_step(
@@ -4876,7 +4876,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let event = next_event(&mut rx).await;
-        assert!(matches!(event.action, crate::model::events::Action::Update));
+        assert!(matches!(event.action, sensei_model::model::events::Action::Update));
         assert_eq!(event.data["step"]["state"], "done");
     }
 
@@ -5164,9 +5164,9 @@ mod tests {
 
     /// The next event naming `entity`, skipping others (5 s).
     async fn event_for_entity(
-        rx: &mut tokio::sync::broadcast::Receiver<crate::model::events::StateEvent>,
+        rx: &mut tokio::sync::broadcast::Receiver<sensei_model::model::events::StateEvent>,
         entity: &str,
-    ) -> crate::model::events::StateEvent {
+    ) -> sensei_model::model::events::StateEvent {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut seen = Vec::new();
         loop {
@@ -5235,7 +5235,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let lane = uuid::Uuid::now_v7();
         let tx = &h.state.event_tx;
-        use crate::model::events::{LaneChange, StateEvent};
+        use sensei_model::model::events::{LaneChange, StateEvent};
         tx.send(StateEvent::relay_lane(LaneChange::Registered, &lane, &crew_b)).unwrap();
         tx.send(StateEvent::relay_lane(LaneChange::Registered, &lane, &crew_a)).unwrap();
         tx.send(StateEvent::relay_task("report", &lane)).unwrap();
@@ -5257,7 +5257,7 @@ mod tests {
             .unwrap();
         let resp = h.app.clone().oneshot(req).await.unwrap();
         let lane = uuid::Uuid::now_v7();
-        use crate::model::events::{LaneChange, StateEvent};
+        use sensei_model::model::events::{LaneChange, StateEvent};
         h.state
             .event_tx
             .send(StateEvent::relay_lane(LaneChange::Registered, &lane, &crew_b))
@@ -7132,7 +7132,7 @@ mod tests {
     /// mutation can emit several: a lane event plus its tasks'). Fails
     /// naming everything seen when none arrives.
     async fn event_for(
-        rx: &mut tokio::sync::broadcast::Receiver<crate::model::events::StateEvent>,
+        rx: &mut tokio::sync::broadcast::Receiver<sensei_model::model::events::StateEvent>,
         entity: &str,
         op: &str,
     ) -> Value {

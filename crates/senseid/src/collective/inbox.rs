@@ -34,8 +34,8 @@ use uuid::Uuid;
 
 use crate::db::pg_store::{DojoMembership, InsertMemory, PgStore};
 use crate::dojo::client::{DojoClient, DojoClientError};
-use crate::model::collective::inbox::{InboxItem, InboxRow};
 use dojo_protocol::{ArtifactKind, ArtifactPullResponse, ArtifactScope, ArtifactStatus};
+use sensei_model::model::collective::inbox::{InboxItem, InboxRow};
 
 // ── Seams (mockable for unit tests) ──────────────────────────────────────────
 
@@ -401,8 +401,8 @@ pub async fn pin(store: &PgStore, inbox_id: Uuid) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::collective::inbox::{order_and_filter, unread_count};
     use dojo_protocol::{Attribution, PulledArtifact};
+    use sensei_model::model::collective::inbox::{order_and_filter, unread_count};
     use std::sync::Mutex;
 
     use dojo_protocol::{

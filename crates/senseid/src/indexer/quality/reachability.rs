@@ -35,10 +35,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     Evidence, FileFacts, Language, Observation, ReachedBy, RelationKind, Resolution, SymbolKind,
 };
-use crate::model::code_graph::fqn::{self, Origin, Reach};
+use sensei_model::model::code_graph::fqn::{self, Origin, Reach};
 
 /// One file of a corpus: what the walk read, and the text it was read from.
 ///
@@ -972,8 +972,8 @@ mod tests {
     use super::*;
     use crate::indexer::lang::{self, Source, TypeHomes};
     use crate::indexer::resolve::{World, members_declared_by, resolve};
-    use crate::model::code_graph::facts::Language;
-    use crate::model::code_graph::fqn;
+    use sensei_model::model::code_graph::facts::Language;
+    use sensei_model::model::code_graph::fqn;
 
     /// Walk and place a handful of in-memory files, the same two-pass way a
     /// corpus is read: every file walked once with no type table so the

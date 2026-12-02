@@ -19,7 +19,7 @@ pub mod transport;
 pub mod usage;
 pub mod writeback;
 
-use crate::model::tracker::{Capabilities, TrackerAdapter, TrackerKind};
+use sensei_model::model::tracker::{Capabilities, TrackerAdapter, TrackerKind};
 
 /// The capabilities of the adapter registered for `kind`. An unregistered kind is an
 /// error, never a guess.
@@ -45,7 +45,7 @@ mod model_tests;
 
 #[cfg(test)]
 pub mod test_support {
-    use crate::model::tracker::*;
+    use sensei_model::model::tracker::*;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
@@ -169,16 +169,18 @@ pub mod test_support {
     /// repositories it was asked about. A ticket not placed with
     /// [`in_repo`](Self::in_repo) is in `acme/platform`, answered by `answer`.
     pub struct AudienceScript {
-        pub answer: Mutex<Result<crate::model::tracker::Audience, TrackerError>>,
+        pub answer: Mutex<Result<sensei_model::model::tracker::Audience, TrackerError>>,
         repos: std::collections::HashMap<
             String,
-            (String, Result<crate::model::tracker::Audience, TrackerError>),
+            (String, Result<sensei_model::model::tracker::Audience, TrackerError>),
         >,
         asked: Mutex<Vec<String>>,
     }
 
     impl AudienceScript {
-        pub fn answering(answer: Result<crate::model::tracker::Audience, TrackerError>) -> Self {
+        pub fn answering(
+            answer: Result<sensei_model::model::tracker::Audience, TrackerError>,
+        ) -> Self {
             AudienceScript {
                 answer: Mutex::new(answer),
                 repos: HashMap::new(),
@@ -190,7 +192,7 @@ pub mod test_support {
             mut self,
             external_id: &str,
             repo: &str,
-            answer: Result<crate::model::tracker::Audience, TrackerError>,
+            answer: Result<sensei_model::model::tracker::Audience, TrackerError>,
         ) -> Self {
             self.repos.insert(external_id.into(), (repo.into(), answer));
             self
@@ -201,7 +203,10 @@ pub mod test_support {
         fn repo_of(&self, external_id: &str) -> String {
             self.repos.get(external_id).map_or_else(|| "acme/platform".into(), |(r, _)| r.clone())
         }
-        fn answer_for(&self, repo: &str) -> Result<crate::model::tracker::Audience, TrackerError> {
+        fn answer_for(
+            &self,
+            repo: &str,
+        ) -> Result<sensei_model::model::tracker::Audience, TrackerError> {
             match self.repos.values().find(|(r, _)| r == repo) {
                 Some((_, a)) => *a,
                 None => *self.answer.lock().unwrap(),
@@ -236,21 +241,21 @@ pub mod test_support {
     }
 
     #[async_trait::async_trait]
-    impl crate::model::tracker::TrackerAdapter for JiraDelegate {
-        fn kind(&self) -> crate::model::tracker::TrackerKind {
+    impl sensei_model::model::tracker::TrackerAdapter for JiraDelegate {
+        fn kind(&self) -> sensei_model::model::tracker::TrackerKind {
             crate::tracker::jira::JiraAdapter.kind()
         }
-        fn capabilities(&self) -> crate::model::tracker::Capabilities {
+        fn capabilities(&self) -> sensei_model::model::tracker::Capabilities {
             crate::tracker::jira::JiraAdapter.capabilities()
         }
-        fn audience_key(&self, task: &crate::model::tracker::TaskRef<'_>) -> Option<String> {
+        fn audience_key(&self, task: &sensei_model::model::tracker::TaskRef<'_>) -> Option<String> {
             self.audience.as_ref().map(|s| s.repo_of(task.external_id))
         }
         async fn audience(
             &self,
             _t: &dyn GetTransport,
             key: &str,
-        ) -> Result<crate::model::tracker::Audience, TrackerError> {
+        ) -> Result<sensei_model::model::tracker::Audience, TrackerError> {
             let script = self.audience.as_ref().ok_or(TrackerError::UnsupportedTracker)?;
             script.asked.lock().unwrap().push(key.into());
             script.answer_for(key)
@@ -259,7 +264,7 @@ pub mod test_support {
             &self,
             t: &dyn GetTransport,
             board: &BoardScope,
-        ) -> Result<crate::model::tracker::BoardTerms, TrackerError> {
+        ) -> Result<sensei_model::model::tracker::BoardTerms, TrackerError> {
             crate::tracker::jira::JiraAdapter.board_terms(t, board).await
         }
         async fn changelog(
@@ -268,7 +273,7 @@ pub mod test_support {
             issue_external_id: &str,
             sprint_field: Option<&str>,
             estimation_field: Option<&str>,
-        ) -> Result<Vec<crate::model::tracker::ChangeRow>, TrackerError> {
+        ) -> Result<Vec<sensei_model::model::tracker::ChangeRow>, TrackerError> {
             crate::tracker::jira::JiraAdapter
                 .changelog(t, issue_external_id, sprint_field, estimation_field)
                 .await
@@ -276,52 +281,54 @@ pub mod test_support {
         fn connect_params(
             &self,
             body: &serde_json::Value,
-        ) -> Result<crate::model::tracker::ConnectParams, crate::model::tracker::ParamError>
-        {
+        ) -> Result<
+            sensei_model::model::tracker::ConnectParams,
+            sensei_model::model::tracker::ParamError,
+        > {
             crate::tracker::jira::JiraAdapter.connect_params(body)
         }
         fn auth(
             &self,
             account: &str,
-            token: &crate::model::tracker::ApiToken,
-        ) -> crate::model::tracker::AuthScheme {
+            token: &sensei_model::model::tracker::ApiToken,
+        ) -> sensei_model::model::tracker::AuthScheme {
             crate::tracker::jira::JiraAdapter.auth(account, token)
         }
         async fn owner(
             &self,
             t: &dyn GetTransport,
-        ) -> Result<crate::model::tracker::OwnerLookup, TrackerError> {
+        ) -> Result<sensei_model::model::tracker::OwnerLookup, TrackerError> {
             crate::tracker::jira::JiraAdapter.owner(t).await
         }
         async fn find_comment(
             &self,
             t: &dyn GetTransport,
-            task: &crate::model::tracker::TaskRef<'_>,
-            owner: &crate::model::tracker::AccountRef,
+            task: &sensei_model::model::tracker::TaskRef<'_>,
+            owner: &sensei_model::model::tracker::AccountRef,
         ) -> Result<Option<String>, TrackerError> {
             crate::tracker::jira::JiraAdapter.find_comment(t, task, owner).await
         }
         async fn create_comment(
             &self,
-            w: &dyn crate::model::tracker::WriteTransport,
-            task: &crate::model::tracker::TaskRef<'_>,
-            report: &crate::model::tracker::Report,
+            w: &dyn sensei_model::model::tracker::WriteTransport,
+            task: &sensei_model::model::tracker::TaskRef<'_>,
+            report: &sensei_model::model::tracker::Report,
         ) -> Result<String, TrackerError> {
             crate::tracker::jira::JiraAdapter.create_comment(w, task, report).await
         }
         async fn update_comment(
             &self,
-            w: &dyn crate::model::tracker::WriteTransport,
-            task: &crate::model::tracker::TaskRef<'_>,
+            w: &dyn sensei_model::model::tracker::WriteTransport,
+            task: &sensei_model::model::tracker::TaskRef<'_>,
             comment: &str,
-            report: &crate::model::tracker::Report,
+            report: &sensei_model::model::tracker::Report,
         ) -> Result<(), TrackerError> {
             crate::tracker::jira::JiraAdapter.update_comment(w, task, comment, report).await
         }
         async fn issue_exists(
             &self,
             t: &dyn GetTransport,
-            task: &crate::model::tracker::TaskRef<'_>,
+            task: &sensei_model::model::tracker::TaskRef<'_>,
         ) -> Result<bool, TrackerError> {
             crate::tracker::jira::JiraAdapter.issue_exists(t, task).await
         }
@@ -332,7 +339,7 @@ pub mod test_support {
             &self,
             t: &dyn GetTransport,
             f: &[String],
-        ) -> Result<Vec<crate::model::tracker::FieldCheck>, TrackerError> {
+        ) -> Result<Vec<sensei_model::model::tracker::FieldCheck>, TrackerError> {
             crate::tracker::jira::JiraAdapter.check_fields(t, f).await
         }
         async fn field_in_use(
@@ -345,43 +352,48 @@ pub mod test_support {
         }
         async fn write_fields(
             &self,
-            w: &dyn crate::model::tracker::WriteTransport,
+            w: &dyn sensei_model::model::tracker::WriteTransport,
             task: &str,
-            f: &[(String, crate::model::tracker::FieldValue)],
+            f: &[(String, sensei_model::model::tracker::FieldValue)],
         ) -> Result<(), TrackerError> {
             crate::tracker::jira::JiraAdapter.write_fields(w, task, f).await
         }
         async fn validate(
             &self,
             t: &dyn GetTransport,
-            p: &crate::model::tracker::ConnectParams,
-        ) -> Result<crate::model::tracker::Validated, crate::model::tracker::ValidateError>
-        {
+            p: &sensei_model::model::tracker::ConnectParams,
+        ) -> Result<
+            sensei_model::model::tracker::Validated,
+            sensei_model::model::tracker::ValidateError,
+        > {
             crate::tracker::jira::JiraAdapter.validate(t, p).await
         }
         async fn fetch_snapshot(
             &self,
             t: &dyn GetTransport,
             board: &BoardScope,
-            prev: &crate::model::tracker::PrevState,
-        ) -> Result<crate::model::tracker::Snapshot, TrackerError> {
+            prev: &sensei_model::model::tracker::PrevState,
+        ) -> Result<sensei_model::model::tracker::Snapshot, TrackerError> {
             crate::tracker::jira::JiraAdapter.fetch_snapshot(t, board, prev).await
         }
         fn match_links(
             &self,
-            session: &crate::model::tracker::SessionText,
-            known: &[crate::model::tracker::KnownTask],
-        ) -> Vec<crate::model::tracker::Link> {
+            session: &sensei_model::model::tracker::SessionText,
+            known: &[sensei_model::model::tracker::KnownTask],
+        ) -> Vec<sensei_model::model::tracker::Link> {
             let links = crate::tracker::jira::JiraAdapter.match_links(session, known);
             if !self.broken_links {
                 return links;
             }
-            links.into_iter().map(|l| crate::model::tracker::Link { mentions: 0, ..l }).collect()
+            links
+                .into_iter()
+                .map(|l| sensei_model::model::tracker::Link { mentions: 0, ..l })
+                .collect()
         }
         fn unknown_keys(
             &self,
-            session: &crate::model::tracker::SessionText,
-            known: &[crate::model::tracker::KnownTask],
+            session: &sensei_model::model::tracker::SessionText,
+            known: &[sensei_model::model::tracker::KnownTask],
         ) -> Vec<String> {
             crate::tracker::jira::JiraAdapter.unknown_keys(session, known)
         }
@@ -390,7 +402,7 @@ pub mod test_support {
             t: &dyn GetTransport,
             board: &BoardScope,
             keys: &[String],
-        ) -> Result<crate::model::tracker::Discovered, TrackerError> {
+        ) -> Result<sensei_model::model::tracker::Discovered, TrackerError> {
             crate::tracker::jira::JiraAdapter.fetch_tasks(t, board, keys).await
         }
     }
@@ -413,9 +425,9 @@ pub mod test_support {
     }
 
     #[async_trait::async_trait]
-    impl crate::model::tracker::TrackerAdapter for FakeAdapter {
-        fn kind(&self) -> crate::model::tracker::TrackerKind {
-            crate::model::tracker::TrackerKind::Jira
+    impl sensei_model::model::tracker::TrackerAdapter for FakeAdapter {
+        fn kind(&self) -> sensei_model::model::tracker::TrackerKind {
+            sensei_model::model::tracker::TrackerKind::Jira
         }
         fn capabilities(&self) -> Capabilities {
             self.capabilities
@@ -423,63 +435,71 @@ pub mod test_support {
         fn connect_params(
             &self,
             _body: &serde_json::Value,
-        ) -> Result<crate::model::tracker::ConnectParams, crate::model::tracker::ParamError>
-        {
-            Err(crate::model::tracker::ParamError::InvalidBaseUrl)
+        ) -> Result<
+            sensei_model::model::tracker::ConnectParams,
+            sensei_model::model::tracker::ParamError,
+        > {
+            Err(sensei_model::model::tracker::ParamError::InvalidBaseUrl)
         }
         fn auth(
             &self,
             account: &str,
-            token: &crate::model::tracker::ApiToken,
-        ) -> crate::model::tracker::AuthScheme {
-            crate::model::tracker::AuthScheme::Basic { user: account.into(), token: token.clone() }
+            token: &sensei_model::model::tracker::ApiToken,
+        ) -> sensei_model::model::tracker::AuthScheme {
+            sensei_model::model::tracker::AuthScheme::Basic {
+                user: account.into(),
+                token: token.clone(),
+            }
         }
         async fn owner(
             &self,
             _t: &dyn GetTransport,
-        ) -> Result<crate::model::tracker::OwnerLookup, TrackerError> {
-            Ok(crate::model::tracker::OwnerLookup::Unknown)
+        ) -> Result<sensei_model::model::tracker::OwnerLookup, TrackerError> {
+            Ok(sensei_model::model::tracker::OwnerLookup::Unknown)
         }
         async fn find_comment(
             &self,
             _t: &dyn GetTransport,
-            _task: &crate::model::tracker::TaskRef<'_>,
-            _owner: &crate::model::tracker::AccountRef,
+            _task: &sensei_model::model::tracker::TaskRef<'_>,
+            _owner: &sensei_model::model::tracker::AccountRef,
         ) -> Result<Option<String>, TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
         async fn create_comment(
             &self,
-            _w: &dyn crate::model::tracker::WriteTransport,
-            _task: &crate::model::tracker::TaskRef<'_>,
-            _report: &crate::model::tracker::Report,
+            _w: &dyn sensei_model::model::tracker::WriteTransport,
+            _task: &sensei_model::model::tracker::TaskRef<'_>,
+            _report: &sensei_model::model::tracker::Report,
         ) -> Result<String, TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
         async fn update_comment(
             &self,
-            _w: &dyn crate::model::tracker::WriteTransport,
-            _task: &crate::model::tracker::TaskRef<'_>,
+            _w: &dyn sensei_model::model::tracker::WriteTransport,
+            _task: &sensei_model::model::tracker::TaskRef<'_>,
             _comment: &str,
-            _report: &crate::model::tracker::Report,
+            _report: &sensei_model::model::tracker::Report,
         ) -> Result<(), TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
         async fn issue_exists(
             &self,
             _t: &dyn GetTransport,
-            _task: &crate::model::tracker::TaskRef<'_>,
+            _task: &sensei_model::model::tracker::TaskRef<'_>,
         ) -> Result<bool, TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
-        fn audience_key(&self, _task: &crate::model::tracker::TaskRef<'_>) -> Option<String> {
+        fn audience_key(
+            &self,
+            _task: &sensei_model::model::tracker::TaskRef<'_>,
+        ) -> Option<String> {
             None
         }
         async fn audience(
             &self,
             _t: &dyn GetTransport,
             _key: &str,
-        ) -> Result<crate::model::tracker::Audience, TrackerError> {
+        ) -> Result<sensei_model::model::tracker::Audience, TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
         fn field_ref_shape(&self, _f: &str) -> bool {
@@ -489,7 +509,7 @@ pub mod test_support {
             &self,
             _t: &dyn GetTransport,
             _f: &[String],
-        ) -> Result<Vec<crate::model::tracker::FieldCheck>, TrackerError> {
+        ) -> Result<Vec<sensei_model::model::tracker::FieldCheck>, TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
         async fn field_in_use(
@@ -502,28 +522,30 @@ pub mod test_support {
         }
         async fn write_fields(
             &self,
-            _w: &dyn crate::model::tracker::WriteTransport,
+            _w: &dyn sensei_model::model::tracker::WriteTransport,
             _task: &str,
-            _f: &[(String, crate::model::tracker::FieldValue)],
+            _f: &[(String, sensei_model::model::tracker::FieldValue)],
         ) -> Result<(), TrackerError> {
             Err(TrackerError::UnsupportedTracker)
         }
         async fn validate(
             &self,
             _t: &dyn GetTransport,
-            _p: &crate::model::tracker::ConnectParams,
-        ) -> Result<crate::model::tracker::Validated, crate::model::tracker::ValidateError>
-        {
-            self.validated.clone().ok_or(crate::model::tracker::ValidateError::BoardNotFound)
+            _p: &sensei_model::model::tracker::ConnectParams,
+        ) -> Result<
+            sensei_model::model::tracker::Validated,
+            sensei_model::model::tracker::ValidateError,
+        > {
+            self.validated.clone().ok_or(sensei_model::model::tracker::ValidateError::BoardNotFound)
         }
         async fn fetch_snapshot(
             &self,
             _t: &dyn GetTransport,
             _board: &BoardScope,
-            _prev: &crate::model::tracker::PrevState,
-        ) -> Result<crate::model::tracker::Snapshot, TrackerError> {
-            use crate::model::tracker::sprint::SprintState;
-            use crate::model::tracker::{Snapshot, SprintRow, TaskRow};
+            _prev: &sensei_model::model::tracker::PrevState,
+        ) -> Result<sensei_model::model::tracker::Snapshot, TrackerError> {
+            use sensei_model::model::tracker::sprint::SprintState;
+            use sensei_model::model::tracker::{Snapshot, SprintRow, TaskRow};
             let task = |id: &str, key: &str, scope: &str| TaskRow {
                 external_id: id.into(),
                 key: key.into(),
@@ -558,18 +580,18 @@ pub mod test_support {
         /// `#N` in a prompt, for the task of that key whose scope is the session's repo.
         fn match_links(
             &self,
-            session: &crate::model::tracker::SessionText,
-            known: &[crate::model::tracker::KnownTask],
-        ) -> Vec<crate::model::tracker::Link> {
+            session: &sensei_model::model::tracker::SessionText,
+            known: &[sensei_model::model::tracker::KnownTask],
+        ) -> Vec<sensei_model::model::tracker::Link> {
             known
                 .iter()
                 .filter(|k| k.scope.is_some() && k.scope == session.repo_key)
                 .filter_map(|k| {
                     let n: usize = session.prompts.iter().map(|p| p.matches(&k.key).count()).sum();
-                    (n > 0).then(|| crate::model::tracker::Link {
+                    (n > 0).then(|| sensei_model::model::tracker::Link {
                         session_id: session.session_id,
                         task_external_id: k.external_id.clone(),
-                        source: crate::model::tracker::LinkSource::Prompt,
+                        source: sensei_model::model::tracker::LinkSource::Prompt,
                         matched_key: k.key.clone(),
                         mentions: n as u32,
                     })
@@ -578,8 +600,8 @@ pub mod test_support {
         }
         fn unknown_keys(
             &self,
-            _session: &crate::model::tracker::SessionText,
-            _known: &[crate::model::tracker::KnownTask],
+            _session: &sensei_model::model::tracker::SessionText,
+            _known: &[sensei_model::model::tracker::KnownTask],
         ) -> Vec<String> {
             Vec::new()
         }
@@ -588,7 +610,7 @@ pub mod test_support {
             _t: &dyn GetTransport,
             _board: &BoardScope,
             _keys: &[String],
-        ) -> Result<crate::model::tracker::Discovered, TrackerError> {
+        ) -> Result<sensei_model::model::tracker::Discovered, TrackerError> {
             Ok(Default::default())
         }
     }
@@ -1139,7 +1161,7 @@ pub mod test_support {
 #[cfg(test)]
 mod seam_tests {
     use super::*;
-    use crate::model::tracker::*;
+    use sensei_model::model::tracker::*;
 
     #[test]
     fn every_kind_is_registered_and_round_trips() {

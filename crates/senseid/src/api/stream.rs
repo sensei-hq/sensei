@@ -12,8 +12,8 @@ use tokio::sync::broadcast;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
-use crate::model::events::{Action, FrameError, StateEvent};
-use crate::model::task::progress::TaskEvent;
+use sensei_model::model::events::{Action, FrameError, StateEvent};
+use sensei_model::model::task::progress::TaskEvent;
 
 /// Envelope version. Daemon and app ship together, so frames never
 /// negotiate versions — a bump is a coordinated migration, loud by design.
@@ -481,7 +481,7 @@ mod tests {
     /// action, key, payload — terminals and errors only when set.
     #[test]
     fn frame_serializes_the_uniform_envelope() {
-        let event = crate::model::events::StateEvent::relay("message");
+        let event = sensei_model::model::events::StateEvent::relay("message");
         let frame = StreamFrame::live(41, event);
         let json = serde_json::to_value(&frame).unwrap();
         assert_eq!(json["v"], 1);
@@ -499,7 +499,7 @@ mod tests {
     /// folder add with totals, stages→job updates.
     #[test]
     fn task_events_map_onto_frames() {
-        use crate::model::task::progress::TaskEvent;
+        use sensei_model::model::task::progress::TaskEvent;
         let frame =
             |id, e: &TaskEvent| serde_json::to_value(StreamFrame::from_task_event(id, e)).unwrap();
         let q = frame(
@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn wave_totals_map_onto_their_pipeline_entity() {
-        use crate::model::task::progress::TaskEvent;
+        use sensei_model::model::task::progress::TaskEvent;
         let w = serde_json::to_value(StreamFrame::from_task_event(
             6,
             &TaskEvent::WaveTotals {
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn wave_done_maps_to_a_terminal_frame() {
-        use crate::model::task::progress::TaskEvent;
+        use sensei_model::model::task::progress::TaskEvent;
         let w = serde_json::to_value(StreamFrame::from_task_event(
             7,
             &TaskEvent::WaveDone { wave: "metric".into(), key: "w1".into(), settled: 5, total: 5 },
@@ -623,8 +623,8 @@ mod tests {
         assert!(!complete, "id 1 evicted: the client must re-read");
     }
 
-    fn test_event(entity: &str, key: &str) -> crate::model::events::StateEvent {
-        let mut e = crate::model::events::StateEvent::relay("test");
+    fn test_event(entity: &str, key: &str) -> sensei_model::model::events::StateEvent {
+        let mut e = sensei_model::model::events::StateEvent::relay("test");
         e.entity = entity.to_string();
         e.key = key.to_string();
         e

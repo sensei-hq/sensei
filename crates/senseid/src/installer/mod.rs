@@ -12,24 +12,24 @@ mod removal;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-// ── Paths (delegated to crate::paths) ────────────────────────────────────────
+// ── Paths (delegated to sensei_model::paths) ────────────────────────────────────────
 
 pub(super) fn home() -> PathBuf {
-    crate::paths::home()
+    sensei_model::paths::home()
 }
 pub(super) fn sensei_dir() -> PathBuf {
-    crate::paths::sensei_dir()
+    sensei_model::paths::sensei_dir()
 }
 pub(super) fn plugin_dir() -> PathBuf {
-    crate::paths::plugin_dir()
+    sensei_model::paths::plugin_dir()
 }
 pub(super) fn cache_dir() -> PathBuf {
-    crate::paths::cache_dir()
+    sensei_model::paths::cache_dir()
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
-pub(super) use crate::paths::MARKETPLACE_RAW_URL as MARKETPLACE_REPO;
+pub(super) use sensei_model::paths::MARKETPLACE_RAW_URL as MARKETPLACE_REPO;
 pub(super) const MARKETPLACE_CATALOG: &str = "catalog.json";
 
 // ── Catalog types ────────────────────────────────────────────────────────────

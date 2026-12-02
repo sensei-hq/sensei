@@ -1,7 +1,7 @@
 //! Reading and recording the schedules background workers run on.
 //!
 //! The row is the configuration (`sensei.schedules`); the decision is pure and
-//! lives in [`crate::model::task::schedule`]. This module is only the I/O between
+//! lives in [`sensei_model::model::task::schedule`]. This module is only the I/O between
 //! them, so the interesting logic stays testable without a database.
 
 use chrono::{DateTime, NaiveTime, Utc};
@@ -33,7 +33,7 @@ type ScheduleRow = (
 const SCHEDULE_COLUMNS: &str = "name, enabled, interval_secs, window_start, window_end, days, \
                                 last_run_at, last_ok, last_error, runs, total_ms, running_since, \
                                 last_skip_reason, last_skip_at";
-use crate::model::task::schedule::Schedule;
+use sensei_model::model::task::schedule::Schedule;
 
 /// A schedule as stored, including the runtime state the daemon writes back.
 #[derive(Debug, Clone)]
@@ -168,7 +168,7 @@ impl PgStore {
     /// or `None` when no such row exists.
     ///
     /// `None` rather than an upsert: the legal names are code-side
-    /// ([`crate::model::task::schedule::SCHEDULABLE`]), so a row conjured by a PATCH
+    /// ([`sensei_model::model::task::schedule::SCHEDULABLE`]), so a row conjured by a PATCH
     /// would schedule a worker that does not exist. The caller 404s.
     ///
     /// **`modified_at` is bumped, and that is the point.** Deploy order is

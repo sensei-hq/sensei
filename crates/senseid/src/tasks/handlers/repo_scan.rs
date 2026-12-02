@@ -109,9 +109,10 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
         tracing::warn!(repo = %task.folder_path, "process_manifest: repo folder row missing");
         return Ok(0);
     };
-    let (Some(root_id), Some(repo_folder_id)) =
-        (crate::util::json_uuid(&repo["root_id"]), crate::util::json_uuid(&repo["id"]))
-    else {
+    let (Some(root_id), Some(repo_folder_id)) = (
+        sensei_model::util::json_uuid(&repo["root_id"]),
+        sensei_model::util::json_uuid(&repo["id"]),
+    ) else {
         return Err(format!("process_manifest: repo row for {} has no ids", task.folder_path));
     };
 
@@ -199,7 +200,7 @@ pub async fn compile_projects(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     let Some(repo) = ctx.pg().get_repo_by_path(&task.folder_path).await? else {
         return Ok(0);
     };
-    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = sensei_model::util::json_uuid(&repo["id"]) else {
         return Err(format!("compile_projects: repo row for {} has no id", task.folder_path));
     };
     let repo_root = Path::new(&task.folder_path);
@@ -239,7 +240,7 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
         tracing::warn!(repo = %task.folder_path, "process_repo_files: repo folder row missing");
         return Ok(0);
     };
-    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = sensei_model::util::json_uuid(&repo["id"]) else {
         return Err(format!("process_repo_files: repo row for {} has no id", task.folder_path));
     };
 
@@ -725,8 +726,8 @@ async fn write_file_rows(
 /// gate fans out once every manifest has been read — because a file cannot be
 /// placed, and therefore cannot be given an fqn, until its package is known.
 pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::model::events::ActivityLevel;
     use crate::tasks::progress_emitter as msg;
+    use sensei_model::model::events::ActivityLevel;
 
     let started = std::time::Instant::now();
     let repo_abs = Path::new(&task.folder_path);
@@ -745,7 +746,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         return Err(format!("process_git_folder: no folder row for {}", task.folder_path));
     };
     let (Some(root_id), Some(folder_id)) =
-        (crate::util::json_uuid(&row["root_id"]), crate::util::json_uuid(&row["id"]))
+        (sensei_model::util::json_uuid(&row["root_id"]), sensei_model::util::json_uuid(&row["id"]))
     else {
         return Err(format!("process_git_folder: folder row for {} has no ids", task.folder_path));
     };
@@ -948,7 +949,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
 /// is the store's main checkout. A core already holding that commit is left
 /// alone; moving one to a new commit is not this task (3.5).
 pub async fn build_core(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    build_core_into(ctx, task, &crate::paths::sensei_dir().join("cores")).await
+    build_core_into(ctx, task, &sensei_model::paths::sensei_dir().join("cores")).await
 }
 
 /// [`build_core`] with the cores directory injected.
@@ -1044,8 +1045,8 @@ pub(crate) async fn build_core_into(
 fn emitter(
     ctx: &TaskContext,
     started: std::time::Instant,
-) -> impl Fn(crate::model::events::ActivityLevel, String) + Sync + '_ {
-    use crate::model::events::{ActivityEvent, StateEvent};
+) -> impl Fn(sensei_model::model::events::ActivityLevel, String) + Sync + '_ {
+    use sensei_model::model::events::{ActivityEvent, StateEvent};
     move |level, message: String| {
         let _ = ctx.event_tx.send(StateEvent::activity(ActivityEvent::new(
             level,
@@ -1075,11 +1076,11 @@ async fn walk_and_record(
     root_id: &uuid::Uuid,
     folder_id: uuid::Uuid,
     name: &str,
-    emit: &(dyn Fn(crate::model::events::ActivityLevel, String) + Sync),
+    emit: &(dyn Fn(sensei_model::model::events::ActivityLevel, String) + Sync),
 ) -> Result<Walked, String> {
     use crate::indexer::repo;
-    use crate::model::events::ActivityLevel;
     use crate::tasks::progress_emitter as msg;
+    use sensei_model::model::events::ActivityLevel;
     let repo_abs = Path::new(&task.folder_path);
     let name = name.to_string();
     // MARK THE SCAN IN FLIGHT. `mark_folder_indexed_fail_closed` promotes ONLY
@@ -1181,7 +1182,7 @@ async fn walk_and_record(
     // appears in the scan progress UI. `files_expected` is the SAME denominator
     // just written to the folder row, never re-derived: a second derivation can
     // disagree with the one the rest of the system uses (08 S2).
-    let _ = ctx.queue.sender().send(crate::model::task::progress::TaskEvent::FolderQueued {
+    let _ = ctx.queue.sender().send(sensei_model::model::task::progress::TaskEvent::FolderQueued {
         folder_path: task.folder_path.clone(),
         // TASK grain: what the gate will actually fan out. `counts.supported`
         // counts source files by EXTENSION, including ones the byte-sniff then
@@ -1620,7 +1621,10 @@ mod scan_tests {
         // A workspace is attached — without it the folder is invisible to every
         // workspace surface, and nothing downstream repairs it.
         let row = ctx.pg().get_repo_by_path(&repo.to_string_lossy()).await.unwrap().unwrap();
-        assert!(crate::util::json_uuid(&row["workspace_id"]).is_some(), "workspace attached");
+        assert!(
+            sensei_model::util::json_uuid(&row["workspace_id"]).is_some(),
+            "workspace attached"
+        );
 
         // The gate is queued, blocked on the one manifest, with the terminal
         // barrier behind it.
@@ -2619,7 +2623,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             (kind.as_str(), branch.as_deref(), core_commit.as_deref(), repo_of),
             ("core", Some("main"), Some(commit.as_str()), Some(repository))
         );
-        let core_fid = crate::util::json_uuid(
+        let core_fid = sensei_model::util::json_uuid(
             &ctx.pg().get_repo_by_path(&core_path).await.unwrap().unwrap()["id"],
         )
         .unwrap();

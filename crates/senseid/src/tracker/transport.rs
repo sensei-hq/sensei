@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::model::tracker::{GetTransport, TrackerError, WriteMethod, WriteTransport};
+use sensei_model::model::tracker::{GetTransport, TrackerError, WriteMethod, WriteTransport};
 
 /// One raw HTTP response, as much of it as the policy needs.
 #[derive(Debug, Clone)]
@@ -44,7 +44,7 @@ pub trait RawWrite: Send + Sync {
 }
 
 /// Applies the R4 policy over a [`RawGet`] or a [`RawWrite`]: maps statuses onto [`TrackerError`]
-/// and retries a 429 up to `retries` times, waiting [`crate::model::tracker::http::retry_after`].
+/// and retries a 429 up to `retries` times, waiting [`sensei_model::model::tracker::http::retry_after`].
 pub struct PolicyTransport<R> {
     raw: R,
     retries: u8,
@@ -77,7 +77,7 @@ impl<R> PolicyTransport<R> {
             let resp = send().await.map_err(|()| TrackerError::Transport)?;
             if resp.status == 429 && retried < self.retries {
                 retried += 1;
-                let wait: Duration = crate::model::tracker::http::retry_after(
+                let wait: Duration = sensei_model::model::tracker::http::retry_after(
                     resp.retry_after.as_deref(),
                     chrono::Utc::now(),
                 );
@@ -137,7 +137,7 @@ impl<R: RawGet> GetTransport for PolicyTransport<R> {
 
     async fn graphql(
         &self,
-        q: &crate::model::tracker::graphql::GraphqlQuery,
+        q: &sensei_model::model::tracker::graphql::GraphqlQuery,
     ) -> Result<serde_json::Value, TrackerError> {
         let bytes = serde_json::to_vec(&q.body()).map_err(|_| TrackerError::Decode)?;
         let envelope = self.with_retries(|| self.raw.post_graphql(&bytes), map_response).await?;
@@ -165,7 +165,7 @@ impl<R: RawWrite> WriteTransport for PolicyTransport<R> {
 pub struct ReqwestRaw {
     client: reqwest::Client,
     base_url: String,
-    auth: crate::model::tracker::AuthScheme,
+    auth: sensei_model::model::tracker::AuthScheme,
     /// Whether [`RawGet::post_graphql`] may send (§H2.2): only for an adapter that
     /// reads GraphQL, so no other tracker's credential is ever POSTed to `/graphql`.
     graphql: bool,
@@ -174,7 +174,7 @@ pub struct ReqwestRaw {
 impl ReqwestRaw {
     pub fn new(
         base_url: &str,
-        auth: crate::model::tracker::AuthScheme,
+        auth: sensei_model::model::tracker::AuthScheme,
     ) -> Result<Self, TrackerError> {
         Self::with_resolver(base_url, auth, crate::net::resolver::PublicOnly::system())
     }
@@ -183,7 +183,7 @@ impl ReqwestRaw {
     /// No proxy, so `resolver` decides every address the client connects to (§G5.4).
     pub(crate) fn with_resolver(
         base_url: &str,
-        auth: crate::model::tracker::AuthScheme,
+        auth: sensei_model::model::tracker::AuthScheme,
         resolver: crate::net::resolver::PublicOnly,
     ) -> Result<Self, TrackerError> {
         let client = crate::http::bounded_builder()
@@ -234,13 +234,13 @@ impl ReqwestRaw {
 /// `Debug` of the request (§G2).
 fn authenticate(
     req: reqwest::RequestBuilder,
-    auth: &crate::model::tracker::AuthScheme,
+    auth: &sensei_model::model::tracker::AuthScheme,
 ) -> Result<reqwest::RequestBuilder, ()> {
     match auth {
-        crate::model::tracker::AuthScheme::Basic { user, token } => {
+        sensei_model::model::tracker::AuthScheme::Basic { user, token } => {
             Ok(req.basic_auth(user, Some(&token.0)))
         }
-        crate::model::tracker::AuthScheme::Header { name, token } => {
+        sensei_model::model::tracker::AuthScheme::Header { name, token } => {
             let mut value = reqwest::header::HeaderValue::from_str(&token.0).map_err(|_| ())?;
             value.set_sensitive(true);
             Ok(req.header(*name, value))
@@ -387,7 +387,7 @@ mod tests {
         let t = PolicyTransport::new(Ref(&raw), 3);
         let started = tokio::time::Instant::now();
         t.get_json("/x", &[]).await.unwrap();
-        assert_eq!(started.elapsed(), crate::model::tracker::http::DEFAULT_RETRY_AFTER);
+        assert_eq!(started.elapsed(), sensei_model::model::tracker::http::DEFAULT_RETRY_AFTER);
     }
 
     #[tokio::test(start_paused = true)]
@@ -493,10 +493,10 @@ mod tests {
         format!("http://{addr}")
     }
 
-    fn basic(user: &str, token: &str) -> crate::model::tracker::AuthScheme {
-        crate::model::tracker::AuthScheme::Basic {
+    fn basic(user: &str, token: &str) -> sensei_model::model::tracker::AuthScheme {
+        sensei_model::model::tracker::AuthScheme::Basic {
             user: user.into(),
-            token: crate::model::tracker::ApiToken(token.into()),
+            token: sensei_model::model::tracker::ApiToken(token.into()),
         }
     }
 
@@ -758,10 +758,10 @@ mod tests {
         assert_eq!(echo["query"], serde_json::json!("startAt=100"));
     }
 
-    fn private_token(token: &str) -> crate::model::tracker::AuthScheme {
-        crate::model::tracker::AuthScheme::Header {
+    fn private_token(token: &str) -> sensei_model::model::tracker::AuthScheme {
+        sensei_model::model::tracker::AuthScheme::Header {
             name: "PRIVATE-TOKEN",
-            token: crate::model::tracker::ApiToken(token.into()),
+            token: sensei_model::model::tracker::ApiToken(token.into()),
         }
     }
 
@@ -791,15 +791,15 @@ mod tests {
 
     // ── tracker-github §H2: GraphQL as a guarded read ───────────────────────
 
-    fn bearer(token: &str) -> crate::model::tracker::AuthScheme {
-        crate::model::tracker::AuthScheme::Header {
+    fn bearer(token: &str) -> sensei_model::model::tracker::AuthScheme {
+        sensei_model::model::tracker::AuthScheme::Header {
             name: "Authorization",
-            token: crate::model::tracker::ApiToken(format!("Bearer {token}")),
+            token: sensei_model::model::tracker::ApiToken(format!("Bearer {token}")),
         }
     }
 
-    fn items_query() -> crate::model::tracker::graphql::GraphqlQuery {
-        crate::model::tracker::graphql::GraphqlQuery::new(
+    fn items_query() -> sensei_model::model::tracker::graphql::GraphqlQuery {
+        sensei_model::model::tracker::graphql::GraphqlQuery::new(
             "query Items($id: ID!) { node(id: $id) { id } }",
             serde_json::json!({"id": "PVT_1"}),
         )

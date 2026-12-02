@@ -12,11 +12,11 @@
 // No caller until cutover — see the note in `indexer/mod.rs`.
 #![allow(dead_code)]
 
-use crate::model::code_graph::facts::{
+use sensei_model::model::code_graph::facts::{
     Binding, DeclaredType, Evidence, Fqn, Import, Language, Observation, Reason, RefKind,
     Reference, Resolution, Span, Symbol, SymbolKind, Visibility,
 };
-use crate::model::code_graph::fqn::{FqnError, Reach};
+use sensei_model::model::code_graph::fqn::{FqnError, Reach};
 
 /// The symbol a FILE declares by existing: its own module.
 ///

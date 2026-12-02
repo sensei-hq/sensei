@@ -11,12 +11,12 @@ pub use health::{
 };
 pub use watchdog::{BreakerMap, CaptureWindow, health_report, resolve_adapter, run_sweep};
 
-use crate::model::catalogue::CatalogueNames;
-use crate::model::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
 use claude_code::ClaudeCodeAssistant;
 use helpers::find_mcp_binary;
 use mcp_file::{McpEntryFormat, McpFileAssistant};
 use muse::MuseAssistant;
+use sensei_model::model::catalogue::CatalogueNames;
+use sensei_model::model::events::{AssistantPartEvent, AssistantPartStatus, StateEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tokio::sync::broadcast;
@@ -418,9 +418,11 @@ pub fn configure(
         .filter(|a| result.configured.contains(&a.id().to_string()))
         .map(|a| a.id().to_string())
         .collect();
-    if let Err(e) = sensei_bootstrap::SenseiLocalConfig::update(&crate::paths::sensei_dir(), |c| {
-        c.configured_assistants = configured
-    }) {
+    if let Err(e) =
+        sensei_bootstrap::SenseiLocalConfig::update(&sensei_model::paths::sensei_dir(), |c| {
+            c.configured_assistants = configured
+        })
+    {
         result.warnings.push(format!("save SenseiLocalConfig: {}", e));
     }
 
@@ -593,9 +595,9 @@ pub fn installed_mcp_keys() -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::catalogue::CatalogueWordRow;
     use helpers::{remove_sensei_from_json, upsert_sensei_in_json};
     use sensei_bootstrap::MCP_REGISTRY_KEY;
+    use sensei_model::model::catalogue::CatalogueWordRow;
 
     // ── ConfigureResult: warnings vs errors ───────────────────────────────────
 

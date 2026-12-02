@@ -12,8 +12,8 @@
 
 use super::*;
 use crate::languages::fqn::sql_is_not_external;
-use crate::model::analysis::neighbourhood::{Call, Side};
-use crate::model::code_graph::facts::Reason;
+use sensei_model::model::analysis::neighbourhood::{Call, Side};
+use sensei_model::model::code_graph::facts::Reason;
 
 /// One card's facts, read from `sensei.graph_nodes` so the path a reader sees
 /// is the same repo-relative one every other screen shows.

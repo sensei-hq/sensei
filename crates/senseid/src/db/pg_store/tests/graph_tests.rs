@@ -418,7 +418,7 @@ async fn registry_urls_land_on_the_right_level_and_a_later_silence_does_not_wipe
     // a RELEASE's documentation lives. And registries disagree about what they
     // expose — npm has no documentation field — so a response that omits a URL
     // means "this one did not say", never "there is none".
-    use crate::model::libraries::registry::RegistryUrls;
+    use sensei_model::model::libraries::registry::RegistryUrls;
     let s = pg_store().await;
     let lib = s
         .upsert_library(&crate::db::pg_store::LibraryRow {
@@ -2693,7 +2693,7 @@ async fn graph_nodes_and_tree_expose_fqn_and_containers() {
     // ── graph/nodes exposes fqn + resolved ──
     let nodes = s.get_nodes_scoped(&[fid]).await.unwrap();
     let method = nodes.iter().find(|n| n["name"] == "render").expect("method node in projection");
-    assert_eq!(crate::util::json_uuid(&method["id"]), Some(method_id), "same method node");
+    assert_eq!(sensei_model::util::json_uuid(&method["id"]), Some(method_id), "same method node");
     assert_eq!(
         method["fqn"].as_str(),
         Some(method_fqn),

@@ -2,7 +2,7 @@
 //! D1, D3, D4, D6): which checkout answered, and what the index has not seen.
 
 use crate::code_read::scope::{CodeScope, ScopeReason};
-use crate::model::code_read::WatchState;
+use sensei_model::model::code_read::WatchState;
 
 /// How far a read can be trusted, worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]

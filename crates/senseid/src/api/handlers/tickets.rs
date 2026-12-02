@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 
 use crate::api::state::AppState;
 use crate::db::pg_store::targets::FetchStart;
-use crate::model::tracker::TrackerKind;
-use crate::model::tracker::ticket::{JiraTicketReader, TicketReader};
 use crate::tracker::{adapter_for_kind, gitlab, jira, runtime};
+use sensei_model::model::tracker::TrackerKind;
+use sensei_model::model::tracker::ticket::{JiraTicketReader, TicketReader};
 
 /// Body of `POST /api/tickets/{key}/fetch`.
 #[derive(serde::Deserialize)]
@@ -204,7 +204,7 @@ async fn read_ticket_on(
     state: &AppState,
     tracker: &crate::db::pg_store::trackers::TrackerRow,
     key: &str,
-) -> Result<Option<crate::model::tracker::ticket::TicketDetail>, &'static str> {
+) -> Result<Option<sensei_model::model::tracker::ticket::TicketDetail>, &'static str> {
     let Some(adapter) = TrackerKind::parse(&tracker.kind).and_then(adapter_for_kind) else {
         return Err("unsupported_tracker");
     };
@@ -384,10 +384,10 @@ mod tests {
     use std::sync::Arc;
     use tower::ServiceExt;
 
-    use crate::model::tracker::TrackerError;
     use crate::tracker::runtime::test_support::{FakeFactory, fake_runtime};
     use crate::tracker::secret::test_support::MemoryStore;
     use crate::tracker::test_support::{FakeBoard, repo_in, session_with};
+    use sensei_model::model::tracker::TrackerError;
 
     struct Harness {
         app: axum::Router,

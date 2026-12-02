@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::model::code_graph::facts::{FileFacts, Fqn, Reason};
+use sensei_model::model::code_graph::facts::{FileFacts, Fqn, Reason};
 
 use crate::indexer::lang::compiler::{CompilerEngine, CompilerIndex, Declarations, Invocation};
 use crate::indexer::lang::{self, Source, TypeHomes};
@@ -598,7 +598,7 @@ pub struct DiskDeclarations<'a> {
 impl Declarations for DiskDeclarations<'_> {
     fn declared_at(&self, path: &str, line: u32, name: &str) -> Result<Fqn, Reason> {
         let facts = self.facts_of(&self.project_root.join(path))?;
-        let holds = |span: &crate::model::code_graph::facts::Span| {
+        let holds = |span: &sensei_model::model::code_graph::facts::Span| {
             span.start_line <= line && line <= span.end_line
         };
         let declared = facts
@@ -612,7 +612,8 @@ impl Declarations for DiskDeclarations<'_> {
             // Defined inside a macro invocation: a declaration the macro
             // generates, which the walk reads as text and never expands.
             None if facts.references.iter().any(|r| {
-                r.kind == crate::model::code_graph::facts::RefKind::MacroInvokes && holds(&r.at)
+                r.kind == sensei_model::model::code_graph::facts::RefKind::MacroInvokes
+                    && holds(&r.at)
             }) =>
             {
                 Err(Reason::MacroExpansion)
@@ -1084,7 +1085,7 @@ mod tests {
     async fn the_checker_sees_through_super_destructuring_and_props() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1138,12 +1139,13 @@ mod tests {
         let resolved = |fqn: Fqn| vec![Resolution::Resolved { fqn, via: Rung::ResolvedByCompiler }];
         let base = declarations.declared_at("src/base.ts", 1, "Base").expect("Base is declared");
         let bind = declarations.declared_at("src/net.ts", 1, "bind").expect("bind is declared");
-        let error =
-            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
+        let error = sensei_model::model::code_graph::fqn::refer(
+            &sensei_model::model::code_graph::fqn::Form::Lib {
                 package: "ecmascript",
                 member: "Error",
-            })
-            .unwrap();
+            },
+        )
+        .unwrap();
         assert_eq!(to("src/kid.ts", 5), resolved(base), "super is the base class");
         assert_eq!(to("src/kid.ts", 11), resolved(error), "a library base class is its lib node");
         assert_eq!(to("src/dyn.ts", 3), resolved(bind), "a destructured import is its declaration");
@@ -1160,7 +1162,7 @@ mod tests {
     async fn the_checker_names_members_shorthands_snippets_and_untyped_receivers() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1227,12 +1229,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let resolved = |fqn: Fqn| vec![Resolution::Resolved { fqn, via: Rung::ResolvedByCompiler }];
-        let click =
-            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
+        let click = sensei_model::model::code_graph::fqn::refer(
+            &sensei_model::model::code_graph::fqn::Form::Lib {
                 package: "firelib",
                 member: "FireObject.click",
-            })
-            .unwrap();
+            },
+        )
+        .unwrap();
         let load = declarations.declared_at("src/store.ts", 1, "loadCatalog").expect("declared");
         assert_eq!(to("src/fire.ts", 4), resolved(click), "a mapped member is named by its type");
         assert_eq!(to("src/use.ts", 4), resolved(load), "a shorthand is the function it names");
@@ -1270,7 +1273,7 @@ mod tests {
     async fn the_checker_names_ambient_modules_values_and_anonymous_members() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1333,8 +1336,8 @@ mod tests {
         }
         let lib = |package: &str, member: &str| {
             vec![Resolution::Resolved {
-                fqn: crate::model::code_graph::fqn::refer(
-                    &crate::model::code_graph::fqn::Form::Lib { package, member },
+                fqn: sensei_model::model::code_graph::fqn::refer(
+                    &sensei_model::model::code_graph::fqn::Form::Lib { package, member },
                 )
                 .unwrap(),
                 via: Rung::ResolvedByCompiler,
@@ -1388,7 +1391,7 @@ mod tests {
     async fn rust_references_are_placed_by_rust_analyzer() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::rust::compiler::RUST_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1450,7 +1453,7 @@ mod tests {
     async fn references_through_index_signatures_globals_and_template_tags() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1553,7 +1556,7 @@ mod tests {
     async fn an_index_entry_is_no_edge_and_an_unknown_receiver_is_untyped() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1610,7 +1613,7 @@ mod tests {
     async fn references_are_placed_by_the_checker() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1675,10 +1678,12 @@ mod tests {
                 })
                 .collect();
         wanted.push(
-            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
-                package: "ecmascript",
-                member: "String.length",
-            })
+            sensei_model::model::code_graph::fqn::refer(
+                &sensei_model::model::code_graph::fqn::Form::Lib {
+                    package: "ecmascript",
+                    member: "String.length",
+                },
+            )
             .unwrap()
             .as_str()
             .to_string(),
@@ -1704,7 +1709,7 @@ mod tests {
     async fn a_sveltekit_project_is_synced_before_it_is_compiled() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1851,7 +1856,7 @@ mod tests {
     async fn a_typescript_and_svelte_project_is_placed_by_its_checker() {
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
-        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
+        use sensei_model::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1882,12 +1887,13 @@ mod tests {
         let project = sessions.project_for(&TS_ENGINE, &root).await.expect("the driver compiles");
         let declarations = sessions.declarations(&project);
         let bind = declarations.declared_at("src/net.ts", 1, "bind").expect("bind is declared");
-        let lib_map =
-            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
+        let lib_map = sensei_model::model::code_graph::fqn::refer(
+            &sensei_model::model::code_graph::fqn::Form::Lib {
                 package: "ecmascript",
                 member: "Array.map",
-            })
-            .unwrap();
+            },
+        )
+        .unwrap();
 
         let mut placed = Vec::new();
         for rel in ["src/net.ts", "src/main.ts", "src/App.svelte"] {

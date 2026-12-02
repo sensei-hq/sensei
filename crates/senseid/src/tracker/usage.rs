@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::tracker_usage::{SessionBrief, StoredSprint};
-use crate::model::tracker::sprint::{SprintState, sprint_window};
-use crate::model::tracker::usage::Usage;
+use sensei_model::model::tracker::sprint::{SprintState, sprint_window};
+use sensei_model::model::tracker::usage::Usage;
 
 /// A ticket's usage within one repository of the workspace.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -237,8 +237,8 @@ pub async fn unlinked_in_sprint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::tracker::usage::BySource;
     use chrono::{DateTime, TimeZone, Utc};
+    use sensei_model::model::tracker::usage::BySource;
 
     fn at(m: u32, d: u32, h: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, m, d, h, 0, 0).unwrap()
@@ -416,22 +416,23 @@ mod tests {
                 .0
             }
         };
-        let m = |id: &str, model: &str, out: i64| crate::model::transcript::TranscriptMessage {
-            message_id: id.into(),
-            turn_index: Some(1),
-            at: Some(at(10, 20, 10).timestamp_millis()),
-            model: model.into(),
-            speed: Some("standard".into()),
-            inference_geo: Some("global".into()),
-            service_tier: None,
-            input: 0,
-            cache_write_5m: 0,
-            cache_write_1h: 0,
-            cache_split_known: true,
-            cache_read: 0,
-            output: out,
-            thinking: None,
-        };
+        let m =
+            |id: &str, model: &str, out: i64| sensei_model::model::transcript::TranscriptMessage {
+                message_id: id.into(),
+                turn_index: Some(1),
+                at: Some(at(10, 20, 10).timestamp_millis()),
+                model: model.into(),
+                speed: Some("standard".into()),
+                inference_geo: Some("global".into()),
+                service_tier: None,
+                input: 0,
+                cache_write_5m: 0,
+                cache_write_1h: 0,
+                cache_split_known: true,
+                cache_read: 0,
+                output: out,
+                thinking: None,
+            };
         let a = session_with(&pg, Some(r), &["fix/AUTH-2"], &[]).await;
         let b = session_with(&pg, Some(r), &["fix/AUTH-2"], &[]).await;
         session_with(&pg, Some(r), &["fix/AUTH-2"], &[]).await; // no messages: not in the sum
