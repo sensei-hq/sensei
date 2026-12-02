@@ -106,12 +106,32 @@ pub fn state(run: Runner) -> State {
         Ok(r) => return State::EngineDown(r.stderr),
         Err(e) => return State::EngineDown(e),
     }
-    match run(&["inspect", "--format", "{{.State.Running}}", CONTAINER]) {
-        Ok(r) if r.ok && r.stdout == "true" => State::Running,
-        Ok(r) if r.ok => State::Stopped,
-        Ok(r) if r.stderr.contains("No such") => State::Missing,
+    // `ps -a` rather than `inspect`: a missing container is then an empty
+    // answer, not an error whose wording differs between Docker, Podman and
+    // the tools that wrap them. The name filter is a pattern, so the exact
+    // name is matched here.
+    match run(&ps_args()) {
+        Ok(r) if r.ok => container_state(&r.stdout),
         Ok(r) => State::Unknown(r.stderr),
         Err(e) => State::Unknown(e),
+    }
+}
+
+fn ps_args() -> [&'static str; 6] {
+    ["ps", "-a", "--filter", "name=sensei-pg", "--format", "{{.Names}}\t{{.State}}"]
+}
+
+/// The container's state from `ps` lines of `name<TAB>state`. A state is
+/// `running`, or one of `created`/`exited`/`paused`/… — all not running.
+fn container_state(ps: &str) -> State {
+    let state = ps.lines().find_map(|line| {
+        let (name, state) = line.split_once('\t')?;
+        (name.trim() == CONTAINER).then(|| state.trim().to_ascii_lowercase())
+    });
+    match state.as_deref() {
+        None => State::Missing,
+        Some("running") => State::Running,
+        Some(_) => State::Stopped,
     }
 }
 
@@ -143,44 +163,45 @@ mod tests {
     }
 
     #[test]
-    fn container_missing() {
-        let s = state(|a| match a[0] {
-            "inspect" => fail("Error: No such object: sensei-pg"),
-            _ => ok("27.0"),
-        });
+    fn container_missing_is_an_empty_listing() {
+        assert_eq!(state(|a| if a[0] == "ps" { ok("") } else { ok("27.0") }), State::Missing);
+    }
+
+    #[test]
+    fn a_container_whose_name_only_contains_sensei_pg_is_not_it() {
+        let s = state(|a| if a[0] == "ps" { ok("sensei-pg-old\trunning") } else { ok("27.0") });
         assert_eq!(s, State::Missing);
     }
 
     #[test]
     fn container_stopped() {
-        assert_eq!(
-            state(|a| if a[0] == "inspect" { ok("false") } else { ok("27.0") }),
-            State::Stopped
-        );
+        for st in ["exited", "created", "paused", "Exited"] {
+            let line = format!("sensei-pg\t{st}");
+            assert_eq!(container_state(&line), State::Stopped, "{st}");
+        }
     }
 
     #[test]
     fn container_running() {
         assert_eq!(
-            state(|a| if a[0] == "inspect" { ok("true") } else { ok("27.0") }),
+            state(|a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27.0") }),
             State::Running
         );
+        assert_eq!(container_state("other\texited\nsensei-pg\trunning\n"), State::Running);
     }
 
     #[test]
-    fn an_unexplained_inspect_failure_is_not_taken_for_missing() {
-        let s = state(|a| if a[0] == "inspect" { fail("permission denied") } else { ok("27.0") });
+    fn a_failed_listing_is_unknown_not_missing() {
+        let s = state(|a| if a[0] == "ps" { fail("permission denied") } else { ok("27.0") });
         assert_eq!(s, State::Unknown("permission denied".into()));
     }
 
     #[test]
-    fn inspect_asks_about_the_sensei_container() {
-        let s = state(|a| match a {
-            ["inspect", "--format", "{{.State.Running}}", "sensei-pg"] => ok("true"),
-            ["inspect", ..] => fail("wrong container"),
-            _ => ok("27.0"),
-        });
-        assert_eq!(s, State::Running);
+    fn the_listing_asks_for_every_container_with_its_name_and_state() {
+        assert_eq!(
+            ps_args(),
+            ["ps", "-a", "--filter", "name=sensei-pg", "--format", "{{.Names}}\t{{.State}}"]
+        );
     }
 
     #[test]

@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn a_running_container_is_ready() {
         let c = DockerPostgresChecker {
-            run: |a| if a[0] == "inspect" { ok("true") } else { ok("27") },
+            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
         };
         assert!(matches!(c.check().status, ComponentStatus::Ready));
     }
@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn a_stopped_container_fails_naming_it() {
         let c = DockerPostgresChecker {
-            run: |a| if a[0] == "inspect" { ok("false") } else { ok("27") },
+            run: |a| if a[0] == "ps" { ok("sensei-pg\texited") } else { ok("27") },
         };
         let o = c.check();
         assert!(matches!(o.status, ComponentStatus::Failed));
@@ -96,7 +96,7 @@ mod tests {
                 "info" => {
                     Ok(Run { ok: false, stdout: String::new(), stderr: "pipe not found".into() })
                 }
-                "inspect" => ok("true"),
+                "ps" => ok("sensei-pg\trunning"),
                 _ => ok("27"),
             },
         };

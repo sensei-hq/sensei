@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn a_running_container_needs_nothing() {
         let r = DockerPostgresResolver {
-            run: |a| if a[0] == "inspect" { ok("true") } else { ok("27") },
+            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
         };
         assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
     }
@@ -303,7 +303,7 @@ mod tests {
     fn a_stopped_container_is_started_and_waited_for() {
         let r = DockerPostgresResolver {
             run: |a| match a {
-                ["inspect", ..] => ok("false"),
+                ["ps", ..] => ok("sensei-pg\texited"),
                 ["start", "sensei-pg"] => ok("sensei-pg"),
                 ["exec", "sensei-pg", "pg_isready", ..] => ok(""),
                 ["--version"] | ["info", ..] => ok("27"),
@@ -317,7 +317,7 @@ mod tests {
     fn a_failed_start_is_a_remedy_carrying_dockers_reason() {
         let r = DockerPostgresResolver {
             run: |a| match a[0] {
-                "inspect" => ok("false"),
+                "ps" => ok("sensei-pg\texited"),
                 "start" => fail("port is already allocated"),
                 _ => ok("27"),
             },
