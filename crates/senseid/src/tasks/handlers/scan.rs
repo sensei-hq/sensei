@@ -50,7 +50,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
             // registrations must go with them, or edits under a deleted row
             // keep resolving (the #216 class of staleness).
             for a in &absorbed {
-                crate::api::handlers::workspace::unregister_root_watcher(&ctx.app_state, &a.path);
+                crate::watcher::root_watcher::unregister_root(&ctx.app_state.task_queue, &a.path);
             }
             (id, task.path.clone())
         }

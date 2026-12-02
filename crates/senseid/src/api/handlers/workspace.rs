@@ -42,7 +42,7 @@ pub(crate) async fn create_repo(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     for a in &absorbed {
-        unregister_root_watcher(&state, &a.path);
+        crate::watcher::root_watcher::unregister_root(&state.task_queue, &a.path);
     }
 
     let folder_id = state
@@ -460,7 +460,7 @@ pub(crate) async fn add_watch_root(
         );
     }
     for a in &absorbed {
-        unregister_root_watcher(&state, &a.path);
+        crate::watcher::root_watcher::unregister_root(&state.task_queue, &a.path);
     }
 
     // Register the new root with the live watcher singleton and (re)start it.
@@ -811,32 +811,8 @@ pub(crate) async fn delete_watch_root(
         serde_json::json!({ "ok": true, "kept": false, "pruned": pruned })
     };
 
-    unregister_root_watcher(&state, &path);
+    crate::watcher::root_watcher::unregister_root(&state.task_queue, &path);
     Ok(Json(body))
-}
-
-/// Drop a root from the live watcher — on removal AND on pause.
-///
-/// Since #216 the watcher resolves a change against its OWN root list rather
-/// than re-reading the database, so a registration that outlives its row (or
-/// its sync) keeps resolving edits under a tree nobody asked about — and
-/// `scan_root` re-creates a missing root row, so a deleted root would come back.
-///
-/// The std Mutex must not be held across an await, so this is synchronous.
-pub(crate) fn unregister_root_watcher(state: &AppState, path: &str) {
-    let w_mutex = crate::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
-    match w_mutex.lock() {
-        Ok(mut w) => {
-            w.unregister(&std::path::PathBuf::from(path));
-            // Re-establish the stream over the remaining roots. `start()` is a
-            // no-op teardown+respawn; with no roots left it simply stops.
-            let _ = w.start();
-        }
-        Err(e) => tracing::warn!(
-            error = %e, %path,
-            "unregister_root_watcher: RootWatcher mutex poisoned; root stays registered"
-        ),
-    }
 }
 
 #[derive(Deserialize)]

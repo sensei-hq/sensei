@@ -49,6 +49,30 @@ pub enum WatchKind {
     Transcript { source: &'static str, granularity: TranscriptGranularity },
 }
 
+/// Drop a root from the live watcher — on removal AND on pause.
+///
+/// Since #216 the watcher resolves a change against its OWN root list rather
+/// than re-reading the database, so a registration that outlives its row (or
+/// its sync) keeps resolving edits under a tree nobody asked about — and
+/// `scan_root` re-creates a missing root row, so a deleted root would come back.
+///
+/// The std Mutex must not be held across an await, so this is synchronous.
+pub fn unregister_root(queue: &Arc<TaskQueue>, path: &str) {
+    let w_mutex = RootWatcher::instance(queue.clone());
+    match w_mutex.lock() {
+        Ok(mut w) => {
+            w.unregister(&std::path::PathBuf::from(path));
+            // Re-establish the stream over the remaining roots. `start()` is a
+            // no-op teardown+respawn; with no roots left it simply stops.
+            let _ = w.start();
+        }
+        Err(e) => tracing::warn!(
+            error = %e, %path,
+            "unregister_root: RootWatcher mutex poisoned; root stays registered"
+        ),
+    }
+}
+
 /// A root directory with its exclusion list.
 #[derive(Debug, Clone)]
 pub struct WatchedRoot {
