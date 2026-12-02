@@ -291,10 +291,14 @@ mod tests {
     /// (the ingest hook and the `TrackerDiscover` handler) moved from
     /// `tracker::discover` into `tasks::handlers::tracker_discover`.
     ///
+    /// Lowered 23 -> 20 on 2026-12-01: the index report (what the queue and the
+    /// watcher still owe a code read) moved from `code_read::report` to
+    /// `tasks::index_report`; `WatchState` moved to `model::code_read`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 23;
+        const CEILING: usize = 20;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
