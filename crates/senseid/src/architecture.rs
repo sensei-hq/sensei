@@ -379,7 +379,7 @@ mod tests {
     fn the_model_is_its_own_crate() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let crate_src =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sensei-model/src");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/src");
         for module in ["model", "util", "paths", "runs", "canonical_json"] {
             assert!(
                 !src.join(module).exists() && !src.join(format!("{module}.rs")).exists(),

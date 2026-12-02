@@ -93,7 +93,7 @@ pub(crate) fn guard_sources() -> Vec<(String, String)> {
     // The code-graph model (`facts.rs`, `fqn.rs`) lives in the `sensei-model`
     // crate, below the indexer; it is still this indexer's to constrain.
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let model_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sensei-model/src");
+    let model_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/src");
     let root_of = |name: &str| {
         if matches!(name, "facts.rs" | "fqn.rs") {
             model_src.join("model/code_graph")
