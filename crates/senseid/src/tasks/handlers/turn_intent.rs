@@ -128,8 +128,7 @@ const RUN_FOR: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// Handler for `TaskKind::ClassifyTurnIntent`.
 pub async fn classify_turn_intent(ctx: &TaskContext, _task: &Task) -> Result<u32, String> {
-    let model =
-        super::prompt_classify::GatewayIntentModel { gateway: ctx.app_state.gateway.clone() };
+    let model = super::prompt_classify::GatewayIntentModel { gateway: ctx.gateway.clone() };
     let started = std::time::Instant::now();
     let report = label_pending(ctx.pg(), &model, || started.elapsed() >= RUN_FOR).await?;
     tracing::info!(

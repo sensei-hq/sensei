@@ -59,7 +59,7 @@ mod tests {
     use super::*;
 
     async fn state() -> crate::api::state::AppState {
-        crate::tasks::test_support::make_ctx().await.app_state.clone()
+        crate::tasks::test_support::make_state().await
     }
 
     #[tokio::test]

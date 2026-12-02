@@ -353,7 +353,7 @@ pub async fn analyze_session_process(ctx: &TaskContext, task: &Task) -> Result<u
             credentials: std::collections::HashMap::new(),
             routing: None,
         };
-        let resp = match ctx.app_state.gateway.execute(&request).await {
+        let resp = match ctx.gateway.execute(&request).await {
             Ok(r) if r.success => r,
             Ok(_) | Err(_) => {
                 // Fail-open: leave un-watermarked, retry next tick. Never fabricate.

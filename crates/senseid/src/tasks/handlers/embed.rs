@@ -200,7 +200,7 @@ async fn embed_batch(ctx: &TaskContext, texts: Vec<String>) -> BatchOutcome {
     };
     match tokio::time::timeout(
         std::time::Duration::from_secs(EMBED_TIMEOUT_SECS),
-        ctx.app_state.gateway.execute(&request),
+        ctx.gateway.execute(&request),
     )
     .await
     {
@@ -635,26 +635,15 @@ mod tests {
         let gateway = std::sync::Arc::new(gateway::Gateway::new(config, adapters, cb));
 
         let queue = std::sync::Arc::new(crate::tasks::queue::TaskQueue::new());
-        let app_state = std::sync::Arc::new(crate::api::state::SharedState {
-            task_queue: queue.clone(),
+        std::sync::Arc::new(TaskContext {
+            queue,
             pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx
             },
-            breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
-            provisioning: None,
-            diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
-                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
-            )),
             trackers: Default::default(),
-            streams: crate::api::stream::StreamHub::new(),
-        });
-        std::sync::Arc::new(TaskContext {
-            queue,
-            app_state,
             _graph_path: None,
             logger: sensei_logger::Logger::noop(),
             notifier: std::sync::Arc::new(crate::notifications::NoopNotifier),

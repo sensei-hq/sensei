@@ -94,14 +94,8 @@ pub async fn aggregate_tool_insights(ctx: &TaskContext, _task: &Task) -> Result<
     //    Summary cards are wire-only (produced by curation) and warm on first miss.
     for s in &signals {
         let (kind, facts, _fallback) = signal_copy_inputs(s);
-        let _ = generate_and_cache(
-            ctx.pg(),
-            &ctx.app_state.gateway,
-            kind,
-            &facts,
-            CopyLimits::default(),
-        )
-        .await;
+        let _ =
+            generate_and_cache(ctx.pg(), &ctx.gateway, kind, &facts, CopyLimits::default()).await;
     }
 
     tracing::info!(

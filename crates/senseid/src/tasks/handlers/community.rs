@@ -97,7 +97,7 @@ pub async fn detect_communities(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // failing model can never strand the folder. Never a template.
     crate::indexer::community::enrich_community_descriptions(
         ctx.pg(),
-        ctx.app_state.gateway.as_ref(),
+        ctx.gateway.as_ref(),
         &folder_id,
     )
     .await;

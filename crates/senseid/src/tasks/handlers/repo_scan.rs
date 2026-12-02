@@ -1047,7 +1047,7 @@ fn emitter(
 ) -> impl Fn(crate::model::events::ActivityLevel, String) + Sync + '_ {
     use crate::model::events::{ActivityEvent, StateEvent};
     move |level, message: String| {
-        let _ = ctx.app_state.event_tx.send(StateEvent::activity(ActivityEvent::new(
+        let _ = ctx.event_tx.send(StateEvent::activity(ActivityEvent::new(
             level,
             &message,
             started.elapsed().as_secs_f64(),

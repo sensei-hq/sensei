@@ -194,7 +194,7 @@ pub async fn consolidate_for_workspace(
         credentials: std::collections::HashMap::new(),
         routing: None,
     };
-    let resp = match ctx.app_state.gateway.execute(&request).await {
+    let resp = match ctx.gateway.execute(&request).await {
         Ok(r) if r.success => r,
         Ok(_) | Err(_) => {
             tracing::warn!(workspace = %workspace_id, "consolidate: no model answered — skipping (heuristic recs unaffected)");

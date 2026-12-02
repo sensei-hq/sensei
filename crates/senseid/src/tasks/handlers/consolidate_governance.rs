@@ -12,7 +12,7 @@ use super::super::executor::TaskContext;
 use crate::analysis::rule_consolidation::{ConsolidationOutcome, consolidate_global_rules};
 
 pub async fn consolidate_governance(ctx: &TaskContext, _task: &Task) -> Result<u32, String> {
-    match consolidate_global_rules(ctx.pg(), &ctx.app_state.gateway).await? {
+    match consolidate_global_rules(ctx.pg(), &ctx.gateway).await? {
         ConsolidationOutcome::Skipped(reason) => {
             tracing::debug!(reason, "consolidate_governance: skipped");
             Ok(0)

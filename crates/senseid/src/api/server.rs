@@ -463,7 +463,10 @@ async fn build_full_app(pg: crate::db::pg_store::PgStore) -> (axum::Router, Arc<
     );
     let task_ctx = Arc::new(TaskContext {
         queue: task_queue.clone(),
-        app_state: state.clone(),
+        pg: state.pg.clone(),
+        gateway: state.gateway.clone(),
+        event_tx: state.event_tx.clone(),
+        trackers: state.trackers.clone(),
         _graph_path: None,
         logger: task_logger,
         notifier: Arc::new(crate::notifications::DesktopNotifier),

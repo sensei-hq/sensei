@@ -213,7 +213,7 @@ mod tests {
     /// `sensei_test` and panics if it cannot, so these tests need the daemon
     /// database running — there is no graceful skip.
     async fn state() -> AppState {
-        crate::tasks::test_support::make_ctx().await.app_state.clone()
+        crate::tasks::test_support::make_state().await
     }
 
     fn origin(v: &str) -> HeaderMap {

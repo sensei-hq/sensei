@@ -6,11 +6,16 @@ use super::{Task, TaskKind};
 use crate::model::task::WATCHDOG_ABANDONED;
 use std::sync::Arc;
 
-/// Shared state passed to task handlers.
-/// Wraps the same store/graph as the API routes via AppState.
+/// What a task handler works with: the queue, the store, the gateway, the
+/// event channel and the tracker runtime — the same instances the API routes
+/// hold, handed over one by one rather than as the API's whole state.
+#[derive(Clone)]
 pub struct TaskContext {
     pub queue: Arc<TaskQueue>,
-    pub app_state: crate::api::state::AppState,
+    pub pg: crate::db::pg_store::PgStore,
+    pub gateway: Arc<gateway::Gateway>,
+    pub event_tx: tokio::sync::broadcast::Sender<crate::model::events::StateEvent>,
+    pub trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
     pub _graph_path: Option<std::path::PathBuf>,
     pub logger: sensei_logger::Logger,
     /// Proactive desktop notify for terminal failures. Production wires
@@ -22,7 +27,7 @@ pub struct TaskContext {
 impl TaskContext {
     /// Access the PostgreSQL store (no mutex — PgPool is thread-safe).
     pub fn pg(&self) -> &crate::db::pg_store::PgStore {
-        &self.app_state.pg
+        &self.pg
     }
 }
 
@@ -318,16 +323,13 @@ mod tests {
     async fn ctx_with_db_logger() -> Arc<TaskContext> {
         let base = make_ctx().await;
         Arc::new(TaskContext {
-            queue: base.queue.clone(),
-            app_state: base.app_state.clone(),
-            _graph_path: None,
             logger: sensei_logger::Logger::new(
                 sensei_logger::LogWriter::pg(base.pg().pool().clone()),
                 sensei_logger::LogLevel::Info,
                 "daemon",
                 "tasks",
             ),
-            notifier: base.notifier.clone(),
+            ..(*base).clone()
         })
     }
 
@@ -621,13 +623,7 @@ mod tests {
         rec: std::sync::Arc<crate::notifications::test_support::Recorder>,
     ) -> Arc<TaskContext> {
         let base = make_ctx().await;
-        Arc::new(TaskContext {
-            queue: base.queue.clone(),
-            app_state: base.app_state.clone(),
-            _graph_path: None,
-            logger: base.logger.clone(),
-            notifier: rec,
-        })
+        Arc::new(TaskContext { notifier: rec, ..(*base).clone() })
     }
 
     #[tokio::test]

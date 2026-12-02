@@ -35,7 +35,7 @@ pub async fn run_task(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
         task.path.parse().map_err(|e| format!("tracker id {:?}: {e}", task.path))?;
     let pg = ctx.pg();
     let Some(row) = pg.tracker_by_id(id).await? else { return Ok(0) };
-    match discover_stored(pg, &ctx.app_state.trackers, &row, Scope::Ingested).await {
+    match discover_stored(pg, &ctx.trackers, &row, Scope::Ingested).await {
         Ok(out) => Ok(out.inserted.len() as u32),
         Err(DiscoverError::Busy | DiscoverError::Paused | DiscoverError::Gone) => Ok(0),
         Err(DiscoverError::Failed(e)) => {

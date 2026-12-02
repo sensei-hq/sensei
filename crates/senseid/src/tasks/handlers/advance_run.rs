@@ -541,7 +541,6 @@ fn short_label(goal: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::state::SharedState;
     use crate::runs::NewRun;
     use crate::tasks::TaskKind;
     use crate::tasks::queue::TaskQueue;
@@ -553,26 +552,15 @@ mod tests {
         let queue = Arc::new(TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
         let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
-        let app_state = Arc::new(SharedState {
-            task_queue: queue.clone(),
+        Some(Arc::new(TaskContext {
+            queue,
             pg,
             gateway,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx
             },
-            breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
-            provisioning: None,
-            diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
-                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
-            )),
             trackers: Default::default(),
-            streams: crate::api::stream::StreamHub::new(),
-        });
-        Some(Arc::new(TaskContext {
-            queue,
-            app_state,
             _graph_path: None,
             logger: sensei_logger::Logger::noop(),
             notifier: std::sync::Arc::new(crate::notifications::NoopNotifier),

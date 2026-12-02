@@ -20,7 +20,7 @@ const WARM_CAP: usize = 20;
 
 pub async fn warm_narration_cache(ctx: &TaskContext, _task: &Task) -> Result<u32, String> {
     let recs = ctx.pg().get_insights_recommendations(None).await.unwrap_or_default();
-    let gateway = &ctx.app_state.gateway;
+    let gateway = &ctx.gateway;
     let mut warmed = 0u32;
     let mut attempts = 0usize;
     for r in &recs {

@@ -18,7 +18,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
 
     let start = Instant::now();
     let emit = |evt: StateEvent| {
-        let _ = ctx.app_state.event_tx.send(evt);
+        let _ = ctx.event_tx.send(evt);
     };
 
     // Resolve the EFFECTIVE watch root. Watch roots stay top-level: if this scan
@@ -50,7 +50,7 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
             // registrations must go with them, or edits under a deleted row
             // keep resolving (the #216 class of staleness).
             for a in &absorbed {
-                crate::watcher::root_watcher::unregister_root(&ctx.app_state.task_queue, &a.path);
+                crate::watcher::root_watcher::unregister_root(&ctx.queue, &a.path);
             }
             (id, task.path.clone())
         }
@@ -767,7 +767,6 @@ fn _detect_current_branch(repo_path: &str) -> Option<String> {
 mod tests {
     use super::super::super::executor::TaskContext;
     use super::*;
-    use crate::api::state::SharedState;
     use crate::db::pg_store::graph_seed::SeedGraph;
     use crate::tasks::Task;
     use crate::tasks::queue::TaskQueue;
@@ -777,23 +776,12 @@ mod tests {
         let queue = Arc::new(TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
-        let app_state = Arc::new(SharedState {
-            task_queue: queue.clone(),
+        Arc::new(TaskContext {
+            queue,
             pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx,
-            breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
-            provisioning: None,
-            diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
-                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
-            )),
             trackers: Default::default(),
-            streams: crate::api::stream::StreamHub::new(),
-        });
-        Arc::new(TaskContext {
-            queue,
-            app_state,
             _graph_path: None,
             logger: sensei_logger::Logger::noop(),
             notifier: std::sync::Arc::new(crate::notifications::NoopNotifier),
@@ -805,23 +793,12 @@ mod tests {
         let queue = Arc::new(TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
         let (event_tx, event_rx) = tokio::sync::broadcast::channel(256);
-        let app_state = Arc::new(SharedState {
-            task_queue: queue.clone(),
+        let ctx = Arc::new(TaskContext {
+            queue,
             pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx,
-            breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
-            provisioning: None,
-            diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
-                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
-            )),
             trackers: Default::default(),
-            streams: crate::api::stream::StreamHub::new(),
-        });
-        let ctx = Arc::new(TaskContext {
-            queue,
-            app_state,
             _graph_path: None,
             logger: sensei_logger::Logger::noop(),
             notifier: std::sync::Arc::new(crate::notifications::NoopNotifier),

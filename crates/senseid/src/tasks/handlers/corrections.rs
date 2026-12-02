@@ -101,7 +101,7 @@ async fn embed_items(ctx: &TaskContext, items: &[CorrItem]) -> Option<Vec<Vec<f3
         };
         match tokio::time::timeout(
             std::time::Duration::from_secs(EMBED_TIMEOUT_SECS),
-            ctx.app_state.gateway.execute(&request),
+            ctx.gateway.execute(&request),
         )
         .await
         {
@@ -202,7 +202,7 @@ pub async fn aggregate_corrections(ctx: &TaskContext, _task: &Task) -> Result<u3
             .filter_map(|&i| items.get(i))
             .map(|it| it.prompt.as_str())
             .collect();
-        summaries.push(summarize_cluster(&ctx.app_state.gateway, &reps, &memories).await);
+        summaries.push(summarize_cluster(&ctx.gateway, &reps, &memories).await);
     }
 
     // 5. Upsert + prune. `keep` is built from the rows we intend to persist; when

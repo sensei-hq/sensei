@@ -55,7 +55,7 @@ pub(super) async fn enrich_day(
         }
     };
     // Deref-coerce Arc<Gateway> → &Gateway for the producer.
-    let gateway: &gateway::Gateway = &ctx.app_state.gateway;
+    let gateway: &gateway::Gateway = &ctx.gateway;
 
     let mut enriched = 0u32;
     for (row_id, key, value) in rows {

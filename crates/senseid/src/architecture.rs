@@ -278,9 +278,11 @@ mod tests {
         assert!(stale.is_empty(), "the map names modules that no longer exist: {stale:?}");
     }
 
-    /// A RATCHET ON UPWARD DEPENDENCIES: production references from a module to
-    /// one in a higher layer. Measured 190 on 2026-12-01; it may only go down.
-    /// Lower the ceiling with the measured number when a move removes some.
+    /// NO UPWARD DEPENDENCIES: no production reference from a module to one in
+    /// a higher layer. It began as a ratchet — measured 190 on 2026-12-01 and
+    /// lowered with each move, as recorded below — and reached zero the same
+    /// day, so it is now a rule: a call goes down the layers or it does not
+    /// compile past this test.
     ///
     /// Lowered 190 -> 156 on 2026-12-01: the pure helpers of `api::util`
     /// (`json_uuid`, `require_secure_url`, `require_member_of`,
@@ -418,12 +420,12 @@ mod tests {
     ///
     /// Lowered 1 -> 0 on 2026-12-01: `TaskContext` carries the capabilities a
     /// handler uses (the store, the gateway, the event channel, the tracker
-    /// runtime) instead of the API's `AppState`. Nothing references upward.
+    /// runtime) instead of the API's `AppState`. Nothing references upward,
+    /// and the ceiling became the rule above.
     ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 0;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
@@ -434,10 +436,7 @@ mod tests {
                 *by_pair.entry((lf, lt)).or_insert(0) += n;
             }
         }
-        println!(
-            "  upward references: {upward} (ceiling {CEILING}, headroom {}); {by_pair:?}",
-            CEILING as i64 - upward as i64
-        );
-        assert!(upward <= CEILING, "{upward} upward references, ceiling {CEILING}: {by_pair:?}");
+        println!("  upward references: {upward}; {by_pair:?}");
+        assert_eq!(upward, 0, "a reference goes up a layer: {by_pair:?}");
     }
 }

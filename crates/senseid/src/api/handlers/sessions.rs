@@ -1029,7 +1029,7 @@ mod hook_gate_tests {
     }
 
     async fn gate_on(ctx: &crate::tasks::executor::TaskContext, body: Value) -> Value {
-        let app = crate::api::routes::create_router(ctx.app_state.clone());
+        let app = crate::api::routes::create_router(crate::tasks::test_support::state_of(ctx));
         let req = Request::builder()
             .method("POST")
             .uri("/hook/gate")
@@ -1095,7 +1095,7 @@ mod hook_gate_tests {
             plan_graph: None,
             assistant: None,
         };
-        let id = ctx.app_state.pg.create_run(&new).await.expect("a run");
+        let id = ctx.pg.create_run(&new).await.expect("a run");
         (ctx, id)
     }
 
@@ -1104,7 +1104,7 @@ mod hook_gate_tests {
         ctx: &crate::tasks::executor::TaskContext,
         run_id: &uuid::Uuid,
     ) -> Vec<crate::runs::RunEvent> {
-        let events = ctx.app_state.pg.list_run_events(run_id, 100).await.expect("events");
+        let events = ctx.pg.list_run_events(run_id, 100).await.expect("events");
         events.into_iter().filter(|e| e.detail["via"] == "hook_gate").collect()
     }
 
@@ -1268,7 +1268,7 @@ mod hook_gate_tests {
         let run = run_id.to_string();
         let session = uuid::Uuid::new_v4().to_string();
         let gate = super::GateRecord {
-            state: &ctx.app_state,
+            state: &crate::tasks::test_support::state_of(&ctx),
             run_id: Some(&run),
             session_id: &session,
             tool: "Bash",

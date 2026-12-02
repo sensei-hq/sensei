@@ -831,12 +831,9 @@ pub async fn enrich_session(
             // corrects a now-stale line (e.g. an outcome that flipped
             // abandoned → completed) — non-fatal, logged not propagated.
             let facts = super::session_retro::gather_session_facts(&events, &m);
-            let summary = super::session_retro::generate_session_summary(
-                ctx.pg(),
-                &ctx.app_state.gateway,
-                &facts,
-            )
-            .await;
+            let summary =
+                super::session_retro::generate_session_summary(ctx.pg(), &ctx.gateway, &facts)
+                    .await;
             if let Err(e) = ctx.pg().set_session_summary(session_id, &summary).await {
                 tracing::warn!(error = %e, session = %session_id, "enrich_session: set_session_summary failed");
             }
