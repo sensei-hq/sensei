@@ -1274,6 +1274,22 @@ mod tests {
         }
     }
 
+    /// The daemon reads VS Code through the installed scan. An explicit root is
+    /// for a shared folder only; production code never builds one.
+    #[test]
+    fn production_reads_vscode_through_the_installed_scan() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/transcript/mod.rs"),
+        )
+        .unwrap();
+        let production = &src[..src.find("\nmod tests").unwrap_or(src.len())];
+        assert!(
+            !production.contains(&["VscodeAdapter", "::new("].concat()),
+            "production builds an explicit root"
+        );
+        assert!(production.contains(&["VscodeAdapter", "::installed()"].concat()));
+    }
+
     // ── the anonymised fixture corpus (Tier 2) ───────────────────────────────
     //
     // The tests above build their input from inline literals, which is safe but

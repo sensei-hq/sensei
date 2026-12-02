@@ -38,35 +38,36 @@ pub struct SignalCandidate {
     pub previous: Detection,
 }
 
-impl<'r> sqlx_core::from_row::FromRow<'r, sqlx_postgres::PgRow> for SignalEvent {
-    fn from_row(r: &'r sqlx_postgres::PgRow) -> Result<Self, sqlx_core::Error> {
-        use sqlx_core::row::Row;
-        Ok(SignalEvent {
-            id: r.try_get("id")?,
-            event_type: r.try_get("event_type")?,
-            tool_name: r.try_get("tool_name")?,
-            ts: r.try_get("ts")?,
-            tool_use_id: r.try_get("tool_use_id")?,
-            command: r.try_get("command")?,
-            path: r.try_get("path")?,
-            subagent_type: r.try_get("subagent_type")?,
-            state: r.try_get("state")?,
-            task_id: r.try_get("task_id")?,
-            message: r.try_get("message")?,
-            response_type: r.try_get("response_type")?,
-            agent_ref: r.try_get("agent_ref")?,
-            old_string: r.try_get("old_string")?,
-            new_string: r.try_get("new_string")?,
-            content: r.try_get("content")?,
-            original_file: r.try_get("original_file")?,
-            output: r.try_get("output")?,
-            notification_type: r.try_get("notification_type")?,
-            is_interrupt: r.try_get("is_interrupt")?,
-            last_assistant_message: r.try_get("last_assistant_message")?,
-            prompt: r.try_get("prompt")?,
-            skill: r.try_get("skill")?,
-        })
-    }
+/// One `assistant_events` row as a [`SignalEvent`]. A function rather than a
+/// `FromRow` impl: the type is the model crate's and the trait is sqlx's, so
+/// neither crate may implement one for the other here.
+fn signal_event(r: sqlx_postgres::PgRow) -> Result<SignalEvent, sqlx_core::Error> {
+    use sqlx_core::row::Row;
+    Ok(SignalEvent {
+        id: r.try_get("id")?,
+        event_type: r.try_get("event_type")?,
+        tool_name: r.try_get("tool_name")?,
+        ts: r.try_get("ts")?,
+        tool_use_id: r.try_get("tool_use_id")?,
+        command: r.try_get("command")?,
+        path: r.try_get("path")?,
+        subagent_type: r.try_get("subagent_type")?,
+        state: r.try_get("state")?,
+        task_id: r.try_get("task_id")?,
+        message: r.try_get("message")?,
+        response_type: r.try_get("response_type")?,
+        agent_ref: r.try_get("agent_ref")?,
+        old_string: r.try_get("old_string")?,
+        new_string: r.try_get("new_string")?,
+        content: r.try_get("content")?,
+        original_file: r.try_get("original_file")?,
+        output: r.try_get("output")?,
+        notification_type: r.try_get("notification_type")?,
+        is_interrupt: r.try_get("is_interrupt")?,
+        last_assistant_message: r.try_get("last_assistant_message")?,
+        prompt: r.try_get("prompt")?,
+        skill: r.try_get("skill")?,
+    })
 }
 
 impl PgStore {
@@ -149,7 +150,7 @@ impl PgStore {
         &self,
         client_session_id: &str,
     ) -> Result<Vec<SignalEvent>, String> {
-        sqlx_core::query_as::query_as(
+        sqlx_core::query::query(
             "SELECT id, event_type, tool_name, ts, tool_use_id,
                     payload->'tool_input'->>'command' AS command,
                     coalesce(payload->'tool_input'->>'file_path',
@@ -184,6 +185,7 @@ impl PgStore {
         )
         .bind(client_session_id)
         .bind(TEXT_TAIL_BYTES as i32)
+        .try_map(signal_event)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| format!("session_events_for_signals({client_session_id}): {e}"))

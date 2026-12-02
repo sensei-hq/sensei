@@ -1,10 +1,13 @@
+// The model and its base live in the `sensei-model` crate (step 8); the
+// daemon names them by the paths it always has.
+pub use sensei_model::{canonical_json, model, paths, runs, util};
+
 mod adapters;
 pub mod agent_spawn;
 mod analysis;
 mod api;
 mod architecture;
 pub mod assistants;
-mod canonical_json;
 pub mod checker;
 mod classifiers;
 mod code_read;
@@ -35,13 +38,11 @@ mod libraries;
 mod materialize;
 pub mod maturity;
 pub mod memory_slot;
-mod model;
 pub mod model_insight;
 pub mod model_provision;
 mod net;
 pub mod notifications;
 pub mod observatory_home;
-pub mod paths;
 pub mod pattern_effectiveness;
 pub mod plan_graph;
 pub mod planner;
@@ -56,7 +57,6 @@ mod review;
 mod rework_hotspots;
 pub mod run_limits;
 pub mod run_watchdog;
-pub mod runs;
 mod sdlc;
 mod secret_scan;
 pub mod shutdown;
@@ -67,7 +67,6 @@ pub mod tool_discovery;
 mod tracker;
 mod transcript;
 mod types;
-mod util;
 pub mod verdicts;
 mod watcher;
 pub mod workspace_overview;

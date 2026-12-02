@@ -41,6 +41,9 @@ pub fn adapter_for_kind(kind: TrackerKind) -> Option<&'static dyn TrackerAdapter
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 pub mod test_support {
     use crate::model::tracker::*;
     use std::collections::HashMap;

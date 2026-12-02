@@ -1,123 +1,135 @@
-//! One ticket, read live by its key (TG5, D63/D71): the tracker-agnostic read
-//! behind MCP `get_ticket`. Nothing read here is stored — description, assignee
-//! and acceptance criteria are shown to the assistant and dropped (D71).
+//! Tests of `sensei_model::model::tracker` that need the daemon's tracker:
+//! its adapters, its registry and its test boards. The model crate cannot
+//! reach up to them, so they live here.
 
-use super::{GetTransport, TrackerError, TrackerKind};
+mod tracker {
+    use crate::model::tracker::http::*;
+    use crate::model::tracker::*;
 
-/// Where a ticket's acceptance criteria came from, so an empty list says why
-/// instead of reading as "this ticket has none".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AcceptanceCriteriaSource {
-    /// Read from the tracker's configured field.
-    Field,
-    /// The tracker names no acceptance-criteria field
-    /// (`trackers.params.acceptance_criteria_field` is unset).
-    NotConfigured,
-    /// The field is configured, and this ticket has no value in it.
-    FieldAbsent,
-}
+    fn jira(host: &str) -> bool {
+        crate::tracker::jira::is_jira_cloud_host(host)
+    }
 
-/// A ticket as the assistant is handed it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct TicketDetail {
-    pub key: String,
-    pub title: String,
-    pub description: Option<String>,
-    pub acceptance_criteria: Vec<String>,
-    pub acceptance_criteria_source: AcceptanceCriteriaSource,
-    pub status: Option<String>,
-    pub issue_type: Option<String>,
-    pub sprint: Option<String>,
-    pub assignee: Option<String>,
-    pub tracker: TrackerKind,
-    pub url: String,
-}
-
-/// A live, read-only ticket lookup with the person's own access (D71).
-#[async_trait::async_trait]
-pub trait TicketReader: Send + Sync {
-    /// `Ok(None)`: the tracker has no such ticket. A failed read is an `Err`,
-    /// never `Ok(None)` or a placeholder ticket.
-    async fn read_ticket(&self, key: &str) -> Result<Option<TicketDetail>, TrackerError>;
-}
-
-/// Jira: one issue through the board's own transport and credential.
-pub struct JiraTicketReader<'a> {
-    pub transport: &'a dyn GetTransport,
-    /// The site, e.g. `https://acme.atlassian.net` (the ticket's URL is built on it).
-    pub base_url: String,
-    /// `trackers.params.acceptance_criteria_field`, e.g. `customfield_10100`.
-    pub acceptance_criteria_field: Option<String>,
-}
-
-/// The fields the read maps, besides the configured acceptance-criteria field.
-const JIRA_FIELDS: [&str; 6] =
-    ["summary", "description", "status", "issuetype", "sprint", "assignee"];
-
-#[async_trait::async_trait]
-impl TicketReader for JiraTicketReader<'_> {
-    async fn read_ticket(&self, key: &str) -> Result<Option<TicketDetail>, TrackerError> {
-        let mut fields: Vec<&str> = JIRA_FIELDS.to_vec();
-        if let Some(f) = self.acceptance_criteria_field.as_deref() {
-            fields.push(f);
+    #[test]
+    fn canonical_origin_for_valid_jira_urls() {
+        for raw in [
+            "https://acme.atlassian.net",
+            "https://acme.atlassian.net/",
+            "https://acme.atlassian.net/jira/",
+            "https://ACME.atlassian.net:443/jira/?x=1#y",
+        ] {
+            assert_eq!(
+                normalize_base_url(raw, jira),
+                Ok("https://acme.atlassian.net".into()),
+                "{raw}"
+            );
         }
-        let path = format!("/rest/agile/1.0/issue/{key}");
-        let issue = match self.transport.get_json(&path, &[("fields", fields.join(","))]).await {
-            Ok(v) => v,
-            Err(TrackerError::NotFound) => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        let f = &issue["fields"];
-        let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
-        let named =
-            |v: &serde_json::Value, k: &str| v.get(k).and_then(|n| n.as_str()).map(str::to_string);
-        let key = issue["key"].as_str().unwrap_or(key).to_string();
-        let title = text(&f["summary"]).ok_or(TrackerError::Decode)?;
-        let (acceptance_criteria, acceptance_criteria_source) =
-            match self.acceptance_criteria_field.as_deref() {
-                None => (Vec::new(), AcceptanceCriteriaSource::NotConfigured),
-                Some(id) => match criteria_lines(&f[id]) {
-                    lines if lines.is_empty() => (lines, AcceptanceCriteriaSource::FieldAbsent),
-                    lines => (lines, AcceptanceCriteriaSource::Field),
-                },
-            };
-        Ok(Some(TicketDetail {
-            url: format!("{}/browse/{key}", self.base_url.trim_end_matches('/')),
-            key,
-            title,
-            description: text(&f["description"]).filter(|d| !d.trim().is_empty()),
-            acceptance_criteria,
-            acceptance_criteria_source,
-            status: named(&f["status"], "name"),
-            issue_type: named(&f["issuetype"], "name"),
-            sprint: named(&f["sprint"], "name"),
-            assignee: named(&f["assignee"], "displayName"),
-            tracker: TrackerKind::Jira,
-        }))
+    }
+
+    #[test]
+    fn rejects_unsafe_or_foreign_urls() {
+        for raw in [
+            "http://acme.atlassian.net",
+            "http://localhost",
+            "https://localhost",
+            "https://evil.com",
+            "https://1.2.3.4",
+            "https://[::1]",
+            "https://u:p@acme.atlassian.net",
+            "https://acme.atlassian.net:8443",
+            "https://atlassian.net",
+            "https://acme.atlassian.net.evil.com",
+            "https://acme.atlassian.net.",
+            "ftp://acme.atlassian.net",
+            "not a url",
+            "",
+        ] {
+            assert_eq!(
+                normalize_base_url(raw, jira),
+                Err(InvalidBaseUrl),
+                "{raw:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn a_trailing_dot_is_refused_by_the_shared_rule() {
+        // A permissive predicate, so only the shared rule can refuse (§G5.1, D19).
+        for raw in ["https://localhost.", "https://x.local.", "https://gitlab.example.com."] {
+            assert_eq!(normalize_base_url(raw, |_| true), Err(InvalidBaseUrl), "{raw}");
+        }
+        assert_eq!(
+            normalize_base_url("https://gitlab.example.com", |_| true),
+            Ok("https://gitlab.example.com".into())
+        );
+    }
+
+    #[test]
+    fn jira_reads_history_and_writes_back_and_an_unknown_kind_is_an_error() {
+        assert_eq!(
+            crate::tracker::capabilities_of_kind("jira"),
+            Ok(Capabilities { history: true, comment: true, fields: true })
+        );
+        assert!(crate::tracker::capabilities_of_kind("not-a-kind").is_err());
+    }
+
+    /// TG5: every link source the daemon writes is a label of `sensei.link_source`
+    /// (a missing one is a failed insert at runtime), and `fetch` is one of them.
+    #[test]
+    fn every_link_source_is_a_label_of_the_ddl_enum() {
+        let labels = crate::tracker::test_support::ddl_enum_labels("link_source");
+        for s in [LinkSource::Branch, LinkSource::Prompt, LinkSource::Fetch] {
+            assert!(
+                labels.iter().any(|l| l == s.as_str()),
+                "{} is not a link_source label",
+                s.as_str()
+            );
+        }
+        assert_eq!(LinkSource::Fetch.as_str(), "fetch");
+    }
+
+    #[test]
+    fn every_error_code_is_a_label_of_the_ddl_enum_and_vice_versa() {
+        let labels = crate::tracker::test_support::ddl_enum_labels("tracker_error");
+        let codes: Vec<&str> = TrackerError::ALL.iter().map(|e| e.code()).collect();
+        assert_eq!(
+            labels, codes,
+            "TrackerError and sensei.tracker_error must list the same labels in the same order"
+        );
+    }
+
+    #[test]
+    fn owner_states_are_exactly_the_ddl_enum_labels() {
+        let labels = crate::tracker::test_support::ddl_enum_labels("tracker_owner_state");
+        let ours: Vec<&str> = TrackerOwnerState::ALL.iter().map(|o| o.as_str()).collect();
+        assert_eq!(labels, ours);
+        for o in TrackerOwnerState::ALL {
+            assert_eq!(TrackerOwnerState::parse(o.as_str()), Some(o));
+        }
+        assert_eq!(TrackerOwnerState::parse("person"), None);
+    }
+
+    #[test]
+    fn the_design_dbml_lists_each_tracker_table_with_the_columns_of_its_ddl() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../database");
+        let dbml = std::fs::read_to_string(format!("{root}/design.dbml")).unwrap();
+        for table in
+            ["trackers", "tracker_tasks", "sprints", "tracker_task_sprints", "tracker_fields"]
+        {
+            let ddl =
+                std::fs::read_to_string(format!("{root}/ddl/table/sensei/{table}.ddl")).unwrap();
+            assert_eq!(
+                crate::tracker::test_support::dbml_columns(&dbml, table),
+                crate::tracker::test_support::ddl_columns(&ddl, table),
+                "design.dbml's sensei.{table} must list the DDL's columns, in order"
+            );
+        }
     }
 }
 
-/// The criteria in a text field, one per non-empty line, with a leading list
-/// bullet (`-`, `*`, `•`) dropped. A list field is read item by item. Anything
-/// else (absent, null, a shape this does not know) is no criteria — the caller
-/// says `field_absent`, never invents a list.
-fn criteria_lines(v: &serde_json::Value) -> Vec<String> {
-    let clean = |l: &str| {
-        let l = l.trim();
-        l.strip_prefix(['-', '*', '•']).map(str::trim).unwrap_or(l).to_string()
-    };
-    let items: Vec<String> = match v {
-        serde_json::Value::String(s) => s.lines().map(clean).collect(),
-        serde_json::Value::Array(a) => a.iter().filter_map(|i| i.as_str()).map(clean).collect(),
-        _ => Vec::new(),
-    };
-    items.into_iter().filter(|l| !l.is_empty()).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod ticket {
+    use crate::model::tracker::ticket::*;
+    use crate::model::tracker::{TrackerError, TrackerKind};
     use crate::tracker::test_support::FakeBoard;
     use serde_json::json;
 

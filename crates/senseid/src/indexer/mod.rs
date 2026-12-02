@@ -48,6 +48,9 @@ pub mod search;
 pub mod structure;
 pub mod workspace;
 
+#[cfg(test)]
+mod code_graph_tests;
+
 /// Every guarded source file, as `(path relative to `src/indexer/`, body)`.
 ///
 /// Several of this indexer's rules are properties of the CODE rather than of
@@ -87,12 +90,13 @@ pub(crate) fn guard_sources() -> Vec<(String, String)> {
         "lang",
     ];
 
-    // The code-graph model (`facts.rs`, `fqn.rs`) lives in `model/code_graph`,
-    // below the indexer; it is still this indexer's to constrain.
+    // The code-graph model (`facts.rs`, `fqn.rs`) lives in the `sensei-model`
+    // crate, below the indexer; it is still this indexer's to constrain.
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let model_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sensei-model/src");
     let root_of = |name: &str| {
         if matches!(name, "facts.rs" | "fqn.rs") {
-            src.join("model/code_graph")
+            model_src.join("model/code_graph")
         } else {
             src.join("indexer")
         }
