@@ -316,7 +316,7 @@ mod tests {
     /// declined, allowed).
     #[tokio::test]
     async fn tick_stalls_a_run_whose_only_recent_events_are_gate_records() {
-        use crate::dojo::gate::{GateOutcome, classify_hard_block, gate_event};
+        use crate::model::dojo::gate::{GateOutcome, classify_hard_block, gate_event};
 
         let pg = PgStore::test_store().await;
         let queue = TaskQueue::with_max_repos(16);

@@ -16,7 +16,9 @@
 
 use serde_json::{Map, Value, json};
 
-use super::narration_cache::{self, CopyLimits, InsightKind};
+use crate::model::analysis::narration::InsightKind;
+
+use super::narration_cache::{self, CopyLimits};
 use crate::db::pg_store::PgStore;
 
 /// The registry key of the composite health metric — it is the hero, not a mover.

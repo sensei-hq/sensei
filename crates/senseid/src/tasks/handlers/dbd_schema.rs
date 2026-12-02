@@ -47,7 +47,7 @@ pub async fn import_dbd_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
         tracing::warn!(repo = %task.folder_path, "import_dbd_schema: repo folder row missing");
         return Ok(0);
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
         return Err(format!("import_dbd_schema: repo row for {} has no id", task.folder_path));
     };
 
@@ -62,7 +62,7 @@ pub async fn import_dbd_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
     };
 
     let scope = crate::indexer::persist::BatchScope {
-        source: crate::indexer::facts::SchemaSource::Dbd,
+        source: crate::model::code_graph::facts::SchemaSource::Dbd,
         package: package.clone(),
     };
     // Parsing a whole design is CPU-bound; off the runtime, as `process_file`

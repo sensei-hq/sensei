@@ -2,10 +2,6 @@
 //! sessions linked to a ticket did — builds, tests, reviews, holds — derived
 //! from captured hook events and read alongside the tracker's own history.
 
-pub mod classify;
-pub mod framework;
-pub mod settings;
-pub mod signals;
 pub mod sprint_replay;
 pub mod ticket;
 

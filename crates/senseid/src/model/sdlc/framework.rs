@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
-use crate::sdlc::classify::stage_commands;
-use crate::sdlc::signals::{EDIT_TOOLS, SignalEvent};
+use crate::model::sdlc::classify::stage_commands;
+use crate::model::sdlc::signals::{EDIT_TOOLS, SignalEvent};
 
 /// A third-party SDD framework (`sensei.sdd_framework`). sensei's own plan graph
 /// is not one (B3).

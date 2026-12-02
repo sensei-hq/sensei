@@ -16,11 +16,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::indexer::facts::FileFacts;
 use crate::indexer::lang::{self, Source, TypeHomes};
 use crate::indexer::resolve::{
     World, member_names_of, members_declared_by, resolve, returns_declared_by,
 };
+use crate::model::code_graph::facts::FileFacts;
 
 /// The directory a file's package is rooted at, from the file's own path.
 ///

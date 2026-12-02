@@ -15,7 +15,7 @@ pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Validate `raw` and reduce it to its canonical origin, `"https://" + host`
 /// (lowercase, punycode, no port, no trailing slash).
 ///
-/// Builds on [`crate::api::util::require_secure_url`] for parsing and the https
+/// Builds on [`crate::util::require_secure_url`] for parsing and the https
 /// rule, then refuses that helper's loopback-`http` exemption, userinfo, IP-literal
 /// hosts, a trailing-dot host and any explicit port other than 443. Path, query and fragment are
 /// discarded. `host_allowed` is the adapter's own host rule, applied last.
@@ -24,7 +24,7 @@ pub fn normalize_base_url(
     host_allowed: fn(&str) -> bool,
 ) -> Result<String, InvalidBaseUrl> {
     let url =
-        crate::api::util::require_secure_url(raw.trim(), "base url").map_err(|_| InvalidBaseUrl)?;
+        crate::util::require_secure_url(raw.trim(), "base url").map_err(|_| InvalidBaseUrl)?;
     // `require_secure_url` lets loopback through over plain http; trackers never do.
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
         return Err(InvalidBaseUrl);

@@ -6,8 +6,8 @@
 //! call sites rather than its edge rows, and the two unplaced counts kept apart.
 use super::graph_seed::SeedGraph;
 use super::*;
-use crate::analysis::neighbourhood::{Call, Side};
 use crate::db::pg_store::{EdgeRow, EdgeTarget};
+use crate::model::analysis::neighbourhood::{Call, Side};
 
 struct Corpus {
     workspace: uuid::Uuid,

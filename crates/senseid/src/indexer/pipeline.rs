@@ -102,7 +102,7 @@ impl ScanSummary {
 /// shelling out a second time — a second copy would be a second place for
 /// "what counts as this repo's remote" to be answered differently.
 pub(crate) fn origin_remote(repo_path: &str) -> Option<String> {
-    let remotes = crate::tasks::handlers::scan::read_git_remotes(repo_path);
+    let remotes = crate::git::read_git_remotes(repo_path);
     let pick = remotes.iter().find(|r| r["name"] == "origin").or_else(|| remotes.first())?;
     pick["url"].as_str().map(str::to_string)
 }
@@ -119,13 +119,13 @@ pub(crate) fn origin_remote(repo_path: &str) -> Option<String> {
 /// kept OUT of [`structure::plan_structure`] so that function stays pure and
 /// hash-only. It is a caching decision, not a classification one.
 fn file_facts(path: &std::path::Path, previous: Option<&FileFacts>) -> Option<FileFacts> {
-    let mtime = crate::tasks::handlers::helpers::file_mtime_ms(path)?;
+    let mtime = crate::fsutil::file_mtime_ms(path)?;
     if let Some(prev) = previous
         && prev.mtime == mtime
     {
         return Some(FileFacts { mtime, hash: prev.hash.clone() });
     }
-    let hash = crate::tasks::handlers::helpers::hash_file(path)?;
+    let hash = crate::fsutil::hash_file(path)?;
     Some(FileFacts { mtime, hash })
 }
 
@@ -461,11 +461,9 @@ pub(crate) async fn apply_manifest(pg: &PgStore, job: ManifestJob<'_>) -> Manife
         // must never reach `libraries`, or a monorepo's own packages get
         // registered as external dependencies of themselves.
         if let Some(target) = &dep.local_source {
-            let protocol = crate::tasks::handlers::libraries::local_source_protocol(
-                &dep.source,
-                &dep.raw_version,
-            );
-            let Some(abs) = crate::tasks::handlers::libraries::resolve_local_target(
+            let protocol =
+                crate::libraries::local::local_source_protocol(&dep.source, &dep.raw_version);
+            let Some(abs) = crate::libraries::local::resolve_local_target(
                 &dir.to_string_lossy(),
                 protocol,
                 target,
@@ -967,9 +965,9 @@ pub async fn index_and_persist(
 pub struct TellFile {
     first_party: std::collections::BTreeSet<String>,
     members: std::collections::BTreeSet<String>,
-    declared: std::collections::BTreeSet<crate::indexer::facts::Fqn>,
-    returns: std::collections::BTreeMap<crate::indexer::facts::Fqn, String>,
-    scanned: std::collections::BTreeSet<crate::indexer::facts::Fqn>,
+    declared: std::collections::BTreeSet<crate::model::code_graph::facts::Fqn>,
+    returns: std::collections::BTreeMap<crate::model::code_graph::facts::Fqn, String>,
+    scanned: std::collections::BTreeSet<crate::model::code_graph::facts::Fqn>,
 }
 
 /// Per-repo world cache. See [`TellFile::shared`] for why it exists and
@@ -1023,15 +1021,15 @@ impl TellFile {
         let (members, declared_names, returns_by_name) =
             pg.world_sets_for_folder(folder_id).await?;
 
-        // `from_encoded`, because these strings came OUT of the graph, where the
+        // `from_stored`, because these strings came OUT of the graph, where the
         // encoder put them. Re-deriving them here would be a second minting site
         // and the two would drift — which is the whole reason fqn minting has one
         // owner.
         let declared =
-            declared_names.into_iter().map(crate::indexer::facts::Fqn::from_encoded).collect();
+            declared_names.into_iter().map(crate::model::code_graph::fqn::from_stored).collect();
         let returns = returns_by_name
             .into_iter()
-            .map(|(f, t)| (crate::indexer::facts::Fqn::from_encoded(f), t))
+            .map(|(f, t)| (crate::model::code_graph::fqn::from_stored(f), t))
             .collect();
 
         let built = std::sync::Arc::new(Self {
@@ -1121,7 +1119,7 @@ impl TellFile {
 pub fn placement_on_disk(
     file: &std::path::Path,
     repo_root: &std::path::Path,
-    language: crate::indexer::facts::Language,
+    language: crate::model::code_graph::facts::Language,
 ) -> Option<crate::indexer::placement::Placement> {
     let (dir, package) = owning_manifest_on_disk(file, repo_root, language)?;
     Some(crate::indexer::placement::placement_of(file, &package, &dir, language))
@@ -1134,7 +1132,7 @@ pub fn placement_on_disk(
 pub fn owning_manifest_on_disk(
     file: &std::path::Path,
     repo_root: &std::path::Path,
-    language: crate::indexer::facts::Language,
+    language: crate::model::code_graph::facts::Language,
 ) -> Option<(std::path::PathBuf, String)> {
     let mut dir = file.parent()?;
     loop {
@@ -1179,7 +1177,7 @@ pub fn owning_manifest_on_disk(
 #[cfg(test)]
 mod placement_on_disk_tests {
     use super::placement_on_disk;
-    use crate::indexer::facts::Language;
+    use crate::model::code_graph::facts::Language;
 
     /// **A C# FILE IS PLACED BY ITS `.csproj`.** The walk up used to try only
     /// the FIXED manifest filenames, so an extension-named manifest was never
@@ -1374,7 +1372,7 @@ mod parse_task {
                 module: "lib",
                 text,
                 world: &world,
-                compiled: Some(&compiled),
+                compiled: crate::indexer::index::Compile::Ran(&compiled),
             },
         )
         .await
@@ -1419,7 +1417,7 @@ mod parse_task {
                 matches!(
                     &r.target,
                     crate::indexer::persist::TargetRow::Unresolved {
-                        reason: crate::indexer::facts::Reason::Unplaced,
+                        reason: crate::model::code_graph::facts::Reason::Unplaced,
                         ..
                     }
                 )
@@ -1486,7 +1484,7 @@ mod parse_task {
                     module: "lib",
                     text,
                     world: &world,
-                    compiled: None,
+                    compiled: crate::indexer::index::Compile::NotRun,
                 },
             )
             .await
@@ -1868,7 +1866,9 @@ mod corpus {
         // precedence had never ranked more than one candidate. dbd now holds
         // 0.13.0 (local, its working tree), 0.12.6 (github, the tag) and
         // `latest` (website) — three sources, three versions.
-        use crate::libraries::docs_source::{DocCandidate, DocRoute, VersionFit, choose_docs};
+        use crate::model::libraries::docs_source::{
+            DocCandidate, DocRoute, VersionFit, choose_docs,
+        };
         let dbd = [
             DocCandidate { route: DocRoute::Local, version: Some("0.13.0".into()) },
             DocCandidate { route: DocRoute::GitHub, version: Some("0.12.6".into()) },

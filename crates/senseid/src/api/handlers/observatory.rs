@@ -338,7 +338,7 @@ pub(crate) async fn add_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::api::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     state
         .pg
@@ -360,7 +360,7 @@ pub(crate) async fn remove_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::api::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Clear the workspace association by setting workspace_id to null via props
     state
@@ -585,12 +585,16 @@ pub(crate) async fn transcript_export(
     let Some(b) = bundle else {
         return Err(StatusCode::NOT_FOUND);
     };
-    let lines =
-        crate::transcript::export::export_turns(&b.source, &session, &b.turns, b.model.as_deref())
-            .map_err(|e| {
-                tracing::error!(error = %e, session, "transcript_export: unsupported source");
-                StatusCode::UNPROCESSABLE_ENTITY
-            })?;
+    let lines = crate::model::transcript::export::export_turns(
+        &b.source,
+        &session,
+        &b.turns,
+        b.model.as_deref(),
+    )
+    .map_err(|e| {
+        tracing::error!(error = %e, session, "transcript_export: unsupported source");
+        StatusCode::UNPROCESSABLE_ENTITY
+    })?;
     match state.pg.transcript_file_state(&session).await.map_err(|e| {
         tracing::error!(error = %e, session, "transcript_export: file check failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -788,7 +792,7 @@ pub(crate) async fn get_metrics(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::api::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let sessions = state.pg.list_sessions_by_folder(&folder_id, 100).await
         .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: list_sessions_by_folder failed"); StatusCode::INTERNAL_SERVER_ERROR })?;
     let session_count = sessions.len();
@@ -797,7 +801,7 @@ pub(crate) async fn get_metrics(
     // Phase-7 endpoints serve. Honest-absent (null) when the folder isn't
     // attached to a workspace or the workspace has no ftr rows in the window; NEVER a
     // fabricated 0. A read error is a 500, never masked.
-    let ftr: Option<f64> = match crate::api::util::json_uuid(&folder["workspace_id"]) {
+    let ftr: Option<f64> = match crate::util::json_uuid(&folder["workspace_id"]) {
         Some(pid) => state.pg.get_workspace_ftr_rate(&pid).await
             .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: get_workspace_ftr_rate failed"); StatusCode::INTERNAL_SERVER_ERROR })?,
         None => None,
@@ -932,7 +936,7 @@ pub(crate) async fn tool_signals(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::api::handlers::tool_signals as ts;
+    use crate::model::tool_signals as ts;
 
     let rows = state.pg.get_tool_usage_stats().await.map_err(|e| {
         tracing::error!(error = %e, "tool_signals: get_tool_usage_stats failed");
@@ -1044,7 +1048,8 @@ fn relative_when(
 pub(crate) async fn observatory_today(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, FallbackCopy, InsightKind, copy_or_warm};
+    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
     use crate::observatory_home as home;
 
     let now_local = chrono::Local::now();
@@ -1232,8 +1237,9 @@ pub(crate) async fn get_insights(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<InsightsQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, FallbackCopy, InsightKind, copy_or_warm};
+    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
     use crate::insights as ins;
+    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let workspace: Option<uuid::Uuid> = match q.workspace.as_deref() {
         Some(p) if !p.trim().is_empty() => {

@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use crate::api::handlers::err;
 use crate::api::handlers::trackers::known_workspace;
 use crate::api::state::AppState;
-use crate::sdlc::settings::parse_patch;
+use crate::model::sdlc::settings::parse_patch;
 
 /// `GET /api/workspaces/{id}/metric-settings`
 pub async fn get_metric_settings(

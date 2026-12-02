@@ -499,7 +499,7 @@ mod tests {
         use std::sync::Arc;
         let pg = PgStore::test_store().await; // skip if no test DB
 
-        // Seed the `organization` scope used by the pulled rule (sensei_test is empty;
+        // Seed the `organization` scope used by the pulled rule (the template is empty;
         // production data is seeded via staging.import_scopes — we replicate the one row
         // we need so the namespaces.scope_key FK is satisfiable). Same idiom as the
         // sibling `federated_ledger_and_shareability` test.

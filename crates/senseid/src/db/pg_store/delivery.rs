@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::db::pg_store::tracker_history::HISTORY_DUE;
-use crate::dojo::delivery::MarkState;
+use crate::model::dojo::delivery::MarkState;
 
 /// A synced sprint board, with what identifies it canonically.
 #[derive(Debug, Clone)]
@@ -108,7 +108,6 @@ pub struct WithdrawalKey {
 }
 
 type TokenRow = (
-    String,
     Option<chrono::DateTime<chrono::Utc>>,
     i64,
     Option<chrono::DateTime<chrono::Utc>>,
@@ -205,12 +204,13 @@ impl PgStore {
             .collect())
     }
 
-    /// The board's consistency token: its last sync, the history task's pending
-    /// count, and the newest history and update it holds. A tracker whose adapter
-    /// reads no history has nothing pending: the history task never reads it (G8).
+    /// The board's consistency token: its last sync, the count of tickets the
+    /// history task's predicate selects, and the newest history and update it
+    /// holds. Whether that tracker's history is read at all is the adapter's call
+    /// ([`crate::dojo::delivery::pending_tickets`]).
     pub async fn delivery_token(&self, tracker_id: uuid::Uuid) -> Result<DeliveryToken, String> {
         let sql = format!(
-            "SELECT tr.kind::text, tr.last_success_at,
+            "SELECT tr.last_success_at,
                     (SELECT count(*) FROM sensei.tracker_tasks WHERE tracker_id = tr.id AND {HISTORY_DUE}),
                     (SELECT max(history_through) FROM sensei.tracker_tasks WHERE tracker_id = tr.id),
                     (SELECT max(issue_updated_at) FROM sensei.tracker_tasks WHERE tracker_id = tr.id)
@@ -222,10 +222,8 @@ impl PgStore {
             .fetch_optional(&self.pool)
             .await
             .map_err(|e| format!("delivery_token({tracker_id}): {e}"))?;
-        let (kind, last_success_at, pending, history_through, issue_updated_at) =
+        let (last_success_at, pending, history_through, issue_updated_at) =
             row.ok_or_else(|| format!("delivery_token({tracker_id}): no such tracker"))?;
-        let pending =
-            if crate::tracker::capabilities_of_kind(&kind)?.history { pending } else { 0 };
         Ok(DeliveryToken { last_success_at, pending, history_through, issue_updated_at })
     }
 

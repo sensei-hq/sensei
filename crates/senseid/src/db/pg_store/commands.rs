@@ -115,7 +115,7 @@ impl PgStore {
                         "ecosystem":     ecosystem,
                         "source_file":   source_file,
                         "discovered_at": discovered_at.to_rfc3339(),
-                        "preferred":     crate::adapters::manifest::command_matches_preference(
+                        "preferred":     crate::classifiers::command_matches_preference(
                                              category.as_deref(), &raw_name, &command_line, &prefs),
                     })
                 },

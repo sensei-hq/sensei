@@ -132,6 +132,7 @@ async fn get_memory_detail_includes_outcomes() {
         .record_outcomes_batch(&[OutcomeRow {
             memory_id: mid,
             session_id: None,
+            client_session_id: None,
             outcome: "applied".into(),
             context: None,
         }])
@@ -293,6 +294,159 @@ async fn assemble_context_blends_three_scopes() {
     // assemble_context's top-N window.
     sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = ANY($1)")
         .bind(&[m_p, m_s, m_g, m_prop][..])
+        .execute(pg.pool())
+        .await
+        .unwrap();
+}
+
+/// #569 slice 1 (D56): the overlay read layers the user, organization and
+/// repository rungs over a workspace's own blend. User memories ride along
+/// implicitly (single local user); organization and repository memories
+/// arrive through the workspace's namespaces — and a memory namespaced to
+/// an org the workspace does not belong to stays out.
+#[tokio::test]
+async fn assemble_context_layers_user_organization_and_repository() {
+    let pg = PgStore::connect_test().await.unwrap();
+    let pid = pg.ensure_test_workspace("overlay").await.unwrap();
+    let tag = format!("overlay-fixture-{}", uuid::Uuid::new_v4());
+    let only_ours = vec![tag.clone()];
+
+    async fn mem(
+        pg: &PgStore,
+        title: &str,
+        scope: &str,
+        namespace_id: Option<uuid::Uuid>,
+        tag: &str,
+    ) -> uuid::Uuid {
+        pg.insert_memory(&InsertMemory {
+            workspace_id: None,
+            scope: scope.into(),
+            scope_filter: None,
+            mtype: "convention".into(),
+            title: title.into(),
+            content: "c".into(),
+            impact: None,
+            tags: vec![tag.to_string()],
+            triage_signal: None,
+            status: "active".into(),
+            namespace_id,
+            enforcement: None,
+            origin: None,
+            source_id: None,
+            spine_slot: None,
+            feature: None,
+        })
+        .await
+        .unwrap()
+    }
+
+    // Our org + repo namespaces, bound to the workspace through one repo.
+    let org_ns = uuid::Uuid::new_v4();
+    let repo_ns = uuid::Uuid::new_v4();
+    let repo = uuid::Uuid::new_v4();
+    for (ns, key, slug) in [
+        (org_ns, "organization", format!("overlay-org-{org_ns}")),
+        (repo_ns, "repository", format!("overlay-repo-{repo_ns}")),
+    ] {
+        sqlx_core::query::query(
+            "INSERT INTO sensei.scopes (key, name, level) VALUES ($1, $1, 0) ON CONFLICT (key) DO NOTHING",
+        )
+        .bind(key)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.namespaces (id, scope_key, name, slug) VALUES ($1, $2, $3, $3)",
+        )
+        .bind(ns)
+        .bind(key)
+        .bind(&slug)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+    }
+    sqlx_core::query::query(
+        "INSERT INTO sensei.repositories (id, repo_key, name) VALUES ($1, $2, $2)",
+    )
+    .bind(repo)
+    .bind(format!("overlay/repo-{repo}"))
+    .execute(pg.pool())
+    .await
+    .unwrap();
+    sqlx_core::query::query(
+        "INSERT INTO sensei.repositories_in_workspaces (workspace_id, repository_id) VALUES ($1, $2)",
+    )
+    .bind(pid)
+    .bind(repo)
+    .execute(pg.pool())
+    .await
+    .unwrap();
+    for ns in [org_ns, repo_ns] {
+        sqlx_core::query::query(
+            "INSERT INTO sensei.repository_namespaces (repository_id, namespace_id) VALUES ($1, $2)",
+        )
+        .bind(repo)
+        .bind(ns)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+    }
+    // A foreign org the workspace does not belong to.
+    let foreign_ns = uuid::Uuid::new_v4();
+    sqlx_core::query::query(
+        "INSERT INTO sensei.namespaces (id, scope_key, name, slug) VALUES ($1, 'organization', 'foreign', $2)",
+    )
+    .bind(foreign_ns)
+    .bind(format!("overlay-foreign-{foreign_ns}"))
+    .execute(pg.pool())
+    .await
+    .unwrap();
+
+    let m_u = mem(&pg, "U", "user", None, &tag).await;
+    let m_o = mem(&pg, "O", "organization", Some(org_ns), &tag).await;
+    let m_r = mem(&pg, "R", "repository", Some(repo_ns), &tag).await;
+    let m_f = mem(&pg, "F", "organization", Some(foreign_ns), &tag).await;
+
+    let blob = pg
+        .assemble_context(&crate::db::pg_store::ContextQuery {
+            workspace_id: pid,
+            stack_ids: &[],
+            tags: Some(&only_ours),
+            limit: 50,
+            slot: None,
+        })
+        .await
+        .unwrap();
+    let titles: Vec<String> = blob["memories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["title"].as_str().unwrap().to_string())
+        .collect();
+    assert!(titles.contains(&"U".to_string()), "user rung rides along");
+    assert!(titles.contains(&"O".to_string()), "org rung arrives via namespace");
+    assert!(titles.contains(&"R".to_string()), "repo rung arrives via namespace");
+    assert!(!titles.contains(&"F".to_string()), "a foreign org stays out");
+
+    sqlx_core::query::query("DELETE FROM sensei.memories WHERE id = ANY($1)")
+        .bind(&[m_u, m_o, m_r, m_f][..])
+        .execute(pg.pool())
+        .await
+        .unwrap();
+    sqlx_core::query::query(
+        "DELETE FROM sensei.repositories_in_workspaces WHERE workspace_id = $1",
+    )
+    .bind(pid)
+    .execute(pg.pool())
+    .await
+    .unwrap();
+    sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
+        .bind(repo)
+        .execute(pg.pool())
+        .await
+        .unwrap();
+    sqlx_core::query::query("DELETE FROM sensei.namespaces WHERE id = ANY($1)")
+        .bind(&[org_ns, repo_ns, foreign_ns][..])
         .execute(pg.pool())
         .await
         .unwrap();

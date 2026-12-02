@@ -16,7 +16,7 @@ use super::{FqnDef, PgStore};
 /// One `sensei.nodes` row, as the columns hold it.
 ///
 /// Raw on purpose: `crate::indexer::persist` owns the decoding, because turning
-/// a `kind` label back into a [`crate::indexer::facts::SymbolKind`] is the
+/// a `kind` label back into a [`crate::model::code_graph::facts::SymbolKind`] is the
 /// indexer's grammar, and this file is not where that lives (R7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeColumns {

@@ -45,13 +45,13 @@ use oxc_span::{GetSpan, SourceType, Span as OxcSpan};
 
 use super::common::{Miss, considered};
 use super::{Home, LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::indexer::facts::{
+use crate::indexer::resolve::{Grammar, Root, rooted_against};
+use crate::model::code_graph::facts::{
     Binding, DeclaredType, FileFacts, Fqn, Import, ImportOrigin, Language, Observation, Param,
     Reason, RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, Symbol, SymbolKind,
     Visibility,
 };
-use crate::indexer::fqn::{self, Form, FqnError, Reach, SEPARATOR};
-use crate::indexer::resolve::{Grammar, Root, rooted_against};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, SEPARATOR};
 
 /// TypeScript: the dialect that STATES types, and the canonical adapter for
 /// [`Language::TypeScript`] — the identity rules the other two are checked
@@ -3565,7 +3565,7 @@ fn types_declared_in(body: &[Statement<'_>]) -> Vec<String> {
 ///
 /// The TypeScript half of what `Walk::imported_from` is for rust: the file
 /// states a home, so the identity minted from it is
-/// [`Observation::Named`](crate::indexer::facts::Observation::Named) and may
+/// [`Observation::Named`](crate::model::code_graph::facts::Observation::Named) and may
 /// become an edge with nothing else agreeing.
 ///
 /// **THE LAST SEGMENT IS THE MODULE, AND THE CLAUSE NAMES THE MEMBER.** A
@@ -3735,7 +3735,7 @@ impl LineIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::Evidence;
+    use crate::model::code_graph::facts::Evidence;
 
     fn facts(text: &str) -> FileFacts {
         read(

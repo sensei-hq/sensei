@@ -1,7 +1,7 @@
 //! #447: a user turn's intent label — stored on its transcript turn, read back with
 //! it, cleared when the prompt itself changes, and written only when it changes.
 use super::*;
-use crate::tasks::handlers::prompt_classify::{IntentSource, PromptClass, TurnIntent};
+use crate::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
 const CORRECTION: TurnIntent =
     TurnIntent { class: PromptClass::Correction, source: IntentSource::Intent };
@@ -18,8 +18,8 @@ fn source(sid: &str) -> TranscriptSource<'_> {
     }
 }
 
-fn turn(i: i32, origin: &str, user: &str, reply: &str) -> crate::transcript::TranscriptTurn {
-    crate::transcript::TranscriptTurn {
+fn turn(i: i32, origin: &str, user: &str, reply: &str) -> crate::model::transcript::TranscriptTurn {
+    crate::model::transcript::TranscriptTurn {
         turn_index: i,
         origin: origin.to_string(),
         user_text: Some(user.to_string()),
@@ -217,7 +217,7 @@ async fn captured_prompts_carry_their_transcript_label() {
         .await
         .unwrap();
     }
-    let tturn = |i: i32, pid_: &str, text: &str| crate::transcript::TranscriptTurn {
+    let tturn = |i: i32, pid_: &str, text: &str| crate::model::transcript::TranscriptTurn {
         prompt_id: Some(pid_.to_string()),
         ..turn(i, "human", text, "Done.")
     };

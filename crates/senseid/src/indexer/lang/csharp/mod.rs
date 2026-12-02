@@ -48,9 +48,9 @@
 use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::{self, Form, FqnError, Reach, Segment};
 use crate::indexer::resolve::Grammar;
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -603,7 +603,7 @@ mod tests {
     fn nothing_is_dropped_and_every_miss_is_named() {
         use std::collections::BTreeMap;
 
-        use crate::indexer::facts::{RefKind, Resolution};
+        use crate::model::code_graph::facts::{RefKind, Resolution};
 
         let sources = sources();
         if sources.is_empty() {

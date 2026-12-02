@@ -6,7 +6,7 @@
 //! interpolated into it: owner, number, cursor and field name travel only as
 //! variables.
 
-use crate::tracker::TrackerError;
+use crate::model::tracker::TrackerError;
 
 /// A GraphQL document proved to hold exactly one named `query` operation, with no
 /// `mutation`, `subscription`, anonymous `{ }` shorthand or second operation.

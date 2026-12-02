@@ -20,7 +20,7 @@
 //! - `unused`      — no activity in the last month (`unused_days`).
 //! - `win`         — high traffic + clean. A workhorse.
 
-use crate::analysis::narration_cache::{FallbackCopy, InsightKind};
+use crate::model::analysis::narration::{FallbackCopy, InsightKind};
 use serde::{Deserialize, Serialize};
 
 /// Raw tool-usage row as decoded from `sensei.tool_usage_stats`. Only the
@@ -390,6 +390,19 @@ pub fn signal_copy_inputs(s: &Signal) -> (InsightKind, serde_json::Value, Fallba
     (kind, facts, fallback)
 }
 
+/// String form of a `SignalVariant`, used by the pg_store writer since it
+/// prefers plain SQL strings over the serde enum tag. Kept next to the
+/// variants so this file is the single owner of the variant→string
+/// mapping the DB persists.
+pub fn variant_str(v: SignalVariant) -> &'static str {
+    match v {
+        SignalVariant::Warn => "warn",
+        SignalVariant::Opportunity => "opportunity",
+        SignalVariant::Unused => "unused",
+        SignalVariant::Win => "win",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,7 +560,7 @@ mod tests {
 
     #[test]
     fn signal_copy_inputs_days_change_alters_facts_hash() {
-        use crate::analysis::narration_cache::facts_hash;
+        use crate::model::analysis::narration::facts_hash;
         let a =
             derive_signals(&[row("sensei.cold", 30, 0, 30)], now(), &SignalThresholds::default());
         let b =

@@ -56,6 +56,35 @@ impl PgStore {
         Ok(())
     }
 
+    /// Active memories of a workspace whose `threshold` most recent outcomes
+    /// are all `ignored` (#569 slice 3: skipped is diagnostics-only until it
+    /// streaks — then the analyzer suggests retire). Returns (id, title).
+    /// Archived/rejected memories never streak (nothing left to retire). An
+    /// old applied does not shield a fresh skip run: only outcomes newer
+    /// than the last non-ignored one count.
+    pub async fn memories_ignored_streak(
+        &self,
+        workspace_id: &uuid::Uuid,
+        threshold: i64,
+    ) -> Result<Vec<(uuid::Uuid, String)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT m.id, m.title FROM sensei.memories m
+              WHERE m.workspace_id = $1 AND m.status = 'active'
+                AND (SELECT count(*) FROM sensei.memory_outcomes o
+                      WHERE o.memory_id = m.id AND o.outcome::text = 'ignored'
+                        AND o.recorded_at > COALESCE(
+                              (SELECT max(recorded_at) FROM sensei.memory_outcomes
+                                WHERE memory_id = m.id AND outcome::text <> 'ignored'),
+                              '-infinity'::timestamptz)) >= $2
+              ORDER BY m.modified_at DESC",
+        )
+        .bind(workspace_id)
+        .bind(threshold)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| e.to_string())
+    }
+
     pub async fn get_memory(&self, id: &uuid::Uuid) -> Result<Option<serde_json::Value>, String> {
         let row: Option<(uuid::Uuid, Option<uuid::Uuid>, String, Option<String>, String, String, String, Option<String>, f64, String, chrono::DateTime<chrono::Utc>)> =
             sqlx_core::query_as::query_as(
@@ -476,6 +505,7 @@ impl PgStore {
             .record_outcomes_batch(&[OutcomeRow {
                 memory_id,
                 session_id: None,
+                client_session_id: None,
                 outcome: "violated".to_string(),
                 context: Some(marker),
             }])
@@ -525,6 +555,7 @@ impl PgStore {
             .record_outcomes_batch(&[OutcomeRow {
                 memory_id,
                 session_id: None,
+                client_session_id: None,
                 outcome: "applied".to_string(),
                 context: Some(marker),
             }])
@@ -915,11 +946,12 @@ impl PgStore {
                 continue;
             }
             sqlx_core::query::query(
-                "INSERT INTO sensei.memory_outcomes (memory_id, session_id, outcome, context)
-                 VALUES ($1, $2, $3::sensei.memory_outcome, $4)",
+                "INSERT INTO sensei.memory_outcomes (memory_id, session_id, client_session_id, outcome, context)
+                 VALUES ($1, $2, $3, $4::sensei.memory_outcome, $5)",
             )
             .bind(r.memory_id)
             .bind(r.session_id)
+            .bind(r.client_session_id.as_deref())
             .bind(&r.outcome)
             .bind(&r.context)
             .execute(&mut *tx)

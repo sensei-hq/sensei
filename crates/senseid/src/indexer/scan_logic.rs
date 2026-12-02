@@ -208,6 +208,57 @@ pub fn active_branches(common_dir: &Path) -> Result<Vec<ActiveBranch>, String> {
     Ok(pick_active_branches(&refs, Some((branch, commit))))
 }
 
+/// Extract the tree of `commit` from the store at `common_dir` into `dest`, a
+/// directory that does not exist yet or is empty: `git archive | tar -x`, which
+/// reads objects only — no worktree registered, no index lock taken (overlay
+/// design D3). A git or tar that fails is an `Err` naming it.
+pub fn extract_tree(common_dir: &Path, commit: &str, dest: &Path) -> Result<(), String> {
+    let git =
+        sensei_bootstrap::util::which_binary("git").ok_or("extract_tree: git is not installed")?;
+    let tar =
+        sensei_bootstrap::util::which_binary("tar").ok_or("extract_tree: tar is not installed")?;
+    if dest.exists() {
+        let mut entries = std::fs::read_dir(dest)
+            .map_err(|e| format!("extract_tree: read {}: {e}", dest.display()))?;
+        if entries.next().is_some() {
+            return Err(format!("extract_tree: {} is not empty", dest.display()));
+        }
+    }
+    std::fs::create_dir_all(dest)
+        .map_err(|e| format!("extract_tree: create {}: {e}", dest.display()))?;
+    let mut archive = std::process::Command::new(&git)
+        .arg("--git-dir")
+        .arg(common_dir)
+        .args(["archive", "--format=tar", commit])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("extract_tree: git archive: {e}"))?;
+    let stdout = archive.stdout.take().ok_or("extract_tree: git archive gave no output")?;
+    let untar = std::process::Command::new(&tar)
+        .arg("-x")
+        .arg("-C")
+        .arg(dest)
+        .stdin(stdout)
+        .output()
+        .map_err(|e| format!("extract_tree: tar: {e}"))?;
+    let archived =
+        archive.wait_with_output().map_err(|e| format!("extract_tree: git archive: {e}"))?;
+    if !archived.status.success() {
+        return Err(format!(
+            "extract_tree: git archive {commit}: {}",
+            String::from_utf8_lossy(&archived.stderr).trim()
+        ));
+    }
+    if !untar.status.success() {
+        return Err(format!(
+            "extract_tree: tar: {}",
+            String::from_utf8_lossy(&untar.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
 /// The checkout `start` sits in: the nearest ancestor (itself included) holding
 /// a `.git` entry, canonical. `Ok(None)` when no ancestor has one; an `Err` when
 /// `start` itself cannot be resolved.
@@ -623,7 +674,7 @@ pub fn symlink_repository_links(folders: &[FolderPathIdentity]) -> Vec<(uuid::Uu
 /// Same shape as every other defect in this area: two paths answering one
 /// question, drifting silently.
 pub fn file_passes_scan_filters(rel: &str, ext: &str, exclude: &globset::GlobSet) -> bool {
-    !ext.is_empty() && !super::helpers::is_binary_ext(ext) && !exclude.is_match(rel)
+    !ext.is_empty() && !crate::fsutil::is_binary_ext(ext) && !exclude.is_match(rel)
 }
 
 /// True if a directory tree holds at least one indexable (non-binary) source
@@ -635,8 +686,8 @@ pub fn dir_has_indexable_content(path: &Path) -> bool {
     if !path.is_dir() {
         return false;
     }
-    let exclude = super::helpers::build_globset();
-    let walker = super::helpers::build_walker(path).build();
+    let exclude = crate::fsutil::build_globset();
+    let walker = crate::fsutil::build_walker(path).build();
     for entry in walker.flatten() {
         if !entry.path().is_file() {
             continue;
@@ -646,7 +697,7 @@ pub fn dir_has_indexable_content(path: &Path) -> bool {
             continue;
         }
         let ext = entry.path().extension().and_then(|e| e.to_str()).unwrap_or("");
-        if ext.is_empty() || super::helpers::is_binary_ext(ext) {
+        if ext.is_empty() || crate::fsutil::is_binary_ext(ext) {
             continue;
         }
         return true;
@@ -959,6 +1010,41 @@ mod active_branch_tests {
         assert!(active_branches(&t.path().join("nope")).is_err(), "no store is an error");
     }
 
+    /// A core's tree is the commit's, read from the store without touching the
+    /// repository: tracked files only, at that commit's content, and the
+    /// repository's worktree list unchanged. A missing commit or a destination
+    /// already holding files is an error, never a partial tree.
+    ///
+    /// Breaking mutations: check out instead of archive (registers a worktree);
+    /// extract over existing files.
+    #[test]
+    fn a_commit_extracts_into_an_empty_directory_and_nowhere_else() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "user.email", "t@example.com"]);
+        git(&repo, &["config", "user.name", "t"]);
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::write(repo.join("src/a.rs"), "fn a() {}\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "a"]);
+        let first = git(&repo, &["rev-parse", "HEAD"]);
+        std::fs::write(repo.join("src/a.rs"), "fn a() { b() }\n").unwrap();
+        std::fs::write(repo.join("untracked.txt"), "not in git\n").unwrap();
+        let worktrees = git(&repo, &["worktree", "list"]);
+
+        let dest = t.path().join("cores/main");
+        extract_tree(&repo.join(".git"), &first, &dest).unwrap();
+        assert_eq!(std::fs::read_to_string(dest.join("src/a.rs")).unwrap(), "fn a() {}\n");
+        assert!(!dest.join("untracked.txt").exists(), "tracked files only");
+        assert_eq!(git(&repo, &["worktree", "list"]), worktrees, "the repository is untouched");
+
+        assert!(extract_tree(&repo.join(".git"), &first, &dest).is_err(), "never over files");
+        let other = t.path().join("cores/other");
+        assert!(extract_tree(&repo.join(".git"), "deadbeef", &other).is_err(), "no such commit");
+    }
+
     /// Breaking mutation: return nothing for a store with neither branch — it
     /// still needs a core, the main checkout's HEAD.
     #[test]
@@ -1241,7 +1327,7 @@ mod tests {
     /// half of this test fails immediately.
     #[test]
     fn tests_are_indexable_and_build_output_is_not() {
-        let gs = super::super::helpers::build_globset();
+        let gs = crate::fsutil::build_globset();
         // Mirror `Path::extension()` — a name with no dot has NO extension, and
         // a plain `rsplit('.')` would hand back the whole file name instead.
         let idx = |rel: &str| {

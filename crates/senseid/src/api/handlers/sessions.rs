@@ -366,7 +366,7 @@ struct GateRecord<'a> {
     run_id: Option<&'a str>,
     session_id: &'a str,
     tool: &'a str,
-    hard_block: Option<&'a crate::dojo::gate::HardBlock>,
+    hard_block: Option<&'a crate::model::dojo::gate::HardBlock>,
     unattended: bool,
 }
 
@@ -376,13 +376,13 @@ impl GateRecord<'_> {
     /// never changes the gate's answer.
     async fn record(
         &self,
-        outcome: crate::dojo::gate::GateOutcome,
+        outcome: crate::model::dojo::gate::GateOutcome,
         why: Option<&str>,
         reason: &str,
     ) {
         let Some(run_id) = self.run_id else { return };
         let (kind, detail) =
-            crate::dojo::gate::gate_event(outcome, self.tool, self.hard_block, why, reason);
+            crate::model::dojo::gate::gate_event(outcome, self.tool, self.hard_block, why, reason);
         let row =
             crate::db::pg_store::RunEventRow { kind, phase: None, feature: None, detail: &detail };
         let appended = match uuid::Uuid::parse_str(run_id) {
@@ -405,7 +405,7 @@ impl GateRecord<'_> {
     /// unattended run, which is denied with its reason (#312, D28). Recorded.
     async fn unanswered(&self, why: &str) -> Json<serde_json::Value> {
         let (decision, reason) =
-            crate::dojo::gate::unanswered_decision(self.unattended, self.hard_block, why);
+            crate::model::dojo::gate::unanswered_decision(self.unattended, self.hard_block, why);
         if decision == "deny" {
             tracing::warn!(
                 session_id = self.session_id,
@@ -414,7 +414,12 @@ impl GateRecord<'_> {
                 "hook_gate: unanswered hard-block in an unattended run — denied (fail-closed)"
             );
         }
-        self.record(crate::dojo::gate::GateOutcome::unanswered(decision), Some(why), &reason).await;
+        self.record(
+            crate::model::dojo::gate::GateOutcome::unanswered(decision),
+            Some(why),
+            &reason,
+        )
+        .await;
         gate_decision(decision, &reason)
     }
 
@@ -429,7 +434,9 @@ impl GateRecord<'_> {
         cwd: Option<&str>,
         wait: std::time::Duration,
     ) -> Json<serde_json::Value> {
-        use crate::dojo::gate::{GateOutcome, Reply, UNCLEAR_REPLY, answered_decision, read_reply};
+        use crate::model::dojo::gate::{
+            GateOutcome, Reply, UNCLEAR_REPLY, answered_decision, read_reply,
+        };
         let tool = self.tool;
 
         // Ensure the cloud session exists so the phone can render the gate in
@@ -549,7 +556,7 @@ pub(crate) async fn hook_gate(
     State(state): State<AppState>,
     Json(payload): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
-    use crate::dojo::gate::{
+    use crate::model::dojo::gate::{
         classify_hard_block, gated_tools_from_env, needs_semantic_review, parse_semantic_verdict,
         semantic_system_prompt, semantic_user_message, should_gate,
     };
@@ -1253,7 +1260,7 @@ mod hook_gate_tests {
         let raised = std::sync::Arc::default();
         let phone = Phone { reply, raised: std::sync::Arc::clone(&raised) };
         let client = crate::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
-        let hard_block = crate::dojo::gate::classify_hard_block(
+        let hard_block = crate::model::dojo::gate::classify_hard_block(
             "Bash",
             &json!({ "command": "make deploy TARGET=arg-marker-312" }),
         );
@@ -1314,7 +1321,7 @@ mod hook_gate_tests {
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
         assert_eq!(events[1].detail["outcome"], "denied", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], crate::dojo::gate::UNCLEAR_REPLY);
+        assert_eq!(events[1].detail["why"], crate::model::dojo::gate::UNCLEAR_REPLY);
         assert_eq!(events[1].detail["reason"], out["permissionDecisionReason"]);
     }
 
@@ -1326,7 +1333,7 @@ mod hook_gate_tests {
         assert_eq!(out["permissionDecision"], "allow", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
         assert_eq!(events[1].detail["outcome"], "allowed", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], crate::dojo::gate::UNCLEAR_REPLY);
+        assert_eq!(events[1].detail["why"], crate::model::dojo::gate::UNCLEAR_REPLY);
     }
 
     #[tokio::test]

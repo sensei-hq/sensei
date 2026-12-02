@@ -110,7 +110,7 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
         return Ok(0);
     };
     let (Some(root_id), Some(repo_folder_id)) =
-        (crate::api::util::json_uuid(&repo["root_id"]), crate::api::util::json_uuid(&repo["id"]))
+        (crate::util::json_uuid(&repo["root_id"]), crate::util::json_uuid(&repo["id"]))
     else {
         return Err(format!("process_manifest: repo row for {} has no ids", task.folder_path));
     };
@@ -199,7 +199,7 @@ pub async fn compile_projects(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     let Some(repo) = ctx.pg().get_repo_by_path(&task.folder_path).await? else {
         return Ok(0);
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
         return Err(format!("compile_projects: repo row for {} has no id", task.folder_path));
     };
     let repo_root = Path::new(&task.folder_path);
@@ -239,7 +239,7 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
         tracing::warn!(repo = %task.folder_path, "process_repo_files: repo folder row missing");
         return Ok(0);
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
         return Err(format!("process_repo_files: repo row for {} has no id", task.folder_path));
     };
 
@@ -304,7 +304,11 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
             .enqueue_unique(
                 Task::for_file(TaskKind::ProcessFile, &task.folder_path, &abs.to_string_lossy())
                     .live(task.live)
-                    .blocked_by(compile.into_iter().collect()),
+                    // A scan parses each file once, with its compile. A live
+                    // edit does not wait for it: the parse asks for a current
+                    // compile and goes provisional without one, queuing its
+                    // own placement pass (add-two-phase-placement D1).
+                    .blocked_by(if task.live { vec![] } else { compile.into_iter().collect() }),
             )
             .await
         {
@@ -579,10 +583,10 @@ async fn write_file_rows(
     // What the repository marks as not its own. Unreadable marks are reported
     // and read as no marks: the files are then indexed, not silently dropped.
     let dirs = contents.entries.iter().filter_map(|e| e.rel_path.parent().map(Path::to_path_buf));
-    let marks = super::helpers::LinguistMarks::load(repo_abs, dirs).unwrap_or_else(|e| {
+    let marks = crate::fsutil::LinguistMarks::load(repo_abs, dirs).unwrap_or_else(|e| {
         tracing::warn!(repo = %repo_abs.display(), error = %e,
             "repo scan: .gitattributes unreadable — vendored/generated marks not applied");
-        super::helpers::LinguistMarks::none()
+        crate::fsutil::LinguistMarks::none()
     });
     for entry in &contents.entries {
         let rel = entry.rel_path.to_string_lossy().to_string();
@@ -595,12 +599,12 @@ async fn write_file_rows(
                 // returns early for such a file WITHOUT writing a row, and a
                 // file with no row reads as changed on the next pass.
                 let abs = repo_abs.join(&entry.rel_path);
-                let skip = marks.classify(&abs).or_else(|| {
-                    super::helpers::classify_unscannable(&abs, ext_of(&entry.rel_path))
-                });
+                let skip = marks
+                    .classify(&abs)
+                    .or_else(|| crate::fsutil::classify_unscannable(&abs, ext_of(&entry.rel_path)));
                 match skip {
                     Some(reason) => {
-                        let Some((mtime, hash)) = super::helpers::file_fingerprint(&abs) else {
+                        let Some((mtime, hash)) = crate::fsutil::file_fingerprint(&abs) else {
                             continue;
                         };
                         let row = ctx
@@ -652,7 +656,7 @@ async fn write_file_rows(
                         // be parsed. The row still has to exist (R13 fails closed on
                         // a missing one), so this cannot `continue` the way the
                         // skip branches do.
-                        let (mtime, hash) = match super::helpers::file_fingerprint(&abs) {
+                        let (mtime, hash) = match crate::fsutil::file_fingerprint(&abs) {
                             Some(fp) => fp,
                             None => {
                                 tracing::warn!(
@@ -680,7 +684,7 @@ async fn write_file_rows(
                 // Only fingerprint what we actually observed — a file we could
                 // not read gets no row rather than a fingerprint we invented.
                 let Some((mtime, hash)) =
-                    super::helpers::file_fingerprint(&repo_abs.join(&entry.rel_path))
+                    crate::fsutil::file_fingerprint(&repo_abs.join(&entry.rel_path))
                 else {
                     continue;
                 };
@@ -746,7 +750,7 @@ pub(crate) async fn resolve_workspace(
                 .await
                 .ok()
                 .flatten()
-                .and_then(|f| crate::api::util::json_uuid(&f["workspace_id"]));
+                .and_then(|f| crate::util::json_uuid(&f["workspace_id"]));
             let parent_name = match parent_workspace {
                 Some(pid) => pg
                     .get_workspace(&pid)
@@ -782,20 +786,13 @@ pub(crate) async fn resolve_workspace(
 /// gate fans out once every manifest has been read — because a file cannot be
 /// placed, and therefore cannot be given an fqn, until its package is known.
 pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::api::events::{ActivityEvent, ActivityLevel, StateEvent};
-    use crate::indexer::repo;
+    use crate::api::events::ActivityLevel;
     use crate::tasks::progress_emitter as msg;
 
     let started = std::time::Instant::now();
     let repo_abs = Path::new(&task.folder_path);
     let name = repo_abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let emit = |level: ActivityLevel, message: String| {
-        let _ = ctx.app_state.event_tx.send(StateEvent::activity(ActivityEvent::new(
-            level,
-            &message,
-            started.elapsed().as_secs_f64(),
-        )));
-    };
+    let emit = emitter(ctx, started);
 
     // A repo whose directory is GONE must say so, not report a missing row: the
     // two are different facts and only the first is actionable (an unmounted
@@ -809,7 +806,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         return Err(format!("process_git_folder: no folder row for {}", task.folder_path));
     };
     let (Some(root_id), Some(folder_id)) =
-        (crate::api::util::json_uuid(&row["root_id"]), crate::api::util::json_uuid(&row["id"]))
+        (crate::util::json_uuid(&row["root_id"]), crate::util::json_uuid(&row["id"]))
     else {
         return Err(format!("process_git_folder: folder row for {} has no ids", task.folder_path));
     };
@@ -898,7 +895,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     //
     // The same gitlink names the checkout's repository store
     // (`folders.git_common_dir`): a main checkout and its worktrees share one.
-    let gitlink = match super::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
+    let gitlink = match crate::indexer::scan_logic::parse_gitlink(Path::new(&task.folder_path)) {
         Ok(g) => g,
         Err(e) => {
             tracing::warn!(folder = %task.folder_path, error = %e, "process_git_folder: gitlink unreadable");
@@ -937,6 +934,214 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         tracing::warn!(path = %task.folder_path, error = %e, "process_git_folder: reconcile_repo_identity failed");
     }
 
+    let walked = walk_and_record(ctx, task, &root_id, folder_id, &name, &emit).await?;
+    let (contents, folders, files, pruned, counts) =
+        (walked.contents, walked.folders, walked.files, walked.pruned, walked.counts);
+    let manifests: Vec<String> =
+        contents.manifests().iter().map(|e| e.rel_path.to_string_lossy().to_string()).collect();
+
+    // THIS REPO MAY BE A LIBRARY (#341): its `sensei.library.json` registers its
+    // docs, skills, agents and packages. Here, in the scan that runs — the
+    // pipeline stage that did it had no production caller, so dbd and rokkit
+    // were only ever registered by hand. A failure is the library's, logged and
+    // shown; it never fails the repository's scan.
+    let root_manifests: Vec<(std::path::PathBuf, &'static str)> = contents
+        .manifests()
+        .iter()
+        .filter(|e| e.rel_path.parent().is_none_or(|p| p.as_os_str().is_empty()))
+        .filter_map(|e| {
+            let file = e.rel_path.file_name()?.to_str()?;
+            let adapter = crate::adapters::manifest::manifest_adapter_for_filename(file)?;
+            Some((repo_abs.join(&e.rel_path), adapter.ecosystem()))
+        })
+        .collect();
+    let mut library = crate::indexer::pipeline::RepoResult::default();
+    crate::indexer::pipeline::ingest_library(ctx.pg(), repo_abs, &root_manifests, &mut library)
+        .await;
+    if let Some(lib) = &library.library {
+        emit(
+            ActivityLevel::Info,
+            format!(
+                "{name}: library {lib} — {} packages, {} doc pages",
+                library.library_packages, library.library_pages
+            ),
+        );
+    }
+    for e in library.errors.iter().chain(library.library_docs_error.iter()) {
+        tracing::warn!(repo = %name, error = %e, "process_git_folder: library discovery");
+    }
+
+    // ITS DEPENDENCIES MAY BE LIBRARIES (#341): each one's repository is queued
+    // to be asked for a manifest. Queued, not read — the network is the task's.
+    let package_jsons: Vec<std::path::PathBuf> = contents
+        .manifests()
+        .iter()
+        .filter(|e| e.rel_path.file_name().is_some_and(|f| f == "package.json"))
+        .map(|e| repo_abs.join(&e.rel_path))
+        .collect();
+    match super::discover_library::enqueue_dependency_discovery(ctx, repo_abs, &package_jsons).await
+    {
+        Ok(0) => {}
+        Ok(n) => emit(
+            ActivityLevel::Info,
+            format!("{name}: {n} dependency repositories to ask for a library"),
+        ),
+        Err(e) => {
+            tracing::warn!(repo = %name, error = %e, "process_git_folder: dependency discovery")
+        }
+    }
+    emit(ActivityLevel::Info, msg::repo_manifests_processed_message(&name, manifests.len()));
+    enqueue_index_chain(ctx, task, &manifests).await;
+
+    tracing::info!(
+        repo = %task.folder_path, folders = folders.len(), files, pruned,
+        supported = counts.supported, manifests = manifests.len(),
+        "process_git_folder: structure written, manifest gate enqueued"
+    );
+    Ok(files)
+}
+
+/// Build a repository's bottom core (overlay design D3): the store's first
+/// active branch (`main`, else `develop`, else HEAD) extracted with `git
+/// archive` into `~/.sensei/cores/<repository_id>/<branch>/`, recorded as a
+/// `core` folder, and indexed with the shared tree chain. `task.folder_path`
+/// is the store's main checkout. A core already holding that commit is left
+/// alone; moving one to a new commit is not this task (3.5).
+pub async fn build_core(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
+    build_core_into(ctx, task, &crate::paths::sensei_dir().join("cores")).await
+}
+
+/// [`build_core`] with the cores directory injected.
+pub(crate) async fn build_core_into(
+    ctx: &TaskContext,
+    task: &Task,
+    cores: &Path,
+) -> Result<u32, String> {
+    let (_, root_id, repository_id, store) = ctx
+        .pg()
+        .checkout_store(&task.folder_path)
+        .await?
+        .ok_or_else(|| format!("build_core: no folder row for {}", task.folder_path))?;
+    let (Some(repository_id), Some(store)) = (repository_id, store) else {
+        return Err(format!(
+            "build_core: {} has no repository or store yet — its scan has not recorded them",
+            task.folder_path
+        ));
+    };
+    let store_path = std::path::PathBuf::from(&store);
+    let branches = {
+        let store_path = store_path.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::indexer::scan_logic::active_branches(&store_path)
+        })
+        .await
+        .map_err(|e| format!("build_core: active_branches panicked: {e}"))??
+    };
+    let Some(bottom) = branches.first() else {
+        tracing::info!(store = %store, "build_core: no commit in the store yet — no core");
+        return Ok(0);
+    };
+    let dest = cores.join(repository_id.to_string()).join(&bottom.branch);
+    let dest_path = dest.to_string_lossy().to_string();
+    match ctx.pg().core_commit_at(&dest_path).await? {
+        Some(held) if held == bottom.commit && dest.exists() => return Ok(0),
+        Some(held) if held != bottom.commit => {
+            tracing::warn!(core = %dest_path, held = %held, wanted = %bottom.commit,
+                "build_core: the core is at another commit — moving a core is not built yet (3.5); left as it is");
+            return Ok(0);
+        }
+        _ => {}
+    }
+    // EXTRACTED BESIDE, THEN RENAMED IN: a crash mid-extraction never leaves a
+    // half tree under the core's name.
+    let partial =
+        dest.with_file_name(format!("{}.partial-{}", bottom.branch, uuid::Uuid::new_v4()));
+    {
+        let (store_path, commit, partial) =
+            (store_path.clone(), bottom.commit.clone(), partial.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::indexer::scan_logic::extract_tree(&store_path, &commit, &partial)
+        })
+        .await
+        .map_err(|e| format!("build_core: extract panicked: {e}"))??;
+    }
+    std::fs::rename(&partial, &dest).map_err(|e| {
+        format!("build_core: move {} into {}: {e}", partial.display(), dest.display())
+    })?;
+
+    let core_id = ctx
+        .pg()
+        .upsert_core_folder(&crate::db::pg_store::CoreFolder {
+            root_id: &root_id,
+            repository_id: &repository_id,
+            git_common_dir: &store,
+            branch: &bottom.branch,
+            abs_path: &dest_path,
+            commit: &bottom.commit,
+            below: None,
+        })
+        .await?;
+    // THE TREE CHAIN A CHECKOUT USES, without the checkout's identity steps:
+    // no workspace is minted for an extracted tree.
+    let core_task = Task::new(TaskKind::BuildCore, &dest_path, "").live(task.live);
+    let name = format!("core:{}", bottom.branch);
+    let emit = emitter(ctx, std::time::Instant::now());
+    let walked = walk_and_record(ctx, &core_task, &root_id, core_id, &name, &emit).await?;
+    let manifests: Vec<String> = walked
+        .contents
+        .manifests()
+        .iter()
+        .map(|e| e.rel_path.to_string_lossy().to_string())
+        .collect();
+    enqueue_index_chain(ctx, &core_task, &manifests).await;
+    tracing::info!(core = %dest_path, commit = %bottom.commit, files = walked.files,
+        "build_core: core extracted and its index chain queued");
+    Ok(walked.files)
+}
+
+/// The activity-event sender a scan reports progress through, timed from
+/// `started`.
+fn emitter(
+    ctx: &TaskContext,
+    started: std::time::Instant,
+) -> impl Fn(crate::api::events::ActivityLevel, String) + Sync + '_ {
+    use crate::api::events::{ActivityEvent, StateEvent};
+    move |level, message: String| {
+        let _ = ctx.app_state.event_tx.send(StateEvent::activity(ActivityEvent::new(
+            level,
+            &message,
+            started.elapsed().as_secs_f64(),
+        )));
+    }
+}
+
+/// What [`walk_and_record`] walked and wrote.
+struct Walked {
+    contents: crate::indexer::repo::RepoContents,
+    folders: std::collections::BTreeMap<std::path::PathBuf, uuid::Uuid>,
+    files: u32,
+    pruned: u64,
+    counts: crate::indexer::repo::Counts,
+}
+
+/// Index a tree's STRUCTURE: mark the folder in flight, walk it, write its
+/// folder and file rows (the stage-3 barrier), apply observed and inferred
+/// deletions, and announce the folder to the progress emitter. Shared by a
+/// checkout's scan and a core's build: everything here is about the tree on
+/// disk, nothing about the checkout's identity.
+async fn walk_and_record(
+    ctx: &TaskContext,
+    task: &Task,
+    root_id: &uuid::Uuid,
+    folder_id: uuid::Uuid,
+    name: &str,
+    emit: &(dyn Fn(crate::api::events::ActivityLevel, String) + Sync),
+) -> Result<Walked, String> {
+    use crate::api::events::ActivityLevel;
+    use crate::indexer::repo;
+    use crate::tasks::progress_emitter as msg;
+    let repo_abs = Path::new(&task.folder_path);
+    let name = name.to_string();
     // MARK THE SCAN IN FLIGHT. `mark_folder_indexed_fail_closed` promotes ONLY
     // from `indexing`, so without this the terminal barrier reads `discovered`
     // and declines to promote — the folder never reaches `indexed`, and one
@@ -967,7 +1172,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     );
 
     let tree = repo::folder_tree(&contents);
-    let folders = write_folder_tree(ctx, &root_id, folder_id, repo_abs, &tree).await;
+    let folders = write_folder_tree(ctx, root_id, folder_id, repo_abs, &tree).await;
     emit(ActivityLevel::Info, msg::repo_folders_saved_message(&name, folders.len()));
 
     // STAGE 3 BARRIER: every `files` row exists before any parse task runs, so
@@ -1045,62 +1250,15 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         files_expected: Some(files),
     });
 
-    let manifests: Vec<String> =
-        contents.manifests().iter().map(|e| e.rel_path.to_string_lossy().to_string()).collect();
+    Ok(Walked { contents, folders, files, pruned, counts })
+}
 
-    // THIS REPO MAY BE A LIBRARY (#341): its `sensei.library.json` registers its
-    // docs, skills, agents and packages. Here, in the scan that runs — the
-    // pipeline stage that did it had no production caller, so dbd and rokkit
-    // were only ever registered by hand. A failure is the library's, logged and
-    // shown; it never fails the repository's scan.
-    let root_manifests: Vec<(std::path::PathBuf, &'static str)> = contents
-        .manifests()
-        .iter()
-        .filter(|e| e.rel_path.parent().is_none_or(|p| p.as_os_str().is_empty()))
-        .filter_map(|e| {
-            let file = e.rel_path.file_name()?.to_str()?;
-            let adapter = crate::adapters::manifest::manifest_adapter_for_filename(file)?;
-            Some((repo_abs.join(&e.rel_path), adapter.ecosystem()))
-        })
-        .collect();
-    let mut library = crate::indexer::pipeline::RepoResult::default();
-    crate::indexer::pipeline::ingest_library(ctx.pg(), repo_abs, &root_manifests, &mut library)
-        .await;
-    if let Some(lib) = &library.library {
-        emit(
-            ActivityLevel::Info,
-            format!(
-                "{name}: library {lib} — {} packages, {} doc pages",
-                library.library_packages, library.library_pages
-            ),
-        );
-    }
-    for e in library.errors.iter().chain(library.library_docs_error.iter()) {
-        tracing::warn!(repo = %name, error = %e, "process_git_folder: library discovery");
-    }
-
-    // ITS DEPENDENCIES MAY BE LIBRARIES (#341): each one's repository is queued
-    // to be asked for a manifest. Queued, not read — the network is the task's.
-    let package_jsons: Vec<std::path::PathBuf> = contents
-        .manifests()
-        .iter()
-        .filter(|e| e.rel_path.file_name().is_some_and(|f| f == "package.json"))
-        .map(|e| repo_abs.join(&e.rel_path))
-        .collect();
-    match super::discover_library::enqueue_dependency_discovery(ctx, repo_abs, &package_jsons).await
-    {
-        Ok(0) => {}
-        Ok(n) => emit(
-            ActivityLevel::Info,
-            format!("{name}: {n} dependency repositories to ask for a library"),
-        ),
-        Err(e) => {
-            tracing::warn!(repo = %name, error = %e, "process_git_folder: dependency discovery")
-        }
-    }
-    emit(ActivityLevel::Info, msg::repo_manifests_processed_message(&name, manifests.len()));
+/// Queue a tree's index chain: the manifest gate (which fans out the file
+/// parses), embeddings after it, and the `DetectCommunities` terminal barrier
+/// that flips the folder to `indexed`.
+async fn enqueue_index_chain(ctx: &TaskContext, task: &Task, manifests: &[String]) {
     let gate =
-        enqueue_manifest_gate(ctx, &task.folder_path, &manifests, task.force, task.live).await;
+        enqueue_manifest_gate(ctx, &task.folder_path, manifests, task.force, task.live).await;
 
     // The terminal barrier, blocked on the GATE rather than on the file tasks:
     // the gate has not fanned them out yet, so their ids do not exist to depend
@@ -1120,13 +1278,6 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
                 .blocked_by(vec![gate, embed]),
         )
         .await;
-
-    tracing::info!(
-        repo = %task.folder_path, folders = folders.len(), files, pruned,
-        supported = counts.supported, manifests = manifests.len(),
-        "process_git_folder: structure written, manifest gate enqueued"
-    );
-    Ok(files)
 }
 
 #[cfg(test)]
@@ -1524,7 +1675,7 @@ mod scan_tests {
         // A workspace is attached — without it the folder is invisible to every
         // workspace surface, and nothing downstream repairs it.
         let row = ctx.pg().get_repo_by_path(&repo.to_string_lossy()).await.unwrap().unwrap();
-        assert!(crate::api::util::json_uuid(&row["workspace_id"]).is_some(), "workspace attached");
+        assert!(crate::util::json_uuid(&row["workspace_id"]).is_some(), "workspace attached");
 
         // The gate is queued, blocked on the one manifest, with the terminal
         // barrier behind it.
@@ -2445,6 +2596,239 @@ public class Customer { public int Id { get; set; } public string Name { get; se
     ///
     /// Breaking mutations: drop the flag in `enqueue_manifest_gate`, or on the
     /// `ProcessFile` / `CompileProjects` that `process_repo_files` enqueues.
+    /// 3.3: the bottom core of a store is its `main` commit, extracted beside
+    /// the repository (never in it), recorded as a `core` folder carrying the
+    /// repository, store, branch and commit, and indexed by the same chain a
+    /// checkout uses — its file rows written, its gate queued. A second build of
+    /// the same commit does nothing.
+    ///
+    /// Breaking mutations: extract the working tree instead of the commit;
+    /// index the core as a checkout (minting a workspace); rebuild an unchanged
+    /// core.
+    #[tokio::test]
+    async fn a_store_builds_its_main_core_beside_the_repository() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("corerepo");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        let git = |args: &[&str]| {
+            let out =
+                std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "t"]);
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"corerepo\"\n").unwrap();
+        std::fs::write(repo.join("src/lib.rs"), "pub fn at_commit() {}\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "a"]);
+        let commit = git(&["rev-parse", "HEAD"]);
+        std::fs::write(repo.join("src/lib.rs"), "pub fn uncommitted() {}\n").unwrap();
+
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "core", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "corerepo", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "corerepo")
+            .await
+            .unwrap();
+        let store = std::fs::canonicalize(repo.join(".git")).unwrap();
+        ctx.pg().set_folder_git_common_dir(&fid, &store.to_string_lossy()).await.unwrap();
+        let repository = ctx.pg().repository_id_for_folder(&fid).await.unwrap().unwrap();
+        let cores = t.path().join("cores");
+        let repo_path = repo.to_string_lossy().to_string();
+
+        super::build_core_into(&ctx, &Task::new(TaskKind::BuildCore, &repo_path, ""), &cores)
+            .await
+            .unwrap();
+
+        let core_dir = cores.join(repository.to_string()).join("main");
+        assert_eq!(
+            std::fs::read_to_string(core_dir.join("src/lib.rs")).unwrap(),
+            "pub fn at_commit() {}\n",
+            "the commit's tree, not the working tree"
+        );
+        let core_path = core_dir.to_string_lossy().to_string();
+        let (kind, branch, core_commit, repo_of): (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<uuid::Uuid>,
+        ) = sqlx_core::query_as::query_as(
+            "SELECT kind::text, branch, props->>'core_commit', repository_id
+                   FROM sensei.folders WHERE abs_path = $1",
+        )
+        .bind(&core_path)
+        .fetch_one(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            (kind.as_str(), branch.as_deref(), core_commit.as_deref(), repo_of),
+            ("core", Some("main"), Some(commit.as_str()), Some(repository))
+        );
+        let core_fid = crate::util::json_uuid(
+            &ctx.pg().get_repo_by_path(&core_path).await.unwrap().unwrap()["id"],
+        )
+        .unwrap();
+        let rows = ctx.pg().list_scan_state(&core_fid).await.unwrap();
+        assert!(rows.iter().any(|(p, _)| p == "src/lib.rs"), "file rows written: {rows:?}");
+        let queued = ctx.queue.snapshot_tasks().await;
+        assert!(
+            queued
+                .iter()
+                .any(|t| t.kind == TaskKind::ProcessRepoFiles && t.folder_path == core_path),
+            "the core's index chain is queued"
+        );
+
+        let before = queued.len();
+        super::build_core_into(&ctx, &Task::new(TaskKind::BuildCore, &repo_path, ""), &cores)
+            .await
+            .unwrap();
+        assert_eq!(
+            ctx.queue.snapshot_tasks().await.len(),
+            before,
+            "an unchanged core is left alone"
+        );
+        ctx.pg().remove_watch_root(&root_id).await.ok();
+    }
+
+    /// EVERY EDGE BELONGS TO ITS CHECKOUT ROOT, never to a subfolder. The code
+    /// graph views look edges up per checkout root (`workspace_code_checkouts`);
+    /// an edge written against a subfolder would vanish from every diagram.
+    /// Indexed through the real handlers, with source in nested folders.
+    ///
+    /// Breaking mutation: write a file's edges against its own subfolder.
+    #[tokio::test]
+    async fn every_edge_belongs_to_the_checkout_root() {
+        let ctx = make_ctx().await;
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("edgeowner");
+        std::fs::create_dir_all(repo.join("src/deep/er")).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"edgeowner\"\n").unwrap();
+        std::fs::write(
+            repo.join("src/lib.rs"),
+            "pub mod deep;\npub fn top() { deep::er::low(); }\n",
+        )
+        .unwrap();
+        std::fs::write(repo.join("src/deep/mod.rs"), "pub mod er;\n").unwrap();
+        std::fs::write(repo.join("src/deep/er/mod.rs"), "pub fn low() {}\n").unwrap();
+        let root_id = ctx
+            .pg()
+            .add_watch_root(&t.path().to_string_lossy(), "eo", &serde_json::json!([]))
+            .await
+            .unwrap();
+        let fid = ctx
+            .pg()
+            .upsert_repo_kind(&root_id, "git", "edgeowner", &repo.to_string_lossy())
+            .await
+            .unwrap();
+        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
+            .await
+            .unwrap();
+        let repo_path = repo.to_string_lossy().to_string();
+        super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
+            .await
+            .unwrap();
+        super::process_repo_files(&ctx, &Task::new(TaskKind::ProcessRepoFiles, &repo_path, ""))
+            .await
+            .unwrap();
+        for task in ctx.queue.snapshot_tasks().await {
+            if task.kind == TaskKind::ProcessFile && task.folder_path == repo_path {
+                super::super::process::process_file(&ctx, &task).await.unwrap();
+            }
+        }
+
+        let owners: Vec<(String, i64)> = sqlx_core::query_as::query_as(
+            "SELECT f.kind::text, count(*) FROM sensei.edges e JOIN sensei.folders f ON f.id = e.folder_id
+              WHERE f.root_id = $1 GROUP BY 1",
+        )
+        .bind(root_id)
+        .fetch_all(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert!(!owners.is_empty(), "the fixture wrote edges");
+        assert!(
+            owners.iter().all(|(kind, _)| kind == "git"),
+            "every edge belongs to the checkout root: {owners:?}"
+        );
+        ctx.pg().remove_watch_root(&root_id).await.ok();
+    }
+
+    /// A live fan-out queues its parses unblocked by the compile: each parse
+    /// asks for a current compile itself and goes provisional without one
+    /// (add-two-phase-placement D1). A scan keeps the block, so a file is parsed
+    /// once, with its compile.
+    ///
+    /// Breaking mutation: block every parse on the compile, or none.
+    #[tokio::test]
+    async fn only_a_scan_blocks_its_parses_on_the_compile() {
+        for live in [true, false] {
+            let ctx = make_ctx().await;
+            let t = tempfile::tempdir().unwrap();
+            let repo = t.path().join("blockcheck");
+            std::fs::create_dir_all(repo.join("src")).unwrap();
+            std::fs::create_dir_all(repo.join(".git")).unwrap();
+            std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"blockcheck\"\n").unwrap();
+            std::fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+            let root_id = ctx
+                .pg()
+                .add_watch_root(&t.path().to_string_lossy(), "bc", &serde_json::json!([]))
+                .await
+                .unwrap();
+            let fid = ctx
+                .pg()
+                .upsert_repo_kind(&root_id, "git", "blockcheck", &repo.to_string_lossy())
+                .await
+                .unwrap();
+            crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "blockcheck")
+                .await
+                .unwrap();
+            let repo_path = repo.to_string_lossy().to_string();
+            super::process_git_folder(
+                &ctx,
+                &Task::new(TaskKind::ProcessGitFolder, &repo_path, "").live(live),
+            )
+            .await
+            .unwrap();
+            let gate = ctx
+                .queue
+                .snapshot_tasks()
+                .await
+                .into_iter()
+                .find(|t| t.kind == TaskKind::ProcessRepoFiles && t.folder_path == repo_path)
+                .expect("a gate");
+            super::process_repo_files(&ctx, &gate).await.unwrap();
+            let tasks = ctx.queue.snapshot_tasks().await;
+            let compile = tasks
+                .iter()
+                .find(|t| t.kind == TaskKind::CompileProjects && t.folder_path == repo_path)
+                .map(|t| t.id)
+                .expect("the compile still runs");
+            let files: Vec<_> = tasks
+                .iter()
+                .filter(|t| t.kind == TaskKind::ProcessFile && t.folder_path == repo_path)
+                .collect();
+            assert!(!files.is_empty());
+            for f in files {
+                assert_eq!(
+                    f.depends_on.contains(&compile),
+                    !live,
+                    "live={live}: a parse is blocked on the compile only in a scan"
+                );
+            }
+            ctx.pg().remove_watch_root(&root_id).await.ok();
+        }
+    }
+
     #[tokio::test]
     async fn a_live_repository_scan_hands_live_to_every_task_it_fans_out() {
         let ctx = make_ctx().await;

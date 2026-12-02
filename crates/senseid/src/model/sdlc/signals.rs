@@ -7,7 +7,7 @@
 //! derivation is a function of them, the catalogue, the repository's folder
 //! commands and the clock that bounds a sane `ts`.
 
-use crate::sdlc::classify::{
+use crate::model::sdlc::classify::{
     Catalogue, Category, Exit, FolderCommand, RunSignal, classify, run_categories, stage_commands,
 };
 
@@ -372,7 +372,7 @@ fn is_code(path: &str) -> bool {
         .map(|(_, x)| x.to_ascii_lowercase());
     !ext.is_some_and(|x| DOC_TYPES.contains(&x.as_str()))
         && !path.split('/').any(|seg| AGENT_DIRS.contains(&seg))
-        && !crate::sdlc::framework::in_framework_dir(path)
+        && !crate::model::sdlc::framework::in_framework_dir(path)
 }
 
 /// The tasks an edit of a `tasks.md` ticked: unchecked before, checked after.
@@ -522,7 +522,7 @@ mod tests {
     const NOW: i64 = T0 + 1_000 * MIN;
 
     fn catalogue() -> Catalogue {
-        crate::sdlc::classify::tests_support::seed()
+        crate::model::sdlc::classify::tests_support::seed()
     }
 
     fn ev(id: i64, minute: i64, event_type: &str, tool: Option<&str>) -> SignalEvent {

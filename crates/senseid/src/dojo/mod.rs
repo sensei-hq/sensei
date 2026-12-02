@@ -15,11 +15,9 @@
 //! (C7). The daemon uses a Keychain-backed Bearer token for the Dōjō service —
 //! never Supabase (dual-plane auth).
 
-pub mod attribution;
 pub mod client;
 pub mod contribute;
 pub mod delivery;
-pub mod gate;
 pub mod memberships;
 pub mod relay_constitution;
 pub mod relay_nudge;

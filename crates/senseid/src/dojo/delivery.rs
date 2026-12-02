@@ -6,7 +6,7 @@
 //! canonical hash, its size check, and whether a part is due. The orchestration
 //! (reading, locking, sending, marking) is `tasks::dojo_delivery`.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::dojo_client::user_plane::MappedRepo;
@@ -17,13 +17,6 @@ pub const MAX_TICKETS: usize = 5000;
 /// At most this many bytes in one request body on the daemon; the dōjō refuses
 /// over 4 MB, and the margin keeps a near-limit board from failing every tick (D3).
 pub const MAX_BYTES: usize = 3_500_000;
-
-/// An acknowledged mark is re-sent after this long, so a copy withdrawn or
-/// replaced in the dōjō is restored by a contributor whose data did not change.
-pub const MARK_TTL_HOURS: i64 = 6;
-
-/// A refused hash is not re-sent within this long; a changed one is.
-pub const REFUSAL_BACKOFF_HOURS: i64 = 1;
 
 /// `hex(sha256(kind + "\n" + base_url + "\n" + board_ref))`. `base_url` and
 /// `board_ref` are canonical on every install (`normalize_base_url`,
@@ -176,6 +169,13 @@ pub fn facts_hash(kind: &str, board_name: &str, facts: &Value) -> String {
     effort_hash(&json!({ "kind": kind, "board_name": board_name, "facts": facts }))
 }
 
+/// The tickets a board still waits on the history task for: the store's due
+/// count when the tracker reads history, none when it does not (G8), since the
+/// history task never reads those.
+pub fn pending_tickets(history: bool, due: i64) -> i64 {
+    if history { due } else { 0 }
+}
+
 /// What a board sends as `synced_age_s` (A5), or `None` to skip it this tick.
 /// `token_at` is the consistency token's `last_success_at`; `read` is the
 /// `(last_success_at, age)` read after the facts. A null or moved sync skips the
@@ -251,7 +251,7 @@ const TICKET_WIRE: [&str; 28] = [
 /// travels as 0. A null without a reason is a fault, never sent as unknown.
 pub fn ticket_effort(
     t: &crate::sdlc::ticket::TicketSdlc,
-    u: &crate::tracker::usage::Usage,
+    u: &crate::model::tracker::usage::Usage,
 ) -> Result<EffortRow, String> {
     // The figures as the app serves them (timestamps RFC 3339), so a value never
     // means one thing locally and another in the dōjō.
@@ -319,7 +319,7 @@ pub fn ticket_effort(
 
 /// A sprint's row values: its `linked_sprint` usage over provable sessions, whose
 /// `_n` fields carry their own coverage (A3).
-pub fn sprint_effort(u: &crate::tracker::usage::Usage) -> Result<EffortRow, String> {
+pub fn sprint_effort(u: &crate::model::tracker::usage::Usage) -> Result<EffortRow, String> {
     match serde_json::to_value(u).map_err(|e| format!("sprint usage: {e}"))? {
         Value::Object(values) => Ok(EffortRow { values, ..Default::default() }),
         other => Err(format!("sprint usage is not an object: {other}")),
@@ -433,30 +433,6 @@ pub fn sized_body(body: &Value, tickets: usize) -> Result<Vec<u8>, TooLarge> {
         return Err(TooLarge { tickets, bytes: bytes.len() });
     }
     Ok(bytes)
-}
-
-/// What this machine last recorded of a part (`sensei.tracker_push_marks`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MarkState {
-    pub hash: Option<String>,
-    pub pushed_at: Option<DateTime<Utc>>,
-    pub failed_hash: Option<String>,
-    pub failed_at: Option<DateTime<Utc>>,
-}
-
-/// Whether a part with this hash is due: not when the dōjō refused this very hash
-/// within the hour; not when it acknowledged it within six hours; otherwise yes.
-pub fn is_due(mark: Option<&MarkState>, hash: &str, now: DateTime<Utc>) -> bool {
-    let Some(m) = mark else {
-        return true;
-    };
-    let within = |at: Option<DateTime<Utc>>, hours: i64| {
-        at.is_some_and(|t| now - t < Duration::hours(hours))
-    };
-    if m.failed_hash.as_deref() == Some(hash) && within(m.failed_at, REFUSAL_BACKOFF_HOURS) {
-        return false;
-    }
-    !(m.hash.as_deref() == Some(hash) && within(m.pushed_at, MARK_TTL_HOURS))
 }
 
 #[cfg(test)]
@@ -721,6 +697,15 @@ mod tests {
     }
 
     #[test]
+    fn a_tracker_that_reads_no_history_has_no_pending_tickets() {
+        // GitHub and GitLab adapters read no history (G8): the history task skips
+        // them, so counting their due tickets would claim a read that never comes.
+        assert_eq!(pending_tickets(false, 3), 0);
+        assert_eq!(pending_tickets(true, 3), 3);
+        assert_eq!(pending_tickets(true, 0), 0);
+    }
+
+    #[test]
     fn a_board_over_5000_tickets_or_3_5_mb_is_too_large() {
         let small = json!({"x": "y"});
         assert!(sized_body(&small, 10).is_ok());
@@ -730,32 +715,9 @@ mod tests {
         assert!(err.bytes > MAX_BYTES);
     }
 
-    #[test]
-    fn a_part_is_due_unless_acknowledged_lately_or_refused_lately() {
-        let now = at(12);
-        assert!(is_due(None, "h1", now));
-        let acked =
-            MarkState { hash: Some("h1".into()), pushed_at: Some(at(10)), ..Default::default() };
-        assert!(!is_due(Some(&acked), "h1", now));
-        assert!(is_due(Some(&acked), "h2", now));
-        let old = MarkState { pushed_at: Some(at(5)), ..acked.clone() };
-        assert!(is_due(Some(&old), "h1", now), "a mark older than 6 h re-sends");
-        let refused = MarkState {
-            failed_hash: Some("h2".into()),
-            failed_at: Some(at(11) + Duration::minutes(30)),
-            ..acked.clone()
-        };
-        assert!(!is_due(Some(&refused), "h2", now), "a hash refused within the hour waits");
-        assert!(is_due(Some(&refused), "h3", now), "a changed hash goes at once");
-        let refused_long_ago = MarkState { failed_at: Some(at(10)), ..refused.clone() };
-        assert!(is_due(Some(&refused_long_ago), "h2", now));
-        let attempted_only = MarkState::default();
-        assert!(is_due(Some(&attempted_only), "h1", now));
-    }
-
-    fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::tracker::usage::Usage) {
-        use crate::sdlc::classify::Category;
-        use crate::sdlc::signals::{Signal, SignalKind as K};
+    fn ticket_figures() -> (crate::sdlc::ticket::TicketSdlc, crate::model::tracker::usage::Usage) {
+        use crate::model::sdlc::classify::Category;
+        use crate::model::sdlc::signals::{Signal, SignalKind as K};
         let sig = |kind, min: i64, until: Option<i64>, category| Signal {
             kind,
             at: min * 60_000,
@@ -765,7 +727,7 @@ mod tests {
             reference: None,
         };
         // Worked 0–2, a build failed and recovered, never submitted.
-        let sessions = [crate::sdlc::ticket::SessionSignals {
+        let sessions = [crate::model::sdlc::ticket::SessionSignals {
             current: true,
             failed: false,
             signals: vec![
@@ -775,13 +737,13 @@ mod tests {
                 sig(K::Slice, 0, Some(2), None),
             ],
         }];
-        let usage = crate::tracker::usage::Usage {
+        let usage = crate::model::tracker::usage::Usage {
             sessions: 1,
             api_cost: None,
             api_cost_n: 0,
             ..Default::default()
         };
-        let settings = crate::sdlc::settings::MetricSettings {
+        let settings = crate::model::sdlc::settings::MetricSettings {
             idle_threshold_minutes: 15,
             hourly_rate: Some(90.0),
             minutes_per_point: Some(30.0),
@@ -855,7 +817,7 @@ mod tests {
 
     #[test]
     fn a_sprint_row_is_its_usage_with_coverage_in_the_n_fields() {
-        let u = crate::tracker::usage::Usage {
+        let u = crate::model::tracker::usage::Usage {
             sessions: 2,
             active_secs: Some(60.0),
             active_n: 1,

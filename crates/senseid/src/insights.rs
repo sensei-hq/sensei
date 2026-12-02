@@ -5,7 +5,7 @@
 //!
 //! The UI trusts the column label the daemon assigns; it does not re-bucket.
 
-use crate::analysis::narration_cache::{FallbackCopy, InsightCopy, InsightKind};
+use crate::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
 
 /// The three triage columns.
 pub const NOW: &str = "now";
@@ -60,7 +60,7 @@ pub const CORRECTION_COLUMN: &str = NOW;
 /// per-workspace endpoint) returns — both workspace the SAME `inference.recommendations`
 /// columns. Building the facts here — once, in one place — is what keeps both
 /// screens on ONE `(kind, facts_hash)` cache entry: a single warm serves both.
-/// Mirrors `api::handlers::tool_signals::signal_copy_inputs`.
+/// Mirrors `model::tool_signals::signal_copy_inputs`.
 ///
 /// Pure — no DB, no gateway. The facts read only the prose columns
 /// (`title` / `why` / `impact`) that discriminate one rec from another; the
@@ -90,7 +90,7 @@ pub fn apply_rec_copy(r: &mut serde_json::Value, copy: InsightCopy) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::narration_cache::facts_hash;
+    use crate::model::analysis::narration::facts_hash;
     use serde_json::json;
 
     #[test]

@@ -8,6 +8,11 @@ use crate::runs::{NewRun, Run, RunEvent, RunEventKind};
 /// workspace aliased `p`; binds the namespace as `n`.
 pub(crate) const WORKSPACE_NAMESPACE_JOIN: &str =
     "JOIN sensei.namespaces n ON n.scope_key = 'workspace' AND n.name = p.name";
+
+/// Strength increment applied by one reinforce action — the standard per-event
+/// bump (`reinforce_memory` caps the running total at 5.0). Shared by the
+/// reinforce route and the verdict-driven reinforce (#569 D65).
+pub(crate) const REINFORCE_AMOUNT: f64 = 1.0;
 use dojo_protocol::relay::RelayRunStatus;
 use sensei_bootstrap::{
     DB_POOL_ACQUIRE_TIMEOUT_SECS, DB_POOL_IDLE_TIMEOUT_SECS, DB_POOL_MAX_CONNECTIONS,
@@ -176,6 +181,7 @@ pub struct InsertMemory {
 pub struct OutcomeRow {
     pub memory_id: uuid::Uuid,
     pub session_id: Option<uuid::Uuid>,
+    pub client_session_id: Option<String>,
     pub outcome: String,
     pub context: Option<String>,
 }
@@ -721,24 +727,25 @@ impl PgStore {
     /// That is not hypothetical — 80 of 223 pg_store tests failed to connect at
     /// default parallelism while they were still calling [`connect`](Self::connect).
     ///
-    /// Defaults to `sensei_test`, the throwaway DB the monorepo convention reserves
-    /// for `cargo test` and CI. NEVER default this to `sensei`: every test that
-    /// inserts (e.g. `create_test_folder`) would leak into the user's production
-    /// data — stray `/_test` rows showing up in the UI is a real example of how
-    /// that surfaces. Override with `TEST_DATABASE_URL` for ad-hoc targets (e.g. a
-    /// forked snapshot for debugging).
+    /// Defaults to the lane's template (`sensei_test_<lane>`), the throwaway DB
+    /// the monorepo convention reserves for `cargo test` and CI. NEVER default
+    /// this to `sensei`: every test that inserts (e.g. `create_test_folder`)
+    /// would leak into the user's production data — stray `/_test` rows showing
+    /// up in the UI is a real example of how that surfaces. Override with
+    /// `TEST_DATABASE_URL` for ad-hoc targets (e.g. a forked snapshot for
+    /// debugging).
     pub async fn connect_test() -> Result<Self, String> {
-        // Its own clone of `sensei_test`, one per test (#183) — see `test_db`.
+        // Its own clone of the lane template, one per test (#183) — see `test_db`.
         let url = test_db::url().await?;
         Self::connect_with(&url, 0, TEST_POOL_MAX_CONNECTIONS).await
     }
 
     /// The test database, or a failed test (#204).
     ///
-    /// For a test that needs `sensei_test`: every place the suite runs has the
-    /// database, so a connect failure is a fault to report, never a reason to
-    /// pass having run nothing. Its most likely cause on a dev machine is the
-    /// connection budget — the suite's pools plus the daemon's against
+    /// For a test that needs the lane template: every place the suite runs has
+    /// the database, so a connect failure is a fault to report, never a reason
+    /// to pass having run nothing. Its most likely cause on a dev machine is
+    /// the connection budget — the suite's pools plus the daemon's against
     /// Postgres's `max_connections` — so the message says so.
     #[cfg(test)]
     pub async fn test_store() -> Self {
@@ -1105,7 +1112,7 @@ impl PgStore {
             Option<String>,
             String,
         ),
-    ) -> crate::collective::inbox::InboxItem {
+    ) -> crate::model::collective::inbox::InboxItem {
         let (
             id,
             membership_id,
@@ -1132,7 +1139,7 @@ impl PgStore {
                 author: None, org: None, anonymous_id: None,
             }
         });
-        crate::collective::inbox::InboxItem {
+        crate::model::collective::inbox::InboxItem {
             id,
             membership_id,
             kind,
@@ -1227,7 +1234,7 @@ impl PgStore {
     ) -> Result<Vec<uuid::Uuid>, String> {
         let folders = self.list_folders_by_workspace(workspace_id).await?;
         let mut ids: Vec<uuid::Uuid> =
-            folders.iter().filter_map(|f| crate::api::util::json_uuid(&f["id"])).collect();
+            folders.iter().filter_map(|f| crate::util::json_uuid(&f["id"])).collect();
         // folders.id is the PK so dupes can't occur today, but sort+dedup keeps
         // this robust if list_folders_by_workspace ever grows a join.
         ids.sort_unstable();
@@ -1302,7 +1309,7 @@ pub struct IntentCandidateRow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LabelledPrompt {
     pub text: String,
-    pub intent: Option<crate::tasks::handlers::prompt_classify::TurnIntent>,
+    pub intent: Option<crate::model::transcript::intent::TurnIntent>,
     pub answers_reply: Option<bool>,
 }
 
@@ -1343,6 +1350,22 @@ pub struct WorkflowStatePatch<'a> {
 }
 
 // Written by `folders.rs`.
+/// One core, as [`PgStore::upsert_core_folder`] writes it (overlay design D3).
+pub struct CoreFolder<'a> {
+    /// The watch root of the main checkout it was built from.
+    pub root_id: &'a uuid::Uuid,
+    pub repository_id: &'a uuid::Uuid,
+    /// The repository store (`git_common_dir`) the commit was read from.
+    pub git_common_dir: &'a str,
+    /// The active branch it holds (`main`, `develop`, or the HEAD fallback).
+    pub branch: &'a str,
+    /// Where sensei extracted it: `~/.sensei/cores/<repository_id>/<branch>/`.
+    pub abs_path: &'a str,
+    pub commit: &'a str,
+    /// The core this one is a layer on, if any.
+    pub below: Option<&'a uuid::Uuid>,
+}
+
 /// One folder, as [`PgStore::upsert_folder`] writes it. Its repository is never
 /// the caller's to name: it is inherited from the repo anchor (#211).
 pub struct FolderRow<'a> {
@@ -1555,6 +1578,15 @@ impl<'a> McpManifestRow<'a> {
             error: Some(error),
         }
     }
+}
+
+/// One impact verdict, as [`PgStore::create_impact_verdict`] writes it.
+pub struct NewImpactVerdict<'a> {
+    pub workspace_id: &'a uuid::Uuid,
+    pub title: &'a str,
+    pub note: Option<&'a str>,
+    pub session_id: Option<&'a uuid::Uuid>,
+    pub memory_id: Option<&'a uuid::Uuid>,
 }
 
 // Written by `mcp.rs`.
@@ -1811,7 +1843,7 @@ pub struct SessionMetadataPatch<'a> {
     /// All input the model processed, cache included.
     pub tokens_in: Option<i64>,
     pub tokens_out: Option<i64>,
-    pub split: Option<&'a crate::transcript::SessionTokens>,
+    pub split: Option<&'a crate::model::transcript::SessionTokens>,
     /// The editor the session ran in (#455); `None` keeps the stored host.
     pub host: Option<&'a str>,
 }
@@ -1898,8 +1930,8 @@ pub struct RuleAcceptance<'a> {
 /// applies it. Applied only while `secret_service` is still the tracker's.
 pub struct DiscoveryApply<'a> {
     pub secret_service: &'a str,
-    pub discovered: &'a crate::tracker::Discovered,
-    pub links: &'a [crate::tracker::Link],
+    pub discovered: &'a crate::model::tracker::Discovered,
+    pub links: &'a [crate::model::tracker::Link],
     /// Keys the tracker said do not exist.
     pub not_found: &'a [String],
     pub watermark: Option<chrono::DateTime<chrono::Utc>>,
@@ -2087,9 +2119,9 @@ pub struct LibNodeRow<'a> {
 /// One tracker sync's result, as [`PgStore::apply_tracker_snapshot`] applies it (only while `secret_service` is still the tracker's).
 pub struct TrackerSnapshotApply<'a> {
     pub secret_service: &'a str,
-    pub snapshot: &'a crate::tracker::Snapshot,
+    pub snapshot: &'a crate::model::tracker::Snapshot,
     pub params_patch: &'a serde_json::Value,
-    pub links: &'a [crate::tracker::Link],
+    pub links: &'a [crate::model::tracker::Link],
 }
 
 // Read by `governance.rs`.

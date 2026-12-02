@@ -3,8 +3,8 @@
 use super::super::executor::TaskContext;
 
 use super::super::Task;
-use super::helpers::classify_unscannable;
 use crate::db::pg_store::NodeRow;
+use crate::fsutil::classify_unscannable;
 use std::path::Path;
 use tracing::Instrument;
 
@@ -33,15 +33,15 @@ pub async fn reconcile_repo_identity(
     if !matches!(folder["kind"].as_str(), Some("git" | "standalone" | "subtree")) {
         return Ok(0);
     }
-    let Some(folder_id) = crate::api::util::json_uuid(&folder["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&folder["id"]) else {
         return Ok(0);
     };
 
     let fm = metadata::read_frontmatter(repo_path).unwrap_or_default();
     let icon = metadata::scan_icons(repo_path);
-    let links = metadata::scan_external_links(repo_path);
+    let links = crate::adapters::external_links::scan_external_links(repo_path);
     let summary = metadata::extract_summary(repo_path);
-    let stack = super::scan_logic::detect_stack(repo_path);
+    let stack = crate::indexer::scan_logic::detect_stack(repo_path);
 
     // Folder props: scanned metadata + the parsed frontmatter blob. The
     // frontmatter snapshot here is what reconcile_repo_metadata compares against to
@@ -99,7 +99,7 @@ pub async fn reconcile_repo_identity(
             .role
             .as_deref()
             .and_then(metadata::folder_role_from_frontmatter)
-            .or_else(|| super::scan_logic::infer_role(repo_path));
+            .or_else(|| crate::indexer::scan_logic::infer_role(repo_path));
         if let Some(role_arg) = role_reconciliation(folder_role, fm.role.as_deref()) {
             ctx.pg().update_folder_role(&folder_id, role_arg).await.unwrap_or_else(
                 |e| tracing::warn!(folder_id = %folder_id, error = %e, "update_folder_role failed"),
@@ -229,11 +229,11 @@ pub async fn reconcile_repo_identity(
     // crates and apps are individually typed (library / tool / website). Only
     // runs for monorepo roots — a single-package repo has nothing nested to
     // find. Role assignment is independent of workspace membership.
-    if super::scan_logic::is_monorepo(repo_path)
-        && let Some(root_id) = crate::api::util::json_uuid(&folder["root_id"])
+    if crate::indexer::scan_logic::is_monorepo(repo_path)
+        && let Some(root_id) = crate::util::json_uuid(&folder["root_id"])
     {
-        for sub in super::scan_logic::find_subprojects(repo_path, 3) {
-            let Some(role) = super::scan_logic::infer_role(&sub) else { continue };
+        for sub in crate::indexer::scan_logic::find_subprojects(repo_path, 3) {
+            let Some(role) = crate::indexer::scan_logic::infer_role(&sub) else { continue };
             let sub_abs = sub.to_string_lossy().to_string();
             let rel = sub.strip_prefix(repo_path).unwrap_or(&sub).to_string_lossy().to_string();
             let name = sub.file_name().and_then(|n| n.to_str()).unwrap_or(rel.as_str()).to_string();
@@ -304,7 +304,7 @@ pub async fn process_folder(ctx: &TaskContext, task: &Task) -> Result<u32, Strin
     // across roots and breaks for subtrees whose DB name is a composite
     // like "sensei:homebrew").
     let folder = ctx.pg().get_repo_by_path(&task.folder_path).await.ok().flatten();
-    let folder_id = folder.as_ref().and_then(|f| crate::api::util::json_uuid(&f["id"]));
+    let folder_id = folder.as_ref().and_then(|f| crate::util::json_uuid(&f["id"]));
 
     let rel_dir = Path::new(&task.path)
         .strip_prefix(Path::new(&task.folder_path))
@@ -353,6 +353,29 @@ pub(super) mod fault {
     }
 }
 
+/// What a parse of a compiled-language file does about its project's compile
+/// (add-two-phase-placement D1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompileStep {
+    /// A current compile is at hand: place with it.
+    PlaceNow,
+    /// A live edit with no current compile: index the symbols now, calls
+    /// `placement_pending`, and queue a placement pass.
+    Provisional,
+    /// A scan or a placement pass: wait for the compile, as before.
+    Wait,
+}
+
+/// The step for a parse: `live` and `awaits_compile` from its task, `ready`
+/// whether a current compile is at hand.
+pub(crate) fn compile_step(live: bool, awaits_compile: bool, ready: bool) -> CompileStep {
+    match (live && !awaits_compile, ready) {
+        (true, true) => CompileStep::PlaceNow,
+        (true, false) => CompileStep::Provisional,
+        (false, _) => CompileStep::Wait,
+    }
+}
+
 pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     let abs_path = &task.path;
 
@@ -385,7 +408,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // worker yields, the watchdog can fire, and one bad file can't wedge the
     // pool. A read/parse error is tolerated (skip, don't fail) so it never
     // blocks the folder's post-processing barrier.
-    let folder_id = folder.as_ref().and_then(|f| crate::api::util::json_uuid(&f["id"]));
+    let folder_id = folder.as_ref().and_then(|f| crate::util::json_uuid(&f["id"]));
 
     // ── RUST IS v2's. v1 IS GONE FOR IT ───────────────────────────────────────
     //
@@ -520,10 +543,32 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         )
         .and_then(|a| a.compiler());
         let sessions = crate::indexer::compiler_session::CompilerSessions::shared(fid, repo_root)?;
+        // A LIVE first pass never waits for its compile (add-two-phase-placement
+        // D1): with a current compile at hand it places now, without one it
+        // indexes the symbols and queues a placement pass for the calls.
+        let mut pending = false;
         let project = match engine {
             Some(engine) => {
                 match crate::indexer::pipeline::owning_manifest_on_disk(fpath, repo_root, language)
                 {
+                    Some((package_dir, _)) if task.live && !task.awaits_compile => {
+                        let ready = match sessions.ready_for(engine, &package_dir).await {
+                            Ok(ready) => ready,
+                            Err(e) => {
+                                tracing::warn!(file = %rel, error = %e,
+                                    "could not tell whether a current compile is at hand — placing after it");
+                                None
+                            }
+                        };
+                        match compile_step(task.live, task.awaits_compile, ready.is_some()) {
+                            CompileStep::PlaceNow => ready,
+                            CompileStep::Provisional => {
+                                pending = true;
+                                None
+                            }
+                            CompileStep::Wait => None,
+                        }
+                    }
                     Some((package_dir, _)) => {
                         let t0 = std::time::Instant::now();
                         let out = async {
@@ -583,6 +628,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                             )
                             .forced(task.force)
                             .live(task.live)
+                            .awaiting_compile(task.awaits_compile)
                             .blocked_by(vec![compile]),
                         )
                         .await;
@@ -617,12 +663,16 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
                 module: &placement.module,
                 text: &text,
                 world: &told.world(),
-                compiled: compiled.as_ref(),
+                compiled: if pending {
+                    crate::indexer::index::Compile::Pending
+                } else {
+                    compiled.as_ref().into()
+                },
             },
         )
         .await?;
         let count = written.map(|w| w.symbols as u32).unwrap_or(0);
-        if let Some((mtime, hash)) = super::helpers::file_fingerprint(fpath)
+        if let Some((mtime, hash)) = crate::fsutil::file_fingerprint(fpath)
             && let Err(e) = ctx
                 .pg()
                 .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
@@ -645,8 +695,41 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         // Measured before this line existed: 0 of 112,177 rows had `parsed_at`
         // set, so the "discovered" state was the only state any file ever
         // reached.
-        if let Err(e) = ctx.pg().mark_file_parsed(fid, &rel).await {
+        // A PROVISIONAL parse is not a finished one: `parsed_at` stays unset so
+        // `CompileProjects` (which compiles the packages of unparsed files)
+        // compiles this file's project, and reads keep it pending until the
+        // placement pass lands and marks it.
+        if !pending && let Err(e) = ctx.pg().mark_file_parsed(fid, &rel).await {
             return fail_folder(ctx, fid, &rel, format!("mark_file_parsed: {e}")).await;
+        }
+        // THE PLACEMENT PASS for a provisional parse: the same file, forced (its
+        // hash is already recorded), still live, and waiting for a fresh compile
+        // of its project (add-two-phase-placement D2).
+        if pending {
+            let compile = ctx
+                .queue
+                .enqueue_covered(
+                    crate::tasks::Task::new(
+                        crate::tasks::TaskKind::CompileProjects,
+                        &task.folder_path,
+                        "",
+                    )
+                    .live(task.live),
+                )
+                .await;
+            ctx.queue
+                .enqueue(
+                    crate::tasks::Task::for_file(
+                        crate::tasks::TaskKind::ProcessFile,
+                        &task.folder_path,
+                        &task.path,
+                    )
+                    .forced(true)
+                    .live(task.live)
+                    .awaiting_compile(true)
+                    .blocked_by(vec![compile]),
+                )
+                .await;
         }
         return Ok(count);
     }
@@ -1100,7 +1183,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // Record this file's fingerprint LAST — only a fully-written file is "seen",
     // so a fatal failure above leaves the `files` row unadvanced and the next scan
     // retries it. A `files` write failure is itself fatal.
-    if let Some((mtime, hash)) = super::helpers::file_fingerprint(fpath)
+    if let Some((mtime, hash)) = crate::fsutil::file_fingerprint(fpath)
         && let Err(e) = ctx
             .pg()
             .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
@@ -1138,7 +1221,7 @@ pub async fn delete_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
     // folder_path is the repo abs_path (Task contract).
     let folder = ctx.pg().get_repo_by_path(&task.folder_path).await.ok().flatten();
     if let Some(folder) = folder
-        && let Some(folder_id) = crate::api::util::json_uuid(&folder["id"])
+        && let Some(folder_id) = crate::util::json_uuid(&folder["id"])
         && let Err(e) = ctx.pg().delete_nodes_by_file(&folder_id, &task.path).await
     {
         tracing::warn!(folder_id = %folder_id, file = %task.path, error = %e, "delete_nodes_by_file (delete_file) failed");
@@ -1150,7 +1233,7 @@ pub async fn delete_file(ctx: &TaskContext, task: &Task) -> Result<u32, String> 
 pub async fn delete_folder(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
     let folder = ctx.pg().get_repo_by_path(&task.folder_path).await.ok().flatten();
     if let Some(folder) = folder
-        && let Some(folder_id) = crate::api::util::json_uuid(&folder["id"])
+        && let Some(folder_id) = crate::util::json_uuid(&folder["id"])
         && let Err(e) = ctx.pg().delete_nodes_by_path_prefix(&folder_id, &task.path).await
     {
         tracing::warn!(folder_id = %folder_id, path = %task.path, error = %e, "delete_nodes_by_path_prefix (delete_folder) failed");
@@ -1247,7 +1330,7 @@ mod tests {
             .get_repo_by_path(repo_path)
             .await?
             .ok_or_else(|| format!("processed: no folder at {repo_path}"))?;
-        let folder_id = crate::api::util::json_uuid(&folder["id"])
+        let folder_id = crate::util::json_uuid(&folder["id"])
             .ok_or_else(|| format!("processed: the folder at {repo_path} carries no id"))?;
         let rel = abs.strip_prefix(repo_path).map(|r| r.trim_start_matches('/')).unwrap_or(abs);
         ctx.pg().seed_only_file(&folder_id, rel).await?;
@@ -2768,6 +2851,112 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(parsed, None, "an oversized file is never handed to a parser");
+        ctx.pg().remove_watch_root(&rid).await.ok();
+    }
+
+    /// D1's table: a live first pass places with a current compile or goes
+    /// provisional without one; a placement pass and a scan wait, as before.
+    ///
+    /// Breaking mutations: go provisional in a scan (every file parsed twice),
+    /// or in a placement pass (a loop while the compile stays stale).
+    #[test]
+    fn the_compile_step_follows_the_two_phase_table() {
+        use super::{CompileStep, compile_step};
+        let (now, provisional, wait) =
+            (CompileStep::PlaceNow, CompileStep::Provisional, CompileStep::Wait);
+        assert_eq!(compile_step(true, false, true), now, "live, current compile");
+        assert_eq!(compile_step(true, false, false), provisional, "live, no current compile");
+        assert_eq!(compile_step(true, true, false), wait, "a placement pass waits");
+        assert_eq!(compile_step(false, false, false), wait, "a scan waits");
+        assert_eq!(compile_step(false, false, true), wait, "a scan keeps today's path");
+    }
+
+    /// A live edit to a Rust file with no compile: its symbols land now, every
+    /// call is `placement_pending`, and a placement pass is queued — forced,
+    /// live, awaiting the compile, and blocked on it (add-two-phase-placement).
+    ///
+    /// Breaking mutations: wait for the compile; label the calls
+    /// `engine_not_run`; queue no placement pass, or one that does not wait.
+    #[tokio::test]
+    async fn a_live_edit_without_a_compile_lands_now_and_queues_its_placement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("repo/src")).unwrap();
+        let file = root.join("repo/src/lib.rs");
+        std::fs::write(&file, "pub fn fresh() { helper(); }\nfn helper() {}\n").unwrap();
+        let ctx = make_ctx().await;
+        let (rid, fid, repo_path) = seed_indexing_repo(&ctx, root, "two_phase").await;
+        let abs = file.to_string_lossy().to_string();
+
+        process_file(&ctx, &Task::for_file(TaskKind::ProcessFile, &repo_path, &abs).live(true))
+            .await
+            .unwrap();
+
+        let (nodes,): (i64,) = sqlx_core::query_as::query_as(
+            "SELECT count(*) FROM sensei.nodes WHERE folder_id = $1 AND name = 'fresh'",
+        )
+        .bind(fid)
+        .fetch_one(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert_eq!(nodes, 1, "the new function is indexed now");
+        let reasons: Vec<(Option<String>,)> = sqlx_core::query_as::query_as(
+            "SELECT e.unresolved_reason FROM sensei.edges e JOIN sensei.nodes n ON n.id = e.source_id
+              WHERE e.folder_id = $1 AND e.kind = 'calls'::sensei.edge_kind AND n.name = 'fresh'",
+        )
+        .bind(fid)
+        .fetch_all(ctx.pg().pool())
+        .await
+        .unwrap();
+        assert!(!reasons.is_empty(), "the call to helper() is written");
+        assert!(
+            reasons.iter().all(|(r,)| r.as_deref() == Some("placement_pending")),
+            "every call waits for its placement: {reasons:?}"
+        );
+
+        let tasks = ctx.queue.snapshot_tasks().await;
+        let compile = tasks
+            .iter()
+            .find(|t| t.kind == TaskKind::CompileProjects && t.folder_path == repo_path)
+            .map(|t| t.id)
+            .expect("the compile is queued for the placement pass");
+        let pass = tasks
+            .iter()
+            .find(|t| t.kind == TaskKind::ProcessFile && t.path == abs)
+            .expect("a placement pass is queued");
+        assert!(pass.awaits_compile && pass.force && pass.live, "{pass:?}");
+        assert!(pass.depends_on.contains(&compile), "blocked on the compile");
+        ctx.pg().remove_watch_root(&rid).await.ok();
+    }
+
+    /// A provisional parse is not a finished one: the file keeps `parsed_at`
+    /// unset, so `CompileProjects` — which compiles the packages of the files
+    /// still waiting — compiles its project, and reads keep it pending until
+    /// the placement pass lands. Live 2026-11-30: marked parsed, the compile
+    /// found nothing to compile (9 ms), released the pass, and the call ended
+    /// `engine_not_run`.
+    ///
+    /// Breaking mutation: mark the provisional parse parsed.
+    #[tokio::test]
+    async fn a_provisional_parse_leaves_the_file_for_its_compile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("repo/src")).unwrap();
+        let file = root.join("repo/src/lib.rs");
+        std::fs::write(&file, "pub fn fresh() { helper(); }\nfn helper() {}\n").unwrap();
+        let ctx = make_ctx().await;
+        let (rid, fid, repo_path) = seed_indexing_repo(&ctx, root, "two_phase_unparsed").await;
+        let abs = file.to_string_lossy().to_string();
+
+        process_file(&ctx, &Task::for_file(TaskKind::ProcessFile, &repo_path, &abs).live(true))
+            .await
+            .unwrap();
+
+        let unparsed = ctx.pg().list_unparsed_files(&fid).await.unwrap();
+        assert!(
+            unparsed.iter().any(|p| p == "src/lib.rs"),
+            "the compile must still see the file: {unparsed:?}"
+        );
         ctx.pg().remove_watch_root(&rid).await.ok();
     }
 

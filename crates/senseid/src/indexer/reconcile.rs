@@ -42,9 +42,9 @@
 
 use std::collections::BTreeSet;
 
-use super::facts::{FileFacts, Language};
 use super::persist::{self, Written};
 use crate::db::pg_store::{Dropped, PgStore};
+use crate::model::code_graph::facts::{FileFacts, Language};
 
 /// Where a file is, in the terms its own identity is minted from.
 ///
@@ -398,8 +398,8 @@ mod tests {
     use super::*;
     use crate::db::pg_store::PgStore;
     use crate::db::pg_store::tests::create_test_folder;
-    use crate::indexer::facts::RelationKind;
     use crate::indexer::persist::TargetRow;
+    use crate::model::code_graph::facts::RelationKind;
 
     use crate::indexer::walked_rust as walk_of;
 
@@ -1246,7 +1246,7 @@ mod tests {
         let containment: BTreeMap<String, Option<String>> =
             store.containment(&folder).await.expect("the containment reads").into_iter().collect();
         for relation in facts.relations.iter().filter(|r| r.kind == RelationKind::Owns) {
-            if let crate::indexer::facts::Resolution::Resolved { fqn: parent, .. } =
+            if let crate::model::code_graph::facts::Resolution::Resolved { fqn: parent, .. } =
                 &relation.parent
             {
                 assert_eq!(

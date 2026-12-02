@@ -42,7 +42,7 @@ pub(crate) async fn get_folder_commands(
     let uuid = if let Some(row) =
         state.pg.get_workspace_by_name(&id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
-        crate::api::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        crate::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
     } else if let Ok(uid) = uuid::Uuid::parse_str(&id) {
         state
             .pg
@@ -185,7 +185,8 @@ pub(crate) async fn get_workspace_overview(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, FallbackCopy, InsightKind, copy_or_warm};
+    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
     use crate::workspace_overview as po;
 
     let uuid = crate::api::util::resolve_workspace_uuid(&state, &id)
@@ -1146,6 +1147,7 @@ pub(crate) struct ImpactCreateBody {
     title: String,
     note: Option<String>,
     session_id: Option<uuid::Uuid>,
+    memory_id: Option<uuid::Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -1178,7 +1180,13 @@ pub(crate) async fn create_impact_verdict(
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
     let verdict_id = state
         .pg
-        .create_impact_verdict(&uuid, &body.title, body.note.as_deref(), body.session_id.as_ref())
+        .create_impact_verdict(&crate::db::pg_store::NewImpactVerdict {
+            workspace_id: &uuid,
+            title: &body.title,
+            note: body.note.as_deref(),
+            session_id: body.session_id.as_ref(),
+            memory_id: body.memory_id.as_ref(),
+        })
         .await
         .map_err(|e| {
             if e.contains("title required") {

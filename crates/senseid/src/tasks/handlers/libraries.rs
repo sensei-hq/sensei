@@ -3,6 +3,7 @@
 use super::super::Task;
 use super::super::executor::TaskContext;
 use crate::db::pg_store::LibraryPageRow;
+use crate::libraries::local::{local_source_protocol, resolve_local_target};
 
 // ── Resolve Libs ──────────────────────────────────────────────────────────
 
@@ -27,7 +28,7 @@ pub async fn resolve_libs(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         let mut lib_set = std::collections::HashSet::new();
         if !repo_path_str.is_empty() {
             let repo_path = std::path::Path::new(&repo_path_str);
-            let walker = super::helpers::build_walker(repo_path).build();
+            let walker = crate::fsutil::build_walker(repo_path).build();
 
             for entry in walker.flatten() {
                 if !entry.path().is_file() {
@@ -164,7 +165,7 @@ pub async fn resolve_libs(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // the sole writer of `indexed`. build_connections re-stamps libs from its
     // import-derived set afterwards (last write wins, as before).
     if let Some(folder) = folder.as_ref()
-        && let Some(folder_id) = crate::api::util::json_uuid(&folder["id"])
+        && let Some(folder_id) = crate::util::json_uuid(&folder["id"])
         && let Err(e) =
             ctx.pg().set_folder_props(&folder_id, &serde_json::json!({"libs": libs})).await
     {
@@ -464,12 +465,12 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         .ok_or_else(|| format!("Folder '{}' not found", task.folder_path))?;
 
     let folder_name = folder["name"].as_str().unwrap_or_else(|| task.folder_name());
-    let folder_id = crate::api::util::json_uuid(&folder["id"]).ok_or("Invalid folder id")?;
+    let folder_id = crate::util::json_uuid(&folder["id"]).ok_or("Invalid folder id")?;
     // The folder's workspace (NULL for standalone folders) — used to roll each
     // detected dependency up to library_enablement so it shows on the Workspaces
     // screen (#30). library_enablement is the workspace↔library M2M the indexer
     // owns; referenced_libraries below is only folder-grained.
-    let workspace_id = crate::api::util::json_uuid(&folder["workspace_id"]);
+    let workspace_id = crate::util::json_uuid(&folder["workspace_id"]);
 
     let repo_path = folder["abs_path"].as_str().ok_or("Folder has no abs_path")?;
 
@@ -503,7 +504,7 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
             // the common case fails without a round trip.
             if let Some(abs_target) = resolved.as_ref().and_then(|p| p.to_str())
                 && let Ok(Some(target_folder)) = ctx.pg().get_repo_by_path(abs_target).await
-                && let Some(to_folder_id) = crate::api::util::json_uuid(&target_folder["id"])
+                && let Some(to_folder_id) = crate::util::json_uuid(&target_folder["id"])
                 && to_folder_id != folder_id
                 && let Err(e) = ctx
                     .pg()
@@ -665,72 +666,6 @@ async fn extract_and_persist_commands(
     written
 }
 
-/// Classify a `DepVersion` with a `local_source` into a protocol tag.
-///
-/// The protocol drives how the target is looked up:
-/// - `path` → filesystem path relative to the declaring folder (Cargo).
-/// - `link` / `file` → filesystem path relative to the declaring folder (npm).
-/// - `workspace` → name lookup inside the same monorepo (intra-workspace by
-///   design — no cross-workspace edge).
-pub(crate) fn local_source_protocol(source: &str, raw_version: &str) -> &'static str {
-    if source == "Cargo.toml" {
-        return "path";
-    }
-    if raw_version.starts_with("link:") {
-        return "link";
-    }
-    if raw_version.starts_with("workspace:") {
-        return "workspace";
-    }
-    if raw_version.starts_with("file:") {
-        return "file";
-    }
-    "path"
-}
-
-/// Resolve a manifest-relative local-source target to an absolute filesystem
-/// path.
-///
-/// - `link:` / `path=` / `file:` payloads are filesystem paths; resolve
-///   against the declaring folder's abs_path and normalize `..` / `.` segments.
-/// - `workspace:` payloads name a member (not a path); return `None` so the
-///   caller knows to fall back to the name-based lookup path.
-///
-/// The result is NOT `.canonicalize`d — canonicalization requires the target
-/// to exist and follows symlinks in a way that surprises the caller when the
-/// folder is symlinked. Lexical normalization is enough for looking up in
-/// `sensei.folders` by `abs_path`, which itself stores the pre-canonical path.
-pub(crate) fn resolve_local_target(
-    from_abs_path: &str,
-    protocol: &str,
-    target: &str,
-) -> Option<std::path::PathBuf> {
-    if protocol == "workspace" {
-        return None;
-    }
-    let base = std::path::Path::new(from_abs_path);
-    let joined = base.join(target);
-    Some(lexical_normalize(&joined))
-}
-
-/// Lexical `..` / `.` normalization — no filesystem access. Behaves like
-/// `Path::canonicalize` for lexically absolute inputs but does not require the
-/// target to exist.
-fn lexical_normalize(p: &std::path::Path) -> std::path::PathBuf {
-    use std::path::Component;
-    let mut out = std::path::PathBuf::new();
-    for comp in p.components() {
-        match comp {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 /// Extract the library name from an import path. Preserves scoped npm package
 /// names (`@rokkit/core`) as a two-segment atom instead of dropping the scope.
 ///
@@ -842,40 +777,6 @@ mod tests {
     #[test]
     fn extract_lib_name_empty_input_returns_empty() {
         assert_eq!(extract_lib_name(""), "");
-    }
-
-    // ── local_source_protocol + resolve_local_target (1a Step 5) ──────
-
-    #[test]
-    fn local_source_protocol_maps_cargo_and_npm_prefixes() {
-        assert_eq!(local_source_protocol("Cargo.toml", "1.2.3"), "path");
-        assert_eq!(local_source_protocol("package.json", "link:../actions"), "link");
-        assert_eq!(local_source_protocol("package.json", "workspace:*"), "workspace");
-        assert_eq!(local_source_protocol("package.json", "file:./x.tgz"), "file");
-    }
-
-    #[test]
-    fn resolve_local_target_joins_relative_and_normalizes() {
-        let resolved =
-            resolve_local_target("/Users/j/Developer/rokkit/packages/ui", "link", "../actions");
-        assert_eq!(
-            resolved.as_deref(),
-            Some(std::path::Path::new("/Users/j/Developer/rokkit/packages/actions"))
-        );
-    }
-
-    #[test]
-    fn resolve_local_target_handles_double_parent() {
-        let resolved = resolve_local_target("/root/proj/a/b", "path", "../../other/c");
-        assert_eq!(resolved.as_deref(), Some(std::path::Path::new("/root/proj/other/c")));
-    }
-
-    #[test]
-    fn resolve_local_target_workspace_returns_none() {
-        // workspace: is a name-based lookup, not a path — caller must
-        // fall back to member-name resolution when it wants intra-workspace
-        // routing. For 1a this branch is intentionally not wired.
-        assert_eq!(resolve_local_target("/x/y", "workspace", "*"), None);
     }
 
     // ── public_member_libs (existing) ─────────────────────────────────

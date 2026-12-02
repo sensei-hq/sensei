@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::session_signals::SignalMark;
-use crate::sdlc::framework::{StaticOutcome, behavioural, decide, repo_markers};
-use crate::sdlc::signals::{DERIVE_VERSION, derive_signals};
+use crate::model::sdlc::framework::{StaticOutcome, behavioural, decide, repo_markers};
+use crate::model::sdlc::signals::{DERIVE_VERSION, derive_signals};
 use crate::tasks::ticker;
 
 /// Sessions taken per pass.

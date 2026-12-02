@@ -26,9 +26,9 @@
 
 use super::javascript;
 use super::{LanguageAdapter, ReadError, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::FqnError;
 use crate::indexer::resolve::Grammar;
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::FqnError;
 
 /// Svelte, as the registry sees it. It DELEGATES to TypeScript rather than
 /// inheriting from it — see [`LanguageAdapter::host`] — which is why a
@@ -162,7 +162,7 @@ pub(super) fn script_blocks(text: &str) -> Vec<ScriptBlock> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::{Observation, RefKind, Resolution};
+    use crate::model::code_graph::facts::{Observation, RefKind, Resolution};
 
     fn facts(text: &str) -> FileFacts {
         read(
@@ -291,7 +291,7 @@ mod tests {
             "a component with no script declares nothing OF ITS OWN — but it is still a \
              module, and a file that declares no node has nothing an import can point at"
         );
-        assert_eq!(facts.symbols[0].kind, crate::indexer::facts::SymbolKind::Module);
+        assert_eq!(facts.symbols[0].kind, crate::model::code_graph::facts::SymbolKind::Module);
         assert_eq!(facts.language, Language::TypeScript);
     }
 

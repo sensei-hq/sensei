@@ -83,9 +83,9 @@
 use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::{self, Form, FqnError, Reach, Segment};
 use crate::indexer::resolve::Grammar;
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -335,7 +335,7 @@ impl LanguageAdapter for CAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::indexer::facts::{
+    use crate::model::code_graph::facts::{
         Binding, ImportOrigin, RefKind, Resolution, SymbolKind, Visibility,
     };
 

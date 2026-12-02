@@ -530,7 +530,7 @@ async fn resolve_run_stance(
         .await
         .ok()
         .flatten()
-        .and_then(|f| crate::api::util::json_uuid(&f["id"]));
+        .and_then(|f| crate::util::json_uuid(&f["id"]));
     ctx.pg()
         .resolve_stance(&author_email, folder_id.as_ref())
         .await

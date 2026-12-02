@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::indexer::facts::{FileFacts, Fqn, Reason};
+use crate::model::code_graph::facts::{FileFacts, Fqn, Reason};
 
 use crate::indexer::lang::compiler::{CompilerEngine, CompilerIndex, Declarations, Invocation};
 use crate::indexer::lang::{self, Source, TypeHomes};
@@ -26,7 +26,7 @@ const COMPILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 *
 /// repo, and scan: each is a whole compiler's memory and CPU, and an
 /// uncapped storm (five ts-drivers, load 31) starves the file workers.
 /// Compiles past the cap wait for a permit instead of spawning.
-const MAX_CONCURRENT_COMPILES: usize = 2;
+pub(crate) const MAX_CONCURRENT_COMPILES: usize = 2;
 /// How long the build tool may take to name a package's project.
 const LOCATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -274,25 +274,59 @@ impl CompilerSessions {
         engine: &'static dyn CompilerEngine,
         package_dir: &Path,
     ) -> Result<Arc<Project>, String> {
+        self.finished_for(engine, package_dir)?.unwrap_or_else(|| {
+            Err("this package's project was not compiled by this scan".to_string())
+        })
+    }
+
+    /// The compile [`Self::compiled_for`] reads: `None` when the package's
+    /// project was never located or compiled, the outcome of its latest compile
+    /// once that is done, else the last one that finished. `Err` only for a
+    /// poisoned cache.
+    fn finished_for(
+        &self,
+        engine: &'static dyn CompilerEngine,
+        package_dir: &Path,
+    ) -> Result<Option<Result<Arc<Project>, String>>, String> {
         let located = self
             .located
             .lock()
-            .map_err(|_| "compiler session cache poisoned".to_string())?
+            .map_err(|_| poisoned())?
             .get(&(engine.manifest(), package_dir.to_path_buf()))
             .cloned();
         let root = match located {
-            Some(found) => found?,
-            None => return Err("this package's project was not compiled by this scan".to_string()),
+            Some(Ok(root)) => root,
+            Some(Err(e)) => return Ok(Some(Err(e))),
+            None => return Ok(None),
         };
         let compiled = self.compiled.lock().map_err(|_| poisoned())?;
         let compiles = compiled.get(&(engine.manifest(), (*root).clone()));
         // The latest state's compile once it is done; while it runs, the last
         // one that finished.
-        match compiles.map(|c| (c.latest.get(), &c.finished)) {
-            Some((Some(latest), _)) => latest.clone(),
-            Some((None, Some(finished))) => Ok(finished.clone()),
-            _ => Err("this package's project was not compiled by this scan".to_string()),
-        }
+        Ok(match compiles.map(|c| (c.latest.get(), &c.finished)) {
+            Some((Some(latest), _)) => Some(latest.clone()),
+            Some((None, Some(finished))) => Some(Ok(finished.clone())),
+            _ => None,
+        })
+    }
+
+    /// The compile a live parse may place with right now: the project's latest
+    /// finished compile when it still matches the sources, looked at afresh, or
+    /// `None`. Never compiles and never waits (add-two-phase-placement D1).
+    pub async fn ready_for(
+        &self,
+        engine: &'static dyn CompilerEngine,
+        package_dir: &Path,
+    ) -> Result<Option<Arc<Project>>, String> {
+        let project = match self.finished_for(engine, package_dir)? {
+            Some(Ok(project)) => project,
+            // Never compiled, or its latest compile failed: nothing to place with.
+            Some(Err(_)) | None => return Ok(None),
+        };
+        // Looked at NOW, never through the cached look: a live parse runs right
+        // after an edit, inside the window a look taken before it would cover.
+        let now = fingerprint(&project.root, engine.sources()).await?;
+        Ok((now == project.fingerprint).then_some(project))
     }
 
     /// The declaration lookup for files of `project`.
@@ -564,8 +598,9 @@ pub struct DiskDeclarations<'a> {
 impl Declarations for DiskDeclarations<'_> {
     fn declared_at(&self, path: &str, line: u32, name: &str) -> Result<Fqn, Reason> {
         let facts = self.facts_of(&self.project_root.join(path))?;
-        let holds =
-            |span: &crate::indexer::facts::Span| span.start_line <= line && line <= span.end_line;
+        let holds = |span: &crate::model::code_graph::facts::Span| {
+            span.start_line <= line && line <= span.end_line
+        };
         let declared = facts
             .symbols
             .iter()
@@ -577,7 +612,7 @@ impl Declarations for DiskDeclarations<'_> {
             // Defined inside a macro invocation: a declaration the macro
             // generates, which the walk reads as text and never expands.
             None if facts.references.iter().any(|r| {
-                r.kind == crate::indexer::facts::RefKind::MacroInvokes && holds(&r.at)
+                r.kind == crate::model::code_graph::facts::RefKind::MacroInvokes && holds(&r.at)
             }) =>
             {
                 Err(Reason::MacroExpansion)
@@ -928,6 +963,41 @@ mod tests {
         assert_eq!(sessions.is_current_now(engine, &project).await, Ok(false), "a source moved on");
     }
 
+    /// **A LIVE PARSE PLACES ONLY WITH A COMPILE THAT IS CURRENT NOW.** No
+    /// compile yet: none. After one: it. After a source changes — even within
+    /// the window a cached look would trust — none, so an edit is never placed
+    /// against the compile that predates it (add-two-phase-placement D1).
+    ///
+    /// Breaking mutations: wait for or start a compile; trust the cached look.
+    #[tokio::test]
+    async fn a_compile_is_ready_only_while_it_is_current_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical(dir.path());
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::write(root.join("lib.rs"), "pub fn a() {}\n").unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let engine: &'static Counting = Box::leak(Box::new(Counting {
+            counter: elsewhere.path().join("compiles.txt"),
+            pause: "0",
+            creates: None,
+        }));
+        let sessions = CompilerSessions::new(&root);
+        assert!(sessions.ready_for(engine, &root).await.unwrap().is_none(), "nothing compiled");
+
+        let project = sessions.project_for(engine, &root).await.expect("compiles");
+        let ready = sessions.ready_for(engine, &root).await.unwrap().expect("ready after compile");
+        assert_eq!(ready.fingerprint, project.fingerprint);
+
+        // Cache a look, then edit inside the window that look would cover.
+        assert_eq!(sessions.is_current(engine, &project).await, Ok(true));
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(root.join("lib.rs"), "pub fn a() {}\npub fn b() {}\n").unwrap();
+        assert!(
+            sessions.ready_for(engine, &root).await.unwrap().is_none(),
+            "an edited project is not ready, however recent the last look"
+        );
+    }
+
     /// **WHAT THE COMPILE WRITES ITSELF IS PART OF WHAT IT COMPILED.**
     /// rust-analyzer 1.100 writes a `Cargo.lock` into a project that has none.
     /// Counted as an edit, every compile was stale the moment it finished, so
@@ -1012,9 +1082,9 @@ mod tests {
     /// through it is a local's and no edge.
     #[tokio::test]
     async fn the_checker_sees_through_super_destructuring_and_props() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1068,11 +1138,12 @@ mod tests {
         let resolved = |fqn: Fqn| vec![Resolution::Resolved { fqn, via: Rung::ResolvedByCompiler }];
         let base = declarations.declared_at("src/base.ts", 1, "Base").expect("Base is declared");
         let bind = declarations.declared_at("src/net.ts", 1, "bind").expect("bind is declared");
-        let error = crate::indexer::fqn::refer(&crate::indexer::fqn::Form::Lib {
-            package: "ecmascript",
-            member: "Error",
-        })
-        .unwrap();
+        let error =
+            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
+                package: "ecmascript",
+                member: "Error",
+            })
+            .unwrap();
         assert_eq!(to("src/kid.ts", 5), resolved(base), "super is the base class");
         assert_eq!(to("src/kid.ts", 11), resolved(error), "a library base class is its lib node");
         assert_eq!(to("src/dyn.ts", 3), resolved(bind), "a destructured import is its declaration");
@@ -1087,9 +1158,9 @@ mod tests {
     /// which is said, as `untyped_receiver`.
     #[tokio::test]
     async fn the_checker_names_members_shorthands_snippets_and_untyped_receivers() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1156,11 +1227,12 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let resolved = |fqn: Fqn| vec![Resolution::Resolved { fqn, via: Rung::ResolvedByCompiler }];
-        let click = crate::indexer::fqn::refer(&crate::indexer::fqn::Form::Lib {
-            package: "firelib",
-            member: "FireObject.click",
-        })
-        .unwrap();
+        let click =
+            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
+                package: "firelib",
+                member: "FireObject.click",
+            })
+            .unwrap();
         let load = declarations.declared_at("src/store.ts", 1, "loadCatalog").expect("declared");
         assert_eq!(to("src/fire.ts", 4), resolved(click), "a mapped member is named by its type");
         assert_eq!(to("src/use.ts", 4), resolved(load), "a shorthand is the function it names");
@@ -1196,9 +1268,9 @@ mod tests {
     /// function the value holds, as calling a parameter does: no edge.
     #[tokio::test]
     async fn the_checker_names_ambient_modules_values_and_anonymous_members() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1261,10 +1333,9 @@ mod tests {
         }
         let lib = |package: &str, member: &str| {
             vec![Resolution::Resolved {
-                fqn: crate::indexer::fqn::refer(&crate::indexer::fqn::Form::Lib {
-                    package,
-                    member,
-                })
+                fqn: crate::model::code_graph::fqn::refer(
+                    &crate::model::code_graph::fqn::Form::Lib { package, member },
+                )
                 .unwrap(),
                 via: Rung::ResolvedByCompiler,
             }]
@@ -1315,9 +1386,9 @@ mod tests {
     /// parameter is the declaration's own local — no edge.
     #[tokio::test]
     async fn rust_references_are_placed_by_rust_analyzer() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::rust::compiler::RUST_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1377,9 +1448,9 @@ mod tests {
     /// names every symbol in it.
     #[tokio::test]
     async fn references_through_index_signatures_globals_and_template_tags() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1480,9 +1551,9 @@ mod tests {
     /// an `unknown` value names nothing the checker can type — `untyped`.
     #[tokio::test]
     async fn an_index_entry_is_no_edge_and_an_unknown_receiver_is_untyped() {
-        use crate::indexer::facts::{RefKind, Resolution};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1537,9 +1608,9 @@ mod tests {
     /// parameter's type and through a local's.
     #[tokio::test]
     async fn references_are_placed_by_the_checker() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1604,7 +1675,7 @@ mod tests {
                 })
                 .collect();
         wanted.push(
-            crate::indexer::fqn::refer(&crate::indexer::fqn::Form::Lib {
+            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
                 package: "ecmascript",
                 member: "String.length",
             })
@@ -1631,9 +1702,9 @@ mod tests {
     /// sync writes only the `$lib` path.
     #[tokio::test]
     async fn a_sveltekit_project_is_synced_before_it_is_compiled() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1778,9 +1849,9 @@ mod tests {
     /// language's own `Array.prototype.map`.
     #[tokio::test]
     async fn a_typescript_and_svelte_project_is_placed_by_its_checker() {
-        use crate::indexer::facts::{RefKind, Resolution, Rung};
         use crate::indexer::lang::compiler::{Compiled, place_with};
         use crate::indexer::lang::ts_compiler::TS_ENGINE;
+        use crate::model::code_graph::facts::{RefKind, Resolution, Rung};
 
         let dir = tempfile::tempdir().unwrap();
         let root = canonical(dir.path());
@@ -1811,11 +1882,12 @@ mod tests {
         let project = sessions.project_for(&TS_ENGINE, &root).await.expect("the driver compiles");
         let declarations = sessions.declarations(&project);
         let bind = declarations.declared_at("src/net.ts", 1, "bind").expect("bind is declared");
-        let lib_map = crate::indexer::fqn::refer(&crate::indexer::fqn::Form::Lib {
-            package: "ecmascript",
-            member: "Array.map",
-        })
-        .unwrap();
+        let lib_map =
+            crate::model::code_graph::fqn::refer(&crate::model::code_graph::fqn::Form::Lib {
+                package: "ecmascript",
+                member: "Array.map",
+            })
+            .unwrap();
 
         let mut placed = Vec::new();
         for rel in ["src/net.ts", "src/main.ts", "src/App.svelte"] {

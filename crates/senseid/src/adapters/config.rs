@@ -13,7 +13,7 @@
 //! config might carry: `homepage`, `repository`, `bugs`, `documentation`,
 //! `description`, `version`.
 
-use crate::tasks::processors::metadata::external_links::{ExternalLink, classify_url};
+use crate::adapters::external_links::{ExternalLink, classify_url};
 
 mod json;
 mod toml_adapter;

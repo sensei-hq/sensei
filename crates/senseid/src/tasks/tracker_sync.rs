@@ -84,11 +84,11 @@ pub fn spawn(pg: Arc<PgStore>, rt: Arc<TrackerRuntime>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::tracker::{ApiToken, ConnectParams, TrackerError, TrackerLevel};
     use crate::tracker::connect::connect;
     use crate::tracker::jira::JiraAdapter;
     use crate::tracker::runtime::test_support::fake_runtime;
     use crate::tracker::test_support::FakeBoard;
-    use crate::tracker::{ApiToken, ConnectParams, TrackerError, TrackerLevel};
 
     async fn connected(pg: &PgStore, rt: &TrackerRuntime, site: &str) -> uuid::Uuid {
         let p = pg

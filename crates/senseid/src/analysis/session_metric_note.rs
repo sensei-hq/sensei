@@ -24,7 +24,9 @@
 
 use serde_json::json;
 
-use super::narration_cache::{self, CopyLimits, FallbackCopy, InsightCopy, InsightKind};
+use crate::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
+
+use super::narration_cache::{self, CopyLimits};
 use crate::db::pg_store::PgStore;
 
 /// The deterministic per-(session, metric) facts one observation is built from.
@@ -227,8 +229,14 @@ mod tests {
         let b =
             SessionMetricFacts::from_session_row(&base, "duplication", "Dup", "m1").to_facts_json();
         assert_ne!(
-            narration_cache::facts_hash(InsightKind::SessionMetricObservation, &a),
-            narration_cache::facts_hash(InsightKind::SessionMetricObservation, &b),
+            crate::model::analysis::narration::facts_hash(
+                InsightKind::SessionMetricObservation,
+                &a
+            ),
+            crate::model::analysis::narration::facts_hash(
+                InsightKind::SessionMetricObservation,
+                &b
+            ),
             "different metric key → different cache key for the same session",
         );
     }

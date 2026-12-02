@@ -6,7 +6,7 @@
 //! Spec: `docs/spec/indexer/20-schema-entities.md`.
 
 use super::*;
-use crate::indexer::facts::{SchemaColumn, SchemaFact, SchemaIndex};
+use crate::model::code_graph::facts::{SchemaColumn, SchemaFact, SchemaIndex};
 
 /// A foreign key whose referenced object has no `schema_entities` row in the
 /// folder, so there is nothing for `schema_refs.to_node_id` to point at.

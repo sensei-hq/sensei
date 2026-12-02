@@ -15,12 +15,12 @@ use super::super::{Home, Source};
 use super::MODULE;
 use super::types::{element_type, extracted_type, simple_type_name};
 use super::types::{type_path, type_segment};
-use crate::indexer::facts::{
+use crate::indexer::resolve::{root_of, rooted_against};
+use crate::model::code_graph::facts::{
     Binding, DeclaredType, Fqn, Import, ImportOrigin, Language, Observation, Param, Reason,
     RefKind, Reference, Relation, RelationKind, Resolution, Rung, Symbol, SymbolKind, Visibility,
 };
-use crate::indexer::fqn::{self, Form, FqnError, Origin, Reach};
-use crate::indexer::resolve::{root_of, rooted_against};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Origin, Reach};
 
 /// [`Miss::unplaced`] for a tree-sitter walk: the shared constructor takes the
 /// node KIND, because the other language's parser has no `Node` to give it.
@@ -2420,10 +2420,10 @@ fn import_origin(path: &str) -> ImportOrigin {
 /// characters. Recorded because two references on one line are told apart by
 /// column, and a reader comparing these against a character offset would find
 /// them shifted on any line carrying non-ASCII.
-fn span(node: Node<'_>) -> crate::indexer::facts::Span {
+fn span(node: Node<'_>) -> crate::model::code_graph::facts::Span {
     let start = node.start_position();
     let end = node.end_position();
-    crate::indexer::facts::Span {
+    crate::model::code_graph::facts::Span {
         start_line: start.row as u32 + 1,
         start_col: start.column as u32,
         end_line: end.row as u32 + 1,

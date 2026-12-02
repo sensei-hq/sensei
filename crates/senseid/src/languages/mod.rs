@@ -1,5 +1,6 @@
 pub mod fqn;
 pub mod import_target;
+pub mod rust_receiver;
 
 // The language REGISTRY that used to live here is gone, with the parsers it
 // dispatched to. `crate::indexer::lang` is the only one, and every language it

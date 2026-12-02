@@ -4,36 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-/// What a history row changed (`sensei.tracked_change_field`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChangeField {
-    Sprint,
-    Status,
-    Estimate,
-}
-
-/// One history row: sprint ids comma-separated, a status id, or points as text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Change {
-    pub field: ChangeField,
-    pub at: i64,
-    pub from: Option<String>,
-    pub to: Option<String>,
-}
-
-/// A ticket as the replay needs it: its current state, and its history.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ReplayTask {
-    pub created_at: Option<i64>,
-    /// The sprints that list it now (their external ids).
-    pub current_sprints: Vec<String>,
-    pub current_category: Option<String>,
-    pub current_points: Option<f64>,
-    pub changes: Vec<Change>,
-    /// From when its history is unread: `None` when read through its last update,
-    /// `i64::MIN` when never read.
-    pub history_gap_from: Option<i64>,
-}
+use crate::model::sdlc::replay::{Change, ChangeField, ReplayTask};
 
 /// A sprint of the tracker: its id and creation order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -365,7 +336,7 @@ fn figures_by_sprint(
     now: chrono::DateTime<chrono::Utc>,
     history: bool,
 ) -> Result<HashMap<uuid::Uuid, SprintSdlc>, String> {
-    use crate::tracker::sprint::SprintState;
+    use crate::model::tracker::sprint::SprintState;
     let refs: Vec<SprintRef> = inputs
         .sprints
         .iter()
@@ -520,7 +491,7 @@ pub async fn session_totals(
         None => Ok(signals
             .iter()
             .flat_map(|(_, s)| s.signals.iter())
-            .filter(|x| x.kind == crate::sdlc::signals::SignalKind::Prompt)
+            .filter(|x| x.kind == crate::model::sdlc::signals::SignalKind::Prompt)
             .count() as i64),
     };
     Ok(SessionTotals { tokens, without_tokens, prompts })

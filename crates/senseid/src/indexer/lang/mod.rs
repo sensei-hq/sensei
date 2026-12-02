@@ -54,9 +54,9 @@ pub mod vue;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::indexer::facts::{FileFacts, Fqn, Language, Symbol, SymbolKind};
-use crate::indexer::fqn::FqnError;
 use crate::indexer::resolve::Grammar;
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language, Symbol, SymbolKind};
+use crate::model::code_graph::fqn::FqnError;
 
 /// One file, plus the two things the file cannot know about itself: which
 /// package owns it and where it sits in that package's module tree. Both are
@@ -127,12 +127,12 @@ pub enum ReadError {
 pub enum Home<'a> {
     /// THIS FILE says so — it declares the type, or it imports it by a
     /// package-rooted path. The identity minted from it is
-    /// [`Observation::Named`](super::facts::Observation::Named) and may become
+    /// [`Observation::Named`](crate::model::code_graph::facts::Observation::Named) and may become
     /// an edge with nothing else agreeing, because the file proves it.
     Stated { module: &'a str },
     /// A repo-wide table says so, and this file says nothing. The identity
     /// minted from it is
-    /// [`Observation::Candidate`](super::facts::Observation::Candidate) and
+    /// [`Observation::Candidate`](crate::model::code_graph::facts::Observation::Candidate) and
     /// still needs a declaration to agree.
     ///
     /// SHORT-LIVED. It is the barrier's answer, and it has no producer left in
@@ -145,7 +145,7 @@ pub enum Home<'a> {
     /// THE FILE PLACED THE TYPE OUTSIDE. A verdict, and an IMPORT is the only
     /// thing that may reach it (R5, spec §2): the file wrote
     /// `use serde::Serialize`, so that is where our world ends and
-    /// [`Reason::ExternalBoundary`](crate::indexer::facts::Reason) is the honest
+    /// [`Reason::ExternalBoundary`](crate::model::code_graph::facts::Reason) is the honest
     /// answer.
     ///
     /// A repo-wide table with no row for a name does NOT reach it. Absence is
@@ -154,7 +154,7 @@ pub enum Home<'a> {
     /// THIS FILE SAYS NOTHING about where the type lives.
     ///
     /// Not a verdict, an OPEN QUESTION — and that distinction is exactly the
-    /// one [`Reason::casts_doubt`](crate::indexer::facts::Reason::casts_doubt)
+    /// one [`Reason::casts_doubt`](crate::model::code_graph::facts::Reason::casts_doubt)
     /// turns on. Folded into [`Home::NotOurs`], every type the scan had not
     /// placed was filed as `ExternalBoundary`, which `casts_doubt` EXCLUDES: the
     /// doubt column then FALLS as the walk learns less, which is backwards. It
@@ -261,10 +261,10 @@ impl TypeHomes {
     /// The `Option` also meant TWO things at once. `home_of`'s own doc said
     /// "does not know **or knows two**", so one `unwrap_or` swallowed genuine
     /// ambiguity as well, silently picking a module where the honest answer is
-    /// [`Reason::AmbiguousCandidates`](crate::indexer::facts::Reason).
+    /// [`Reason::AmbiguousCandidates`](crate::model::code_graph::facts::Reason).
     ///
     /// Total by construction, the same rule
-    /// [`Resolution`](crate::indexer::facts::Resolution) follows: there is no
+    /// [`Resolution`](crate::model::code_graph::facts::Resolution) follows: there is no
     /// variant meaning "nothing", so a caller has to say what it does about
     /// each case rather than substituting a third.
     pub fn lookup(&self, package: &str, ty: &str) -> Home<'_> {
@@ -306,11 +306,11 @@ fn names_a_type(kind: SymbolKind) -> bool {
 /// Only the item form is decomposed, and only with the name in hand. The MEMBER
 /// forms differ by one segment while an empty module is dropped, so a
 /// six-segment string is a member-with-module or a trait-member-without-one and
-/// the string cannot say which — see [`crate::indexer::fqn::parse`]. Guessing
+/// the string cannot say which — see [`crate::model::code_graph::fqn::parse`]. Guessing
 /// there read a trait as a type and would have collapsed every implementation
 /// of a trait onto one identity.
 fn module_of_item(fqn: &str, name: &str) -> Option<String> {
-    let mut segments: Vec<&str> = fqn.split(crate::indexer::fqn::SEPARATOR).collect();
+    let mut segments: Vec<&str> = fqn.split(crate::model::code_graph::fqn::SEPARATOR).collect();
     // reach
     segments.pop()?;
     if segments.pop()? != name {
@@ -320,7 +320,7 @@ fn module_of_item(fqn: &str, name: &str) -> Option<String> {
     if segments.len() < 2 {
         return None;
     }
-    Some(segments[2..].join(&crate::indexer::fqn::SEPARATOR.to_string()))
+    Some(segments[2..].join(&crate::model::code_graph::fqn::SEPARATOR.to_string()))
 }
 
 /// How one language is read (R7). Everything else about it — how a miss is
@@ -417,7 +417,7 @@ pub trait LanguageAdapter: Send + Sync {
         &self,
         _facts: &FileFacts,
         _declared: &std::collections::BTreeSet<Fqn>,
-    ) -> Vec<crate::indexer::facts::Reference> {
+    ) -> Vec<crate::model::code_graph::facts::Reference> {
         Vec::new()
     }
 

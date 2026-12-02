@@ -8,9 +8,9 @@
 //! project) and `npm <package> <member>` (a library or the language itself,
 //! named and never opened).
 
-use crate::indexer::facts::{Fqn, Reason};
-use crate::indexer::fqn::{self, Form};
 use crate::indexer::lang::compiler::{CompilerEngine, CompilerIndex, Declarations, Invocation};
+use crate::model::code_graph::facts::{Fqn, Reason};
+use crate::model::code_graph::fqn::{self, Form};
 
 /// The driver, embedded: the daemon carries it, so nothing is installed beside
 /// the binary but the npm packages it loads — which sensei-bootstrap installs

@@ -90,8 +90,8 @@ pub enum CallDirection {
 /// `None` when the parts do not form a nameable identity; the caller treats
 /// that as "not placeable", which is what it is.
 pub(super) fn receiver_type_fqn(package: &str, module: &str, name: &str) -> Option<String> {
-    use crate::indexer::facts::Language;
-    use crate::indexer::fqn::{Form, Reach, refer};
+    use crate::model::code_graph::facts::Language;
+    use crate::model::code_graph::fqn::{Form, Reach, refer};
 
     refer(&Form::Item { lang: Language::Rust, package, module, name, reach: Reach::Item })
         .ok()
@@ -477,9 +477,9 @@ impl PgStore {
     ) -> Result<Vec<Option<uuid::Uuid>>, String> {
         use std::collections::{HashMap, HashSet};
 
-        use crate::indexer::facts::Language;
-        use crate::indexer::lang::rust::receiver::ReceiverType;
         use crate::languages::fqn::{ReceiverHint, SEP};
+        use crate::languages::rust_receiver::ReceiverType;
+        use crate::model::code_graph::facts::Language;
 
         // The language's own label, from the enum that owns it — not a `const
         // RUST_LANG` in a legacy walker, which is a second place for the string
@@ -552,17 +552,16 @@ impl PgStore {
                 // type this is, which is the crate any relative path in it is
                 // relative to.
                 let package = fqn.split(SEP).nth(1).filter(|p| !p.is_empty())?;
-                let (tfqn, tname) =
-                    match crate::indexer::lang::rust::receiver::concrete_receiver_type(
-                        return_type.as_deref()?,
-                        package,
-                    )? {
-                        ReceiverType::SelfType => (Some(self_fqn.clone()?), None),
-                        ReceiverType::Qualified { module, name } => {
-                            (receiver_type_fqn(package, &module, &name), None)
-                        }
-                        ReceiverType::Bare(name) => (None, Some(name)),
-                    };
+                let (tfqn, tname) = match crate::languages::rust_receiver::concrete_receiver_type(
+                    return_type.as_deref()?,
+                    package,
+                )? {
+                    ReceiverType::SelfType => (Some(self_fqn.clone()?), None),
+                    ReceiverType::Qualified { module, name } => {
+                        (receiver_type_fqn(package, &module, &name), None)
+                    }
+                    ReceiverType::Bare(name) => (None, Some(name)),
+                };
                 Some((tfqn, tname, member.clone()))
             })
             .collect();
@@ -3095,7 +3094,7 @@ impl PgStore {
         &self,
         workspace_id: &uuid::Uuid,
     ) -> Result<serde_json::Value, String> {
-        use crate::analysis::doc_drift::{
+        use crate::model::analysis::doc_drift::{
             extract_identifier_mentions, extract_mention_from_detail, is_broken_drift,
         };
 
@@ -3117,7 +3116,7 @@ impl PgStore {
                FROM sensei.nodes n
                JOIN sensei.node_paths np ON np.node_id = n.id
                JOIN sensei.folders f ON f.id = n.folder_id
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = n.folder_id
+               JOIN sensei.workspace_code_folders fp ON fp.folder_id = n.folder_id
               WHERE fp.workspace_id = $1
                 AND n.kind = 'doc'
               LIMIT 500",
@@ -3252,7 +3251,7 @@ impl PgStore {
         let open_rows: Vec<(uuid::Uuid, String)> = sqlx_core::query_as::query_as(
             "SELECT di.id, di.detail
                FROM inference.drift_items di
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = di.folder_id
+               JOIN sensei.workspace_code_folders fp ON fp.folder_id = di.folder_id
               WHERE fp.workspace_id = $1
                 AND di.status = 'broken'
                 AND di.resolved_at IS NULL",
@@ -3789,7 +3788,7 @@ impl PgStore {
         let row: (Option<chrono::DateTime<chrono::Utc>>,) = sqlx_core::query_as::query_as(
             "SELECT max(fi.indexed_at)
                FROM sensei.files fi
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = fi.folder_id
+               JOIN sensei.workspace_code_folders fp ON fp.folder_id = fi.folder_id
               WHERE fp.workspace_id = $1",
         )
         .bind(workspace_id)
@@ -4073,7 +4072,7 @@ impl PgStore {
     ) -> Result<Option<String>, String> {
         let row: Option<(String,)> = sqlx_core::query_as::query_as(
             "SELECT fi.file_path FROM sensei.files fi
-               JOIN sensei.folder_workspaces fw ON fw.folder_id = fi.folder_id
+               JOIN sensei.workspace_code_folders fw ON fw.folder_id = fi.folder_id
               WHERE fi.id = $2 AND fw.workspace_id = $1
               LIMIT 1",
         )
@@ -4118,7 +4117,7 @@ impl PgStore {
                FROM sensei.edges e
                JOIN sensei.nodes i ON i.id = e.{inside}
                JOIN sensei.nodes o ON o.id = e.{outside}
-               JOIN sensei.folder_workspaces fw ON fw.folder_id = o.folder_id AND fw.workspace_id = $1
+               JOIN sensei.workspace_code_folders fw ON fw.folder_id = o.folder_id AND fw.workspace_id = $1
                LEFT JOIN sensei.files ofi ON ofi.id = o.file_id
               WHERE i.file_id = $2 AND o.file_id IS DISTINCT FROM $2 AND e.kind = 'calls'
               GROUP BY o.id, o.name, ofi.file_path
@@ -4183,7 +4182,7 @@ impl PgStore {
 
     /// The dependency graph one Layers or Cycles screen ranks, at `level`.
     ///
-    /// Returns [`crate::analysis::layering::Dep`] directly rather than a third
+    /// Returns [`crate::model::analysis::layering::Dep`] directly rather than a third
     /// near-identical row struct: `(source, target, occurrences)` is already
     /// what the analysis takes, and a transform in between would be a place for
     /// the two to drift.
@@ -4211,7 +4210,7 @@ impl PgStore {
         workspace_id: &uuid::Uuid,
         level: &str,
         kinds: &[String],
-    ) -> Result<Vec<crate::analysis::layering::Dep>, String> {
+    ) -> Result<Vec<crate::model::analysis::layering::Dep>, String> {
         let sql = if level == "module" {
             "SELECT source_module, target_module, sum(occurrences)::bigint
                FROM sensei.module_edges
@@ -4249,7 +4248,7 @@ impl PgStore {
             .into_iter()
             .filter_map(|(s, t, w)| match (s, t) {
                 (Some(source), Some(target)) => {
-                    Some(crate::analysis::layering::Dep { source, target, occurrences: w })
+                    Some(crate::model::analysis::layering::Dep { source, target, occurrences: w })
                 }
                 _ => None,
             })
@@ -4340,7 +4339,7 @@ impl PgStore {
     ) -> Result<i64, String> {
         let (unplaced,): (i64,) = sqlx_core::query_as::query_as(
             "SELECT count(*)::bigint FROM sensei.edges ed
-               JOIN sensei.folder_workspaces fp ON fp.folder_id = ed.folder_id
+               JOIN sensei.workspace_code_checkouts fp ON fp.folder_id = ed.folder_id
               WHERE fp.workspace_id = $1
                 AND ed.kind::text = ANY($2)
                 AND ed.target_id IS NULL",

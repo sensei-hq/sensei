@@ -163,6 +163,79 @@ impl PgStore {
         .await
     }
 
+    /// What a core is built from: the checkout at `abs_path`, its watch root,
+    /// repository and store. `None` when no folder row exists at that path.
+    pub async fn checkout_store(
+        &self,
+        abs_path: &str,
+    ) -> Result<Option<(uuid::Uuid, uuid::Uuid, Option<uuid::Uuid>, Option<String>)>, String> {
+        sqlx_core::query_as::query_as(
+            "SELECT id, root_id, repository_id, git_common_dir FROM sensei.folders WHERE abs_path = $1",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("checkout_store: {e}"))
+    }
+
+    /// The commit the core at `abs_path` holds, if a core is recorded there.
+    pub async fn core_commit_at(&self, abs_path: &str) -> Result<Option<String>, String> {
+        let row: Option<(Option<String>,)> = sqlx_core::query_as::query_as(
+            "SELECT props->>'core_commit' FROM sensei.folders
+              WHERE abs_path = $1 AND kind = 'core'::sensei.folder_kind",
+        )
+        .bind(abs_path)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("core_commit_at: {e}"))?;
+        Ok(row.and_then(|(c,)| c))
+    }
+
+    /// Record a core (overlay design D3): the `core` folder sensei extracted an
+    /// active branch's commit into, with its repository, store, branch, commit
+    /// (`props.core_commit`) and the layer below it (`core_folder_id`: the
+    /// `main` core under `develop`'s). Keyed on its path; a re-run that changes
+    /// nothing writes nothing.
+    pub async fn upsert_core_folder(&self, core: &CoreFolder<'_>) -> Result<uuid::Uuid, String> {
+        let &CoreFolder { root_id, repository_id, git_common_dir, branch, abs_path, commit, below } =
+            core;
+        let name = format!("core:{branch}");
+        let row: (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "WITH written AS (
+                 INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id,
+                                            git_common_dir, branch, core_folder_id, props)
+                 VALUES ($1, 'core'::sensei.folder_kind, $2, $2, $3, $4, $5, $6, $7,
+                         jsonb_build_object('core_commit', $8::text))
+                 ON CONFLICT (abs_path) DO UPDATE SET
+                     repository_id  = EXCLUDED.repository_id,
+                     git_common_dir = EXCLUDED.git_common_dir,
+                     branch         = EXCLUDED.branch,
+                     core_folder_id = EXCLUDED.core_folder_id,
+                     props          = folders.props || jsonb_build_object('core_commit', $8::text),
+                     modified_at    = now()
+                  WHERE (folders.repository_id, folders.git_common_dir, folders.branch,
+                         folders.core_folder_id, folders.props->>'core_commit')
+                        IS DISTINCT FROM ($4, $5, $6, $7, $8::text)
+                 RETURNING id
+             )
+             SELECT id FROM written
+             UNION ALL
+             SELECT id FROM sensei.folders WHERE abs_path = $3 AND NOT EXISTS (SELECT 1 FROM written)",
+        )
+        .bind(root_id)
+        .bind(&name)
+        .bind(abs_path)
+        .bind(repository_id)
+        .bind(git_common_dir)
+        .bind(branch)
+        .bind(below)
+        .bind(commit)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| format!("upsert_core_folder: {e}"))?;
+        Ok(row.0)
+    }
+
     /// Register a workspace root with an explicit folder kind — `git` for real
     /// repos, `standalone` for quasi-repos (non-git workspace roots).
     ///
@@ -1138,7 +1211,7 @@ impl PgStore {
     /// language", and the gap is not subtle — measured on sensei 2026-09-30, the
     /// kind filter answers 8,911 and the relation answers 1,806.
     ///
-    /// `returns` is normalised through [`crate::indexer::resolve::stated_return_type`],
+    /// `returns` is normalised through [`crate::model::code_graph::fqn::stated_return_type`],
     /// the SAME function the fresh-parse builder uses, so a type read back out
     /// of the database cannot drift from one read off source.
     ///
@@ -1216,7 +1289,8 @@ impl PgStore {
         let returns = stated
             .into_iter()
             .filter_map(|(fqn, name, ty)| {
-                crate::indexer::resolve::stated_return_type(&fqn, &name, &ty).map(|t| (fqn, t))
+                crate::model::code_graph::fqn::stated_return_type(&fqn, &name, &ty)
+                    .map(|t| (fqn, t))
             })
             .collect();
 
@@ -2134,7 +2208,7 @@ impl PgStore {
     /// change-detection (cheap mtime gate → content-hash gate) entirely in
     /// memory instead of N per-file queries. The `content_hash` lets a re-scan
     /// short-circuit a *touched-but-identical* file (mtime drifted, bytes same)
-    /// without reindexing it. See [`crate::tasks::handlers::scan_logic::plan_reindex`].
+    /// without reindexing it. See [`crate::indexer::scan_logic::plan_reindex`].
     pub async fn list_scan_state_full(
         &self,
         folder_id: &uuid::Uuid,
@@ -2482,7 +2556,7 @@ impl PgStore {
         &self,
         node_ids: &[uuid::Uuid],
     ) -> Result<
-        std::collections::HashMap<uuid::Uuid, crate::code_read::provenance::Provenance>,
+        std::collections::HashMap<uuid::Uuid, crate::model::code_read::provenance::Provenance>,
         String,
     > {
         type Row = (uuid::Uuid, String, Option<String>, String, i64);
@@ -2510,7 +2584,7 @@ impl PgStore {
             .map(|(id, checkout, branch, file, indexed_mtime)| {
                 (
                     id,
-                    crate::code_read::provenance::Provenance {
+                    crate::model::code_read::provenance::Provenance {
                         checkout,
                         branch,
                         file,
@@ -2635,7 +2709,7 @@ impl PgStore {
 
         // (1) Try workspace name lookup first.
         if let Some(proj) = self.get_workspace_by_name(ident).await? {
-            let pid = crate::api::util::json_uuid(&proj["id"]).ok_or_else(|| {
+            let pid = crate::util::json_uuid(&proj["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: workspace row missing id for '{}'", ident)
             })?;
             return self.folder_ids_for_workspace(&pid).await;
@@ -2650,7 +2724,7 @@ impl PgStore {
 
         // (3) Try folder/repo lookup by name.
         if let Some(folder) = self.get_repo_by_name(ident).await? {
-            let fid = crate::api::util::json_uuid(&folder["id"]).ok_or_else(|| {
+            let fid = crate::util::json_uuid(&folder["id"]).ok_or_else(|| {
                 format!("scope_folder_ids: folder row missing id for '{}'", ident)
             })?;
             // A linked worktree named by its folder name: that worktree alone.
@@ -2658,7 +2732,7 @@ impl PgStore {
             if !worktree.is_empty() {
                 return Ok(worktree);
             }
-            if let Some(pid) = crate::api::util::json_uuid(&folder["workspace_id"]) {
+            if let Some(pid) = crate::util::json_uuid(&folder["workspace_id"]) {
                 return self.folder_ids_for_workspace(&pid).await;
             }
             return Ok(vec![fid]);

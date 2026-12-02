@@ -369,7 +369,7 @@ impl RepoScan {
 /// churn loop.
 pub fn scan_repo_files(repo_root: &Path) -> RepoScan {
     let mut scan = RepoScan::default();
-    for entry in crate::tasks::handlers::helpers::build_walker(repo_root).build() {
+    for entry in crate::fsutil::build_walker(repo_root).build() {
         let Ok(entry) = entry else {
             scan.ignored += 1;
             continue;

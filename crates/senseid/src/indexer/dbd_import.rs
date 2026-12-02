@@ -18,7 +18,7 @@ use std::path::Path;
 
 use dbd_core::schema_model::{SchemaModel, TableNode};
 
-use super::facts::{
+use crate::model::code_graph::facts::{
     FkAction, Naming, SchemaColumn, SchemaFact, SchemaIndex, SchemaKind, SchemaRef, SchemaSource,
 };
 
@@ -183,7 +183,11 @@ fn kind_of(label: &str, schema: &str, name: &str) -> Result<SchemaKind, String> 
         .ok_or_else(|| format!("dbd import: {schema}.{name}: unknown object kind {label:?}"))
 }
 
-fn identity(package: &str, schema: &str, name: &str) -> Result<super::facts::Fqn, String> {
+fn identity(
+    package: &str,
+    schema: &str,
+    name: &str,
+) -> Result<crate::model::code_graph::facts::Fqn, String> {
     super::lang::sql::facts::object_identity(package, schema, name)
         .map_err(|e| format!("dbd import: {schema}.{name}: {e:?}"))
 }

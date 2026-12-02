@@ -3,7 +3,7 @@
 //! estimate. Written by the history task, never by sync.
 
 use super::*;
-use crate::tracker::{BoardTerms, ChangeRow};
+use crate::model::tracker::{BoardTerms, ChangeRow};
 
 /// A ticket whose changelog is unread or older than its last update.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,7 +202,7 @@ impl PgStore {
     /// Everything the sprint replay reads for a tracker (S5): its sprints, its
     /// tickets with their history, its statuses, and whether its points are usable.
     pub async fn replay_inputs(&self, tracker_id: uuid::Uuid) -> Result<ReplayInputs, String> {
-        use crate::sdlc::sprint_replay::{Change, ChangeField, ReplayTask};
+        use crate::model::sdlc::replay::{Change, ChangeField, ReplayTask};
         let db = |e: sqlx_core::Error| format!("replay_inputs({tracker_id}): {e}");
         type SprintRow = (
             uuid::Uuid,
@@ -376,7 +376,7 @@ pub struct ReplaySprint {
 pub struct ReplayInputs {
     /// Newest first (by `seq`).
     pub sprints: Vec<ReplaySprint>,
-    pub tasks: Vec<crate::sdlc::sprint_replay::ReplayTask>,
+    pub tasks: Vec<crate::model::sdlc::replay::ReplayTask>,
     pub statuses: std::collections::HashMap<String, String>,
     /// Whether the board's points may be used, or why not.
     pub estimation: Result<(), &'static str>,

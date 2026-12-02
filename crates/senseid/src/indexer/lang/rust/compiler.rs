@@ -9,9 +9,9 @@
 use scip::symbol::parse_symbol;
 use scip::types::descriptor::Suffix;
 
-use crate::indexer::facts::{Fqn, Reason};
-use crate::indexer::fqn::{self, Form};
 use crate::indexer::lang::compiler::{CompilerEngine, CompilerIndex, Declarations, Invocation};
+use crate::model::code_graph::facts::{Fqn, Reason};
+use crate::model::code_graph::fqn::{self, Form};
 
 /// The [`Form::Lib`] identity of a symbol rust-analyzer resolved into a library.
 /// A symbol this cannot spell — a local, a malformed symbol, a descriptor shape
@@ -253,9 +253,9 @@ mod tests {
 #[cfg(test)]
 mod engine_tests {
     use super::*;
-    use crate::indexer::facts::Language;
-    use crate::indexer::fqn::Reach;
     use crate::indexer::lang::compiler::{CompilerEngine, CompilerIndex, Declarations};
+    use crate::model::code_graph::facts::Language;
+    use crate::model::code_graph::fqn::Reach;
 
     const BIND: &str = "rust-analyzer cargo demo 0.1 net/impl#[Listener]bind().";
     const SOME: &str = "rust-analyzer cargo core https://github.com/rust-lang/rust/library/core option/Option#Some#";

@@ -41,7 +41,7 @@ impl PgStore {
     pub async fn insert_commits(
         &self,
         repository_id: &uuid::Uuid,
-        commits: &[crate::indexer::git_history::Commit],
+        commits: &[crate::git::history::Commit],
     ) -> Result<(u64, u64), String> {
         if commits.is_empty() {
             return Ok((0, 0));

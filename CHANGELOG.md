@@ -17,6 +17,14 @@ are marked **BREAKING**.
 
 ### Added
 
+- **Memory & Knowledge completes its epic (#569): the failure → lesson loop closes.** Memory scopes grow
+  `user`/`repository`/`organization` rungs (D56) with an overlay read that layers them; one verb, Share,
+  replaces propose/promote/publish along the promotion path (D65 — the old MCP tools keep working with
+  deprecation pointers); `skill` becomes a memory kind; impact verdicts linked to memories drive
+  Reinforce on success and Retire on failure, suggesting retire on mixed (D74); new `report_memory_use`
+  and `report_learning` tools feed session-end self-reports and flagged learnings in, and memories
+  ignored five straight sessions earn a `retire_memory` recommendation. The `learnings` toggle from
+  the epic is the `learnings-knowledge` module, already on for v1 — no flip needed.
 - **The `karpathy-guidelines` rule pack, and design and review that apply it.** Andrej Karpathy's notes on agent
   coding (2026-01-26) name the failures: wrong assumptions made silently and run with, no pushback, drive-by edits,
   bloat, no checks. The pack holds nine rules for the gaps Ponytail and TDD discipline leave, in the library and
@@ -57,12 +65,23 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **Each lane gets its own Rust test-template database.** `make test-template` and the suite defaulted to one
+  shared `sensei_test`, so two lanes stamping alternately failed each other with behind-the-tree refusals. Both now
+  default to a branch-derived `sensei_test_<lane>` (the same lane `run.sh` derives, via
+  `scripts/lane-db-url.sh`); an explicit `TEST_DATABASE_URL` still wins everywhere, and stamp refusals name the
+  template they checked. Checkouts on no branch keep the shared `sensei_test`.
 - **The daily community refresh no longer floods the task queue.** It queued a `detect_communities` task for every
   indexed folder, subfolders included: 14,569 tasks live, though only checkouts own files and nodes. Index work
   queued behind them; one lane's manifests waited 52 minutes. It now queues checkouts only, and only those changed
   since their last detection (22 of 71 live). Changed means a file parsed since then or a community member deleted;
   the member count reads a new partial index on `nodes(folder_id, community_id)`. Ordering index work ahead of
   derived work is #584.
+- **A Rust function you just wrote is searchable in seconds, not minutes.** A file in a compiled language was
+  parsed only after a full recompile of its project, and at most two compiles run at once: live, a new file waited
+  more than 8 minutes. An edit now indexes the file's symbols at once and labels its calls `placement_pending`; a
+  placement pass re-parses it once the fresh compile lands, and the compiler places the calls. Nothing is guessed
+  from syntax, so a compiled language's placed edges are still the compiler's. Scans still wait for the compile, so
+  no file is parsed twice. `openspec/changes/add-two-phase-placement`.
 - **Files being edited are indexed first (#584).** The task queue now runs work in three bands: files changing now
   (a watcher batch and every task it fans out to), then the rest of indexing, then everything else. Metrics moved
   from the top band to the last: they held all 16 workers for 2–3 minutes a task while index work waited behind

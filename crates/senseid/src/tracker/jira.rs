@@ -1,9 +1,9 @@
 //! The Jira Cloud adapter. All Jira knowledge — host rule, board-URL shapes,
 //! endpoints, auth, ticket-key matching — lives in this module. (Spec R4, R6.)
 
-use crate::tracker::http::{InvalidBaseUrl, normalize_base_url};
-use crate::tracker::sprint::SprintState;
-use crate::tracker::{
+use crate::model::tracker::http::{InvalidBaseUrl, normalize_base_url};
+use crate::model::tracker::sprint::SprintState;
+use crate::model::tracker::{
     AccountRef, ApiToken, Audience, AuthScheme, BoardScope, ConnectParams, Discovered, FieldCheck,
     FieldValue, GetTransport, KnownTask, Link, LinkSource, OwnerLookup, ParamError, PrevState,
     SessionText, Snapshot, SprintRow, TaskRef, TaskRow, TrackerAdapter, TrackerError, TrackerKind,
@@ -73,8 +73,8 @@ impl TrackerAdapter for JiraAdapter {
         TrackerKind::Jira
     }
 
-    fn capabilities(&self) -> crate::tracker::Capabilities {
-        crate::tracker::Capabilities { history: true, comment: true, fields: true }
+    fn capabilities(&self) -> crate::model::tracker::Capabilities {
+        crate::model::tracker::Capabilities { history: true, comment: true, fields: true }
     }
 
     fn connect_params(&self, body: &serde_json::Value) -> Result<ConnectParams, ParamError> {
@@ -150,7 +150,7 @@ impl TrackerAdapter for JiraAdapter {
         &self,
         w: &dyn WriteTransport,
         task: &TaskRef<'_>,
-        report: &crate::tracker::writeback::Report,
+        report: &crate::model::tracker::Report,
     ) -> Result<String, TrackerError> {
         let path = format!("{}/comment", issue_path(task.external_id)?);
         let created = w
@@ -164,7 +164,7 @@ impl TrackerAdapter for JiraAdapter {
         w: &dyn WriteTransport,
         task: &TaskRef<'_>,
         comment_ref: &str,
-        report: &crate::tracker::writeback::Report,
+        report: &crate::model::tracker::Report,
     ) -> Result<(), TrackerError> {
         if !is_numeric_id(comment_ref) {
             return Err(TrackerError::BadRequest);
@@ -320,7 +320,7 @@ impl TrackerAdapter for JiraAdapter {
 
         // S4: created/updated always; the story-point field once the board's is known.
         let estimation = match &prev.estimation {
-            crate::tracker::Estimation::Field(f) => Some(f.as_str()),
+            crate::model::tracker::Estimation::Field(f) => Some(f.as_str()),
             _ => None,
         };
         let mut fields = format!("{},created,updated", ISSUE_FIELDS[0].1);
@@ -335,7 +335,7 @@ impl TrackerAdapter for JiraAdapter {
                 .map(|v| task_row_with(v, estimation))
                 .collect::<Result<_, _>>()?;
         // A board learned to have no estimation field clears every ticket's points.
-        let tasks = if prev.estimation == crate::tracker::Estimation::NoField {
+        let tasks = if prev.estimation == crate::model::tracker::Estimation::NoField {
             tasks.into_iter().map(|t| TaskRow { points: Some(None), ..t }).collect()
         } else {
             tasks
@@ -358,9 +358,9 @@ impl TrackerAdapter for JiraAdapter {
             members.push((sprint.external_id.clone(), Some(ids)));
         }
         let points_field = match &prev.estimation {
-            crate::tracker::Estimation::NotLearned => None,
-            crate::tracker::Estimation::NoField => Some("none".to_string()),
-            crate::tracker::Estimation::Field(f) => Some(f.clone()),
+            crate::model::tracker::Estimation::NotLearned => None,
+            crate::model::tracker::Estimation::NoField => Some("none".to_string()),
+            crate::model::tracker::Estimation::Field(f) => Some(f.clone()),
         };
         Ok(Snapshot {
             board_name,
@@ -376,7 +376,7 @@ impl TrackerAdapter for JiraAdapter {
         &self,
         t: &dyn GetTransport,
         board: &BoardScope,
-    ) -> Result<crate::tracker::BoardTerms, TrackerError> {
+    ) -> Result<crate::model::tracker::BoardTerms, TrackerError> {
         let config =
             t.get_json(&format!("{}/configuration", board_path(&board.board_ref)), &[]).await?;
         let estimation_field = (config.pointer("/estimation/type").and_then(|x| x.as_str())
@@ -407,7 +407,7 @@ impl TrackerAdapter for JiraAdapter {
                 Some((text("/id")?, text("/name")?, text("/statusCategory/key")?))
             })
             .collect();
-        Ok(crate::tracker::BoardTerms { estimation_field, sprint_field, statuses })
+        Ok(crate::model::tracker::BoardTerms { estimation_field, sprint_field, statuses })
     }
 
     async fn changelog(
@@ -416,7 +416,7 @@ impl TrackerAdapter for JiraAdapter {
         issue_external_id: &str,
         sprint_field: Option<&str>,
         estimation_field: Option<&str>,
-    ) -> Result<Vec<crate::tracker::ChangeRow>, TrackerError> {
+    ) -> Result<Vec<crate::model::tracker::ChangeRow>, TrackerError> {
         let path = format!("{}/changelog", issue_path(issue_external_id)?);
         let mut out = Vec::new();
         for history in paged(t, &path, "values", CHANGELOG_PAGE, &[]).await? {
@@ -442,7 +442,7 @@ impl TrackerAdapter for JiraAdapter {
                 } else {
                     continue;
                 };
-                out.push(crate::tracker::ChangeRow {
+                out.push(crate::model::tracker::ChangeRow {
                     change_id: change_id.clone(),
                     field,
                     at,
@@ -495,7 +495,7 @@ pub fn match_keys(session: &SessionText, known: &[KnownTask]) -> Vec<Link> {
             })
             .collect()
     };
-    crate::tracker::link::tally_links(session, known, tasks_in)
+    crate::model::tracker::link::tally_links(session, known, tasks_in)
 }
 
 /// The project-key prefixes of `known`, longest first (the scan order).
@@ -775,7 +775,7 @@ pub fn owner_from_myself(v: &serde_json::Value) -> OwnerLookup {
 
 /// The report as an Atlassian Document: the title in bold, then one bullet per
 /// line. Every string is a `text` node built by serde, never interpolated (W5).
-pub fn adf(report: &crate::tracker::writeback::Report) -> serde_json::Value {
+pub fn adf(report: &crate::model::tracker::Report) -> serde_json::Value {
     use serde_json::json;
     let text = |t: &str| json!({"type": "text", "text": t});
     let mut title = text(&report.title);
@@ -916,7 +916,7 @@ mod adapter_tests {
     fn tref(external_id: &str) -> TaskRef<'_> {
         TaskRef { external_id, key: "AUTH-1" }
     }
-    use crate::tracker::sprint::SprintState;
+    use crate::model::tracker::sprint::SprintState;
     use crate::tracker::test_support::FakeBoard;
     use serde_json::json;
 
@@ -1096,9 +1096,9 @@ mod adapter_tests {
 
     // ── Write-back comments (W5) ───────────────────────────────────────────
 
+    use crate::model::tracker::Report;
     use crate::tracker::test_support::RecordingWrites;
     use crate::tracker::transport::PolicyTransport;
-    use crate::tracker::writeback::Report;
 
     fn report() -> Report {
         Report {
@@ -1764,14 +1764,16 @@ mod discover_tests {
         assert!(!asked.contains("customfield"), "{asked}");
         let board = FakeBoard::standard();
         let prev = PrevState {
-            estimation: crate::tracker::Estimation::Field("customfield_10016".into()),
+            estimation: crate::model::tracker::Estimation::Field("customfield_10016".into()),
             ..Default::default()
         };
         JiraAdapter.fetch_snapshot(&board, &scope(), &prev).await.unwrap();
         assert!(fields(&board).ends_with(",customfield_10016"), "{}", fields(&board));
         let board = FakeBoard::standard();
-        let none =
-            PrevState { estimation: crate::tracker::Estimation::NoField, ..Default::default() };
+        let none = PrevState {
+            estimation: crate::model::tracker::Estimation::NoField,
+            ..Default::default()
+        };
         let s = JiraAdapter.fetch_snapshot(&board, &scope(), &none).await.unwrap();
         assert!(
             s.tasks.iter().all(|t| t.points == Some(None)),

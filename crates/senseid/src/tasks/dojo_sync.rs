@@ -5088,7 +5088,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 mark,
-                Some(crate::dojo::delivery::MarkState::default()),
+                Some(crate::model::dojo::delivery::MarkState::default()),
                 "attempted before sending, nothing acknowledged"
             );
             push_delivery(&pg, SLOT, "tok", &lost, &p, &[], &boards(&pg).await).await.unwrap();

@@ -3,9 +3,9 @@ use super::query::{resolve_folder_id, resolve_scope_ids};
 /// How many communities `get_communities` returns unless asked for more.
 const COMMUNITIES_LIMIT: usize = 50;
 use crate::api::state::AppState;
-use crate::api::util::json_uuid;
 use crate::db::pg_store::CallDirection;
 use crate::db::pg_store::SessionOutcomeRow;
+use crate::util::json_uuid;
 use axum::{extract::State, http::StatusCode, response::Json};
 
 // ── MCP Tool Proxy ──────────────────────────────────────────────────────────
@@ -608,7 +608,7 @@ async fn code_scope_for_call(
     let (checkout, unreadable, in_no_checkout) = if cwd.is_empty() {
         (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false, false)
     } else {
-        match crate::tasks::handlers::scan_logic::checkout_root(std::path::Path::new(cwd)) {
+        match crate::indexer::scan_logic::checkout_root(std::path::Path::new(cwd)) {
             Ok(Some(root)) => (root, false, false),
             Ok(None) => (std::path::PathBuf::new(), false, true),
             Err(e) => {

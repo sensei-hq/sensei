@@ -44,9 +44,9 @@
 use std::sync::LazyLock;
 
 use super::{LanguageAdapter, Source, TypeHomes};
-use crate::indexer::facts::{FileFacts, Fqn, Language};
-use crate::indexer::fqn::{self, Form, FqnError, Reach, Segment};
 use crate::indexer::resolve::Grammar;
+use crate::model::code_graph::facts::{FileFacts, Fqn, Language};
+use crate::model::code_graph::fqn::{self, Form, FqnError, Reach, Segment};
 
 mod walk;
 
@@ -368,7 +368,7 @@ mod tests {
     /// path-derived identity would trade these collisions for thousands of
     /// dangling edges, which R4 ranks worse.
     const A7_BOUND: usize = 312;
-    use crate::indexer::facts::{
+    use crate::model::code_graph::facts::{
         Binding, DeclaredType, ImportOrigin, RefKind, RelationKind, Resolution, SymbolKind,
         Visibility,
     };

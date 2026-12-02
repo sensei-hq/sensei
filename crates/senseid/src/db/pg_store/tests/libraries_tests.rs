@@ -410,7 +410,7 @@ async fn repair_sessions_from_transcripts_creates_the_missing_session() {
     let fid = create_test_folder(&s, "repair-tt").await; // /_test/repair-tt
 
     // A turn carrying its cwd in attrs, historical, with NO session row.
-    let turn = crate::transcript::TranscriptTurn {
+    let turn = crate::model::transcript::TranscriptTurn {
         turn_index: 1,
         user_text: Some("do the thing".into()),
         assistant_text: "done".into(),
@@ -524,7 +524,7 @@ async fn repair_from_transcripts_leaves_an_unresolvable_cwd_alone() {
         .execute(&s.pool)
         .await
         .unwrap();
-    let turn = crate::transcript::TranscriptTurn {
+    let turn = crate::model::transcript::TranscriptTurn {
         turn_index: 1,
         user_text: Some("x".into()),
         assistant_text: "y".into(),

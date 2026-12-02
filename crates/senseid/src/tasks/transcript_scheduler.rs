@@ -77,7 +77,7 @@ pub fn spawn(queue: Arc<TaskQueue>, pg: Arc<PgStore>) {
 
 async fn run(queue: Arc<TaskQueue>, pg: Arc<PgStore>) {
     let isolated = sensei_bootstrap::SenseiConfig::from_env().is_isolated_instance();
-    let test_mode = crate::transcript::transcript_test_root().is_some();
+    let test_mode = crate::model::transcript::transcript_test_root().is_some();
     if !should_ingest(isolated, test_mode) {
         tracing::info!(
             "transcript_scheduler: isolated instance — not ingesting transcripts (they live outside this instance's data dir)"

@@ -40,11 +40,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::facts::{
+use crate::model::code_graph::facts::{
     Binding, DeclaredType, Evidence, FileFacts, Fqn, Import, ImportOrigin, Language, Observation,
     Reason, RefKind, Reference, Relation, RelationKind, Resolution, Rung, Span, SymbolKind,
 };
-use super::fqn::{self, Form, Origin, Reach};
+use crate::model::code_graph::fqn::{self, Form, Origin, Reach};
 
 /// One language's vocabulary, as DATA rather than as behaviour.
 ///
@@ -327,39 +327,12 @@ pub fn returns_declared_by<'a>(
         .flat_map(|facts| facts.symbols.iter())
         .filter_map(|symbol| match &symbol.declared_type {
             DeclaredType::Stated(stated) => {
-                stated_return_type(symbol.fqn.as_str(), &symbol.name, stated)
+                fqn::stated_return_type(symbol.fqn.as_str(), &symbol.name, stated)
                     .map(|ty| (symbol.fqn.clone(), ty))
             }
             DeclaredType::Unstated => None,
         })
         .collect()
-}
-
-/// Normalise one STATED type into what `World::returns` holds.
-///
-/// Extracted so a caller reading declarations back out of the DATABASE produces
-/// the identical string to one reading them off a fresh parse. Two copies of
-/// this rule would disagree the first time either changed, and the symptom
-/// would be a rung that silently stops matching rather than an error.
-///
-/// `&` is stripped, because a reference to a type is that type for the purpose
-/// of asking what its members are — keeping it means `&PgStore` never matches
-/// `PgStore`.
-///
-/// `Self` IS the enclosing type, and the member's identity says which: the
-/// segment before the member name.
-pub fn stated_return_type(fqn: &str, name: &str, stated: &str) -> Option<String> {
-    let stated = stated.trim_start_matches('&').trim();
-    if stated.is_empty() {
-        return None;
-    }
-    if stated != "Self" {
-        return Some(stated.to_string());
-    }
-    let parsed = fqn::parse(fqn).ok()?;
-    let at = parsed.tail.iter().position(|s| *s == name)?;
-    let owner = parsed.tail.get(at.checked_sub(1)?)?;
-    Some((*owner).to_string())
 }
 
 /// Every member identity the scan declares, for [`World::declared_members`].
@@ -1672,13 +1645,15 @@ fn same_package(one: &str, other: &str) -> bool {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use crate::indexer::facts::{FileFacts, RefKind, Reference, RelationKind, Resolution, Rung};
-    use crate::indexer::fqn;
     use crate::indexer::lang::{LanguageAdapter, Source, TypeHomes, javascript, rust};
     use crate::indexer::resolve::{
         World, member_names_of, members_declared_by, resolve, returns_declared_by,
     };
     use crate::indexer::{module_of, package_of};
+    use crate::model::code_graph::facts::{
+        FileFacts, RefKind, Reference, RelationKind, Resolution, Rung,
+    };
+    use crate::model::code_graph::fqn;
 
     fn placed(reference: &Reference) -> &str {
         match &reference.target {
@@ -1733,7 +1708,7 @@ mod tests {
     /// Landed BEFORE the emission, so the doubling never reaches a corpus.
     #[test]
     fn a_files_own_module_symbol_does_not_extend_the_module_path_of_what_it_contains() {
-        use crate::indexer::facts::{DeclaredType, Span, Symbol, SymbolKind, Visibility};
+        use crate::model::code_graph::facts::{DeclaredType, Span, Symbol, SymbolKind, Visibility};
 
         let text = "pub fn helper() -> u32 { 1 }\npub fn go() -> u32 { self::helper() }\n";
         let mut facts =
@@ -1843,7 +1818,7 @@ mod tests {
     /// declaration has to come from somewhere this file did not write.
     #[test]
     fn a_glob_import_lands_on_the_module_another_file_declares() {
-        use crate::indexer::facts::RefKind;
+        use crate::model::code_graph::facts::RefKind;
 
         let scanned = scan(&[
             ("other", "src/other.rs", "pub fn deep() {}\n"),
@@ -1955,7 +1930,7 @@ mod tests {
     /// rows and every count over the kind saw both.
     #[test]
     fn a_module_specifier_and_its_import_reference_place_alike() {
-        use crate::indexer::facts::RefKind;
+        use crate::model::code_graph::facts::RefKind;
 
         let scanned = scan(&[
             ("other", "src/other.rs", "pub fn deep() {}\n"),
@@ -3635,7 +3610,7 @@ mod tests {
     /// whose project was never compiled into what read as a deliberate refusal.
     #[test]
     fn a_reason_the_compiler_stated_is_never_renamed_by_the_ladder() {
-        use crate::indexer::facts::Reason;
+        use crate::model::code_graph::facts::Reason;
         for reason in [
             Reason::EngineNotRun,
             Reason::CompilerNoSymbol,
@@ -3678,7 +3653,7 @@ mod tests {
     /// no producer and no entry here stops this test.
     #[test]
     fn every_reason_the_ladder_can_reach_is_produced_by_something() {
-        use crate::indexer::facts::Reason;
+        use crate::model::code_graph::facts::Reason;
 
         let cases: Vec<(Reason, &str, &str)> = vec![
             (
@@ -3768,8 +3743,8 @@ mod tests {
             .filter(|r| {
                 !matches!(
                     r.kind,
-                    crate::indexer::facts::RelationKind::Owns
-                        | crate::indexer::facts::RelationKind::Contains
+                    crate::model::code_graph::facts::RelationKind::Owns
+                        | crate::model::code_graph::facts::RelationKind::Contains
                 )
             })
             .map(|r| match &r.parent {
@@ -3913,7 +3888,7 @@ mod tests {
                         unresolved += 1;
                         assert_ne!(
                             *reason,
-                            crate::indexer::facts::Reason::Unplaced,
+                            crate::model::code_graph::facts::Reason::Unplaced,
                             "{path}: `{}` is still Unplaced, so the ladder did not run on it — \
                              that bucket says only that resolution has not happened yet",
                             evidence.name
@@ -3939,7 +3914,7 @@ mod tests {
                     Resolution::Unresolved { reason, evidence } => {
                         assert_ne!(
                             *reason,
-                            crate::indexer::facts::Reason::Unplaced,
+                            crate::model::code_graph::facts::Reason::Unplaced,
                             "{path}: the {:?} edge from `{}` is still Unplaced, so the ladder \
                              did not run on structure",
                             relation.kind,
@@ -4017,7 +3992,7 @@ mod tests {
     #[test]
     fn every_ownership_edge_points_at_a_type_declared_somewhere_in_its_own_package() {
         let (first_party, walked) = corpus();
-        let declared: BTreeSet<crate::indexer::facts::Fqn> = walked
+        let declared: BTreeSet<crate::model::code_graph::facts::Fqn> = walked
             .iter()
             .flat_map(|(_, facts)| facts.symbols.iter().map(|s| s.fqn.clone()))
             .collect();
@@ -4043,7 +4018,7 @@ mod tests {
         let mut invented: Vec<String> = Vec::new();
         for (path, facts) in walked {
             for relation in &resolve(facts, &rust::GRAMMAR, &world).relations {
-                if relation.kind != crate::indexer::facts::RelationKind::Owns {
+                if relation.kind != crate::model::code_graph::facts::RelationKind::Owns {
                     continue;
                 }
                 total += 1;
@@ -4327,7 +4302,7 @@ mod tests {
         let (first_party, walked) = corpus();
 
         let run = |order: Vec<(String, FileFacts)>| {
-            let mut scanned: BTreeSet<crate::indexer::facts::Fqn> = BTreeSet::new();
+            let mut scanned: BTreeSet<crate::model::code_graph::facts::Fqn> = BTreeSet::new();
             let mut out: BTreeMap<String, FileFacts> = BTreeMap::new();
             for (path, facts) in order {
                 let placed = resolve(
@@ -4574,9 +4549,9 @@ mod tests {
         // this slice to earn a print for that reason.
         println!(
             "  dangling first-party references: {other} of {resolved} over {} identities \
-             (ceiling 1,200, headroom {})",
+             (ceiling 1,193, headroom {})",
             elsewhere.len(),
-            1_200_i64 - other as i64
+            1_193_i64 - other as i64
         );
         // Lowered from 1,300 on 2026-10-26: the store's row types moved to the
         // path their callers name (`pg_store::FolderRow`), so the re-exports the
@@ -4766,8 +4741,47 @@ mod tests {
         // key once instead. Same documented classes, same backlog cures
         // (follow the re-export, the alias and the derive), not a lower
         // number.
+        // Raised 1,200 → 1,202 on 2026-11-30, measured 1,202 over 233
+        // identities (develop base 1,200/233): the learnings epic (#569)
+        // adds 2 `AppState·pg` reaches (578 → 580, every other bucket
+        // identical) from the share/report/verdict handlers. Same
+        // documented class, same backlog cure (follow the alias), not a
+        // lower number.
+        // Raised 1,202 → 1,203 on 2026-12-01, measured 1,203 over 233
+        // identities: the develop merge brings origin/develop's own +1
+        // (head 08c212f02 measures 1,201/233, red against its 1,200
+        // ceiling) — `tasks::handlers·process_file` 8 → 9 from the new
+        // `every_edge_belongs_to_the_checkout_root` test (229cc1580);
+        // the lane's #569 `AppState·pg` +2 (578 → 580) is unchanged
+        // and every other bucket is identical on both sides. Same
+        // documented classes, same backlog cures (follow the alias),
+        // not a lower number.
+        // Lowered 1,203 -> 1,202 on 2026-12-01, measured 1,202 over 233
+        // identities: 229cc1580's +1 is removed at its cause rather than kept
+        // — `every_edge_belongs_to_the_checkout_root` names
+        // `process::process_file` by its declaring module, so
+        // `tasks::handlers·process_file` is back to 8. The #569 `AppState·pg`
+        // +2 stands (580).
+        //
+        // Merged 2026-12-01: both of the above together measure 1,195.
+        //
+        // Lowered 1,195 -> 1,194 on 2026-12-01 (layering step 4), measured 1,194
+        // over 239 identities: `external_links` moved to `adapters`, so the
+        // `metadata::scan_external_links` re-export it dangled through is gone.
+        //
+        // Lowered 1,194 -> 1,193 on 2026-12-01 (layering step 3, tracker),
+        // measured: `BoardScope::of` became `TrackerRow::board_scope`.
+        // Lowered 1,203 → 1,196 on 2026-12-01, measured 1,196 over 240
+        // identities against develop 29ddad7f1 (1,203 over 233), per
+        // identity: the relay store split (`pg_store/relay.rs` →
+        // `pg_store/relay/`, a pure move; the types stay in `relay/mod.rs`)
+        // clears the derive-generated `RelayResourceRequest·clone` (15) and
+        // `RelayCheckpointInput·clone` (2), and adds 10 over 9 identities —
+        // `PgStore::relay_*` methods now declared in a split `impl PgStore`
+        // under `relay/` (the split-`impl` mis-anchoring cause). Every other
+        // identity is unchanged.
         assert!(
-            other <= 1_200,
+            other <= 1_193,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),

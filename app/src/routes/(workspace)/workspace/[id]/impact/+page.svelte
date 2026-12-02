@@ -37,6 +37,7 @@
 
   const logImpact = () => st.logImpact(api, workspaceId, invalidateAll);
   const decide = (id: string, outcome: ImpactOutcome) => st.decide(api, workspaceId, id, outcome, invalidateAll);
+  const retire = (memoryId: string, verdictId: string) => st.retireSuggested(api, memoryId, verdictId, invalidateAll);
 </script>
 
 <!-- On the ScreenShell (D87 §9): the title/description are the shell's (mark
@@ -259,6 +260,17 @@
                     class:text-danger={entry.verdict === 'failure'}
               >{entry.verdict}</span>
               <span class="flex-1 truncate">{entry.title}</span>
+              {#if entry.suggestedAction === 'retire' && entry.memoryId}
+                <button
+                  type="button"
+                  data-testid="impact-retire-button"
+                  disabled={st.isRetiring(entry.id)}
+                  onclick={() => retire(entry.memoryId as string, entry.id)}
+                >Retire</button>
+              {/if}
+              {#if st.retireNotice(entry.id)}
+                <Notice size="inline" bare expanded {...st.retireNotice(entry.id)!} data-testid={`impact-retire-error-${entry.id}`} />
+              {/if}
               <span class="text-xs text-ink-mute">
                 {entry.decidedAt ? new Date(entry.decidedAt).toLocaleDateString() : ''}
               </span>

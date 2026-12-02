@@ -43,7 +43,7 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     let Some(row) = ctx.pg().get_repo_by_path(&task.folder_path).await? else {
         return Err(format!("scan_git_history: no folder row for {}", task.folder_path));
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&row["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&row["id"]) else {
         return Err(format!("scan_git_history: folder row for {} has no id", task.folder_path));
     };
 
@@ -73,7 +73,7 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     // A tip the repository no longer has (a rewrite, a force-push then gc) is
     // dropped rather than handed to `git log`, which would refuse it on every
     // pass (#253).
-    let (stop_at, dropped) = crate::indexer::git_history::existing_tips(repo_path, &stored)
+    let (stop_at, dropped) = crate::git::history::existing_tips(repo_path, &stored)
         .map_err(|e| format!("scan_git_history: checking tips in {}: {e}", task.folder_path))?;
     if !dropped.is_empty() {
         tracing::warn!(
@@ -81,20 +81,20 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
             "scan_git_history: stored tips no longer exist (history rewritten?) — walking past them"
         );
     }
-    let args = crate::indexer::git_history::log_args(&stop_at)
-        .map_err(|e| format!("scan_git_history: {e}"))?;
+    let args =
+        crate::git::history::log_args(&stop_at).map_err(|e| format!("scan_git_history: {e}"))?;
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let stdout = crate::git::run_bytes(repo_path, &argv)
         .map_err(|e| format!("scan_git_history: git log failed for {}: {e}", task.folder_path))?;
-    let commits = crate::indexer::git_history::parse_log(&stdout)
+    let commits = crate::git::history::parse_log(&stdout)
         .map_err(|e| format!("scan_git_history: parsing {}: {e}", task.folder_path))?;
 
     let (n_commits, n_touches) = ctx.pg().insert_commits(&repository_id, &commits).await?;
 
     // The cursor advances only after the facts are committed. The other order
     // would record "I have walked to here" over history that failed to land.
-    let tips_args = crate::indexer::git_history::tips_args();
+    let tips_args = crate::git::history::tips_args();
     let tips_argv: Vec<&str> = tips_args.iter().map(String::as_str).collect();
     let tips = match crate::git::run_text(repo_path, &tips_argv) {
         Ok(out) => out.split_whitespace().map(str::to_string).collect::<Vec<_>>(),

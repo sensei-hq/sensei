@@ -249,7 +249,7 @@ impl PgStore {
     /// (`RunEventKind::is_progress() == false`, built from the enum so it never
     /// drifts) so the every-tick `housekeeping` marker can't mask an agent stall.
     /// Also excludes the hook gate's own records (`detail.via =`
-    /// [`crate::dojo::gate::GATE_EVENT_VIA`]): a step retrying a denied call
+    /// [`crate::model::dojo::gate::GATE_EVENT_VIA`]): a step retrying a denied call
     /// writes one per try, and counting them would keep a stuck run "fresh".
     /// `None` when the run has emitted no progress event yet (caller falls back to
     /// `started_at`).
@@ -270,7 +270,7 @@ impl PgStore {
         )
         .bind(run_id)
         .bind(&excluded)
-        .bind(crate::dojo::gate::GATE_EVENT_VIA)
+        .bind(crate::model::dojo::gate::GATE_EVENT_VIA)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| e.to_string())?;

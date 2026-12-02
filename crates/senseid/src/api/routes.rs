@@ -584,6 +584,7 @@ pub fn create_router(state: AppState) -> Router {
             get(knowledge::list_memories).post(knowledge::save_memory),
         )
         .route("/api/knowledge/memories/{id}", get(knowledge::get_memory))
+        .route("/api/knowledge/memories/share", post(knowledge::share_memory))
         .route("/api/knowledge/memories/{id}/promote", post(knowledge::promote_memory))
         .route("/api/knowledge/memories/{id}/generalise", post(knowledge::generalise_memory))
         .route("/api/knowledge/memories/{id}/archive", post(knowledge::archive_memory))
@@ -596,6 +597,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/knowledge/proposals/{id}/accept", post(knowledge::accept_proposal))
         .route("/api/knowledge/proposals/{id}/reject", post(knowledge::reject_proposal))
         .route("/api/knowledge/outcomes", post(knowledge::record_outcomes))
+        .route("/api/knowledge/memories/use-reports", post(knowledge::report_memory_use))
+        .route("/api/knowledge/learnings", post(knowledge::report_learning))
         .route("/api/knowledge/context", get(knowledge::get_context))
         .route("/api/planner/generate", post(planner::generate_plan))
         .route("/api/checkers/run", post(checker::run_checkers))
@@ -1721,13 +1724,13 @@ mod tests {
             .unwrap()
             .expect("the fixture's repository");
         let at = chrono::DateTime::parse_from_rfc3339("2026-10-01T10:00:00+00:00").unwrap();
-        let touch = |path: &str| crate::indexer::git_history::FileTouch {
-            path: crate::indexer::git_history::GitBytes::from(path.as_bytes()),
+        let touch = |path: &str| crate::git::history::FileTouch {
+            path: crate::git::history::GitBytes::from(path.as_bytes()),
             lines_changed: Some(1),
             renamed_from: None,
         };
         let commits: Vec<_> = (0..10)
-            .map(|i| crate::indexer::git_history::Commit {
+            .map(|i| crate::git::history::Commit {
                 sha: format!("{i:040x}"),
                 authored_at: at,
                 committed_at: at,
@@ -3693,8 +3696,8 @@ mod tests {
     /// `facts_hash` and leaves a second session uncached to pin both paths.
     #[tokio::test]
     async fn get_workspace_metric_day_sessions_attaches_observation() {
-        use crate::analysis::narration_cache::{InsightKind, facts_hash};
         use crate::analysis::session_metric_note::SessionMetricFacts;
+        use crate::model::analysis::narration::{InsightKind, facts_hash};
 
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
@@ -4731,7 +4734,7 @@ mod tests {
                     provider: None,
                     model: Some("test-model"),
                 },
-                &[crate::transcript::TranscriptTurn {
+                &[crate::model::transcript::TranscriptTurn {
                     turn_index: 1,
                     user_text: Some(user.into()),
                     assistant_text: asst.into(),
@@ -5521,6 +5524,297 @@ mod tests {
     }
 
     // ── Memory lifecycle action routes (archive/reinforce/challenge/dismiss/merge) ──
+
+    /// #569 slice 2 (D65): one verb, Share, along the promotion path. Without
+    /// an id it proposes (triage); with an id it promotes (a proposal at the
+    /// broader scope, never auto-applied); with both or neither it 400s.
+    #[tokio::test]
+    async fn share_without_id_proposes_to_triage() {
+        let (app, _) = test_app().await;
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/share",
+            Some(serde_json::json!({
+                "scope": "global", "type": "decision",
+                "title": "_test:share_proposes", "content": "c",
+                "triage_signal": "revert",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "proposed");
+        assert!(body["id"].as_str().is_some_and(|s| !s.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn share_with_id_promotes_without_applying() {
+        let (app, state) = test_app().await;
+        let id = seed_memory(&state, "_test:share_promotes", "c").await;
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/share",
+            Some(serde_json::json!({ "id": id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "proposed");
+        assert_eq!(body["origin"], "promoted");
+    }
+
+    #[tokio::test]
+    async fn share_with_both_or_neither_is_a_400() {
+        let (app, state) = test_app().await;
+        let id = seed_memory(&state, "_test:share_ambiguous", "c").await;
+        let (status, _) = req(
+            app.clone(),
+            "POST",
+            "/api/knowledge/memories/share",
+            Some(serde_json::json!({ "id": id, "title": "t", "content": "c" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "id + content is ambiguous");
+        let (status, _) =
+            req(app, "POST", "/api/knowledge/memories/share", Some(serde_json::json!({}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "neither id nor content");
+    }
+
+    /// #569 slice 2 (D65/D74): Reinforce / Retire, driven by Impact's verdict.
+    /// A verdict linked to a memory drives it on decision: success
+    /// reinforces, failure retires (archives), mixed keeps and suggests
+    /// retire. An unlinked verdict just records.
+    async fn seed_verdict_workspace(state: &AppState, name: &str) -> uuid::Uuid {
+        state.pg.ensure_test_workspace(name).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn verdict_create_links_a_memory() {
+        let (app, state) = test_app().await;
+        let ws = seed_verdict_workspace(&state, "verdict-link").await;
+        let mid = seed_memory(&state, "_test:verdict_link_mem", "c").await;
+        let (status, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/impact-verdicts"),
+            Some(serde_json::json!({ "title": "_test:verdict_link", "memory_id": mid })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (lstatus, list) =
+            req(app, "GET", &format!("/api/workspaces/{ws}/impact-verdicts"), None).await;
+        assert_eq!(lstatus, StatusCode::OK, "{list}");
+        let ours = list["verdicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["title"] == "_test:verdict_link")
+            .unwrap_or_else(|| panic!("verdict missing from list: {list}"));
+        assert_eq!(ours["memoryId"], mid.to_string());
+    }
+
+    #[tokio::test]
+    async fn verdict_success_reinforces_and_failure_retires() {
+        let (app, state) = test_app().await;
+        let ws = seed_verdict_workspace(&state, "verdict-drive").await;
+        let won = seed_memory(&state, "_test:verdict_won", "c").await;
+        let lost = seed_memory(&state, "_test:verdict_lost", "c").await;
+        for (mid, title) in [(won, "_test:verdict_win"), (lost, "_test:verdict_loss")] {
+            let (status, _) = req(
+                app.clone(),
+                "POST",
+                &format!("/api/workspaces/{ws}/impact-verdicts"),
+                Some(serde_json::json!({ "title": title, "memory_id": mid })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        let (_, list) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/impact-verdicts"), None).await;
+        let find = |t: &str| {
+            list["verdicts"].as_array().unwrap().iter().find(|v| v["title"] == t).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (status, _) = req(
+            app.clone(),
+            "PUT",
+            &format!("/api/workspaces/{ws}/impact-verdicts/{}", find("_test:verdict_win")),
+            Some(serde_json::json!({ "verdict": "success" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = req(
+            app.clone(),
+            "PUT",
+            &format!("/api/workspaces/{ws}/impact-verdicts/{}", find("_test:verdict_loss")),
+            Some(serde_json::json!({ "verdict": "failure" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let won_row = state.pg.get_memory(&won).await.unwrap().unwrap();
+        assert!(won_row["strength"].as_f64().unwrap() > 1.0, "success reinforces");
+        let lost_row = state.pg.get_memory(&lost).await.unwrap().unwrap();
+        assert_eq!(lost_row["status"], "archived", "failure retires");
+    }
+
+    #[tokio::test]
+    async fn verdict_mixed_keeps_and_suggests_retire() {
+        let (app, state) = test_app().await;
+        let ws = seed_verdict_workspace(&state, "verdict-mixed").await;
+        let mid = seed_memory(&state, "_test:verdict_mixed_mem", "c").await;
+        let (status, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/impact-verdicts"),
+            Some(serde_json::json!({ "title": "_test:verdict_mix", "memory_id": mid })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let vid = body["id"].as_str().unwrap().to_string();
+        let (status, _) = req(
+            app.clone(),
+            "PUT",
+            &format!("/api/workspaces/{ws}/impact-verdicts/{vid}"),
+            Some(serde_json::json!({ "verdict": "mixed" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let row = state.pg.get_memory(&mid).await.unwrap().unwrap();
+        assert_eq!(row["status"], "active", "mixed keeps the memory");
+        let (_, list) =
+            req(app, "GET", &format!("/api/workspaces/{ws}/impact-verdicts"), None).await;
+        let ours = list["verdicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["title"] == "_test:verdict_mix")
+            .unwrap();
+        assert_eq!(ours["suggestedAction"], "retire", "mixed offers retire (D74)");
+    }
+
+    /// #569 slice 3: the failure → lesson loop reports. `report_memory_use`
+    /// maps session-end self-report (followed/skipped/violated) onto outcome
+    /// rows — the existing trigger applies counts and transitions.
+    /// `report_learning` proposes assistant-flagged learnings to triage.
+    #[tokio::test]
+    async fn report_memory_use_records_and_applies() {
+        let (app, state) = test_app().await;
+        let used = seed_memory(&state, "_test:use_followed", "c").await;
+        let skipped = seed_memory(&state, "_test:use_skipped", "c").await;
+        let broke = seed_memory(&state, "_test:use_violated", "c").await;
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({
+                "session_id": "sess-1",
+                "followed": [{ "id": used, "note": "used it" }],
+                "skipped": [{ "id": skipped, "reason": "not relevant" }],
+                "violated": [{ "id": broke, "how": "overruled" }],
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["recorded"], 3);
+        assert!(body["unknown"].as_array().unwrap().is_empty());
+        let row = state.pg.get_memory(&used).await.unwrap().unwrap();
+        assert!(row["strength"].as_f64().unwrap() > 1.0, "followed reinforces");
+        let row = state.pg.get_memory(&broke).await.unwrap().unwrap();
+        // Strength 1.0 − 0.7 lands under 1.0, so the trigger archives rather
+        // than challenging (challenged is for memories with strength to lose).
+        assert_eq!(row["status"], "archived", "violated at low strength retires");
+        let row = state.pg.get_memory(&skipped).await.unwrap().unwrap();
+        assert_eq!(row["status"], "active", "skipped touches nothing");
+        assert_eq!(row["strength"].as_f64().unwrap(), 1.0);
+    }
+
+    #[tokio::test]
+    async fn report_memory_use_names_unknown_ids_without_failing() {
+        let (app, _) = test_app().await;
+        let ghost = uuid::Uuid::new_v4();
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({
+                "session_id": "sess-2",
+                "followed": [{ "id": ghost }],
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["recorded"], 0);
+        assert_eq!(body["unknown"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn report_memory_use_rejects_empty_session_and_bad_ids() {
+        let (app, _) = test_app().await;
+        let (status, _) = req(
+            app.clone(),
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({ "session_id": "  ", "followed": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "session required");
+        let (status, _) = req(
+            app,
+            "POST",
+            "/api/knowledge/memories/use-reports",
+            Some(serde_json::json!({ "session_id": "s", "followed": [{ "id": "nope" }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "malformed id");
+    }
+
+    #[tokio::test]
+    async fn report_learning_proposes_with_evidence() {
+        let (app, state) = test_app().await;
+        let (status, body) = req(
+            app,
+            "POST",
+            "/api/knowledge/learnings",
+            Some(serde_json::json!({
+                "session": "sess-9",
+                "observation": "we corrected the auth handler shape three times",
+                "evidence": "turns 4,9,12",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "proposed");
+        let id = uuid::Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
+        let row = state.pg.get_memory(&id).await.unwrap().unwrap();
+        assert_eq!(row["status"], "proposed");
+    }
+
+    #[tokio::test]
+    async fn report_learning_rejects_empty_observation() {
+        let (app, _) = test_app().await;
+        let (status, _) = req(
+            app,
+            "POST",
+            "/api/knowledge/learnings",
+            Some(serde_json::json!({ "session": "s", "observation": "  " })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    /// #569 slice 4: `?status=bogus` is a 400 naming the valid values, not a
+    /// 200 with whatever the database made of it.
+    #[tokio::test]
+    async fn memory_list_rejects_unknown_status() {
+        let (app, _) = test_app().await;
+        let (status, body) =
+            req(app.clone(), "GET", "/api/knowledge/memories?status=bogus", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, _) = req(app, "GET", "/api/knowledge/memories?status=active", None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
 
     /// Seed one active memory (`status='active'`, `strength=1.0`) and return its id.
     async fn seed_memory(state: &AppState, title: &str, content: &str) -> uuid::Uuid {

@@ -23,7 +23,7 @@
 #![allow(dead_code)]
 
 use crate::api::handlers::knowledge::Generalisation;
-use crate::dojo::attribution::{
+use crate::model::dojo::attribution::{
     Dereferenced, Redaction, ResidualRisk, WorkspaceIdentifiers, dereference,
 };
 use dojo_protocol::{Attribution, AttributionMode};

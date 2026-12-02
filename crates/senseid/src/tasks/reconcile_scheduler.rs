@@ -15,7 +15,7 @@
 //! This is the SAFETY NET, not a replacement for the fs-watcher. Because the
 //! change-detection is now a two-tier gate (a stat-only mtime pass that never
 //! reads/hashes an unchanged file — see
-//! [`crate::tasks::handlers::scan_logic::plan_reindex`]), a no-op reconcile is
+//! [`crate::indexer::scan_logic::plan_reindex`]), a no-op reconcile is
 //! near-free, so it can run *frequently* rather than hourly. It is:
 //! - **Boot + frequent** — the first tick fires immediately (a boot reconcile
 //!   that ALWAYS runs, so a restart can never leave drift), then on
@@ -307,7 +307,7 @@ mod tests {
         let now = Utc::now().timestamp_millis();
         pg.set_config(LAST_RUN_KEY, &now.to_string()).await.unwrap();
         assert!(
-            !crate::tasks::schedule::is_due(Utc::now(), Some(Utc::now()), 300),
+            !crate::model::task::schedule::is_due(Utc::now(), Some(Utc::now()), 300),
             "guard sanity: a run this instant is not 'due'"
         );
 

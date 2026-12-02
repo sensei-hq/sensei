@@ -23,9 +23,6 @@ pub mod placement;
 // `languages/<that language>.rs`.
 pub mod dbd_import;
 pub mod ef_core;
-pub mod facts;
-pub mod fqn;
-pub mod git_history;
 pub mod impact;
 pub mod incremental;
 pub mod lang;
@@ -45,6 +42,7 @@ pub mod quality;
 pub mod reconcile;
 pub mod repo;
 pub mod resolve;
+pub mod scan_logic;
 pub mod scan_repo;
 pub mod search;
 pub mod structure;
@@ -63,7 +61,7 @@ pub mod structure;
 /// markdown, where the fqn separator is a plausible bullet character, and an
 /// edit there must not be able to turn a guard red.
 #[cfg(test)]
-fn guard_sources() -> Vec<(String, String)> {
+pub(crate) fn guard_sources() -> Vec<(String, String)> {
     /// Files, and directories whose whole contents this indexer owns. Adding a
     /// module outside these is a deliberate act that has to be recorded here.
     ///
@@ -88,9 +86,20 @@ fn guard_sources() -> Vec<(String, String)> {
         "lang",
     ];
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/indexer");
+    // The code-graph model (`facts.rs`, `fqn.rs`) lives in `model/code_graph`,
+    // below the indexer; it is still this indexer's to constrain.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root_of = |name: &str| {
+        if matches!(name, "facts.rs" | "fqn.rs") {
+            src.join("model/code_graph")
+        } else {
+            src.join("indexer")
+        }
+    };
     let mut out = Vec::new();
-    for entry in OWNED.iter().flat_map(|name| walkdir::WalkDir::new(root.join(name))) {
+    for (root, entry) in OWNED.iter().flat_map(|name| {
+        walkdir::WalkDir::new(root_of(name).join(name)).into_iter().map(move |e| (root_of(name), e))
+    }) {
         let entry = entry.expect("the guarded source tree must be readable");
         if entry.path().extension().is_none_or(|ext| ext != "rs") {
             continue;
@@ -199,7 +208,7 @@ fn web_sources_under(root: &std::path::Path, tops: &[&str], least: usize) -> Vec
         // an i18n compiler's generated messages — into the corpus, so every
         // number measured over it was a property of the developer's disk
         // rather than of the source tree.
-        for entry in crate::tasks::handlers::helpers::build_walker(&root.join(top)).build() {
+        for entry in crate::fsutil::build_walker(&root.join(top)).build() {
             let Ok(entry) = entry else { continue };
             let path = entry.path();
             let claimed = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -312,7 +321,11 @@ pub(crate) fn module_of(path: &str) -> String {
 /// how the walk step and the resolve step drift apart between subjects, and the
 /// drift reads as a difference in the SUBJECT rather than in the fixture.
 #[cfg(test)]
-pub(crate) fn walked_rust(module: &str, path: &str, text: &str) -> facts::FileFacts {
+pub(crate) fn walked_rust(
+    module: &str,
+    path: &str,
+    text: &str,
+) -> crate::model::code_graph::facts::FileFacts {
     use std::collections::BTreeSet;
 
     use lang::{Source, rust};

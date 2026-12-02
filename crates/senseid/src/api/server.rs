@@ -921,7 +921,7 @@ async fn spawn_root_watchers(state: &Arc<SharedState>, queue: Arc<TaskQueue>) {
         .iter()
         .filter_map(|r| {
             let path = r["path"].as_str()?.to_string();
-            let id = crate::api::util::json_uuid(&r["id"])?;
+            let id = crate::util::json_uuid(&r["id"])?;
             Some((id, path))
         })
         .filter(|(_, p)| std::path::Path::new(p).exists())

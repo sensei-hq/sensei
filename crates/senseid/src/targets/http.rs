@@ -12,8 +12,9 @@ use serde_json::{Value, json};
 
 use crate::api::state::AppState;
 use crate::db::pg_store::targets::FetchStart;
-use crate::tracker::ticket::{JiraTicketReader, TicketReader};
-use crate::tracker::{TrackerKind, adapter_for_kind, gitlab, jira, runtime};
+use crate::model::tracker::TrackerKind;
+use crate::model::tracker::ticket::{JiraTicketReader, TicketReader};
+use crate::tracker::{adapter_for_kind, gitlab, jira, runtime};
 
 /// Body of `POST /api/tickets/{key}/fetch`.
 #[derive(serde::Deserialize)]
@@ -203,7 +204,7 @@ async fn read_ticket_on(
     state: &AppState,
     tracker: &crate::db::pg_store::trackers::TrackerRow,
     key: &str,
-) -> Result<Option<crate::tracker::ticket::TicketDetail>, &'static str> {
+) -> Result<Option<crate::model::tracker::ticket::TicketDetail>, &'static str> {
     let Some(adapter) = TrackerKind::parse(&tracker.kind).and_then(adapter_for_kind) else {
         return Err("unsupported_tracker");
     };
@@ -212,7 +213,7 @@ async fn read_ticket_on(
             tracing::warn!(code = e.code(), "fetch_ticket: no transport for the tracker");
             e.code()
         })?;
-    let board = crate::tracker::BoardScope::of(tracker);
+    let board = tracker.board_scope();
     let read = match adapter.kind() {
         TrackerKind::Jira => {
             JiraTicketReader {
@@ -383,7 +384,7 @@ mod tests {
     use std::sync::Arc;
     use tower::ServiceExt;
 
-    use crate::tracker::TrackerError;
+    use crate::model::tracker::TrackerError;
     use crate::tracker::runtime::test_support::{FakeFactory, fake_runtime};
     use crate::tracker::secret::test_support::MemoryStore;
     use crate::tracker::test_support::{FakeBoard, repo_in, session_with};

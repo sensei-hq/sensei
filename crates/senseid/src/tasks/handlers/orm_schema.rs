@@ -31,7 +31,7 @@ pub async fn derive_orm_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
         tracing::warn!(repo = %task.folder_path, "derive_orm_schema: repo folder row missing");
         return Ok(0);
     };
-    let Some(folder_id) = crate::api::util::json_uuid(&repo["id"]) else {
+    let Some(folder_id) = crate::util::json_uuid(&repo["id"]) else {
         return Err(format!("derive_orm_schema: repo row for {} has no id", task.folder_path));
     };
 
