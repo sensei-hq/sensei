@@ -3,7 +3,7 @@
 //! A long-lived tokio task (mirroring [`crate::tasks::analyzer_scheduler`]) that
 //! wakes on an interval and, on the user's configured cadence, PREPARES an
 //! approved memory-share batch into the daemon's durable outbox — the upstream
-//! twin of the downstream pull loop in [`crate::federation::run_pull_loop`]
+//! twin of the downstream pull loop in [`crate::tasks::federation_pull::run_pull_loop`]
 //! (spawned beside it at the same boot site).
 //!
 //! ## STAGE-ONLY — this NEVER publishes / egresses
@@ -169,7 +169,7 @@ pub async fn maybe_prepare_contribution_batch<G: Generalizer>(
 }
 
 /// Spawn the contribute-cadence scheduler for the daemon's lifetime. Spawned
-/// beside [`crate::federation::run_pull_loop`] (its downstream twin). The first
+/// beside [`crate::tasks::federation_pull::run_pull_loop`] (its downstream twin). The first
 /// tick fires immediately but is a no-op under the paused default. STAGE-ONLY —
 /// it never publishes / egresses.
 pub fn spawn(pg: Arc<PgStore>, gateway: Arc<gateway::Gateway>) {

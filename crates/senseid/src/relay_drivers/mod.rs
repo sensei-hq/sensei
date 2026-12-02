@@ -16,7 +16,51 @@ pub use claude::ClaudeDriver;
 pub use fallback::{CoarseStatus, FallbackDriver, coarse_status, coarse_to_run_status};
 pub use trait_def::{DriveCapability, DriveStep, RunDriver};
 
-use crate::tasks::handlers::advance_run::DriveConfig;
+use std::time::Duration;
+
+/// Hard wall-clock cap for one agent drive step. Long enough for a real
+/// `claude -p` step to make progress, but bounded so a wedged agent can never
+/// hang a run tick — on expiry the child is killed+reaped and the run is marked
+/// `Stalled` for the watchdog (P3.6) to recover.
+pub(crate) const DRIVE_TIMEOUT: Duration = Duration::from_secs(600); // 10 minutes
+
+/// Resolved drive configuration for one tick. Parsed from the environment at
+/// the handler boundary ([`DriveConfig::from_env`]) and passed into the pure-ish
+/// `drive_run` so the core drive logic is unit-testable WITHOUT touching the
+/// process-global environment (env is shared across the whole test binary).
+#[derive(Debug, Clone)]
+pub struct DriveConfig {
+    /// Master switch. OFF by default: when false the tick never spawns an agent
+    /// and behaves exactly like P3.2 (heartbeat + housekeeping).
+    pub enabled: bool,
+    /// The agent program to exec. Defaults to `"claude"`; tests override it with
+    /// a harmless stub (`echo`, `sh`) so no real Claude is ever spawned.
+    pub agent_cmd: String,
+    /// Hard wall-clock cap for the spawned step.
+    pub timeout: Duration,
+}
+
+impl DriveConfig {
+    /// Build the config from the two env vars, matching the feature-B gate's
+    /// fail-safe convention (a feature is OFF unless explicitly enabled):
+    ///
+    /// - `SENSEI_RUN_DRIVE` — `"1"`/`"true"`/`"yes"`/`"on"` (case-insensitive)
+    ///   enables the drive; anything else (incl. unset) keeps it OFF.
+    /// - `SENSEI_RUN_AGENT_CMD` — the program to exec, default `"claude"`.
+    pub fn from_env() -> Self {
+        let enabled =
+            std::env::var("SENSEI_RUN_DRIVE").ok().map(|v| Self::is_truthy(&v)).unwrap_or(false);
+        let agent_cmd = std::env::var("SENSEI_RUN_AGENT_CMD")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "claude".to_string());
+        Self { enabled, agent_cmd, timeout: DRIVE_TIMEOUT }
+    }
+
+    pub(crate) fn is_truthy(v: &str) -> bool {
+        matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")
+    }
+}
 
 /// Select the run driver for a tick from the resolved [`DriveConfig`]. P5.1 has
 /// exactly one backend, so this always returns a [`ClaudeDriver`] carrying

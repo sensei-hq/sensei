@@ -27,6 +27,7 @@ pub mod contribute_scheduler;
 pub mod dojo_delivery;
 pub mod dojo_sync;
 pub mod executor;
+pub mod federation_pull;
 pub mod forge_token_check;
 pub mod git_history_pruner;
 pub mod graph_push;

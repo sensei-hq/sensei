@@ -857,7 +857,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     }
 
     // Federation: poll registered Dōjō rules sources for applicable rule deltas.
-    crate::federation::run_pull_loop(state.pg.clone(), 300);
+    crate::tasks::federation_pull::run_pull_loop(state.pg.clone(), 300);
 
     // Dōjō upstream contribute cadence (R1): the upstream twin of the pull loop
     // above. On the user's configured cadence (PAUSED by default) it PREPARES an
