@@ -441,7 +441,9 @@ mod tests {
             !crates.join("model/src/model/transcript").exists(),
             "the transcript parsers are still in sensei-model"
         );
-        for path in ["transcript/src/lib.rs", "transcript/src/claude.rs", "transcript/tests/fixtures"] {
+        for path in
+            ["transcript/src/lib.rs", "transcript/src/claude.rs", "transcript/tests/fixtures"]
+        {
             assert!(crates.join(path).exists(), "`{path}` is not in sensei-transcript");
         }
     }

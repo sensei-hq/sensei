@@ -5,7 +5,7 @@
 //! no usable answer leaves the turn unlabelled; the caller marks the phrase-list
 //! fallback, never a silent default.
 
-use sensei_model::model::transcript::intent::PromptClass;
+use sensei_transcript::intent::PromptClass;
 
 use gateway::Gateway;
 

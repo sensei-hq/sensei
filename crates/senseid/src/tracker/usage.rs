@@ -416,23 +416,22 @@ mod tests {
                 .0
             }
         };
-        let m =
-            |id: &str, model: &str, out: i64| sensei_model::model::transcript::TranscriptMessage {
-                message_id: id.into(),
-                turn_index: Some(1),
-                at: Some(at(10, 20, 10).timestamp_millis()),
-                model: model.into(),
-                speed: Some("standard".into()),
-                inference_geo: Some("global".into()),
-                service_tier: None,
-                input: 0,
-                cache_write_5m: 0,
-                cache_write_1h: 0,
-                cache_split_known: true,
-                cache_read: 0,
-                output: out,
-                thinking: None,
-            };
+        let m = |id: &str, model: &str, out: i64| sensei_transcript::TranscriptMessage {
+            message_id: id.into(),
+            turn_index: Some(1),
+            at: Some(at(10, 20, 10).timestamp_millis()),
+            model: model.into(),
+            speed: Some("standard".into()),
+            inference_geo: Some("global".into()),
+            service_tier: None,
+            input: 0,
+            cache_write_5m: 0,
+            cache_write_1h: 0,
+            cache_split_known: true,
+            cache_read: 0,
+            output: out,
+            thinking: None,
+        };
         let a = session_with(&pg, Some(r), &["fix/AUTH-2"], &[]).await;
         let b = session_with(&pg, Some(r), &["fix/AUTH-2"], &[]).await;
         session_with(&pg, Some(r), &["fix/AUTH-2"], &[]).await; // no messages: not in the sum

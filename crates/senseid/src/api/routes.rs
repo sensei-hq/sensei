@@ -4734,7 +4734,7 @@ mod tests {
                     provider: None,
                     model: Some("test-model"),
                 },
-                &[sensei_model::model::transcript::TranscriptTurn {
+                &[sensei_transcript::TranscriptTurn {
                     turn_index: 1,
                     user_text: Some(user.into()),
                     assistant_text: asst.into(),

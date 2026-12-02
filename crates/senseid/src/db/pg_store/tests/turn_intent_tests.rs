@@ -1,7 +1,7 @@
 //! #447: a user turn's intent label — stored on its transcript turn, read back with
 //! it, cleared when the prompt itself changes, and written only when it changes.
 use super::*;
-use sensei_model::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
+use sensei_transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
 const CORRECTION: TurnIntent =
     TurnIntent { class: PromptClass::Correction, source: IntentSource::Intent };
@@ -18,13 +18,8 @@ fn source(sid: &str) -> TranscriptSource<'_> {
     }
 }
 
-fn turn(
-    i: i32,
-    origin: &str,
-    user: &str,
-    reply: &str,
-) -> sensei_model::model::transcript::TranscriptTurn {
-    sensei_model::model::transcript::TranscriptTurn {
+fn turn(i: i32, origin: &str, user: &str, reply: &str) -> sensei_transcript::TranscriptTurn {
+    sensei_transcript::TranscriptTurn {
         turn_index: i,
         origin: origin.to_string(),
         user_text: Some(user.to_string()),
@@ -222,7 +217,7 @@ async fn captured_prompts_carry_their_transcript_label() {
         .await
         .unwrap();
     }
-    let tturn = |i: i32, pid_: &str, text: &str| sensei_model::model::transcript::TranscriptTurn {
+    let tturn = |i: i32, pid_: &str, text: &str| sensei_transcript::TranscriptTurn {
         prompt_id: Some(pid_.to_string()),
         ..turn(i, "human", text, "Done.")
     };

@@ -17,7 +17,7 @@
 
 use crate::tasks::Task;
 use crate::tasks::executor::TaskContext;
-use sensei_model::model::transcript::TranscriptTurn;
+use sensei_transcript::TranscriptTurn;
 
 /// Sessions scored per workspace per tick — the batch cap so one workspace can't
 /// dominate the queue on a hot tick. Config `process.batch_per_tick` overrides.

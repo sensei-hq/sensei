@@ -1,6 +1,6 @@
 //! Model-effectiveness insight (#65 — the analyzer *weighting by model*).
 //!
-//! The multi-model corpus (Zed + Claude, see [`sensei_model::model::transcript::zed`]) tags
+//! The multi-model corpus (Zed + Claude, see [`sensei_transcript::zed`]) tags
 //! each session with the model that produced it. When one model clearly
 //! out-performs the others *within a workspace* — higher First-Try-Right over a
 //! meaningful sample — that's an actionable signal: prefer it here. This module

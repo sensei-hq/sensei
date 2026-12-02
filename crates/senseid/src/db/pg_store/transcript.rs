@@ -7,7 +7,7 @@ impl PgStore {
     pub async fn upsert_transcript_turns(
         &self,
         from: &TranscriptSource<'_>,
-        turns: &[sensei_model::model::transcript::TranscriptTurn],
+        turns: &[sensei_transcript::TranscriptTurn],
     ) -> Result<u32, String> {
         let &TranscriptSource { source, session_id, family, provider, model } = from;
         let mut n = 0u32;
@@ -77,15 +77,14 @@ impl PgStore {
         &self,
         source: &str,
         session_id: &str,
-        messages: &[sensei_model::model::transcript::TranscriptMessage],
+        messages: &[sensei_transcript::TranscriptMessage],
     ) -> Result<(), String> {
-        let col = |f: fn(&sensei_model::model::transcript::TranscriptMessage) -> i64| {
+        let col = |f: fn(&sensei_transcript::TranscriptMessage) -> i64| {
             messages.iter().map(f).collect::<Vec<i64>>()
         };
-        let text =
-            |f: fn(&sensei_model::model::transcript::TranscriptMessage) -> Option<String>| {
-                messages.iter().map(f).collect::<Vec<Option<String>>>()
-            };
+        let text = |f: fn(&sensei_transcript::TranscriptMessage) -> Option<String>| {
+            messages.iter().map(f).collect::<Vec<Option<String>>>()
+        };
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         sqlx_core::query::query(
             "DELETE FROM activity.transcript_messages WHERE source = $1 AND session_id = $2",
@@ -262,8 +261,7 @@ impl PgStore {
     pub async fn get_transcript_turns_for_session(
         &self,
         client_session_id: &str,
-    ) -> Result<(Vec<sensei_model::model::transcript::TranscriptTurn>, Option<String>), String>
-    {
+    ) -> Result<(Vec<sensei_transcript::TranscriptTurn>, Option<String>), String> {
         let rows: Vec<(
             i32,
             Option<String>,
@@ -300,7 +298,7 @@ impl PgStore {
                     intent,
                     intent_source,
                 )| {
-                    sensei_model::model::transcript::TranscriptTurn {
+                    sensei_transcript::TranscriptTurn {
                         turn_index,
                         origin,
                         prompt_id,
@@ -363,7 +361,7 @@ impl PgStore {
     /// equal to the stored one is not rewritten. Returns the rows changed.
     pub async fn set_turn_intents(
         &self,
-        labels: &[(uuid::Uuid, sensei_model::model::transcript::intent::TurnIntent)],
+        labels: &[(uuid::Uuid, sensei_transcript::intent::TurnIntent)],
     ) -> Result<u64, String> {
         let ids: Vec<uuid::Uuid> = labels.iter().map(|(id, _)| *id).collect();
         let classes: Vec<&str> = labels.iter().map(|(_, l)| l.class.as_str()).collect();
@@ -502,7 +500,7 @@ impl PgStore {
         let model = rows[0].model.clone();
         let turns = rows
             .into_iter()
-            .map(|r| sensei_model::model::transcript::TranscriptTurn {
+            .map(|r| sensei_transcript::TranscriptTurn {
                 turn_index: r.turn_index,
                 user_text: r.user_text,
                 assistant_text: r.assistant_text,
@@ -510,7 +508,7 @@ impl PgStore {
                 origin: r.origin,
                 prompt_id: r.prompt_id,
                 attrs: r.attrs,
-                facts: sensei_model::model::transcript::TurnFacts {
+                facts: sensei_transcript::TurnFacts {
                     tokens_in: r.tokens_in,
                     tokens_out: r.tokens_out,
                     cache_read: r.cache_read,
@@ -650,7 +648,7 @@ impl<'r> sqlx_core::from_row::FromRow<'r, sqlx_postgres::PgRow> for ExportTurnRo
 pub struct TranscriptExport {
     pub source: String,
     pub model: Option<String>,
-    pub turns: Vec<sensei_model::model::transcript::TranscriptTurn>,
+    pub turns: Vec<sensei_transcript::TranscriptTurn>,
 }
 
 /// A watermarked transcript file gone from disk with kept turns — see
@@ -687,7 +685,7 @@ pub struct CaptureWatermark {
 pub(super) fn stored_intent(
     intent: Option<&str>,
     source: Option<&str>,
-) -> Option<sensei_model::model::transcript::intent::TurnIntent> {
-    use sensei_model::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
+) -> Option<sensei_transcript::intent::TurnIntent> {
+    use sensei_transcript::intent::{IntentSource, PromptClass, TurnIntent};
     Some(TurnIntent { class: PromptClass::parse(intent?)?, source: IntentSource::parse(source?)? })
 }

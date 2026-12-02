@@ -9,7 +9,7 @@ use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use sensei_model::model::code_read::WatchState;
-use sensei_model::model::transcript::TranscriptGranularity;
+use sensei_transcript::TranscriptGranularity;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

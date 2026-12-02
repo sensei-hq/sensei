@@ -14,7 +14,7 @@ use super::super::executor::TaskContext;
 use super::analyze::{correction_signal, principle_signal};
 use super::prompt_classify::{IntentCandidate, IntentModel, classify_intent};
 use crate::db::pg_store::{IntentCandidateRow, PgStore};
-use sensei_model::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
+use sensei_transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
 /// Candidates per batch: one stage-1 call.
 const BATCH: i64 = 10;
@@ -239,8 +239,8 @@ mod tests {
 
     async fn seed(pg: &PgStore, n: i32) -> String {
         let sid = format!("_test-pass-{}", uuid::Uuid::new_v4());
-        let turns: Vec<sensei_model::model::transcript::TranscriptTurn> = (0..=n)
-            .map(|i| sensei_model::model::transcript::TranscriptTurn {
+        let turns: Vec<sensei_transcript::TranscriptTurn> = (0..=n)
+            .map(|i| sensei_transcript::TranscriptTurn {
                 turn_index: i,
                 user_text: Some(format!("step {i}: carry on with the parser")),
                 assistant_text: format!("Did step {i}."),

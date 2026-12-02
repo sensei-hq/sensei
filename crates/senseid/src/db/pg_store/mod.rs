@@ -1309,7 +1309,7 @@ pub struct IntentCandidateRow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LabelledPrompt {
     pub text: String,
-    pub intent: Option<sensei_model::model::transcript::intent::TurnIntent>,
+    pub intent: Option<sensei_transcript::intent::TurnIntent>,
     pub answers_reply: Option<bool>,
 }
 
@@ -1843,7 +1843,7 @@ pub struct SessionMetadataPatch<'a> {
     /// All input the model processed, cache included.
     pub tokens_in: Option<i64>,
     pub tokens_out: Option<i64>,
-    pub split: Option<&'a sensei_model::model::transcript::SessionTokens>,
+    pub split: Option<&'a sensei_transcript::SessionTokens>,
     /// The editor the session ran in (#455); `None` keeps the stored host.
     pub host: Option<&'a str>,
 }

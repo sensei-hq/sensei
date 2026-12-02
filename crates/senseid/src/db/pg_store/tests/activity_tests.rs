@@ -1455,7 +1455,7 @@ async fn prune_transcript_raw_deletes_only_rows_past_retention() {
 // ── Transcript export: full rows for lossy rebuild ────────────────
 
 async fn seed_export_turns(s: &PgStore, sess: &str) {
-    let mk = |idx: i32, user: &str, asst: &str| sensei_model::model::transcript::TranscriptTurn {
+    let mk = |idx: i32, user: &str, asst: &str| sensei_transcript::TranscriptTurn {
         turn_index: idx,
         user_text: Some(user.into()),
         assistant_text: asst.into(),

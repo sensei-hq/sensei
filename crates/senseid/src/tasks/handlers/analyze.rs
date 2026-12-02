@@ -20,8 +20,8 @@
 use super::super::executor::TaskContext;
 use super::super::{Task, TaskKind};
 use crate::db::pg_store::SessionMetricsRow;
-use sensei_model::model::transcript::TranscriptTurn;
-use sensei_model::model::transcript::intent::{IntentSource, PromptClass, TurnIntent};
+use sensei_transcript::TranscriptTurn;
+use sensei_transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
 /// Idle gap (ms) that separates "still working" from "came back later" — turns
 /// further apart than this start a new segment, and the gap is excluded from

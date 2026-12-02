@@ -1,7 +1,7 @@
 //! Session API cost (docs/spec/daemon/session-api-cost.md C2–C4): one row per API
 //! message, priced at read from the dated `sensei.model_prices`.
 use super::*;
-use sensei_model::model::transcript::TranscriptMessage;
+use sensei_transcript::TranscriptMessage;
 
 /// A model name only this test uses, so seeded prices never collide. The whole
 /// uuid, never a slice: an 8-character slice that happens to be all digits reads

@@ -14,11 +14,11 @@ use std::path::PathBuf;
 
 pub mod consent;
 
-use sensei_model::model::transcript::{
+use sensei_transcript::{
     ParsedTranscript, TranscriptAdapter, TranscriptGranularity, claude_root, copilot_home,
     cursor_transcript_root, muse_sessions_root, opencode_db_path, vscode_user_root, zed_db_path,
 };
-use sensei_model::model::transcript::{claude, copilot_cli, cursor, muse, opencode, vscode, zed};
+use sensei_transcript::{claude, copilot_cli, cursor, muse, opencode, vscode, zed};
 
 #[cfg(test)]
 #[derive(Debug, Default, PartialEq)]
@@ -510,7 +510,7 @@ pub(crate) const SAMPLE: &str = r#"
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sensei_model::model::transcript::UnitRef;
+    use sensei_transcript::UnitRef;
 
     /// Env guard: the tests below mutate `SENSEI_TRANSCRIPT_TEST_ROOT`, and
     /// cargo runs tests in parallel threads — both hold this while they do.
@@ -557,7 +557,7 @@ mod tests {
         let targets = transcript_watch_targets(&consented);
         let by_source: std::collections::HashMap<_, _> =
             targets.iter().map(|(_, s, g)| (*s, *g)).collect();
-        use sensei_model::model::transcript::TranscriptGranularity;
+        use sensei_transcript::TranscriptGranularity;
         assert_eq!(by_source.get("claude_code"), Some(&TranscriptGranularity::PerFile));
         assert_eq!(by_source.get("opencode"), Some(&TranscriptGranularity::WholeDb));
         assert!(!by_source.contains_key("cursor"), "missing dir is not watched");
@@ -1304,7 +1304,8 @@ mod tests {
     // transcript-path rule, so THESE TESTS ARE THAT CARVE-OUT'S OTHER HALF.
 
     fn fixture_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/transcripts")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../transcript/tests/fixtures/transcripts")
     }
 
     fn fixtures() -> Vec<std::path::PathBuf> {
@@ -1387,8 +1388,7 @@ mod tests {
             return;
         }
         let content = std::fs::read_to_string(&path).unwrap();
-        let parsed = sensei_model::model::transcript::claude::ClaudeAdapter::new(fixture_root())
-            .parse(&content);
+        let parsed = sensei_transcript::claude::ClaudeAdapter::new(fixture_root()).parse(&content);
 
         assert!(!parsed.turns.is_empty(), "the fixture parsed to zero turns");
         assert!(!parsed.cwds.is_empty(), "the fixture parsed to zero cwds");

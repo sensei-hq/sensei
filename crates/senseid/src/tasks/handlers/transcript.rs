@@ -12,7 +12,7 @@ use crate::transcript::{
     adapter_for_source, consent, consented_adapters, ingest_one, repair_sessions,
     transcript_watch_targets,
 };
-use sensei_model::model::transcript::{TranscriptGranularity, transcript_test_root};
+use sensei_transcript::{TranscriptGranularity, transcript_test_root};
 use std::path::PathBuf;
 
 /// Whether this daemon watches transcript dirs at all: the real install
