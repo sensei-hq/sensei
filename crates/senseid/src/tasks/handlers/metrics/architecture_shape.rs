@@ -587,9 +587,12 @@ mod tests {
             .create_workspace(&format!("_test:ready:{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let rid =
-            crate::tasks::test_support::seed_bare_repository(&pg, &pid, &uuid::Uuid::new_v4())
-                .await;
+        let rid = crate::db::pg_store::test_support::seed_bare_repository(
+            &pg,
+            &pid,
+            &uuid::Uuid::new_v4(),
+        )
+        .await;
         let read = |pg: &crate::db::pg_store::PgStore| {
             let pg = pg.clone();
             async move { pg.repository_index_complete(&pid).await.unwrap() }
@@ -618,7 +621,8 @@ mod tests {
     ) -> (uuid::Uuid, uuid::Uuid, String) {
         use crate::db::pg_store::graph_seed::SeedGraph;
         let uniq = uuid::Uuid::new_v4();
-        let (pid, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
+        let (pid, fid) =
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
         let pkg = format!("sh{}", uniq.simple());
         let def = |file: &'static str| crate::db::pg_store::FqnDef {
             file_path: file,
@@ -764,8 +768,12 @@ mod tests {
             .create_workspace(&format!("_test:walked:{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let rid =
-            crate::tasks::test_support::seed_bare_repository(pg, &pid, &uuid::Uuid::new_v4()).await;
+        let rid = crate::db::pg_store::test_support::seed_bare_repository(
+            pg,
+            &pid,
+            &uuid::Uuid::new_v4(),
+        )
+        .await;
         let (root, root_id): (uuid::Uuid, uuid::Uuid) = sqlx_core::query_as::query_as(
             "SELECT id, root_id FROM sensei.folders WHERE repository_id = $1",
         )
@@ -900,7 +908,7 @@ mod tests {
         let pg = crate::db::pg_store::PgStore::test_store().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
         let pkg = format!("hp{}", uniq.simple());
         let files: Vec<String> = (0..10).map(|i| format!("m{i}/x.rs")).collect();
         for (i, file) in files.iter().enumerate() {

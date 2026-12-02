@@ -632,7 +632,7 @@ mod tests {
         // otherwise leave the seeded row on a 4242s cadence with a fresh
         // `modified_at`, which `staging.import_schedules` then refuses to
         // overwrite — one red test would edit this machine's schedule for good.
-        crate::tasks::test_support::restore_seeded_schedule(&state.pg, "log_prune").await;
+        crate::db::pg_store::test_support::restore_seeded_schedule(&state.pg, "log_prune").await;
 
         assert_eq!(body["enabled"], serde_json::json!(false));
         assert_eq!(body["interval_secs"], serde_json::json!(4242));

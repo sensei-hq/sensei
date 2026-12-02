@@ -146,9 +146,11 @@ pub(super) async fn compute(
 mod tests {
     use super::*;
     use crate::db::pg_store::PgStore;
+    use crate::db::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
+    };
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        seed_metrics_session, seed_metrics_workspace_folder,
+        daily_workspace_metric_rows as daily_rows, make_ctx, seed_metrics_session,
     };
 
     /// Set a session's props.process to the given judgment object.

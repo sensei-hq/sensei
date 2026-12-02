@@ -783,52 +783,7 @@ mod tests {
 pub(crate) mod store_tests {
     use super::*;
     use crate::db::pg_store::PgStore;
-
-    async fn exec(pg: &PgStore, sql: &str, t: uuid::Uuid) {
-        sqlx_core::query::query(sql)
-            .bind(t)
-            .execute(pg.pool())
-            .await
-            .unwrap_or_else(|e| panic!("{sql}: {e}"));
-    }
-
-    /// Sprint 100 (closed): A committed and done, B added and carried into 101.
-    /// Sprint 101 (closed): C and D committed, C done; B added, not done.
-    /// Sprint 102 is in the future. Points: A 3, C 5, B and D none.
-    pub(crate) async fn seeded(pg: &PgStore) -> uuid::Uuid {
-        let t = crate::tracker::history::test_tracker(pg).await;
-        for sql in [
-            "UPDATE sensei.trackers SET estimation_field = 'customfield_10016',
-                    points_field = 'customfield_10016', terms_at = now() WHERE id = $1",
-            "INSERT INTO sensei.tracker_statuses (tracker_id, status_id, name, category)
-             VALUES ($1, '1', 'To Do', 'new'), ($1, '3', 'Done', 'done')",
-            "INSERT INTO sensei.sprints (tracker_id, external_id, seq, name, state, start_at, end_at, complete_at)
-             VALUES ($1, '100', 100, 'S100', 'closed', '2026-09-01Z', '2026-09-15Z', '2026-09-15Z'),
-                    ($1, '101', 101, 'S101', 'closed', '2026-09-15Z', '2026-09-29Z', '2026-09-29Z'),
-                    ($1, '102', 102, 'S102', 'future', NULL, NULL, NULL)",
-            "INSERT INTO sensei.tracker_tasks (tracker_id, external_id, key, issue_created_at, status_category, points)
-             VALUES ($1, '1', 'A', '2026-08-01Z', 'done', 3), ($1, '2', 'B', '2026-08-01Z', 'new', NULL),
-                    ($1, '3', 'C', '2026-08-01Z', 'done', 5), ($1, '4', 'D', '2026-08-01Z', 'new', NULL)",
-            "UPDATE sensei.tracker_tasks SET issue_updated_at = '2026-10-01Z', history_through = '2026-10-01Z'
-              WHERE tracker_id = $1",
-            "INSERT INTO sensei.tracker_task_sprints (task_id, sprint_id)
-             SELECT t.id, s.id FROM sensei.tracker_tasks t JOIN sensei.sprints s ON s.tracker_id = t.tracker_id
-              WHERE t.tracker_id = $1 AND (t.key, s.external_id) IN
-                    (('A', '100'), ('B', '100'), ('B', '101'), ('C', '101'), ('D', '101'))",
-            "INSERT INTO sensei.tracker_task_changes (task_id, change_id, field, at, from_value, to_value)
-             SELECT t.id, c.id, c.field::sensei.tracked_change_field, c.at::timestamptz, c.f, c.v
-               FROM sensei.tracker_tasks t JOIN (VALUES
-                    ('A', 'a1', 'status', '2026-09-10Z', '1', '3'),
-                    ('B', 'b1', 'sprint', '2026-09-05Z', NULL, '100'),
-                    ('B', 'b2', 'sprint', '2026-09-15T12:00Z', '100', '100,101'),
-                    ('C', 'c1', 'status', '2026-09-20Z', '1', '3')) c(key, id, field, at, f, v)
-                 ON c.key = t.key
-              WHERE t.tracker_id = $1",
-        ] {
-            exec(pg, sql, t).await;
-        }
-        t
-    }
+    use crate::db::pg_store::test_support::exec;
 
     fn by_name(
         figures: &HashMap<uuid::Uuid, SprintSdlc>,
@@ -842,7 +797,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn sprints_replay_from_the_stored_history() {
         let pg = PgStore::test_store().await;
-        let t = seeded(&pg).await;
+        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
         let now = "2026-10-29T00:00:00Z".parse().unwrap();
         let inputs = pg.replay_inputs(t).await.unwrap();
         assert_eq!(
@@ -884,7 +839,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn points_wait_for_the_board_terms() {
         let pg = PgStore::test_store().await;
-        let t = seeded(&pg).await;
+        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
         exec(&pg, "UPDATE sensei.trackers SET terms_at = NULL WHERE id = $1", t).await;
         let now = "2026-10-29T00:00:00Z".parse().unwrap();
         let inputs = pg.replay_inputs(t).await.unwrap();
@@ -900,7 +855,7 @@ pub(crate) mod store_tests {
         let now = chrono::Utc::now();
         let ghost = uuid::Uuid::new_v4();
         assert!(pg.replay_inputs(ghost).await.unwrap_err().contains("not found"));
-        let t = seeded(&pg).await;
+        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
         exec(
             &pg,
             "UPDATE sensei.sprints SET state = 'paused' WHERE tracker_id = $1 AND seq = 102",
@@ -914,7 +869,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn a_ticket_with_unread_history_holds_the_sprints_it_could_touch() {
         let pg = PgStore::test_store().await;
-        let t = seeded(&pg).await;
+        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
         let now = "2026-10-29T00:00:00Z".parse().unwrap();
         // D was updated on 09-20 and read only through 09-16: unread from then.
         exec(
@@ -949,7 +904,7 @@ pub(crate) mod store_tests {
     #[tokio::test]
     async fn same_instant_changes_replay_in_change_id_order() {
         let pg = PgStore::test_store().await;
-        let t = seeded(&pg).await;
+        let t = crate::db::pg_store::test_support::seed_sprint_replay(&pg).await;
         exec(
             &pg,
             "INSERT INTO sensei.tracker_task_changes (task_id, change_id, field, at, from_value, to_value)

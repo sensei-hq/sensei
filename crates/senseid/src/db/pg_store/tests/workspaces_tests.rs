@@ -153,7 +153,7 @@ async fn the_workspace_list_counts_repos_libraries_and_sessions() {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(
+        crate::db::pg_store::test_support::place_folder_in_workspace(
             &s,
             &f,
             &ws,
@@ -230,7 +230,9 @@ async fn list_workspaces_under_filters_by_folder_path_boundary() {
         })
         .await
         .unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(&s, &fa, &a, "fpu-a").await.unwrap();
+    crate::db::pg_store::test_support::place_folder_in_workspace(&s, &fa, &a, "fpu-a")
+        .await
+        .unwrap();
     // B: folder exactly equal to `under` (boundary: abs_path == under).
     let b = s.ensure_test_workspace(&format!("fpu-b-{short}")).await.unwrap();
     let fb = s
@@ -245,7 +247,9 @@ async fn list_workspaces_under_filters_by_folder_path_boundary() {
         })
         .await
         .unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(&s, &fb, &b, "fpu-b").await.unwrap();
+    crate::db::pg_store::test_support::place_folder_in_workspace(&s, &fb, &b, "fpu-b")
+        .await
+        .unwrap();
     // C: folder elsewhere under base but outside `under`.
     let c = s.ensure_test_workspace(&format!("fpu-c-{short}")).await.unwrap();
     let fc = s
@@ -260,7 +264,9 @@ async fn list_workspaces_under_filters_by_folder_path_boundary() {
         })
         .await
         .unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(&s, &fc, &c, "fpu-c").await.unwrap();
+    crate::db::pg_store::test_support::place_folder_in_workspace(&s, &fc, &c, "fpu-c")
+        .await
+        .unwrap();
     // D: sibling sharing the `under` prefix textually but across a path boundary.
     let d = s.ensure_test_workspace(&format!("fpu-d-{short}")).await.unwrap();
     let fd = s
@@ -275,7 +281,9 @@ async fn list_workspaces_under_filters_by_folder_path_boundary() {
         })
         .await
         .unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(&s, &fd, &d, "fpu-d").await.unwrap();
+    crate::db::pg_store::test_support::place_folder_in_workspace(&s, &fd, &d, "fpu-d")
+        .await
+        .unwrap();
 
     let scoped: Vec<String> = s
         .list_workspaces_under(Some(&under))
@@ -348,7 +356,7 @@ async fn list_root_folders_excludes_nested_folder_descendants() {
         })
         .await
         .unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(&s, &f_repo, &p, "rootf-repo")
+    crate::db::pg_store::test_support::place_folder_in_workspace(&s, &f_repo, &p, "rootf-repo")
         .await
         .unwrap();
     // … plus one standalone root …
@@ -364,7 +372,7 @@ async fn list_root_folders_excludes_nested_folder_descendants() {
         })
         .await
         .unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(&s, &f_lib, &p, "rootf-lib")
+    crate::db::pg_store::test_support::place_folder_in_workspace(&s, &f_lib, &p, "rootf-lib")
         .await
         .unwrap();
     // … plus many nested `kind:'folder'` descendants (the bloat).
@@ -733,9 +741,10 @@ async fn setup_scope_test(s: &PgStore, suffix: &str) -> (uuid::Uuid, uuid::Uuid,
     // Through the scan-shaped helper: the workspace is the REPOSITORY's since
     // #211, so a folder with no `repositories` row can hold no workspace and
     // every scoping read below would come back empty.
-    let root_id = crate::tasks::test_support::seed_repo_folder(s, &watch_id, &root_name, &root_abs)
-        .await
-        .unwrap();
+    let root_id =
+        crate::db::pg_store::test_support::seed_repo_folder(s, &watch_id, &root_name, &root_abs)
+            .await
+            .unwrap();
     s.set_folder_workspace(&root_id, &proj_id, "main", None).await.unwrap();
 
     // Child subfolder (kind='folder', parent = root, workspace = proj_id).
@@ -1455,7 +1464,7 @@ async fn the_community_refresh_skips_a_checkout_unchanged_since_its_last_detecti
     s.update_folder_status(&checkout, "indexed").await.unwrap();
     let mut nodes = vec![];
     for f in ["src/a.rs", "src/b.rs"] {
-        let n = crate::tasks::test_support::seed_node(
+        let n = crate::db::pg_store::test_support::seed_node(
             &s,
             &checkout,
             "function",

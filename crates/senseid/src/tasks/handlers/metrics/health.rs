@@ -211,9 +211,10 @@ async fn roll_up(
 mod tests {
     use super::*;
     use crate::db::pg_store::PgStore;
-    use crate::tasks::test_support::{
-        cleanup_metrics_fixture, make_ctx, seed_metrics_workspace_folder,
+    use crate::db::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
     };
+    use crate::tasks::test_support::make_ctx;
     use sqlx_core::query_as::query_as;
 
     /// Seed a dedicated `sensei.metrics` component row (unique `key` ⇒ parallel-safe:

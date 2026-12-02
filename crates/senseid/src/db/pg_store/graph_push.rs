@@ -193,7 +193,7 @@ mod tests {
     /// package node with no file, calling g — and that other checkout.
     async fn fixture() -> Fixture {
         let pg = PgStore::connect_test().await.unwrap();
-        crate::tasks::test_support::ensure_test_watch_root(&pg).await;
+        crate::db::pg_store::test_support::ensure_test_watch_root(&pg).await;
         let u = uuid::Uuid::new_v4();
         let repo_key = format!("test/graph-push-{u}");
         let (repository,): (uuid::Uuid,) =

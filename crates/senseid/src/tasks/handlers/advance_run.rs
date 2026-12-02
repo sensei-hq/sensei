@@ -872,7 +872,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(
+        crate::db::pg_store::test_support::place_folder_in_workspace(
             pg,
             &folder_id,
             &workspace_id,

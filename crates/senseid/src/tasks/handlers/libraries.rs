@@ -937,7 +937,7 @@ mod tests {
         let folder_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "rl_fc", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "rl-fc-repo",

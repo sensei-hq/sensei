@@ -164,7 +164,7 @@ mod tests {
         let pg = PgStore::test_store().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
         // Two merged runs inside the window and one outside it, so the row's
         // `merged_runs` can only be right if the window predicate ran too.
         //
@@ -210,6 +210,7 @@ mod tests {
         assert_eq!(props["denominator"], 2);
         assert!(value > 0.0, "a positive fee over two results is a positive cost");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[])
+            .await;
     }
 }

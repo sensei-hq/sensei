@@ -36,6 +36,8 @@ pub mod run_limits;
 pub mod run_watchdog;
 mod sdlc;
 pub mod shutdown;
+#[cfg(test)]
+mod store_tests;
 mod tasks;
 pub mod toggles;
 pub mod tool_discovery;

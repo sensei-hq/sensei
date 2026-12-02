@@ -323,7 +323,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let main = crate::tasks::test_support::seed_repo_folder(
+        let main = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &watch,
             &format!("csmain_{uid}"),

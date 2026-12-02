@@ -132,9 +132,14 @@ mod tests {
         let folder_path = format!("/tmp/ghist_prune_{}", uuid::Uuid::new_v4());
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "ghp", &serde_json::json!([])).await.unwrap();
-        crate::tasks::test_support::seed_repo_folder(ctx.pg(), &root_id, "ghp-repo", &folder_path)
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::seed_repo_folder(
+            ctx.pg(),
+            &root_id,
+            "ghp-repo",
+            &folder_path,
+        )
+        .await
+        .unwrap();
         // NOTE: the directory is never created — the repo vanished.
         let task = crate::tasks::Task::new(TaskKind::ScanGitHistory, &folder_path, "");
         scan_git_history(&ctx, &task).await.unwrap();
@@ -182,9 +187,10 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "hist", &repo.to_string_lossy())
             .await
             .unwrap();
-        let rid = crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "hist")
-            .await
-            .unwrap();
+        let rid =
+            crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "hist")
+                .await
+                .unwrap();
 
         let task = Task::new(TaskKind::ScanGitHistory, &repo.to_string_lossy(), "");
         let inserted = scan_git_history(&ctx, &task).await.unwrap();
@@ -234,9 +240,10 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "noremote", &repo.to_string_lossy())
             .await
             .unwrap();
-        let rid = crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "noremote")
-            .await
-            .unwrap();
+        let rid =
+            crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "noremote")
+                .await
+                .unwrap();
 
         let task = Task::new(TaskKind::ScanGitHistory, &repo.to_string_lossy(), "");
         assert_eq!(scan_git_history(&ctx, &task).await.unwrap(), 0);
@@ -278,7 +285,7 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "plain", &plain.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "plain")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "plain")
             .await
             .unwrap();
         let task = Task::new(TaskKind::ScanGitHistory, &plain.to_string_lossy(), "");

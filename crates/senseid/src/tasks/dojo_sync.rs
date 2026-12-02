@@ -2085,7 +2085,7 @@ mod tests {
     async fn seed_at(pg: &PgStore, visibility: &str) -> (uuid::Uuid, String, String) {
         let uniq = uuid::Uuid::new_v4();
         let pid = pg.create_workspace(&format!("_test:cycle:{uniq}"), None, None).await.unwrap();
-        let rid = crate::tasks::test_support::seed_bare_repository(pg, &pid, &uniq).await;
+        let rid = crate::db::pg_store::test_support::seed_bare_repository(pg, &pid, &uniq).await;
         sqlx_core::query::query(
             "UPDATE sensei.repositories \
                 SET visibility = $2::sensei.repo_visibility, \
@@ -2266,7 +2266,7 @@ mod tests {
 
         let out = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
         let state = plan_state(&pg, &slot).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         let _ = sqlx_core::query::query("DELETE FROM sensei.sync_state WHERE entity_key = $1")
             .bind(&slot)
             .execute(pg.pool())
@@ -2299,7 +2299,7 @@ mod tests {
 
         let out = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
         let state = plan_state(&pg, &slot).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         let _ = sqlx_core::query::query("DELETE FROM sensei.sync_state WHERE entity_key = $1")
             .bind(&slot)
             .execute(pg.pool())
@@ -2328,7 +2328,7 @@ mod tests {
         };
 
         let out = sync_persona(&pg, &slot, "tok", &plane, &toggles(), &test_key()).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         let _ = sqlx_core::query::query("DELETE FROM sensei.sync_state WHERE entity_key = $1")
             .bind(&slot)
             .execute(pg.pool())
@@ -2358,7 +2358,7 @@ mod tests {
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let state = push_state(&pg, &key).await;
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_err(), "the persona's cycle reports the failure");
         let (st, err) = state.expect("the push failure is RECORDED, not just logged");
@@ -2393,7 +2393,7 @@ mod tests {
 
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let state = push_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         let e = out.unwrap_err();
         assert!(e.contains("sign in again"), "a refusal must name its remedy, got: {e}");
@@ -2433,7 +2433,7 @@ mod tests {
         let _ = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let shared = shared_count(&pg, &key).await;
         let state = push_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert_eq!(shared, 0, "the REFUSED row stays queued so it can be retried");
         let (st, _) = state.expect("a refusal is recorded");
@@ -2475,8 +2475,8 @@ mod tests {
         let _ = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let a = push_state(&pg, &key_a).await;
         let b = push_state(&pg, &key_b).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
 
         let (state_a, why_a) = a.expect("the refused repository is recorded");
         assert_eq!(state_a, "skipped");
@@ -2559,7 +2559,8 @@ mod tests {
                 sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane, &toggles(), &test_key())
                     .await
                     .unwrap();
-                crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+                crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[])
+                    .await;
             })
         });
         assert!(logs.contains("dojo_sync: cycle complete"), "no complete line; logs:\n{logs}");
@@ -2585,7 +2586,7 @@ mod tests {
         };
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert_eq!(shared, 0, "0 accepted must mark nothing, not the complement");
     }
 
@@ -2606,7 +2607,8 @@ mod tests {
                 sync_persona(&pg, "ztest-slot", SECRET_TOK, &plane, &toggles(), &test_key())
                     .await
                     .unwrap();
-                crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+                crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[])
+                    .await;
             })
         });
         // T2: level and phrase on ONE line — a WARN anywhere plus the phrase
@@ -2651,8 +2653,8 @@ mod tests {
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared_a = shared_count(&pg, &key_a).await;
         let shared_b = shared_count(&pg, &key_b).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
         assert_eq!(shared_a, 1, "the confirmed row is marked");
         assert_eq!(shared_b, 0, "the unconfirmed row stays queued");
     }
@@ -2689,7 +2691,7 @@ mod tests {
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let first = shared_on(&pg, &key, seed_day).await;
         let second = shared_on(&pg, &key, other_day).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert!(first, "the echoed row is marked");
         assert!(!second, "the unconfirmed date stays queued");
     }
@@ -2739,7 +2741,7 @@ mod tests {
         let (shared, state) = rt.block_on(async {
             let s = shared_count(&pg, &key).await;
             let st = push_state(&pg, &key).await;
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
             (s, st)
         });
         assert_eq!(shared, 0, "unconfirmed rows stay queued");
@@ -2855,7 +2857,7 @@ mod tests {
         let (shared, pending) = rt.block_on(async {
             let s = shared_count(&pg, &key).await;
             let p = pending_count(&pg, &key).await;
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
             (s, p)
         });
         assert_eq!(shared, 1, "cycle 3's mark stands — marks are never un-made");
@@ -2937,7 +2939,7 @@ mod tests {
         assert!(!logs.contains("SECRET"), "the bearer must never reach the logs");
         let shared = rt.block_on(async {
             let s = shared_count(&pg, &key).await;
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
             s
         });
         assert_eq!(shared, 0, "unconfirmed rows stay queued");
@@ -3013,7 +3015,7 @@ mod tests {
         let (confirmed, unconfirmed) = rt.block_on(async {
             let c = shared_on(&pg, &key, seed_day).await;
             let u = shared_on(&pg, &key, other_day).await;
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
             (c, u)
         });
         assert_eq!(
@@ -3084,7 +3086,7 @@ mod tests {
             .unwrap();
         let offered_again = reoffered.pushed_rows.lock().unwrap().clone();
         rt.block_on(async {
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         });
         assert!(waited.is_empty(), "the loud row waits its backoff, offered: {waited:?}");
         assert_eq!(offered_again.len(), 1, "elapsed backoff re-offers the row");
@@ -3108,7 +3110,7 @@ mod tests {
         };
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert_eq!(shared, 1, "legacy shape still marks the complement");
     }
 
@@ -3143,7 +3145,7 @@ mod tests {
         };
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert_eq!(shared, 0, "rejected wins");
     }
 
@@ -3176,8 +3178,8 @@ mod tests {
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared_a = shared_count(&pg, &key_a).await;
         let shared_b = shared_count(&pg, &key_b).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
         assert_eq!(shared_a, 0, "the rejected row stays queued");
         assert_eq!(shared_b, 0, "the unaccounted row stays queued too");
     }
@@ -3203,8 +3205,8 @@ mod tests {
         sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await.unwrap();
         let shared_a = shared_count(&pg, &key_a).await;
         let shared_b = shared_count(&pg, &key_b).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
         assert_eq!(shared_a, 0, "a silent shortfall marks nothing");
         assert_eq!(shared_b, 0, "a silent shortfall marks nothing");
     }
@@ -3256,8 +3258,10 @@ mod tests {
                 .unwrap();
             });
             rt.block_on(async {
-                crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid_a, None, &[]).await;
-                crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid_b, None, &[]).await;
+                crate::db::pg_store::test_support::cleanup_metrics_fixture(pg, &pid_a, None, &[])
+                    .await;
+                crate::db::pg_store::test_support::cleanup_metrics_fixture(pg, &pid_b, None, &[])
+                    .await;
             });
             assert!(!logs.contains("SECRET"), "the bearer must never reach the logs");
             logs
@@ -3314,8 +3318,10 @@ mod tests {
         let (shared_a, shared_b) = rt
             .block_on(async { (shared_count(&pg, &key_a).await, shared_count(&pg, &key_b).await) });
         rt.block_on(async {
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[]).await;
-            crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[]).await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_a, None, &[])
+                .await;
+            crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid_b, None, &[])
+                .await;
         });
         assert_eq!(shared_a, 1, "the legacy complement still marks");
         assert_eq!(shared_b, 1, "the legacy complement still marks");
@@ -3345,7 +3351,7 @@ mod tests {
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let calls = *plane.push_calls.lock().unwrap();
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "nothing allowed is not an error");
         assert_eq!(calls, 0, "and nothing is sent");
@@ -3373,7 +3379,7 @@ mod tests {
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let offered = plane.offered.lock().unwrap().clone();
         let plans = *plane.plan_calls.lock().unwrap();
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "{out:?}");
         assert!(
@@ -3410,7 +3416,7 @@ mod tests {
         .fetch_one(pg.pool())
         .await
         .unwrap();
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "one bad tenant id does not fail the cycle");
         assert_eq!(stored.0, None, "and nothing plausible-looking is written in its place");
@@ -3432,7 +3438,7 @@ mod tests {
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let shared = shared_count(&pg, &key).await;
         let state = push_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok());
         assert_eq!(sent.len(), 1, "the allowed repo's row is sent");
@@ -3461,7 +3467,7 @@ mod tests {
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok());
         assert!(sent.is_empty(), "a denied repository's rows never reach the wire");
@@ -3494,7 +3500,7 @@ mod tests {
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let shared = shared_count(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "{out:?}");
         assert_eq!(
@@ -3527,8 +3533,10 @@ mod tests {
         let sent = plane.pushed_rows.lock().unwrap().clone();
         let offered = plane.offered.lock().unwrap().clone();
         let excluded_shared = shared_count(&pg, &excluded_key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &allowed_pid, None, &[]).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &excluded_pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &allowed_pid, None, &[])
+            .await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &excluded_pid, None, &[])
+            .await;
 
         assert!(out.is_ok(), "{out:?}");
         assert!(
@@ -3565,7 +3573,7 @@ mod tests {
 
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let sent = plane.pushed_rows.lock().unwrap().clone();
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "an unmapped repository is a reportable outcome, not a failure");
         assert!(sent.is_empty());
@@ -3592,7 +3600,7 @@ mod tests {
 
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "{out:?}");
         let (state, why) = verdict.expect("the unmapped repository has a verdict row");
@@ -3624,7 +3632,7 @@ mod tests {
 
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "{out:?}");
         let (state, why) = verdict.expect("the denied repository has a verdict row");
@@ -3647,7 +3655,7 @@ mod tests {
 
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "{out:?}");
         let (state, why) = verdict.expect("the allowed repository has a verdict row");
@@ -3673,7 +3681,7 @@ mod tests {
 
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(out.is_ok(), "{out:?}");
         let (state, why) = verdict.expect("the misfiled repository has a verdict row");
@@ -3713,7 +3721,7 @@ mod tests {
         let was = repository_state(&pg, &key).await;
         let second = sync_persona(&pg, "ztest-slot", "tok", &after, &toggles(), &test_key()).await;
         let now = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(first.is_ok(), "{first:?}");
         assert_eq!(
@@ -3754,7 +3762,7 @@ mod tests {
         };
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
         let verdict = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert!(out.is_ok(), "{out:?}");
         assert_eq!(
             verdict,
@@ -3779,7 +3787,7 @@ mod tests {
             ..Default::default()
         };
         let out = sync_persona(&pg, "ztest-slot", "tok", &plane, &toggles(), &test_key()).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
         assert!(out.is_ok(), "{out:?}");
     }
 
@@ -3806,7 +3814,7 @@ mod tests {
         let before = repository_state(&pg, &key).await;
         let second = sync_persona(&pg, "ztest-slot", "tok", &bad, &toggles(), &test_key()).await;
         let after = repository_state(&pg, &key).await;
-        crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, None, &[]).await;
 
         assert!(second.is_err(), "a failed plan fetch fails the pass");
         assert_eq!(before, Some(("synced".to_string(), None)));
@@ -4468,7 +4476,7 @@ mod tests {
             git(d, &["commit", "-q", "-m", "c1"]);
             std::fs::write(d.join("src/b.ts"), "export const b = 2; // not committed").unwrap();
 
-            crate::tasks::test_support::ensure_test_watch_root(pg).await;
+            crate::db::pg_store::test_support::ensure_test_watch_root(pg).await;
             let u = uuid::Uuid::new_v4();
             let repo_key = format!("test/graph-sync-{u}");
             let (repository,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
@@ -4745,7 +4753,7 @@ mod tests {
         /// signed-in persona. Answers (tracker, workspace, repo_key).
         async fn fixture(pg: &PgStore) -> (uuid::Uuid, uuid::Uuid, String) {
             let (ws, key, _metric) = seed(pg).await;
-            let t = crate::sdlc::sprint_replay::store_tests::seeded(pg).await;
+            let t = crate::db::pg_store::test_support::seed_sprint_replay(pg).await;
             for sql in [
                 "UPDATE sensei.trackers SET workspace_id = $2, last_success_at = now(),
                         history_at = '2026-10-02Z', params = '{\"board_name\": \"AUTH Scrum\"}' WHERE id = $1",
@@ -4777,7 +4785,7 @@ mod tests {
         /// A second board in its own workspace with its own repository (the persona exists).
         async fn second_board(pg: &PgStore) -> (uuid::Uuid, String) {
             let (ws, key, _metric) = seed(pg).await;
-            let t = crate::sdlc::sprint_replay::store_tests::seeded(pg).await;
+            let t = crate::db::pg_store::test_support::seed_sprint_replay(pg).await;
             sqlx_core::query::query(
                 "UPDATE sensei.trackers SET workspace_id = $2, last_success_at = now(),
                         params = '{\"board_name\": \"Web Scrum\"}' WHERE id = $1",
@@ -4850,7 +4858,8 @@ mod tests {
             let pg = PgStore::connect_test().await.unwrap();
             let (_t, ws, key) = fixture(&pg).await;
             let uniq = uuid::Uuid::new_v4();
-            let second = crate::tasks::test_support::seed_bare_repository(&pg, &ws, &uniq).await;
+            let second =
+                crate::db::pg_store::test_support::seed_bare_repository(&pg, &ws, &uniq).await;
             let (key2,): (String,) = sqlx_core::query_as::query_as(
                 "SELECT repo_key FROM sensei.repositories WHERE id = $1",
             )

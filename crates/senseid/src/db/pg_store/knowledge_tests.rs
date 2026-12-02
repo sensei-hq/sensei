@@ -867,7 +867,7 @@ async fn workspace_learned_convention_scopes_to_its_own_workspace_not_general() 
         )
         .await
         .unwrap();
-    let folder_a = crate::tasks::test_support::seed_repo_folder(
+    let folder_a = crate::db::pg_store::test_support::seed_repo_folder(
         &pg,
         &root,
         "rules-repo-a",
@@ -875,7 +875,7 @@ async fn workspace_learned_convention_scopes_to_its_own_workspace_not_general() 
     )
     .await
     .unwrap();
-    let folder_b = crate::tasks::test_support::seed_repo_folder(
+    let folder_b = crate::db::pg_store::test_support::seed_repo_folder(
         &pg,
         &root,
         "rules-repo-b",

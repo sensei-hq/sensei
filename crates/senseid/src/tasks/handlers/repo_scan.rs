@@ -1742,7 +1742,9 @@ mod scan_tests {
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo").await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
+            .await
+            .unwrap();
 
         // A node for a file that is NOT in the event batch, and whose path the
         // walk will still see. `prune_vanished` drops nodes whose file is
@@ -1804,7 +1806,9 @@ mod scan_tests {
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo").await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
+            .await
+            .unwrap();
         ctx.pg()
             .seed_node(&fid, "function", "doomed", "src/gone.rs", None, None, None, None)
             .await
@@ -1860,7 +1864,9 @@ mod scan_tests {
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo").await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "demo")
+            .await
+            .unwrap();
 
         let repo_path = repo.to_string_lossy().to_string();
         super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
@@ -1971,7 +1977,9 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, &name).await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+            .await
+            .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
         super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
             .await
@@ -2043,7 +2051,9 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, &name).await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+            .await
+            .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
         let scan = || async {
             super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
@@ -2130,7 +2140,9 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, &name).await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+            .await
+            .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
         super::process_repo_files(&ctx, &Task::new(TaskKind::ProcessRepoFiles, &repo_path, ""))
             .await
@@ -2196,7 +2208,9 @@ mod scan_tests {
             .upsert_repo_kind(&root_id, "git", &shop, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, &shop).await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &shop)
+            .await
+            .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
         super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
             .await
@@ -2384,7 +2398,9 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", &name, &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, &name).await.unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, &name)
+            .await
+            .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
         super::process_git_folder(&ctx, &Task::new(TaskKind::ProcessGitFolder, &repo_path, ""))
             .await
@@ -2505,7 +2521,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "steady")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "steady")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2595,7 +2611,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", "corerepo", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "corerepo")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "corerepo")
             .await
             .unwrap();
         let store = std::fs::canonicalize(repo.join(".git")).unwrap();
@@ -2689,7 +2705,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", "edgeowner", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "edgeowner")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2747,9 +2763,13 @@ public class Customer { public int Id { get; set; } public string Name { get; se
                 .upsert_repo_kind(&root_id, "git", "blockcheck", &repo.to_string_lossy())
                 .await
                 .unwrap();
-            crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "blockcheck")
-                .await
-                .unwrap();
+            crate::db::pg_store::test_support::give_folder_a_repository(
+                ctx.pg(),
+                &fid,
+                "blockcheck",
+            )
+            .await
+            .unwrap();
             let repo_path = repo.to_string_lossy().to_string();
             super::process_git_folder(
                 &ctx,
@@ -2806,7 +2826,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .upsert_repo_kind(&root_id, "git", "livechain", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "livechain")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "livechain")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2880,7 +2900,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "forced")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "forced")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();
@@ -2977,7 +2997,7 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         // As a scan leaves it: the repo folder carries a `repositories`
         // row. `process_git_folder` records membership against that row,
         // so a fixture without one is a state production never produces.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &fid, "moving")
+        crate::db::pg_store::test_support::give_folder_a_repository(ctx.pg(), &fid, "moving")
             .await
             .unwrap();
         let repo_path = repo.to_string_lossy().to_string();

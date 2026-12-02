@@ -28,7 +28,7 @@ async fn seed(pg: &PgStore) -> Corpus {
     let repo = |name: &'static str| {
         let abs = format!("{root}/{name}");
         async move {
-            crate::tasks::test_support::seed_repo_folder(
+            crate::db::pg_store::test_support::seed_repo_folder(
                 pg,
                 &root_id,
                 &format!("{name}-{tag}"),

@@ -175,10 +175,12 @@ pub(super) async fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
+    };
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        purge_corrections, seed_correction, seed_memory, seed_metrics_workspace_folder,
-        seed_pattern_with_instances,
+        daily_workspace_metric_rows as daily_rows, make_ctx, purge_corrections, seed_correction,
+        seed_memory, seed_pattern_with_instances,
     };
     use sqlx_core::query_as::query_as;
 

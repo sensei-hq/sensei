@@ -46,7 +46,7 @@ async fn seed(pg: &PgStore) -> Corpus {
             let folder = pg.upsert_repo(&root_id, &format!("{name}-{tag}"), &root).await.unwrap();
             let workspace =
                 pg.create_workspace(&format!("_test:hood:{name}:{tag}"), None, None).await.unwrap();
-            crate::tasks::test_support::place_folder_in_workspace(
+            crate::db::pg_store::test_support::place_folder_in_workspace(
                 pg,
                 &folder,
                 &workspace,

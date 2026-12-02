@@ -959,7 +959,7 @@ async fn first_party_packages_are_every_module_the_workspace_declares() {
     let root_id =
         s.add_watch_root(&tkey("fp", "root"), "fp-root", &serde_json::json!([])).await.unwrap();
     let repo = s.upsert_repo_kind(&root_id, "git", "fp-repo", &tkey("fp", "/repo")).await.unwrap();
-    crate::tasks::test_support::give_folder_a_repository(&s, &repo, &tkey("fp", "repo"))
+    crate::db::pg_store::test_support::give_folder_a_repository(&s, &repo, &tkey("fp", "repo"))
         .await
         .unwrap();
     let workspace = s.create_workspace(&tkey("fp", "proj"), None, None).await.unwrap();
@@ -1109,7 +1109,7 @@ async fn record_symbol_names_is_monotonic_history() {
     let fid = create_test_folder(&s, &format!("symhist_{}", uuid::Uuid::new_v4())).await;
     let uniq = format!("SymHist_{}", uuid::Uuid::new_v4().simple());
 
-    let nid = crate::tasks::test_support::seed_node(
+    let nid = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1869,7 +1869,8 @@ async fn workspace_ftr_and_quality_decode_numeric_metrics() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &rid, &pid, "ftr-decode").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &rid, &pid, "ftr-decode")
+        .await;
     s.upsert_workspace_metric_repo(&MetricRow {
         metric_id: &ftr_mid,
         repository_id: &rid,

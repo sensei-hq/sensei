@@ -2076,7 +2076,8 @@ mod tests {
     /// re-derived from the helper's format (F11).
     async fn seed_pack_folder(pg: &crate::db::pg_store::PgStore, uniq: &uuid::Uuid) -> PackFolder {
         let abs = format!("/_test/pack-{uniq}");
-        let (pid, fid) = crate::tasks::test_support::seed_workspace_folder_at(pg, uniq, &abs).await;
+        let (pid, fid) =
+            crate::db::pg_store::test_support::seed_workspace_folder_at(pg, uniq, &abs).await;
         let (name,): (String,) =
             sqlx_core::query_as::query_as("SELECT name FROM sensei.workspaces WHERE id = $1")
                 .bind(pid)

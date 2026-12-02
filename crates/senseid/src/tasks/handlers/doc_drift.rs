@@ -83,9 +83,10 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(pg, &root, "drift-repo", &abs)
-            .await
-            .unwrap();
+        let fid =
+            crate::db::pg_store::test_support::seed_repo_folder(pg, &root, "drift-repo", &abs)
+                .await
+                .unwrap();
         pg.set_folder_workspace(&fid, &pid, "primary", None).await.unwrap();
         // Stage 3's barrier (R14) first: `nodes.file_id` is a foreign key into
         // `sensei.files` (R13), so the file a doc node names has to be tracked

@@ -462,7 +462,7 @@ mod tests {
         // real one is a literal. A throwaway row needs a unique name, so this
         // one is leaked on purpose — a few bytes, once, in a test binary.
         let name: &'static str =
-            Box::leak(crate::tasks::test_support::test_schedule_name().into_boxed_str());
+            Box::leak(crate::db::pg_store::test_support::test_schedule_name().into_boxed_str());
         sqlx_core::query::query("INSERT INTO sensei.schedules(name, interval_secs) VALUES($1, 3)")
             .bind(name)
             .execute(pg.pool())
@@ -530,7 +530,7 @@ mod tests {
     async fn a_failing_pass_notifies_once_per_failure() {
         let pg = std::sync::Arc::new(PgStore::connect_test().await.unwrap());
         let name: &'static str =
-            Box::leak(crate::tasks::test_support::test_schedule_name().into_boxed_str());
+            Box::leak(crate::db::pg_store::test_support::test_schedule_name().into_boxed_str());
         sqlx_core::query::query("INSERT INTO sensei.schedules(name, interval_secs) VALUES($1, 60)")
             .bind(name)
             .execute(pg.pool())

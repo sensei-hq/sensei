@@ -467,9 +467,11 @@ pub(super) async fn compute_group(ctx: &TaskContext, task: &Task) -> Result<u32,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
+    };
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, make_ctx, seed_git_workspace_folder, seed_metrics_session,
-        seed_metrics_turn, seed_metrics_workspace_folder,
+        make_ctx, seed_git_workspace_folder, seed_metrics_session, seed_metrics_turn,
     };
     use sensei_model::git::test_support::git_commit_on_day;
 

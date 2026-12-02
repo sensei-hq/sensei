@@ -32,9 +32,10 @@ async fn fixture(s: &PgStore, main_indexed: bool) -> Fixture {
 
     let main_abs = format!("{base}/main");
     let main_name = format!("wtmain_{uid}");
-    let main = crate::tasks::test_support::seed_repo_folder(s, &watch, &main_name, &main_abs)
-        .await
-        .unwrap();
+    let main =
+        crate::db::pg_store::test_support::seed_repo_folder(s, &watch, &main_name, &main_abs)
+            .await
+            .unwrap();
     let repository = s.repository_id_for_folder(&main).await.unwrap().unwrap();
     s.set_folder_workspace(&main, &workspace_id, "main", None).await.unwrap();
     if main_indexed {
@@ -154,7 +155,7 @@ async fn the_diagram_views_read_the_main_checkout_not_its_worktrees() {
     let s = pg_store().await;
     let f = fixture(&s, true).await;
     for (folder, name) in [(f.main, "in_main"), (f.lane, "in_lane")] {
-        crate::tasks::test_support::seed_node(
+        crate::db::pg_store::test_support::seed_node(
             &s,
             &folder,
             "function",
@@ -205,7 +206,7 @@ async fn the_structure_counts_and_graph_version_ignore_worktrees() {
     let f = fixture(&s, true).await;
     let mut sources = vec![];
     for (folder, name) in [(f.main, "src_main"), (f.lane, "src_lane")] {
-        let n = crate::tasks::test_support::seed_node(
+        let n = crate::db::pg_store::test_support::seed_node(
             &s,
             &folder,
             "function",

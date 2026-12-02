@@ -371,9 +371,9 @@ mod run_command_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::pg_store::test_support::{cleanup_metrics_fixture, repository_for_folder};
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        repository_for_folder, seed_git_workspace_folder,
+        daily_workspace_metric_rows as daily_rows, make_ctx, seed_git_workspace_folder,
     };
     use sensei_model::git::test_support::git_commit_on_day;
 

@@ -6,7 +6,7 @@ use super::*;
 async fn rank_bm25_returns_results() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("bm25_{}", uuid::Uuid::new_v4())).await;
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -19,7 +19,7 @@ async fn rank_bm25_returns_results() {
     )
     .await
     .unwrap();
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -45,7 +45,7 @@ async fn rank_bm25_returns_results() {
 async fn rank_bm25_ranks_only_nodes_in_a_file() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("bm25_fileless_{}", uuid::Uuid::new_v4())).await;
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -120,7 +120,7 @@ async fn upsert_persists_doc_and_symbol_kinds() {
         ("hook", "useState", "src/Button.svelte"),
         ("extension", "review", "marketplace/commands/review.md"),
     ] {
-        crate::tasks::test_support::seed_node(
+        crate::db::pg_store::test_support::seed_node(
             &s,
             &fid,
             kind,
@@ -145,7 +145,7 @@ async fn upsert_persists_doc_and_symbol_kinds() {
 async fn doc_nodes_are_embeddable() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("embed_{}", uuid::Uuid::new_v4())).await;
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "doc",
@@ -831,10 +831,11 @@ async fn folder_completeness_propagates_incompleteness_up_the_tree() {
     let root_id = s.add_watch_root(&root_path, "fc", &serde_json::json!([])).await.unwrap();
 
     // root ── child ── grandchild
-    let root = crate::tasks::test_support::seed_repo_folder(&s, &root_id, "fc-root", &root_path)
-        .await
-        .unwrap();
-    let child = crate::tasks::test_support::seed_repo_folder(
+    let root =
+        crate::db::pg_store::test_support::seed_repo_folder(&s, &root_id, "fc-root", &root_path)
+            .await
+            .unwrap();
+    let child = crate::db::pg_store::test_support::seed_repo_folder(
         &s,
         &root_id,
         "fc-child",
@@ -842,7 +843,7 @@ async fn folder_completeness_propagates_incompleteness_up_the_tree() {
     )
     .await
     .unwrap();
-    let grand = crate::tasks::test_support::seed_repo_folder(
+    let grand = crate::db::pg_store::test_support::seed_repo_folder(
         &s,
         &root_id,
         "fc-grand",
@@ -935,7 +936,7 @@ async fn folder_completeness_counts_a_deliberate_skip_as_decided() {
     let s = pg_store().await;
     let root_path = format!("/tmp/fcskip_{}", uuid::Uuid::new_v4());
     let root_id = s.add_watch_root(&root_path, "fcs", &serde_json::json!([])).await.unwrap();
-    let f = crate::tasks::test_support::seed_repo_folder(&s, &root_id, "fcs-f", &root_path)
+    let f = crate::db::pg_store::test_support::seed_repo_folder(&s, &root_id, "fcs-f", &root_path)
         .await
         .unwrap();
 
@@ -978,9 +979,10 @@ async fn folder_completeness_separates_a_parse_from_a_skip() {
     let s = pg_store().await;
     let root_path = format!("/tmp/fcsplit_{}", uuid::Uuid::new_v4());
     let root_id = s.add_watch_root(&root_path, "fcsplit", &serde_json::json!([])).await.unwrap();
-    let f = crate::tasks::test_support::seed_repo_folder(&s, &root_id, "fcsplit-f", &root_path)
-        .await
-        .unwrap();
+    let f =
+        crate::db::pg_store::test_support::seed_repo_folder(&s, &root_id, "fcsplit-f", &root_path)
+            .await
+            .unwrap();
 
     // Three files, one of each state — so a column that reported the wrong one
     // cannot coincide with the right answer.
@@ -1101,7 +1103,7 @@ async fn semantic_search_nodes_drops_neighbours_beyond_the_distance_bound() {
 
     let id_near =
         s.seed_node(&fid, "function", "near", "n.rs", None, None, Some(1), Some(9)).await.unwrap();
-    let id_far = crate::tasks::test_support::seed_node(
+    let id_far = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1169,7 +1171,7 @@ async fn semantic_search_nodes_drops_neighbours_beyond_the_distance_bound() {
 async fn edge_insert_and_query() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("edge_{}", uuid::Uuid::new_v4())).await;
-    let fn_a = crate::tasks::test_support::seed_node(
+    let fn_a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1182,7 +1184,7 @@ async fn edge_insert_and_query() {
     )
     .await
     .unwrap();
-    let fn_b = crate::tasks::test_support::seed_node(
+    let fn_b = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1214,7 +1216,7 @@ async fn insert_edge_is_idempotent() {
     // SAME id and adds no second row, for both resolved and unresolved edges.
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("edgeidem_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1227,7 +1229,7 @@ async fn insert_edge_is_idempotent() {
     )
     .await
     .unwrap();
-    let b = crate::tasks::test_support::seed_node(
+    let b = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1290,7 +1292,7 @@ async fn resolve_edge_merges_into_existing_resolved_edge() {
     // throw a unique violation against edges_unique_resolved.
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("resolvemerge_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1303,7 +1305,7 @@ async fn resolve_edge_merges_into_existing_resolved_edge() {
     )
     .await
     .unwrap();
-    let b = crate::tasks::test_support::seed_node(
+    let b = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1480,327 +1482,6 @@ async fn replace_communities_reruns_change_zero_rows() {
         .await
         .unwrap();
     assert_eq!(moved, 1, "only b changed community (a stays in 1)");
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
-async fn detect_communities_assigns_deterministic_ids_by_natural_key() {
-    // D4 invariant 2: community_id is DETERMINISTIC — communities are ranked
-    // 1..k by the natural key (file_path, line_start, …) of their smallest
-    // member, so an identical graph always yields identical ids. Two disjoint
-    // triangles ⇒ two communities; the one holding the earliest node is #1.
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("commdet_{}", uuid::Uuid::new_v4())).await;
-    let mut n = std::collections::HashMap::new();
-    for (name, line) in [("a", 10), ("b", 20), ("c", 30), ("d", 40), ("e", 50), ("f", 60)] {
-        let id = s
-            .seed_node(&fid, "function", name, "a.rs", None, Some("()"), Some(line), Some(line + 1))
-            .await
-            .unwrap();
-        n.insert(name, id);
-    }
-    // Two disjoint triangles: {a,b,c} and {d,e,f} (resolved calls).
-    for (x, y) in [("a", "b"), ("b", "c"), ("c", "a"), ("d", "e"), ("e", "f"), ("f", "d")] {
-        s.insert_edge(&fid, &n[x], crate::db::pg_store::EdgeTarget::Node(&n[y]), "calls")
-            .await
-            .unwrap();
-    }
-
-    let read_ids = |s: &PgStore, n: &std::collections::HashMap<&str, uuid::Uuid>| {
-        let ids: Vec<uuid::Uuid> = ["a", "b", "c", "d", "e", "f"].iter().map(|k| n[*k]).collect();
-        let pool = s.pool().clone();
-        async move {
-            let mut out = Vec::new();
-            for id in ids {
-                let (v,): (Option<i32>,) =
-                    query_as("SELECT community_id FROM sensei.nodes WHERE id=$1")
-                        .bind(id)
-                        .fetch_one(&pool)
-                        .await
-                        .unwrap();
-                out.push(v);
-            }
-            out
-        }
-    };
-
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-    let first: Vec<Option<i32>> = read_ids(&s, &n).await;
-    // {a,b,c} share a community; {d,e,f} share another; triangle-a (earliest
-    // natural key) is community 1, triangle-d is 2.
-    assert_eq!(&first[0..3], &[Some(1), Some(1), Some(1)], "earliest triangle is community 1");
-    assert_eq!(&first[3..6], &[Some(2), Some(2), Some(2)], "later triangle is community 2");
-
-    // Invariant 5 after a REAL detect run (not just the hand-built replace):
-    // claimed sum(node_count) == real nodes carrying a community_id.
-    let (claimed,): (i64,) = query_as(
-        "SELECT COALESCE(sum(node_count),0) FROM inference.communities WHERE folder_id=$1",
-    )
-    .bind(fid)
-    .fetch_one(s.pool())
-    .await
-    .unwrap();
-    let (real,): (i64,) = query_as(
-        "SELECT count(*) FROM sensei.nodes WHERE folder_id=$1 AND community_id IS NOT NULL",
-    )
-    .bind(fid)
-    .fetch_one(s.pool())
-    .await
-    .unwrap();
-    assert_eq!(claimed, real, "per-folder claimed == real after detect_communities (invariant 5)");
-
-    // Re-running over the identical graph yields the identical assignment.
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-    let second: Vec<Option<i32>> = read_ids(&s, &n).await;
-    assert_eq!(first, second, "identical graph ⇒ identical community ids (deterministic)");
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
-async fn detect_communities_clears_stale_on_empty_folder() {
-    // D4 invariant 5: running detection on a folder that has become empty
-    // clears its stale community rows (the nodes.is_empty() → replace([]) path).
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("commempty_{}", uuid::Uuid::new_v4())).await;
-    s.upsert_community(&fid, 1, "stale", 3).await.unwrap();
-    assert_eq!(s.list_communities(&fid).await.unwrap().len(), 1, "seeded a stale community");
-
-    // No nodes exist for this folder → detection must clear the stale rows.
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-    assert!(
-        s.list_communities(&fid).await.unwrap().is_empty(),
-        "an empty folder's stale communities are cleared"
-    );
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
-async fn community_coverage_full_singletons_inherit_file_community() {
-    // D4.4: every node gets a community_id. A file's symbols with NO call/
-    // import edge still land in a community via `parent_id` containment
-    // (they cluster under the file), and any residual singleton inherits its
-    // enclosing file community — so coverage is ~100% (invariant 5), not just
-    // the nodes that happen to carry a resolved semantic edge.
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("commcov_{}", uuid::Uuid::new_v4())).await;
-    // A file with a struct + two methods, and NO edges between any of them.
-    let file = s
-        .seed_node(&fid, "file", "widget.rs", "src/widget.rs", None, None, Some(1), Some(99))
-        .await
-        .unwrap();
-    crate::tasks::test_support::seed_node(
-        &s,
-        &fid,
-        "struct",
-        "Widget",
-        "src/widget.rs",
-        Some(&file),
-        None,
-        Some(2),
-        Some(2),
-    )
-    .await
-    .unwrap();
-    crate::tasks::test_support::seed_node(
-        &s,
-        &fid,
-        "method",
-        "new",
-        "src/widget.rs",
-        Some(&file),
-        Some("() -> Self"),
-        Some(3),
-        Some(5),
-    )
-    .await
-    .unwrap();
-    crate::tasks::test_support::seed_node(
-        &s,
-        &fid,
-        "method",
-        "render",
-        "src/widget.rs",
-        Some(&file),
-        Some("(&self)"),
-        Some(7),
-        Some(20),
-    )
-    .await
-    .unwrap();
-
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-
-    let (total,): (i64,) = query_as("SELECT count(*) FROM sensei.nodes WHERE folder_id=$1")
-        .bind(fid)
-        .fetch_one(s.pool())
-        .await
-        .unwrap();
-    let (covered,): (i64,) = query_as(
-        "SELECT count(*) FROM sensei.nodes WHERE folder_id=$1 AND community_id IS NOT NULL",
-    )
-    .bind(fid)
-    .fetch_one(s.pool())
-    .await
-    .unwrap();
-    assert_eq!(total, 4, "seeded 4 nodes");
-    assert_eq!(
-        covered, total,
-        "every node carries a community_id (singletons inherit the file community)"
-    );
-
-    // per-folder integrity still holds with the broadened coverage.
-    let (claimed,): (i64,) = query_as(
-        "SELECT COALESCE(sum(node_count),0) FROM inference.communities WHERE folder_id=$1",
-    )
-    .bind(fid)
-    .fetch_one(s.pool())
-    .await
-    .unwrap();
-    assert_eq!(claimed, covered, "claimed == real (invariant 5)");
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
-async fn community_adjacency_includes_extends() {
-    // D4.4: the adjacency set is broadened to calls,imports,extends,references
-    // (the dead `implements` is dropped). Two classes in DIFFERENT files
-    // (so `parent_id` containment does NOT group them) linked only by an
-    // `extends` edge land in the SAME community — before D4b, `extends` was
-    // ignored and they would be separate singletons.
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("commext_{}", uuid::Uuid::new_v4())).await;
-    let base = s
-        .seed_node(&fid, "class", "Base", "src/base.rs", None, Some("class Base"), Some(1), Some(5))
-        .await
-        .unwrap();
-    let derived = s
-        .seed_node(
-            &fid,
-            "class",
-            "Derived",
-            "src/derived.rs",
-            None,
-            Some("class Derived"),
-            Some(1),
-            Some(5),
-        )
-        .await
-        .unwrap();
-    s.insert_edge(&fid, &derived, crate::db::pg_store::EdgeTarget::Node(&base), "extends")
-        .await
-        .unwrap();
-
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-
-    let cid = |id: uuid::Uuid| {
-        let pool = s.pool().clone();
-        async move {
-            let (v,): (Option<i32>,) =
-                query_as("SELECT community_id FROM sensei.nodes WHERE id=$1")
-                    .bind(id)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
-            v
-        }
-    };
-    let cb = cid(base).await;
-    let cd = cid(derived).await;
-    assert!(cb.is_some(), "extends-linked class carries a community");
-    assert_eq!(cb, cd, "extends-linked classes share a community (broadened adjacency)");
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
-async fn god_node_ids_rank_by_adjacency_not_by_a_stored_column() {
-    // A community's god_node_ids are its top-5 members by degree. Degree is
-    // counted from the adjacency `detect_communities_for_folder` has already
-    // built from the edges — NOT read back from a `nodes.degree` cache that a
-    // separate barrier had to populate first (56 of 430,988 rows were measurably
-    // stale, and that drift produced wrong god nodes in 4 live communities).
-    //
-    // Two things give this test teeth:
-    // The hub is LAST in natural-key order, so a ranking that fell back to the
-    // tie-break alone — which is what a missing degree signal degrades to — would
-    // put it last instead of first.
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("godnode_{}", uuid::Uuid::new_v4())).await;
-    let a = s
-        .seed_node(&fid, "function", "a", "a.rs", None, Some("()"), Some(1), Some(2))
-        .await
-        .unwrap();
-    let b = s
-        .seed_node(&fid, "function", "b", "a.rs", None, Some("()"), Some(3), Some(4))
-        .await
-        .unwrap();
-    let c = s
-        .seed_node(&fid, "function", "c", "a.rs", None, Some("()"), Some(5), Some(6))
-        .await
-        .unwrap();
-    let hub = s
-        .seed_node(&fid, "function", "hub", "a.rs", None, Some("()"), Some(9), Some(10))
-        .await
-        .unwrap();
-    // a→hub, b→hub, c→hub, a→b. Adjacency degrees: hub=3, a=2, b=2, c=1.
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
-    s.insert_edge(&fid, &b, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
-    s.insert_edge(&fid, &c, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
-
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-
-    let (god,): (Vec<uuid::Uuid>,) = query_as(
-            "SELECT god_node_ids FROM inference.communities WHERE folder_id=$1 ORDER BY community_id LIMIT 1")
-            .bind(fid).fetch_one(s.pool()).await.unwrap();
-    assert_eq!(
-        god.first(),
-        Some(&hub),
-        "the hub ranks first from the adjacency, despite being last by natural key"
-    );
-    assert!(god.len() <= 5, "at most 5 god nodes per community");
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
-async fn community_description_authoritative_write_is_honest_null() {
-    // D4.5 never-fabricate: the authoritative detection write leaves every
-    // community's description NULL with props.source='null' — honest-empty,
-    // NEVER a static template. (Model prose is stamped later, off-barrier, by
-    // enrich_community_descriptions.) The Done-gate keys on
-    // props.source ∈ {'narration-cache','null'}.
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("commdesc_{}", uuid::Uuid::new_v4())).await;
-    let a = s
-        .seed_node(&fid, "function", "a", "a.rs", None, Some("()"), Some(1), Some(2))
-        .await
-        .unwrap();
-    let b = s
-        .seed_node(&fid, "function", "b", "a.rs", None, Some("()"), Some(3), Some(4))
-        .await
-        .unwrap();
-    s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
-
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
-
-    let rows: Vec<(Option<String>, serde_json::Value)> =
-        query_as("SELECT description, props FROM inference.communities WHERE folder_id=$1")
-            .bind(fid)
-            .fetch_all(s.pool())
-            .await
-            .unwrap();
-    assert!(!rows.is_empty(), "at least one community was written");
-    for (desc, props) in &rows {
-        assert_eq!(*desc, None, "description is honest-NULL without a gateway");
-        let source = props.get("source").and_then(|v| v.as_str());
-        assert_eq!(source, Some("null"), "props.source records the honest-empty provenance");
-        assert_ne!(source, Some("template"), "never a templated description (never-fabricate)");
-    }
 
     s.delete_nodes_by_folder(&fid).await.unwrap();
 }
@@ -2644,92 +2325,6 @@ async fn lib_node_by_fqn() {
 }
 
 #[tokio::test]
-async fn graph_nodes_and_tree_expose_fqn_and_containers() {
-    // Phase 7.2: the graph/nodes projection (get_nodes_scoped) carries `fqn` +
-    // `resolved` so the Atlas can key symbols by moniker, and /tree (build_tree)
-    // nests the Phase-5 type/module containers (file → type → method) via
-    // parent_id. These are the two projections the retrieval endpoints delegate to.
-    let s = pg_store().await;
-    let fid = create_test_folder(&s, &format!("retr_{}", uuid::Uuid::new_v4())).await;
-
-    // file → struct container → method(fqn), nested by parent_id (Phase 5 shape).
-    let file_id = s
-        .seed_node(&fid, "file", "lib.rs", "src/lib.rs", None, None, Some(1), Some(9))
-        .await
-        .unwrap();
-    let type_id = s
-        .seed_node(
-            &fid,
-            "struct",
-            "Widget",
-            "src/lib.rs",
-            Some(&file_id),
-            Some("struct Widget"),
-            Some(2),
-            Some(6),
-        )
-        .await
-        .unwrap();
-    let method_fqn = "rust·pkg·lib·Widget·render";
-    let method_id = s
-        .seed_node_by_fqn(
-            &fid,
-            method_fqn,
-            "method",
-            "render",
-            Some("rust"),
-            Some(super::FqnDef {
-                file_path: "src/lib.rs",
-                signature: Some("fn render(&self)"),
-                line_start: Some(3),
-                line_end: Some(5),
-                is_exported: true,
-                parent_id: Some(&type_id),
-            }),
-        )
-        .await
-        .unwrap();
-
-    // ── graph/nodes exposes fqn + resolved ──
-    let nodes = s.get_nodes_scoped(&[fid]).await.unwrap();
-    let method = nodes.iter().find(|n| n["name"] == "render").expect("method node in projection");
-    assert_eq!(sensei_model::util::json_uuid(&method["id"]), Some(method_id), "same method node");
-    assert_eq!(
-        method["fqn"].as_str(),
-        Some(method_fqn),
-        "get_nodes_scoped workspaces the node's fqn"
-    );
-    assert_eq!(method["resolved"].as_bool(), Some(true), "and its resolved flag");
-    assert_eq!(
-        method["is_test"].as_bool(),
-        Some(false),
-        "and its is_test flag (default false here)"
-    );
-
-    // ── /tree nests the type container → method (Phase 5 parent_id) ──
-    let folders = s.get_folders_scoped(&[fid]).await.unwrap();
-    let tree = crate::api::handlers::codebase::build_tree_pub(&folders, &nodes);
-    let files = tree["tree"][0]["nodes"].as_array().expect("folder root nodes");
-    let file = files.iter().find(|n| n["name"] == "lib.rs").expect("file node under folder");
-    let widget = file["children"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|n| n["name"] == "Widget")
-        .expect("type container nested under file");
-    assert_eq!(widget["kind"], "struct", "the type container carries its kind");
-    let render = widget["children"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|n| n["name"] == "render")
-        .expect("method nested under the type container");
-    assert_eq!(render["kind"], "method", "the method nests under the type container (Phase 5)");
-
-    s.delete_nodes_by_folder(&fid).await.unwrap();
-}
-
-#[tokio::test]
 async fn two_same_name_stubs_do_not_merge() {
     // Phase 3.0: with the partial identity index (`where file_path is not null`),
     // reference stubs (file_path NULL) are governed ONLY by nodes_unique_fqn.
@@ -2774,7 +2369,7 @@ async fn legacy_upsert_sets_language_from_extension() {
         ("docs/e.md", "doc", None, "markdown"),
     ];
     for (path, kind, sig, want) in cases {
-        let id = crate::tasks::test_support::seed_node(
+        let id = crate::db::pg_store::test_support::seed_node(
             &s,
             &fid,
             kind,
@@ -2931,16 +2526,17 @@ async fn replace_edges_of_kind_swaps_the_full_set() {
     // makes a derived kind (covers) a pure function of the current tree.
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("replkind_{}", uuid::Uuid::new_v4())).await;
-    let doc =
-        crate::tasks::test_support::seed_node(&s, &fid, "doc", "d", "d.md", None, None, None, None)
-            .await
-            .unwrap();
-    let f1 = crate::tasks::test_support::seed_node(
+    let doc = crate::db::pg_store::test_support::seed_node(
+        &s, &fid, "doc", "d", "d.md", None, None, None, None,
+    )
+    .await
+    .unwrap();
+    let f1 = crate::db::pg_store::test_support::seed_node(
         &s, &fid, "file", "f1", "f1.rs", None, None, None, None,
     )
     .await
     .unwrap();
-    let f2 = crate::tasks::test_support::seed_node(
+    let f2 = crate::db::pg_store::test_support::seed_node(
         &s, &fid, "file", "f2", "f2.rs", None, None, None, None,
     )
     .await
@@ -2989,7 +2585,7 @@ async fn replace_edges_of_kind_handles_unresolved_edges() {
     // (D3) will use. Replaces by (target_name, target_file).
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("replun_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -3047,11 +2643,12 @@ async fn replace_edges_of_kind_is_atomic_and_rolls_back_on_failure() {
     // intact, never half-deleted (no zero-covers window).
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("replatomic_{}", uuid::Uuid::new_v4())).await;
-    let doc =
-        crate::tasks::test_support::seed_node(&s, &fid, "doc", "d", "d.md", None, None, None, None)
-            .await
-            .unwrap();
-    let f1 = crate::tasks::test_support::seed_node(
+    let doc = crate::db::pg_store::test_support::seed_node(
+        &s, &fid, "doc", "d", "d.md", None, None, None, None,
+    )
+    .await
+    .unwrap();
+    let f1 = crate::db::pg_store::test_support::seed_node(
         &s, &fid, "file", "f1", "f1.rs", None, None, None, None,
     )
     .await
@@ -3108,7 +2705,7 @@ async fn insert_edge_unresolved_dedups_by_target_file() {
     // files must not collapse to one edge.
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("edgetf_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -3177,7 +2774,7 @@ async fn resolve_edge_second_call_is_safe() {
     // twice must be a safe no-op (one edge), not a unique-violation throw.
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("resolve2x_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -3190,7 +2787,7 @@ async fn resolve_edge_second_call_is_safe() {
     )
     .await
     .unwrap();
-    let b = crate::tasks::test_support::seed_node(
+    let b = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -3230,7 +2827,7 @@ async fn resolve_edge_updates_in_place_when_no_conflict() {
     // updated in place to the resolved target (not deleted).
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("resolveok_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -3243,7 +2840,7 @@ async fn resolve_edge_updates_in_place_when_no_conflict() {
     )
     .await
     .unwrap();
-    let b = crate::tasks::test_support::seed_node(
+    let b = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -3301,7 +2898,8 @@ async fn a_workspaces_duplicates_are_its_repositories_measured_groups() {
     use sensei_model::qlty::{DuplicateGroup, FileComplexity, Span};
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
-    let (ws, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(&s, &uniq).await;
+    let (ws, fid) =
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&s, &uniq).await;
     let (repo,): (uuid::Uuid,) =
         sqlx_core::query_as::query_as("SELECT repository_id FROM sensei.folders WHERE id = $1")
             .bind(fid)
@@ -3352,5 +2950,5 @@ async fn a_workspaces_duplicates_are_its_repositories_measured_groups() {
     let (_, total, _, _) = s.workspace_duplicates(&ws, 10).await.unwrap();
     assert_eq!(total, 0, "a measurement replaces the repository's groups whole");
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &ws, Some(&fid), &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &ws, Some(&fid), &[]).await;
 }

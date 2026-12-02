@@ -142,26 +142,6 @@ async fn finish(
     }
 }
 
-/// A tracker row for these tests (the shape `pg_store::trackers` tests insert).
-#[cfg(test)]
-pub(crate) async fn test_tracker(pg: &PgStore) -> uuid::Uuid {
-    let w = pg
-        .create_workspace(&format!("_test:history:{}", uuid::Uuid::new_v4()), None, None)
-        .await
-        .unwrap();
-    let (id,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
-        "INSERT INTO sensei.trackers (workspace_id, kind, base_url, account, external_scope, board_ref, secret_service)
-         VALUES ($1, 'jira', $2, 'dev@example.com', 'AUTH', '42', $3) RETURNING id",
-    )
-    .bind(w)
-    .bind(format!("https://h{}.atlassian.net", uuid::Uuid::new_v4().simple()))
-    .bind(format!("svc-{}", uuid::Uuid::new_v4()))
-    .fetch_one(pg.pool())
-    .await
-    .unwrap();
-    id
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,7 +172,7 @@ mod tests {
     }
 
     async fn tracker_with_tasks(pg: &PgStore, n: u32) -> uuid::Uuid {
-        let t = super::test_tracker(pg).await;
+        let t = crate::db::pg_store::test_support::test_tracker(pg).await;
         for i in 0..n {
             sqlx_core::query::query(
                 "INSERT INTO sensei.tracker_tasks (tracker_id, external_id, key, issue_updated_at)
@@ -345,7 +325,7 @@ mod learning_tests {
     #[tokio::test]
     async fn the_estimation_is_learned_only_from_terms_actually_read() {
         let pg = PgStore::test_store().await;
-        let t = super::test_tracker(&pg).await;
+        let t = crate::db::pg_store::test_support::test_tracker(&pg).await;
         let board = BoardScope {
             base_url: "https://acme.atlassian.net".into(),
             board_ref: "42".into(),
@@ -429,7 +409,7 @@ mod store_tests {
     #[tokio::test]
     async fn statuses_are_stored_and_replaced() {
         let pg = PgStore::test_store().await;
-        let t = test_tracker(&pg).await;
+        let t = crate::db::pg_store::test_support::test_tracker(&pg).await;
         let first = terms(json!([{"id": "1", "name": "To Do", "statusCategory": {"key": "new"}},
                                  {"id": "3", "name": "Done", "statusCategory": {"key": "done"}}]));
         read(&pg, &first, &board(), t, &JiraAdapter, until()).await;
@@ -449,7 +429,7 @@ mod store_tests {
     #[tokio::test]
     async fn change_values_are_stored_once_and_a_changed_ticket_is_read_again() {
         let pg = PgStore::test_store().await;
-        let t = test_tracker(&pg).await;
+        let t = crate::db::pg_store::test_support::test_tracker(&pg).await;
         let task = one_task(&pg, t, "2026-09-10T00:00:00Z").await;
         let item = |id: &str, from: &str, to: &str, fs: &str, ts: &str| json!({"fieldId": id, "from": from, "to": to, "fromString": fs, "toString": ts});
         let log = || {
@@ -517,7 +497,7 @@ mod store_tests {
     #[tokio::test]
     async fn a_successful_run_clears_the_last_error() {
         let pg = PgStore::test_store().await;
-        let t = test_tracker(&pg).await;
+        let t = crate::db::pg_store::test_support::test_tracker(&pg).await;
         let refused = FakeBoard::empty()
             .fail("/rest/agile/1.0/board/42/configuration", TrackerError::Forbidden);
         read(&pg, &refused, &board(), t, &JiraAdapter, until()).await;
@@ -537,7 +517,7 @@ mod store_tests {
     #[tokio::test]
     async fn the_estimate_needs_a_sync_under_the_learned_field() {
         let pg = PgStore::test_store().await;
-        let t = test_tracker(&pg).await;
+        let t = crate::db::pg_store::test_support::test_tracker(&pg).await;
         let task = one_task(&pg, t, "2026-09-10T00:00:00Z").await;
         let (w,): (uuid::Uuid,) =
             sqlx_core::query_as::query_as("SELECT workspace_id FROM sensei.trackers WHERE id = $1")

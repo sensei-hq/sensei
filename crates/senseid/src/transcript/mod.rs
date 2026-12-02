@@ -1069,9 +1069,10 @@ mod tests {
             .await
             .unwrap();
         let repo_path = format!("/_test/imp-repo-{}", uuid::Uuid::new_v4());
-        let fid = crate::tasks::test_support::seed_repo_folder(&pg, &root, "imp-repo", &repo_path)
-            .await
-            .unwrap();
+        let fid =
+            crate::db::pg_store::test_support::seed_repo_folder(&pg, &root, "imp-repo", &repo_path)
+                .await
+                .unwrap();
         // link folder → workspace (scan/reconcile does this in production; the
         // importer resolves workspace_id from the folder via cwd).
         pg.set_folder_workspace(&fid, &pid, "root", None).await.unwrap();

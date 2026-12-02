@@ -7,9 +7,10 @@ async fn folder(s: &PgStore, tag: &str) -> (uuid::Uuid, uuid::Uuid, String) {
     let watch =
         s.add_watch_root(&base, &format!("cr_{uid}"), &serde_json::json!([])).await.unwrap();
     let abs = format!("{base}/repo");
-    let id = crate::tasks::test_support::seed_repo_folder(s, &watch, &format!("cr_{uid}"), &abs)
-        .await
-        .unwrap();
+    let id =
+        crate::db::pg_store::test_support::seed_repo_folder(s, &watch, &format!("cr_{uid}"), &abs)
+            .await
+            .unwrap();
     (watch, id, abs)
 }
 
@@ -25,7 +26,7 @@ async fn pending_files_in_scope_count_only_what_awaits_a_parse() {
     let (watch, id, abs) = folder(&s, "a").await;
     let (watch_b, other, _) = folder(&s, "b").await;
     for p in ["src/b.rs", "src/a.rs", "src/c.rs"] {
-        crate::tasks::test_support::seed_file(&s, &id, p).await.unwrap();
+        crate::db::pg_store::test_support::seed_file(&s, &id, p).await.unwrap();
     }
     s.mark_file_parsed(&id, "src/c.rs").await.unwrap();
     s.upsert_file_row(
@@ -39,7 +40,7 @@ async fn pending_files_in_scope_count_only_what_awaits_a_parse() {
     )
     .await
     .unwrap();
-    crate::tasks::test_support::seed_file(&s, &other, "src/elsewhere.rs").await.unwrap();
+    crate::db::pg_store::test_support::seed_file(&s, &other, "src/elsewhere.rs").await.unwrap();
 
     let (count, sample) = s.pending_files_in_scope(&[id], &[], 1).await.unwrap();
     assert_eq!(count, 2, "a.rs and b.rs");
@@ -61,7 +62,7 @@ async fn pending_files_in_scope_count_only_what_awaits_a_parse() {
 async fn pending_files_in_scope_union_the_queue_with_the_database() {
     let s = pg_store().await;
     let (watch, id, abs) = folder(&s, "u").await;
-    crate::tasks::test_support::seed_file(&s, &id, "src/a.rs").await.unwrap();
+    crate::db::pg_store::test_support::seed_file(&s, &id, "src/a.rs").await.unwrap();
     let extra =
         vec![format!("{abs}/src/a.rs"), format!("{abs}/src/new.rs"), format!("{abs}/sub/**")];
     let (count, sample) = s.pending_files_in_scope(&[id], &extra, 20).await.unwrap();
@@ -91,7 +92,7 @@ async fn node_provenance_names_the_checkout_root_its_branch_and_the_indexed_mtim
         })
         .await
         .unwrap();
-    let node = crate::tasks::test_support::seed_node(
+    let node = crate::db::pg_store::test_support::seed_node(
         &s,
         &sub,
         "function",
@@ -118,8 +119,8 @@ async fn node_provenance_names_the_checkout_root_its_branch_and_the_indexed_mtim
 async fn scope_index_summary_counts_parsed_files_and_the_latest_index_time() {
     let s = pg_store().await;
     let (watch, id, _) = folder(&s, "s").await;
-    crate::tasks::test_support::seed_file(&s, &id, "a.rs").await.unwrap();
-    crate::tasks::test_support::seed_file(&s, &id, "b.rs").await.unwrap();
+    crate::db::pg_store::test_support::seed_file(&s, &id, "a.rs").await.unwrap();
+    crate::db::pg_store::test_support::seed_file(&s, &id, "b.rs").await.unwrap();
     s.mark_file_parsed(&id, "a.rs").await.unwrap();
     let (parsed, as_of) = s.scope_index_summary(&[id]).await.unwrap();
     assert_eq!(parsed, 1);

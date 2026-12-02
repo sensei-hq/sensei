@@ -600,7 +600,7 @@ pub use pruner::PruneReport;
 pub use schema_store::StoredSchemaRef;
 pub use schema_store::{StoredDep, StoredSchemaEntity, UnplacedRef};
 mod patterns;
-mod personas;
+pub(crate) mod personas;
 /// Named outside this module because THREE callers now share it — the scheduled
 /// check, `GET /api/auth/status`, and the sign-in callback — and the two
 /// handlers must not each re-invent what a missing row means.
@@ -647,6 +647,8 @@ mod run_tests;
 mod schema_store_tests;
 #[cfg(test)]
 mod structure_tests;
+#[cfg(test)]
+pub mod test_support;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]

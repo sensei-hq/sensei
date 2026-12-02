@@ -707,9 +707,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&pg, &g_fid, &gpid, "monorepo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            &pg, &g_fid, &gpid, "monorepo",
+        )
+        .await
+        .unwrap();
         // A standalone root mis-scoped INSIDE the repo, attributed to a DIFFERENT workspace.
         let spid = pg
             .create_workspace(&format!("sub-{}", uuid::Uuid::new_v4().simple()), None, None)
@@ -727,7 +729,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&pg, &s_fid, &spid, "sub")
+        crate::db::pg_store::test_support::place_folder_in_workspace(&pg, &s_fid, &spid, "sub")
             .await
             .unwrap();
 
@@ -776,9 +778,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&pg, &sv_fid, &survivor, "repo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            &pg, &sv_fid, &survivor, "repo",
+        )
+        .await
+        .unwrap();
         // Phantom: a same-name, 0-folder, discovery workspace.
         let phantom = pg.create_workspace(&name, None, None).await.unwrap();
 
@@ -909,9 +913,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&pg, &repo_fid, &gpid, "monorepo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            &pg, &repo_fid, &gpid, "monorepo",
+        )
+        .await
+        .unwrap();
         pg.seed_node(&repo_fid, "function", "a", "live.rs", None, None, None, None).await.unwrap();
         pg.seed_node(&repo_fid, "struct", "Gone", "gone.rs", None, None, None, None).await.unwrap();
 
@@ -951,7 +957,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&pg, &c_fid, &spid, "sub")
+        crate::db::pg_store::test_support::place_folder_in_workspace(&pg, &c_fid, &spid, "sub")
             .await
             .unwrap();
 
@@ -972,7 +978,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&pg, &d_fid, &survivor, "dup")
+        crate::db::pg_store::test_support::place_folder_in_workspace(&pg, &d_fid, &survivor, "dup")
             .await
             .unwrap();
         let phantom = pg.create_workspace(&dupname, None, None).await.unwrap();

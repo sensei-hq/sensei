@@ -104,7 +104,8 @@ mod tests {
     use super::*;
     use crate::analysis::metric_day_explainer::MetricDayFacts;
     use crate::db::pg_store::MetricRow;
-    use crate::tasks::test_support::{make_ctx, seed_metrics_workspace_folder};
+    use crate::db::pg_store::test_support::seed_metrics_workspace_folder;
+    use crate::tasks::test_support::make_ctx;
     use crate::tasks::{Task, TaskKind};
     use sensei_model::model::analysis::narration::{InsightKind, facts_hash};
     use serde_json::json;
@@ -181,7 +182,7 @@ mod tests {
             .unwrap()
             .get("ftr")
             .expect("ftr metric");
-        let rid = crate::tasks::test_support::repository_for_folder(pg, &fid).await;
+        let rid = crate::db::pg_store::test_support::repository_for_folder(pg, &fid).await;
         pg.upsert_workspace_metric_repo(&MetricRow {
             metric_id: &mid,
             repository_id: &rid,
@@ -209,7 +210,7 @@ mod tests {
         );
         assert_eq!(numerator.as_deref(), Some("3"), "the value's other props survive the merge");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
     }
 
     #[tokio::test]
@@ -230,7 +231,7 @@ mod tests {
             .unwrap()
             .get("ftr")
             .expect("ftr metric");
-        let rid = crate::tasks::test_support::repository_for_folder(pg, &fid).await;
+        let rid = crate::db::pg_store::test_support::repository_for_folder(pg, &fid).await;
         pg.upsert_workspace_metric_repo(&MetricRow {
             metric_id: &mid,
             repository_id: &rid,
@@ -258,7 +259,7 @@ mod tests {
             "compute_group() ran the explainer enrichment on the group's daily datapoint"
         );
 
-        crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
     }
 
     #[tokio::test]
@@ -274,6 +275,6 @@ mod tests {
         let n = enrich_day(&ctx, &pid, "session_outcomes", day).await;
         assert_eq!(n, 0, "no daily datapoint → no enrichment");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
     }
 }

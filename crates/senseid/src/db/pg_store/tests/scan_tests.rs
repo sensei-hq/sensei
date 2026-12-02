@@ -87,12 +87,13 @@ async fn prune_empty_workspaces_grace_protects_fresh() {
 async fn files_by_tag_are_the_workspaces() {
     let s = pg_store().await;
     let (mine, theirs) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-    let (ws, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(&s, &mine).await;
+    let (ws, fid) =
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&s, &mine).await;
     let (other, ofid) =
-        crate::tasks::test_support::seed_metrics_workspace_folder(&s, &theirs).await;
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&s, &theirs).await;
     for (folder, path) in [(fid, "app/src/routes/+page.svelte"), (ofid, "src/routes/+page.svelte")]
     {
-        crate::tasks::test_support::seed_file(&s, &folder, path).await.unwrap();
+        crate::db::pg_store::test_support::seed_file(&s, &folder, path).await.unwrap();
         sqlx_core::query::query("UPDATE sensei.files SET tags = '{route}' WHERE folder_id = $1")
             .bind(folder)
             .execute(s.pool())
@@ -107,7 +108,7 @@ async fn files_by_tag_are_the_workspaces() {
         ["app/src/routes/+page.svelte"]
     );
     for (w, f) in [(ws, fid), (other, ofid)] {
-        crate::tasks::test_support::cleanup_metrics_fixture(&s, &w, Some(&f), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &w, Some(&f), &[]).await;
     }
 }
 
@@ -131,9 +132,11 @@ async fn tag_files_by_framework_kind_aggregates_symbol_kinds() {
     let seed = |kind: &'static str, name: &'static str, path: &'static str| {
         let s = &s;
         async move {
-            crate::tasks::test_support::seed_node(s, &fid, kind, name, path, None, None, None, None)
-                .await
-                .unwrap()
+            crate::db::pg_store::test_support::seed_node(
+                s, &fid, kind, name, path, None, None, None, None,
+            )
+            .await
+            .unwrap()
         }
     };
     seed("component", "Widget", "src/Widget.svelte").await;
@@ -145,7 +148,7 @@ async fn tag_files_by_framework_kind_aggregates_symbol_kinds() {
         "src/hooks.server.ts",
         "middleware.ts",
     ] {
-        crate::tasks::test_support::seed_file(&s, &fid, path).await.unwrap();
+        crate::db::pg_store::test_support::seed_file(&s, &fid, path).await.unwrap();
     }
 
     let changed = s.tag_files_by_framework_kind(&root_id).await.unwrap();
@@ -419,7 +422,7 @@ async fn a_nested_standalone_healed_before_its_workspace_lands_follows_the_repo(
     let repo_pid =
         s.create_workspace(&format!("_test:heal_late_repo_{uniq}"), None, None).await.unwrap();
     let repo_fid = s.upsert_repo_kind(&root_id, "git", "repo", &repo_abs).await.unwrap();
-    crate::tasks::test_support::give_folder_a_repository(
+    crate::db::pg_store::test_support::give_folder_a_repository(
         &s,
         &repo_fid,
         &format!("late-repo-{uniq}"),
@@ -431,7 +434,7 @@ async fn a_nested_standalone_healed_before_its_workspace_lands_follows_the_repo(
     // The standalone is upserted with its own repository, but not placed yet.
     let sub_abs = format!("{repo_abs}/crates/sub");
     let sub_fid = s.upsert_repo_kind(&root_id, "standalone", "sub", &sub_abs).await.unwrap();
-    let sub_repo = crate::tasks::test_support::give_folder_a_repository(
+    let sub_repo = crate::db::pg_store::test_support::give_folder_a_repository(
         &s,
         &sub_fid,
         &format!("late-sub-{uniq}"),
@@ -474,7 +477,7 @@ async fn heal_nested_standalone_roots_reabsorbs_and_removes_phantom() {
     let repo_pid =
         s.create_workspace(&format!("_test:heal_repo_{uniq}"), None, None).await.unwrap();
     let repo_fid = s.upsert_repo_kind(&root_id, "git", "repo", &repo_abs).await.unwrap();
-    crate::tasks::test_support::give_folder_a_repository(
+    crate::db::pg_store::test_support::give_folder_a_repository(
         &s,
         &repo_fid,
         &format!("heal-repo-{uniq}"),
@@ -493,7 +496,7 @@ async fn heal_nested_standalone_roots_reabsorbs_and_removes_phantom() {
     // that is heal-eligible mid-setup had its rows dropped under `seed_node`
     // (nodes_file_id_fkey).
     let crate_fid = s.upsert_repo_kind(&root_id, "git", "dojo-mind", &crate_abs).await.unwrap();
-    crate::tasks::test_support::give_folder_a_repository(
+    crate::db::pg_store::test_support::give_folder_a_repository(
         &s,
         &crate_fid,
         &format!("heal-phantom-{uniq}"),
@@ -608,12 +611,16 @@ async fn list_indexed_files_excludes_modules_and_empties() {
     let repo_abs = format!("{root_path}/repo");
     let fid = s.upsert_repo_kind(&root_id, "git", "repo", &repo_abs).await.unwrap();
 
-    crate::tasks::test_support::seed_node(&s, &fid, "file", "a.rs", "a.rs", None, None, None, None)
-        .await
-        .unwrap();
-    crate::tasks::test_support::seed_node(&s, &fid, "struct", "B", "b.rs", None, None, None, None)
-        .await
-        .unwrap();
+    crate::db::pg_store::test_support::seed_node(
+        &s, &fid, "file", "a.rs", "a.rs", None, None, None, None,
+    )
+    .await
+    .unwrap();
+    crate::db::pg_store::test_support::seed_node(
+        &s, &fid, "struct", "B", "b.rs", None, None, None, None,
+    )
+    .await
+    .unwrap();
     // A module node records an ABSOLUTE dir path — must be excluded so it never
     // pollutes the rel-path comparison in prune_vanished. It names a DIRECTORY,
     // which has no `files` row and never will (R13), so it takes the directory

@@ -1753,7 +1753,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "ana-repo",
@@ -1959,8 +1959,9 @@ mod tests {
             .await
             .unwrap();
         let abs = format!("/_test/rw-{}", uuid::Uuid::new_v4());
-        let fid =
-            crate::tasks::test_support::seed_repo_folder(pg, &root, "rw-repo", &abs).await.unwrap();
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(pg, &root, "rw-repo", &abs)
+            .await
+            .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
             .record_session_event(&crate::db::pg_store::SessionEventRow {
@@ -1982,7 +1983,7 @@ mod tests {
             .unwrap();
         // A repository nested inside the first, in the same workspace.
         let nested = format!("{abs}/vendor/lib");
-        let lib = crate::tasks::test_support::seed_repo_folder(
+        let lib = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             &format!("rw-lib-{}", uuid::Uuid::new_v4()),
@@ -2100,8 +2101,9 @@ mod tests {
             .await
             .unwrap();
         let abs = format!("/_test/bf-{}", uuid::Uuid::new_v4());
-        let fid =
-            crate::tasks::test_support::seed_repo_folder(pg, &root, "bf-repo", &abs).await.unwrap();
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(pg, &root, "bf-repo", &abs)
+            .await
+            .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
             .record_session_event(&crate::db::pg_store::SessionEventRow {
@@ -2381,7 +2383,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "sig-repo",
@@ -2595,7 +2597,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "ana-plan-repo",
@@ -2715,7 +2717,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "sig-repo",

@@ -10,7 +10,7 @@ async fn seed_identity_row(
     value: f64,
 ) -> (uuid::Uuid, uuid::Uuid) {
     let pid = s.create_workspace(&format!("_test:persona:{uniq}"), None, None).await.unwrap();
-    let rid = crate::tasks::test_support::seed_bare_repository(s, &pid, uniq).await;
+    let rid = crate::db::pg_store::test_support::seed_bare_repository(s, &pid, uniq).await;
     let mid = seed_metric(s, &format!("_test:persona:{uniq}:ftr"), "ComputeFtr", 0, None).await;
     s.upsert_workspace_metric_repo(&MetricRow {
         metric_id: &mid,
@@ -57,8 +57,8 @@ async fn resolution_groups_aliases_without_touching_the_raw_email() {
     .await
     .unwrap();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid2, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid2, None, &[]).await;
     sqlx_core::query::query("DELETE FROM sensei.personas WHERE id = $1")
         .bind(persona)
         .execute(s.pool())
@@ -89,7 +89,7 @@ async fn an_unrecognised_author_stays_unassigned_rather_than_guessed() {
     .unwrap();
     let pending = s.unassigned_identities().await.unwrap();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     assert_eq!(unresolved, 1, "an unclaimed author is left unattributed");
     assert!(
@@ -130,7 +130,7 @@ async fn reassigning_an_email_moves_its_rows_on_re_resolution() {
             .await
             .unwrap();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
     sqlx_core::query::query("DELETE FROM sensei.personas WHERE id = ANY($1)")
         .bind(vec![first, second])
         .execute(s.pool())
@@ -223,7 +223,7 @@ async fn a_held_back_scope_cannot_crowd_the_push_window() {
     let got = s.unpushed_metric_rows(&["repo"], &[&key], 2).await.unwrap();
     let repo_rows = got.iter().filter(|r| r.repo_key == key && r.scope == "repo").count();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
     assert!(repo_rows >= 1, "the pushable row must survive a window full of held-back rows");
     assert!(got.iter().all(|r| r.scope == "repo"), "no held-back scope may enter the batch");
 }
@@ -258,7 +258,7 @@ async fn the_allow_list_cannot_be_crowded_out_either() {
         s.create_workspace(&format!("_test:allow:other:{uniq}"), None, None).await.unwrap();
     let other_uniq = uuid::Uuid::new_v4();
     let other_rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &other_pid, &other_uniq).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &other_pid, &other_uniq).await;
     sqlx_core::query::query("UPDATE sensei.repositories SET visibility = 'shared' WHERE id = $1")
         .bind(other_rid)
         .execute(s.pool())
@@ -284,8 +284,8 @@ async fn the_allow_list_cannot_be_crowded_out_either() {
     let got = s.unpushed_metric_rows(&["repo"], &[&allowed_key], 2).await.unwrap();
     let mine = got.iter().filter(|r| r.repo_key == allowed_key).count();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &other_pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &other_pid, None, &[]).await;
     assert!(mine >= 1, "an allowed repo's row must survive a window full of unallowed ones");
     assert!(got.iter().all(|r| r.repo_key == allowed_key), "only allowed keys may be batched");
 }
@@ -318,7 +318,7 @@ async fn two_rows_that_differ_in_every_key_field_arrive_different() {
 
     let rows = s.unpushed_metric_rows(&["repo", "user"], &[&key], 500).await.unwrap();
     let got = rows.iter().find(|r| r.commit_sha.as_deref() == Some("deadbeef")).cloned();
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     let m = got.expect("the contrasting row is queued");
     assert_eq!(m.scope, "repo", "scope tracks the row, not a literal 'user'");
@@ -347,7 +347,7 @@ async fn a_pushable_row_carries_every_field_the_dojo_needs() {
     let mine = rows.iter().find(|r| r.repo_key == format!("test/bare-{uniq}"));
 
     let got = mine.cloned();
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     let m = got.expect("the seeded shared repository's row is queued for push");
     assert_eq!(m.scope, "user", "scope round-trips — the fixture seeds a user-scoped row");
@@ -540,65 +540,6 @@ async fn the_registry_returns_the_keychain_slot_not_the_relabelled_persona() {
         "and never the label — that is the lookup that found no session and silently skipped"
     );
     assert!(clash.is_err(), "two personas cannot share one Keychain slot");
-}
-
-#[tokio::test]
-async fn all_task_kinds_match_the_database_enum() {
-    // Ties the three places a kind must exist into one assertion: the Rust
-    // enum, `TaskKind::ALL`, and `sensei.task_execution_kind`.
-    //
-    // This is the guard the codebase lacked. task_kind was free text until
-    // Phase 0, and four kinds had already orphaned their history by being
-    // renamed or retired with nothing noticing. Now a half-added kind fails
-    // here instead of at an INSERT on a fire-and-forget path that only logs.
-    let s = pg_store().await;
-    let db: Vec<String> = query_as::<_, (String,)>(
-        "SELECT e.enumlabel::text FROM pg_enum e \
-               JOIN pg_type t ON t.oid = e.enumtypid \
-              WHERE t.typname = 'task_execution_kind'",
-    )
-    .fetch_all(s.pool())
-    .await
-    .unwrap()
-    .into_iter()
-    .map(|(v,)| v)
-    .collect();
-
-    // Values kept only to describe historical rows. They have no TaskKind by
-    // design — remapping them to a live kind would fabricate history that
-    // never happened (compute_metrics SPLIT in two; resolve_edges was retired
-    // outright and has no successor at all).
-    let retired = [
-        "resolve_edges",
-        // Retired outright: its `covers` set is now the sensei.doc_coverage view,
-        // and its degree refresh is counted from the adjacency detect_communities
-        // already builds. No successor kind — the work does not exist any more.
-        "build_connections",
-        "plan_metric_days",
-        "compute_metrics",
-        "reconcile_identity",
-        "backfill_transcripts",
-        "backfill_transcript_file",
-    ];
-
-    for k in crate::tasks::TaskKind::ALL {
-        let name = k.info().name;
-        assert!(
-            db.iter().any(|d| d == name),
-            "{name} is a live TaskKind but missing from sensei.task_execution_kind — \
-                 an execution row for it would fail to INSERT"
-        );
-    }
-    for value in &db {
-        if retired.contains(&value.as_str()) {
-            continue;
-        }
-        assert!(
-            crate::tasks::TaskKind::ALL.iter().any(|k| k.info().name == value),
-            "{value} exists in the DB enum but no TaskKind produces it — \
-                 either add the kind or mark the value retired"
-        );
-    }
 }
 
 /// Make default (user, 2026-10-27): one identity at most is chosen; choosing

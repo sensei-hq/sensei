@@ -34,66 +34,6 @@ fn remote_owner_slug_extracts_lowercased_owner() {
 }
 
 #[tokio::test]
-async fn suggest_binding_infers_from_git_owner_then_stops_once_bound() {
-    let s = PgStore::test_store().await;
-    let suffix = format!("suggestbind_{}", uuid::Uuid::new_v4());
-    let (pid, fid) = create_test_workspace_and_folder(&s, &suffix).await;
-    // An owner no other test uses: the database is shared, and a test that
-    // connects an "acme" membership concurrently made "no membership yet" false.
-    let owner = format!("acme{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-    // The workspace's repo is owned by it, in mixed case in the remote.
-    sqlx_core::query::query("UPDATE sensei.folders SET remote_urls = $2 WHERE id = $1")
-        .bind(fid)
-        .bind(serde_json::json!([{
-            "name": "origin",
-            "url": format!("git@github.com:{}/widget.git", owner.to_uppercase()),
-        }]))
-        .execute(s.pool())
-        .await
-        .unwrap();
-    assert_eq!(
-        s.workspace_org_owners(&pid).await.unwrap(),
-        vec![owner.clone()],
-        "owner parsed + lowercased"
-    );
-
-    // No membership connected yet → no suggestion.
-    assert!(crate::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().is_none());
-
-    // Connect a client membership covering "acme".
-    let mid = uuid::Uuid::new_v4();
-    s.create_dojo_membership(&NewDojoMembership {
-        id: mid,
-        registry_url: "http://localhost:7755".into(),
-        tenant_key: format!("github/{owner}"),
-        dojo_url: format!("http://localhost:7755/github/{owner}"),
-        kind: "client".into(),
-        org_slugs: vec![owner.clone()],
-        role: "contributor".into(),
-        authenticated_via: "device_code".into(),
-        attribution_default: "anonymous".into(),
-        sync_status: "healthy".into(),
-    })
-    .await
-    .unwrap();
-
-    // Now it suggests that membership, explaining which owner matched.
-    let sug =
-        crate::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().expect("a suggestion");
-    assert_eq!(sug.membership_id, mid);
-    assert_eq!(sug.kind, "client");
-    assert_eq!(sug.matched_slug, owner);
-    assert_eq!(sug.tenant_key, format!("github/{owner}"));
-
-    // Once the workspace is bound, the chip no longer applies.
-    assert!(s.bind_workspace_to_dojo(&pid, Some(&mid)).await.unwrap());
-    assert!(crate::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().is_none());
-
-    s.bind_workspace_to_dojo(&pid, None).await.unwrap();
-    s.delete_dojo_membership(&mid).await.unwrap();
-}
-
-#[tokio::test]
 async fn workspace_identifiers_gathers_names_paths_repos_and_sessions() {
     let s = pg_store().await;
     let suffix = format!("projident_{}", uuid::Uuid::new_v4());
@@ -212,67 +152,6 @@ async fn dojo_membership_crud_and_workspace_binding_roundtrip() {
 
     assert!(pg.delete_dojo_membership(&mid).await.unwrap());
     assert!(pg.get_dojo_membership(&mid).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn collective_preferences_defaults_and_upsert_roundtrip() {
-    let pg = PgStore::test_store().await;
-    use crate::collective::preferences::{self, CollectivePreferences};
-
-    // Clean slate — the singleton row may linger from a prior run.
-    sqlx_core::query::query("DELETE FROM sensei.collective_preferences")
-        .execute(pg.pool())
-        .await
-        .unwrap();
-
-    // Defaults-when-empty: no row → conservative defaults, updated_at None.
-    assert!(pg.get_collective_preferences().await.unwrap().is_none());
-    let defaults = preferences::get(&pg).await.unwrap();
-    assert_eq!(defaults.destination, "none");
-    assert_eq!(defaults.cadence, "manual");
-    assert_eq!(defaults.attribution_default, "anonymous");
-    assert_eq!(defaults.updated_at, None);
-
-    // Upsert a validated body, then read it back.
-    let body = serde_json::json!({
-        "destination": "both", "cadence": "daily", "attribution_default": "named",
-        "categories": { "memory": false, "guard": false }
-    });
-    let saved =
-        preferences::set(&pg, CollectivePreferences::from_request(&body).unwrap()).await.unwrap();
-    assert!(saved.updated_at.is_some(), "upsert assigns updated_at");
-
-    let got = preferences::get(&pg).await.unwrap();
-    assert_eq!(got.destination, "both");
-    assert_eq!(got.cadence, "daily");
-    assert_eq!(got.attribution_default, "named");
-    assert_eq!(got.categories.get("memory"), Some(&false));
-    assert_eq!(got.categories.get("guard"), Some(&false));
-    assert_eq!(got.categories.get("pattern"), Some(&true));
-    assert!(got.updated_at.is_some());
-
-    // Re-upsert → still exactly one row (singleton), values fully replaced.
-    let body2 = serde_json::json!({ "destination": "global", "cadence": "weekly" });
-    preferences::set(&pg, CollectivePreferences::from_request(&body2).unwrap()).await.unwrap();
-    let (n,): (i64,) =
-        sqlx_core::query_as::query_as("SELECT count(*) FROM sensei.collective_preferences")
-            .fetch_one(pg.pool())
-            .await
-            .unwrap();
-    assert_eq!(n, 1, "singleton table holds exactly one row after re-upsert");
-    let got2 = preferences::get(&pg).await.unwrap();
-    assert_eq!(got2.destination, "global");
-    assert_eq!(
-        got2.categories.get("memory"),
-        Some(&true),
-        "full replace resets toggles to default"
-    );
-
-    // Cleanup.
-    sqlx_core::query::query("DELETE FROM sensei.collective_preferences")
-        .execute(pg.pool())
-        .await
-        .unwrap();
 }
 
 #[tokio::test]
@@ -739,7 +618,7 @@ pub(super) async fn seed_sync_fixture_at(
     visibility: &str,
 ) -> (uuid::Uuid, uuid::Uuid) {
     let pid = s.create_workspace(&format!("_test:sync:{uniq}"), None, None).await.unwrap();
-    let rid = crate::tasks::test_support::seed_bare_repository(s, &pid, uniq).await;
+    let rid = crate::db::pg_store::test_support::seed_bare_repository(s, &pid, uniq).await;
     sqlx_core::query::query(
         "UPDATE sensei.repositories SET visibility = $2::sensei.repo_visibility WHERE id = $1",
     )
@@ -795,7 +674,7 @@ async fn a_pulled_row_is_never_pushed_back() {
         .unwrap();
     let after_n = after.iter().filter(|r| r.repo_key == format!("test/bare-{uniq}")).count();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     assert_eq!(before, 1, "a locally-computed row is queued for push");
     assert_eq!(after_n, 0, "a dojo-computed row is NOT pushed back");
@@ -829,8 +708,8 @@ async fn a_row_in_backoff_does_not_hold_the_push_window() {
 
     let rows = s.unpushed_metric_rows(&["user"], &[&stuck_key, &fresh_key], 1).await.unwrap();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &stuck_pid, None, &[]).await;
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &fresh_pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &stuck_pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &fresh_pid, None, &[]).await;
 
     assert_eq!(rows.len(), 1, "the window still offers one row");
     assert_eq!(rows[0].repo_key, fresh_key, "the due row, not the stuck one");
@@ -865,7 +744,7 @@ async fn a_fresh_mark_clears_the_backoff() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
     assert_eq!(n, 1);
     assert!(backoff.is_none(), "a fresh mark clears the backoff, got {backoff:?}");
 }
@@ -909,7 +788,7 @@ async fn a_pushed_commit_row_carries_its_authored_time_and_an_unknown_sha_does_n
     let rows =
         s.unpushed_metric_rows(&["user"], &[&format!("test/bare-{uniq}")], 100).await.unwrap();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     let by_sha = |sha: &str| rows.iter().find(|r| r.commit_sha.as_deref() == Some(sha)).unwrap();
     assert_eq!(
@@ -972,7 +851,7 @@ async fn user_rows_ship_authored_at_through_the_persona_push_query() {
         .execute(s.pool())
         .await
         .unwrap();
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     // The fixture's no-identity row is held (exclusive list empty); only the
     // two claimed-identity rows ship.
@@ -1053,7 +932,7 @@ async fn backfill_push_authored_at_runs_once_and_requeues_keyless_commit_rows() 
     let after_second = state().await;
     let requeued = s.unpushed_metric_rows(&["user"], &[&key], 100).await.unwrap();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
 
     assert_eq!(first, 1, "one known-sha row backfilled and re-queued");
     let known_row =
@@ -1104,7 +983,7 @@ async fn a_locally_private_repository_is_queued_only_when_the_plan_names_it() {
     let omitted_n = omitted.iter().filter(|r| r.repo_key == key).count();
     let named_n = named.iter().filter(|r| r.repo_key == key).count();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
     assert_eq!(omitted_n, 0, "a repository the plan does not name is never queued for push");
     assert_eq!(
         named_n, 1,
@@ -1152,7 +1031,7 @@ async fn a_recomputed_row_is_pushed_again() {
         .filter(|r| r.repo_key == key)
         .count();
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&s, &pid, None, &[]).await;
     assert_eq!(after_push, 0, "a pushed row leaves the queue");
     assert_eq!(after_recompute, 1, "and re-enters it when the value changes");
 }
@@ -1494,7 +1373,7 @@ async fn every_cloned_repository_is_offered_even_when_the_user_has_not_elected_i
     let pid = s.create_workspace(&format!("_test:offer:{uniq}"), None, None).await.unwrap();
 
     // elected locally
-    let elected = crate::tasks::test_support::seed_bare_repository(&s, &pid, &uniq).await;
+    let elected = crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uniq).await;
     sqlx_core::query::query("UPDATE sensei.repositories SET visibility = 'shared' WHERE id = $1")
         .bind(elected)
         .execute(s.pool())
@@ -1504,7 +1383,7 @@ async fn every_cloned_repository_is_offered_even_when_the_user_has_not_elected_i
     // cloned, NOT elected — the org-mandate candidate. Only the dōjō can know.
     let unelected_uniq = uuid::Uuid::new_v4();
     let unelected =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &unelected_uniq).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &unelected_uniq).await;
 
     // cloned but LOCAL-ONLY (no remote → no repo_key). Still withheld: it has no
     // cross-install identity, so the dōjō would have nothing to map it to.
@@ -1630,7 +1509,7 @@ async fn shared_repositories_returns_only_opted_in_repos_with_a_remote() {
     let pid = s.create_workspace(&format!("_test:shared:{uniq}"), None, None).await.unwrap();
 
     // opted in, has a remote → in the elected set
-    let shared = crate::tasks::test_support::seed_bare_repository(&s, &pid, &uniq).await;
+    let shared = crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uniq).await;
     sqlx_core::query::query("UPDATE sensei.repositories SET visibility = 'shared' WHERE id = $1")
         .bind(shared)
         .execute(s.pool())
@@ -1640,7 +1519,8 @@ async fn shared_repositories_returns_only_opted_in_repos_with_a_remote() {
     // NOT opted in → not elected. Private is a choice, not a failure: signing in
     // must never start sharing a repo the user did not choose to share.
     let private_uniq = uuid::Uuid::new_v4();
-    let private = crate::tasks::test_support::seed_bare_repository(&s, &pid, &private_uniq).await;
+    let private =
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &private_uniq).await;
 
     // opted in but LOCAL-ONLY (no remote → no repo_key) → withheld by BOTH sets. A
     // NULL repo_key is the DDL's marker for "never federated"; it has no

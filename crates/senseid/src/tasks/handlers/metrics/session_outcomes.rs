@@ -402,11 +402,13 @@ pub(super) async fn compute(
 mod tests {
     use super::*;
     use crate::db::pg_store::PgStore;
+    use crate::db::pg_store::test_support::{
+        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
+        seed_second_repository,
+    };
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        repository_for_folder, seed_assistant_event_tool, seed_metrics_client_session,
-        seed_metrics_session, seed_metrics_turn, seed_metrics_turn_ex,
-        seed_metrics_workspace_folder, seed_second_repository,
+        daily_workspace_metric_rows as daily_rows, make_ctx, seed_assistant_event_tool,
+        seed_metrics_client_session, seed_metrics_session, seed_metrics_turn, seed_metrics_turn_ex,
     };
     use sqlx_core::query_as::query_as;
 

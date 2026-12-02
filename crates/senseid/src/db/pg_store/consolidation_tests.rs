@@ -34,8 +34,9 @@ async fn seed_inner(
     excluded: serde_json::Value,
 ) -> (uuid::Uuid, uuid::Uuid) {
     let root_id = pg.add_watch_root(abs, "inner", &excluded).await.unwrap();
-    let folder =
-        crate::tasks::test_support::seed_repo_folder(pg, &root_id, "repo", abs).await.unwrap();
+    let folder = crate::db::pg_store::test_support::seed_repo_folder(pg, &root_id, "repo", abs)
+        .await
+        .unwrap();
     (root_id, folder)
 }
 

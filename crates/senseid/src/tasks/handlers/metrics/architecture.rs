@@ -177,13 +177,14 @@ mod tests {
         let ctx = crate::tasks::test_support::make_ctx().await;
         let pg = ctx.pg();
         let uniq = uuid::Uuid::new_v4();
-        let (pid, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
+        let (pid, fid) =
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(pg, &uniq).await;
         // `seed_metrics_workspace_folder` already wires the folder to a repository;
         // this only reads it back, so nodes seeded into `fid` roll up to `rid`.
-        let rid = crate::tasks::test_support::repository_for_folder(pg, &fid).await;
+        let rid = crate::db::pg_store::test_support::repository_for_folder(pg, &fid).await;
 
         // Three declarations, one exported. Spans chosen so p95 is not degenerate.
-        let a = crate::tasks::test_support::seed_node(
+        let a = crate::db::pg_store::test_support::seed_node(
             pg,
             &fid,
             "function",
@@ -196,7 +197,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let b = crate::tasks::test_support::seed_node(
+        let b = crate::db::pg_store::test_support::seed_node(
             pg,
             &fid,
             "function",
@@ -209,7 +210,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let c = crate::tasks::test_support::seed_node(
+        let c = crate::db::pg_store::test_support::seed_node(
             pg,
             &fid,
             "function",

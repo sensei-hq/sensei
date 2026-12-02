@@ -80,8 +80,9 @@ async fn every_dimension_of_a_metric_row_reaches_its_own_column() {
     let pg = PgStore::test_store().await;
     let uniq = uuid::Uuid::new_v4();
     let metric_id = own_metric(&pg, &uniq).await;
-    let (pid, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
-    let repository_id = crate::tasks::test_support::repository_for_folder(&pg, &fid).await;
+    let (pid, fid) =
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+    let repository_id = crate::db::pg_store::test_support::repository_for_folder(&pg, &fid).await;
 
     let props = serde_json::json!({ "numerator": 7, "denominator": 11, "tag": uniq.to_string() });
     let computed_on = chrono::NaiveDate::from_ymd_opt(2024, 2, 29).expect("a real date");
@@ -134,7 +135,7 @@ async fn every_dimension_of_a_metric_row_reaches_its_own_column() {
     assert_eq!(got_props, props, "props, whole");
     assert_eq!(got_source, "federated", "source — not the default 'measured'");
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[]).await;
     drop_metric(&pg, &metric_id).await;
 }
 
@@ -153,8 +154,9 @@ async fn re_writing_one_key_updates_the_row_rather_than_adding_another() {
     let pg = PgStore::test_store().await;
     let uniq = uuid::Uuid::new_v4();
     let metric_id = own_metric(&pg, &uniq).await;
-    let (pid, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
-    let repository_id = crate::tasks::test_support::repository_for_folder(&pg, &fid).await;
+    let (pid, fid) =
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&pg, &uniq).await;
+    let repository_id = crate::db::pg_store::test_support::repository_for_folder(&pg, &fid).await;
     let day = chrono::NaiveDate::from_ymd_opt(2024, 3, 1).expect("a real date");
 
     // Borrowed, not moved: the read-back below needs the same pool.
@@ -196,6 +198,6 @@ async fn re_writing_one_key_updates_the_row_rather_than_adding_another() {
     assert!((value - 2.0).abs() < 1e-9, "the second write's value won");
     assert_eq!(source, "federated", "and its source");
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[]).await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(&pg, &pid, Some(&fid), &[]).await;
     drop_metric(&pg, &metric_id).await;
 }

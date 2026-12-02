@@ -7,19 +7,12 @@
 use super::pg_store;
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::delivery::PartKey;
-
-async fn exec(pg: &PgStore, sql: &str, t: uuid::Uuid) {
-    sqlx_core::query::query(sql)
-        .bind(t)
-        .execute(pg.pool())
-        .await
-        .unwrap_or_else(|e| panic!("{sql}: {e}"));
-}
+use crate::db::pg_store::test_support::exec;
 
 /// The S5 board (sprints 100, 101 closed, 102 future; tickets A-D, B in 100 and 101),
 /// connected and synced, with sprint 99 removed and ticket E removed.
-async fn board(pg: &PgStore) -> uuid::Uuid {
-    let t = crate::sdlc::sprint_replay::store_tests::seeded(pg).await;
+pub(crate) async fn board(pg: &PgStore) -> uuid::Uuid {
+    let t = crate::db::pg_store::test_support::seed_sprint_replay(pg).await;
     for sql in [
         "UPDATE sensei.trackers SET last_success_at = now(), params = '{\"board_name\": \"AUTH Scrum\"}' WHERE id = $1",
         "INSERT INTO sensei.sprints (tracker_id, external_id, seq, name, state, removed_at)
@@ -291,23 +284,4 @@ async fn a_mark_records_attempts_acknowledgements_and_refusals() {
             .unwrap(),
         None
     );
-}
-
-#[tokio::test]
-async fn board_figures_answer_every_sprint_and_predictability_from_one_replay() {
-    let s = pg_store().await;
-    let t = board(&s).await;
-    let now = chrono::Utc::now();
-    let figures = crate::sdlc::sprint_replay::board_figures(&s, t, now).await.unwrap();
-    let sprints = crate::sdlc::sprint_replay::sprint_sdlc(&s, t, now).await.unwrap();
-    assert_eq!(figures.by_sprint.len(), sprints.len());
-    for (id, f) in &sprints {
-        assert_eq!(
-            serde_json::to_value(figures.by_sprint.get(id).unwrap()).unwrap(),
-            serde_json::to_value(f).unwrap()
-        );
-    }
-    let project = crate::sdlc::sprint_replay::project_sdlc(&s, t, now).await.unwrap();
-    assert_eq!(figures.predictability.ok(), project.predictability);
-    assert_eq!(figures.predictability.err(), project.reasons.get("predictability").copied());
 }

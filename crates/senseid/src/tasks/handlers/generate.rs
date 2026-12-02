@@ -588,7 +588,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "gen-repo",

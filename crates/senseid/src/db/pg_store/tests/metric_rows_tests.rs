@@ -37,7 +37,8 @@ async fn upsert_workspace_metric_is_idempotent() {
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:pm-idem:{uniq}"), None, None).await.unwrap();
     let rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     let mid = seed_metric(&s, &format!("_test:pm-idem:{uniq}:ftr"), "ComputeFtr", 0, None).await;
     let day = chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap();
 
@@ -284,7 +285,8 @@ async fn get_workspace_metrics_reads_views() {
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:gpm:{uniq}"), None, None).await.unwrap();
     let rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     let key = format!("_test:gpm:{uniq}:cov");
     let mid = seed_metric(&s, &key, "ComputeCoverage", 0, None).await;
     let d1 = chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap();
@@ -360,7 +362,8 @@ async fn replacing_deactivations_forgets_the_ones_no_longer_listed() {
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:deact:{uniq}"), None, None).await.unwrap();
     let rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     // The gate compares repo_key, so the row needs one.
     let key = format!("github.com/_test/deact-{uniq}");
     sqlx_core::query::query("UPDATE sensei.repositories SET repo_key = $2 WHERE id = $1")
@@ -441,7 +444,8 @@ async fn a_pct_metric_without_numerator_props_still_yields_a_value() {
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:pctprops:{uniq}"), None, None).await.unwrap();
     let rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     let key = format!("_test:pctprops:{uniq}:reuse");
     let mid = seed_metric(&s, &key, "CacheReuseLike", 0, None).await;
     let day = chrono::NaiveDate::from_ymd_opt(2020, 3, 4).unwrap();
@@ -492,7 +496,8 @@ async fn get_workspace_metrics_excludes_a_retired_metric() {
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:gpm-ret:{uniq}"), None, None).await.unwrap();
     let rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     let active_key = format!("_test:gpm-ret:{uniq}:active");
     let retired_key = format!("_test:gpm-ret:{uniq}:retired");
     let active_mid = seed_metric(&s, &active_key, "ComputeActive", 0, None).await; // active, no end
@@ -560,9 +565,10 @@ async fn get_workspace_sessions_for_day_scopes_day_and_measurable() {
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
     let other = uuid::Uuid::new_v4();
-    let (pid, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(&s, &uniq).await;
+    let (pid, fid) =
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&s, &uniq).await;
     let (other_pid, other_fid) =
-        crate::tasks::test_support::seed_metrics_workspace_folder(&s, &other).await;
+        crate::db::pg_store::test_support::seed_metrics_workspace_folder(&s, &other).await;
 
     let day = chrono::NaiveDate::from_ymd_opt(2020, 6, 15).unwrap();
     let utc =
@@ -708,7 +714,7 @@ async fn ftr_getters_read_workspace_metrics() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &rid, &pid, "ftrget").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &rid, &pid, "ftrget").await;
     // day A (today):     3/4 = 0.75
     s.upsert_workspace_metric_repo(&MetricRow {
         metric_id: &ftr_mid,
@@ -895,7 +901,7 @@ async fn ftr14d_window_reaches_the_8_to_13_day_band() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &rid, &pid, "ftrwin").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &rid, &pid, "ftrwin").await;
     s.upsert_workspace_metric_repo(&MetricRow {
         metric_id: &ftr_mid,
         repository_id: &rid,
@@ -967,7 +973,7 @@ async fn holistic_ftr_daily_pools_not_average_of_rates() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &r1, &p1, "ftrpool1").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &r1, &p1, "ftrpool1").await;
     let (r2,): (uuid::Uuid,) = query_as(
         "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'ftrpool2') RETURNING id",
     )
@@ -975,7 +981,7 @@ async fn holistic_ftr_daily_pools_not_average_of_rates() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &r2, &p2, "ftrpool2").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &r2, &p2, "ftrpool2").await;
     // P1: 1/1 = 1.0 ; P2: 0/3 = 0.0 → avg-of-rates 0.5, pooled 1/4 = 0.25.
     s.upsert_workspace_metric_repo(&MetricRow {
         metric_id: &ftr_mid,
@@ -1094,7 +1100,8 @@ async fn the_daily_rollup_represents_a_repository_by_its_latest_row() {
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:latest:{uniq}"), None, None).await.unwrap();
     let rid =
-        crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     let key = format!("_test:latest:{uniq}:score");
     let mid = seed_metric(&s, &key, "ScoreLike", 0, None).await;
     sqlx_core::query::query(
@@ -1285,7 +1292,12 @@ async fn ratio_pooling_counts_each_repository_and_person_once_its_latest_commit(
     let mut repos = Vec::new();
     for _ in 0..4 {
         repos.push(
-            crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await,
+            crate::db::pg_store::test_support::seed_bare_repository(
+                &s,
+                &pid,
+                &uuid::Uuid::new_v4(),
+            )
+            .await,
         );
     }
     let (r1, r2, r3, r4) = (&repos[0], &repos[1], &repos[2], &repos[3]);
@@ -1348,7 +1360,9 @@ async fn unknown_sha_orders_after_known() {
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
     let pid = s.create_workspace(&format!("_test:pool2c-u:{uniq}"), None, None).await.unwrap();
-    let r = crate::tasks::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4()).await;
+    let r =
+        crate::db::pg_store::test_support::seed_bare_repository(&s, &pid, &uuid::Uuid::new_v4())
+            .await;
     let key = format!("_test:pool2c-u:{uniq}:ratio");
     let mid = seed_metric(&s, &key, "RatioLike", 0, None).await;
     let day = chrono::NaiveDate::from_ymd_opt(2020, 6, 9).unwrap();

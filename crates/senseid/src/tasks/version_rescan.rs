@@ -271,7 +271,7 @@ mod tests {
             .add_watch_root(&root_path, "version_gate_root", &serde_json::json!([]))
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             &pg,
             &rid,
             "gate-repo",
@@ -331,7 +331,7 @@ mod tests {
             .add_watch_root(&root_path, "version_rescan_dedup_root", &serde_json::json!([]))
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             &pg,
             &rid,
             "dedup-repo",

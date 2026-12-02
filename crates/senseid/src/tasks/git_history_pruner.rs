@@ -100,9 +100,12 @@ mod tests {
             .create_workspace(&format!("_test:prune:{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let rid =
-            crate::tasks::test_support::seed_bare_repository(&pg, &pid, &uuid::Uuid::new_v4())
-                .await;
+        let rid = crate::db::pg_store::test_support::seed_bare_repository(
+            &pg,
+            &pid,
+            &uuid::Uuid::new_v4(),
+        )
+        .await;
         sqlx_core::query::query(
             "INSERT INTO sensei.commits(repository_id, sha, authored_at) VALUES ($1, $2, '2000-01-01')",
         )

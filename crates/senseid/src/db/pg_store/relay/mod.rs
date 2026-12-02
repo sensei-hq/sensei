@@ -36,7 +36,7 @@ use serde_json::json;
 
 mod backlog;
 mod decisions;
-mod gate;
+pub(crate) mod gate;
 mod lanes;
 mod messages;
 mod queue;
@@ -1689,43 +1689,43 @@ mod disk_free_tests {
 }
 
 #[cfg(test)]
-mod test_support {
+pub(crate) mod test_support {
     use super::*;
 
     /// Deterministic v7 ids (`01938931-0000-7000-8000-<n>`); the DB's v7
     /// check reads position 15, which is `7` here.
-    pub(super) fn v7(n: u32) -> Uuid {
+    pub(crate) fn v7(n: u32) -> Uuid {
         Uuid::parse_str(&format!("01938931-0000-7000-8000-{n:012x}")).unwrap()
     }
 
     /// sha256 hex, computed independently of `hash_lane_token` (the stub
     /// under test must agree with this oracle, not with itself).
-    pub(super) fn h(token: &str) -> String {
+    pub(crate) fn h(token: &str) -> String {
         use sha2::{Digest, Sha256};
         format!("{:x}", Sha256::digest(token.as_bytes()))
     }
 
     /// The fed clock: every lease test pins exact stamps off this instant.
-    pub(super) fn t0() -> DateTime<Utc> {
+    pub(crate) fn t0() -> DateTime<Utc> {
         "2026-11-06T12:00:00Z".parse().unwrap()
     }
 
-    pub(super) fn u1() -> Uuid {
+    pub(crate) fn u1() -> Uuid {
         v7(0xa1)
     }
 
-    pub(super) fn u2() -> Uuid {
+    pub(crate) fn u2() -> Uuid {
         v7(0xa2)
     }
 
     /// Unique v7 ids for rows the test doesn't name (leases, actions).
-    pub(super) fn fxid() -> Uuid {
+    pub(crate) fn fxid() -> Uuid {
         use std::sync::atomic::{AtomicU32, Ordering};
         static NEXT: AtomicU32 = AtomicU32::new(0x1000);
         v7(NEXT.fetch_add(1, Ordering::Relaxed))
     }
 
-    pub(super) async fn fx_crew(pg: &PgStore, user: Uuid, id: Uuid) {
+    pub(crate) async fn fx_crew(pg: &PgStore, user: Uuid, id: Uuid) {
         sqlx_core::query::query(
             "insert into relay.crews (user_id, id, status) values ($1, $2, 'active')",
         )
@@ -1736,7 +1736,7 @@ mod test_support {
         .unwrap();
     }
 
-    pub(super) async fn fx_lane(
+    pub(crate) async fn fx_lane(
         pg: &PgStore,
         user: Uuid,
         id: Uuid,
@@ -1760,7 +1760,7 @@ mod test_support {
         .unwrap();
     }
 
-    pub(super) async fn fx_lease(
+    pub(crate) async fn fx_lease(
         pg: &PgStore,
         user: Uuid,
         crew: Uuid,
@@ -1787,7 +1787,7 @@ mod test_support {
 
     /// A contributor crew: U1 owns C1 (coordinator A1 + live contributor A2),
     /// U2 owns C3 (coordinator B1). Tokens are `tok-<lane>`.
-    pub(super) async fn fx_two_crews(pg: &PgStore) -> (Uuid, Uuid, Uuid, Uuid, Uuid, Uuid) {
+    pub(crate) async fn fx_two_crews(pg: &PgStore) -> (Uuid, Uuid, Uuid, Uuid, Uuid, Uuid) {
         let (c1, c3) = (v7(0xc1), v7(0xc3));
         let (a1, a2, b1) = (v7(0x11), v7(0x12), v7(0x13));
         fx_crew(pg, u1(), c1).await;
@@ -1805,7 +1805,7 @@ mod test_support {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn fx_task(
+    pub(crate) async fn fx_task(
         pg: &PgStore,
         user: Uuid,
         id: Uuid,
@@ -1831,7 +1831,7 @@ mod test_support {
         .unwrap();
     }
 
-    pub(super) struct ActionFx {
+    pub(crate) struct ActionFx {
         pub(super) task: Option<Uuid>,
         pub(super) lane: Option<Uuid>,
         pub(super) kind: &'static str,
@@ -1859,7 +1859,7 @@ mod test_support {
         }
     }
 
-    pub(super) async fn fx_action(pg: &PgStore, user: Uuid, crew: Uuid, fx: ActionFx) -> Uuid {
+    pub(crate) async fn fx_action(pg: &PgStore, user: Uuid, crew: Uuid, fx: ActionFx) -> Uuid {
         let id = fxid();
         sqlx_core::query::query(
             "insert into relay.actions (user_id, id, crew_id, task_id, lane_id, kind, round, phase, body_md, report_md, props, reply_to) \
@@ -1883,7 +1883,7 @@ mod test_support {
         id
     }
 
-    pub(super) async fn fx_item(
+    pub(crate) async fn fx_item(
         pg: &PgStore,
         user: Uuid,
         id: Uuid,
@@ -1905,7 +1905,7 @@ mod test_support {
         .unwrap();
     }
 
-    pub(super) async fn count(pg: &PgStore, table: &str) -> i64 {
+    pub(crate) async fn count(pg: &PgStore, table: &str) -> i64 {
         sqlx_core::query_scalar::query_scalar::<_, i64>(&format!(
             "select count(*) from relay.{table}"
         ))
@@ -1914,7 +1914,7 @@ mod test_support {
         .unwrap()
     }
 
-    pub(super) async fn task_state(pg: &PgStore, id: Uuid) -> String {
+    pub(crate) async fn task_state(pg: &PgStore, id: Uuid) -> String {
         sqlx_core::query_scalar::query_scalar::<_, String>(
             "select state::text from relay.tasks where id = $1",
         )
@@ -1924,7 +1924,7 @@ mod test_support {
         .unwrap()
     }
 
-    pub(super) async fn lane_is_paused(pg: &PgStore, lane: Uuid) -> bool {
+    pub(crate) async fn lane_is_paused(pg: &PgStore, lane: Uuid) -> bool {
         sqlx_core::query_scalar::query_scalar::<_, bool>(
             "select limit_paused_at is not null from relay.lanes where id = $1",
         )
@@ -1935,14 +1935,14 @@ mod test_support {
     }
 
     /// A live contributor lane `id` with code `code` in `crew`.
-    pub(super) async fn fx_live_lane(pg: &PgStore, crew: Uuid, id: Uuid, code: &str) {
+    pub(crate) async fn fx_live_lane(pg: &PgStore, crew: Uuid, id: Uuid, code: &str) {
         fx_lane(pg, u1(), id, crew, code, "contributor", &format!("tok-{code}")).await;
         fx_lease(pg, u1(), crew, id, "granted", Some(t0() + chrono::Duration::seconds(300))).await;
     }
 
     // ── report_task ──
 
-    pub(super) fn report_input() -> RelayReportInput {
+    pub(crate) fn report_input() -> RelayReportInput {
         RelayReportInput {
             phase: RelayTaskPhase::Tests,
             round: 1,
@@ -1960,14 +1960,14 @@ mod test_support {
         }
     }
 
-    pub(super) fn secret_summary() -> String {
+    pub(crate) fn secret_summary() -> String {
         ["gh", "p_"].concat() + &"a".repeat(40)
     }
 
     // ── claim_next / claim_task / release / checkpoint / limit_resume (queue cutover) ──
 
     /// `lane_id` gives `task_id` back at `t0()`, with the lane's reason.
-    pub(super) fn release(lane_id: Uuid, task_id: Uuid, reason: Option<&str>) -> RelayReleaseInput {
+    pub(crate) fn release(lane_id: Uuid, task_id: Uuid, reason: Option<&str>) -> RelayReleaseInput {
         RelayReleaseInput {
             user_id: u1(),
             lane_id,
@@ -1979,7 +1979,7 @@ mod test_support {
 
     /// A floating review authored by `author`, with the report that put it
     /// there (a claim hands the report to the reviewer).
-    pub(super) async fn fx_floating_review(pg: &PgStore, crew: Uuid, author: Uuid, id: Uuid) {
+    pub(crate) async fn fx_floating_review(pg: &PgStore, crew: Uuid, author: Uuid, id: Uuid) {
         fx_task(pg, u1(), id, crew, Some(author), "in_review", "tests", 1).await;
         fx_action(
             pg,
@@ -2000,7 +2000,7 @@ mod test_support {
 
     // ── runs: create, Task 0 approve/reject, unpack, completion (queue cutover) ──
 
-    pub(super) async fn fx_run(pg: &PgStore, user: Uuid, id: Uuid, crew: Uuid, state: &str) {
+    pub(crate) async fn fx_run(pg: &PgStore, user: Uuid, id: Uuid, crew: Uuid, state: &str) {
         sqlx_core::query::query(
             "insert into relay.runs (user_id, id, crew_id, title, goal, state, started_at) \
              values ($1, $2, $3, 'Sprint', 'Ship', $4::relay.run_state, \
@@ -2016,7 +2016,7 @@ mod test_support {
     }
 
     /// U1's second crew C2 with a live lane A4 beside C1's A1/A2.
-    pub(super) async fn fx_second_crew(pg: &PgStore) -> (Uuid, Uuid) {
+    pub(crate) async fn fx_second_crew(pg: &PgStore) -> (Uuid, Uuid) {
         let (c2, a4) = (v7(0xc2), v7(0x1a));
         fx_crew(pg, u1(), c2).await;
         fx_lane(pg, u1(), a4, c2, "L1", "coordinator", "tok-a4").await;
@@ -2026,7 +2026,7 @@ mod test_support {
 
     // ── submit_review ──
 
-    pub(super) fn review_input() -> RelayReviewInput {
+    pub(crate) fn review_input() -> RelayReviewInput {
         RelayReviewInput {
             verdict: ReviewVerdict::Approved,
             summary: "Clean.".into(),
@@ -2038,7 +2038,7 @@ mod test_support {
 
     // ── ask / answer ──
 
-    pub(super) fn ask_input(blocks: Vec<Uuid>) -> RelayAskInput {
+    pub(crate) fn ask_input(blocks: Vec<Uuid>) -> RelayAskInput {
         RelayAskInput {
             task_id: None,
             question: "Where does the log live?".into(),
@@ -2057,7 +2057,7 @@ mod test_support {
 
     // ── #389: form decisions ──
 
-    pub(super) fn form_response() -> serde_json::Value {
+    pub(crate) fn form_response() -> serde_json::Value {
         json!({"schema": {"type": "object", "properties": {
             "path": {"type": "string", "pattern": "^src/", "title": "Path"},
             "count": {"type": "integer", "minimum": 1, "maximum": 5}
@@ -2066,7 +2066,7 @@ mod test_support {
 
     /// An in-review task by `author` in `run` (none: no run) whose latest
     /// report names `lane/x`, with the review claimed by `reviewer`.
-    pub(super) async fn fx_branched_review(
+    pub(crate) async fn fx_branched_review(
         pg: &PgStore,
         crew: Uuid,
         author: Uuid,
@@ -2105,11 +2105,11 @@ mod test_support {
 
     // ── person reads ──
 
-    pub(super) fn no_filter() -> RelayReadFilter {
+    pub(crate) fn no_filter() -> RelayReadFilter {
         RelayReadFilter { workspace_id: None, repo_key: None }
     }
 
-    pub(super) async fn archived_task_state(pg: &PgStore, id: Uuid) -> String {
+    pub(crate) async fn archived_task_state(pg: &PgStore, id: Uuid) -> String {
         sqlx_core::query_scalar::query_scalar::<_, String>(
             "select state::text from relay_archive.tasks where id = $1",
         )
@@ -2120,7 +2120,7 @@ mod test_support {
     }
 
     /// Close's first step, held open: the crew row `for update`.
-    pub(super) async fn close_holding_crew(
+    pub(crate) async fn close_holding_crew(
         pg: &PgStore,
         crew: Uuid,
     ) -> sqlx_core::transaction::Transaction<'static, sqlx_postgres::Postgres> {
@@ -2141,7 +2141,7 @@ mod test_support {
     }
 
     /// True once some session in this database waits on a lock.
-    pub(super) async fn some_session_waits_on_a_lock(pg: &PgStore) -> bool {
+    pub(crate) async fn some_session_waits_on_a_lock(pg: &PgStore) -> bool {
         for _ in 0..100 {
             let waiting: i64 = sqlx_core::query_scalar::query_scalar(
                 "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
@@ -2159,7 +2159,7 @@ mod test_support {
     }
 
     /// Close's last step: the crew turns closed and the close commits.
-    pub(super) async fn close_commits(
+    pub(crate) async fn close_commits(
         mut close: sqlx_core::transaction::Transaction<'static, sqlx_postgres::Postgres>,
         crew: Uuid,
     ) {
@@ -2177,7 +2177,7 @@ mod test_support {
 
     /// A lane transaction held open with `lock_timeout` set, so a lock
     /// cycle surfaces as an error rather than a hang.
-    pub(super) async fn lane_tx(
+    pub(crate) async fn lane_tx(
         pg: &PgStore,
     ) -> sqlx_core::transaction::Transaction<'static, sqlx_postgres::Postgres> {
         let mut tx = pg.pool().begin().await.unwrap();
@@ -2192,7 +2192,7 @@ mod test_support {
     /// that locked the task before the crew row deadlocks here (40P01).
     /// `write` is the store call, not yet polled: it starts once close holds
     /// its rows and runs alongside the release.
-    pub(super) async fn lane_write_racing_a_close<T>(
+    pub(crate) async fn lane_write_racing_a_close<T>(
         pg: &PgStore,
         crew: Uuid,
         dead: Uuid,
@@ -2220,7 +2220,7 @@ mod test_support {
 
     /// Another writer's transaction holding task `t`, moved to `state`
     /// (a person's `cancel_run`, a merge), not yet committed.
-    pub(super) async fn racer_holding_task(
+    pub(crate) async fn racer_holding_task(
         pg: &PgStore,
         t: Uuid,
         state: &str,
@@ -2245,7 +2245,7 @@ mod test_support {
     /// on the state it read before the racer committed overwrites it.
     /// `write` is the store call, not yet polled: it starts once the racer
     /// holds the task and runs alongside the racer's commit.
-    pub(super) async fn write_racing_a_task_move<T>(
+    pub(crate) async fn write_racing_a_task_move<T>(
         pg: &PgStore,
         t: Uuid,
         state: &str,
@@ -2259,7 +2259,7 @@ mod test_support {
         out
     }
 
-    pub(super) async fn kind_count(pg: &PgStore, t: Uuid, kind: &str) -> i64 {
+    pub(crate) async fn kind_count(pg: &PgStore, t: Uuid, kind: &str) -> i64 {
         sqlx_core::query_scalar::query_scalar(
             "select count(*) from relay.actions where task_id = $1 and kind::text = $2",
         )

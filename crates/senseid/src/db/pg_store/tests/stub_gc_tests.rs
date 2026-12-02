@@ -119,7 +119,7 @@ async fn folder_branch_is_a_typed_column_and_a_graph_nodes_dimension() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("br_{}", uuid::Uuid::new_v4())).await;
     s.set_folder_branch(&fid, "release/v9").await.unwrap();
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -319,7 +319,7 @@ async fn get_callers_by_name_finds_a_caller_through_an_unresolved_edge() {
     let fid = create_test_folder(&s, &folder).await;
 
     // The target IS defined locally — this is not a phantom symbol.
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1411,7 +1411,7 @@ async fn symbol_definitions_does_not_count_a_stub_as_a_definition() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("symdef_{}", uuid::Uuid::new_v4())).await;
 
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1636,7 +1636,7 @@ async fn sole_definition_by_name_returns_none_when_ambiguous() {
     assert_eq!(s.sole_definition_id_by_name(&fid, "uniqueThing").await.unwrap(), Some(only));
 
     // Ambiguous: two definitions of the same name in different files.
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1649,7 +1649,7 @@ async fn sole_definition_by_name_returns_none_when_ambiguous() {
     )
     .await
     .unwrap();
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -1732,7 +1732,7 @@ async fn file_node_lookup_matches_the_repo_relative_path() {
 async fn insert_edge_with_props_stamps_and_merges() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("edgeprops_{}", uuid::Uuid::new_v4())).await;
-    let a = crate::tasks::test_support::seed_node(
+    let a = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "class",
@@ -1745,7 +1745,7 @@ async fn insert_edge_with_props_stamps_and_merges() {
     )
     .await
     .unwrap();
-    let b = crate::tasks::test_support::seed_node(
+    let b = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "class",
@@ -1860,7 +1860,7 @@ async fn insert_edge_with_props_stamps_and_merges() {
 async fn the_sweep_takes_mislabelled_containment_and_spares_real_inheritance() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("sweep_{}", uuid::Uuid::new_v4())).await;
-    let file = crate::tasks::test_support::seed_node(
+    let file = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "file",
@@ -1873,7 +1873,7 @@ async fn the_sweep_takes_mislabelled_containment_and_spares_real_inheritance() {
     )
     .await
     .unwrap();
-    let sub = crate::tasks::test_support::seed_node(
+    let sub = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "class",
@@ -1886,7 +1886,7 @@ async fn the_sweep_takes_mislabelled_containment_and_spares_real_inheritance() {
     )
     .await
     .unwrap();
-    let base = crate::tasks::test_support::seed_node(
+    let base = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "class",
@@ -1984,7 +1984,7 @@ async fn persist_edge_fact_reproduces_every_inheritance_arm() {
 
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("facts_{}", uuid::Uuid::new_v4())).await;
-    let sub = crate::tasks::test_support::seed_node(
+    let sub = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "class",
@@ -1997,7 +1997,7 @@ async fn persist_edge_fact_reproduces_every_inheritance_arm() {
     )
     .await
     .unwrap();
-    let inflight = crate::tasks::test_support::seed_node(
+    let inflight = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "class",
@@ -2164,7 +2164,7 @@ async fn persist_edge_fact_reproduces_every_inheritance_arm() {
 async fn a_resolved_import_is_not_reported_as_an_empty_external_target() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("impcount_{}", uuid::Uuid::new_v4())).await;
-    let src = crate::tasks::test_support::seed_node(
+    let src = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "file",
@@ -2177,7 +2177,7 @@ async fn a_resolved_import_is_not_reported_as_an_empty_external_target() {
     )
     .await
     .unwrap();
-    let tgt = crate::tasks::test_support::seed_node(
+    let tgt = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "module",
@@ -2250,7 +2250,7 @@ async fn a_resolved_import_is_not_reported_as_an_empty_external_target() {
 async fn the_resolution_classes_are_distinct_and_only_one_is_a_defect() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("rescls_{}", uuid::Uuid::new_v4())).await;
-    let src = crate::tasks::test_support::seed_node(
+    let src = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "file",
@@ -2264,7 +2264,7 @@ async fn the_resolution_classes_are_distinct_and_only_one_is_a_defect() {
     .await
     .unwrap();
     // One local definition named `only` → a miss on it is UNAMBIGUOUS.
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -2278,7 +2278,7 @@ async fn the_resolution_classes_are_distinct_and_only_one_is_a_defect() {
     .await
     .unwrap();
     // Two named `twin` → a miss on it is AMBIGUOUS, and correctly unresolved.
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -2291,7 +2291,7 @@ async fn the_resolution_classes_are_distinct_and_only_one_is_a_defect() {
     )
     .await
     .unwrap();
-    crate::tasks::test_support::seed_node(
+    crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "function",
@@ -2366,7 +2366,7 @@ async fn the_resolution_classes_are_distinct_and_only_one_is_a_defect() {
 async fn an_unreferenced_lib_node_is_collected_and_a_referenced_one_survives() {
     let s = pg_store().await;
     let fid = create_test_folder(&s, &format!("libgc_{}", uuid::Uuid::new_v4())).await;
-    let src = crate::tasks::test_support::seed_node(
+    let src = crate::db::pg_store::test_support::seed_node(
         &s,
         &fid,
         "file",

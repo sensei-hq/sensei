@@ -1365,7 +1365,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root(&repo_path, "test", &serde_json::json!([])).await.unwrap();
-            crate::tasks::test_support::seed_repo_folder(
+            crate::db::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 folder_name,
@@ -2456,9 +2456,12 @@ mod tests {
         collect(repo_root, &mut files);
         for f in files {
             let Ok(rel) = f.strip_prefix(repo_root) else { continue };
-            let _ =
-                crate::tasks::test_support::seed_file(ctx.pg(), folder_id, &rel.to_string_lossy())
-                    .await;
+            let _ = crate::db::pg_store::test_support::seed_file(
+                ctx.pg(),
+                folder_id,
+                &rel.to_string_lossy(),
+            )
+            .await;
         }
     }
 
@@ -3450,10 +3453,14 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "ss", &serde_json::json!([])).await.unwrap();
-        let fid =
-            crate::tasks::test_support::seed_repo_folder(ctx.pg(), &root_id, "ss-repo", &repo_path)
-                .await
-                .unwrap();
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+            ctx.pg(),
+            &root_id,
+            "ss-repo",
+            &repo_path,
+        )
+        .await
+        .unwrap();
 
         ctx.pg()
             .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
@@ -3492,7 +3499,7 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "reasons", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "reasons-repo",
@@ -3532,7 +3539,7 @@ mod tests {
             .add_watch_root(&repo_path, "skipreason", &serde_json::json!([]))
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "skipreason-repo",
@@ -3601,10 +3608,14 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "ur", &serde_json::json!([])).await.unwrap();
-        let fid =
-            crate::tasks::test_support::seed_repo_folder(ctx.pg(), &root_id, "ur-repo", &repo_path)
-                .await
-                .unwrap();
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+            ctx.pg(),
+            &root_id,
+            "ur-repo",
+            &repo_path,
+        )
+        .await
+        .unwrap();
 
         // funcA lives in a.rs; funcB in b.rs calls it. A call starts UNRESOLVED
         // (target_name only); resolve_edge points it at funcA — the production
@@ -3655,7 +3666,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root("/tmp/test", "test", &serde_json::json!([])).await.unwrap();
-            crate::tasks::test_support::seed_repo_folder(
+            crate::db::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 folder_name,
@@ -3680,7 +3691,7 @@ mod tests {
         {
             let root_id =
                 ctx.pg().add_watch_root(repo_path, "test", &serde_json::json!([])).await.unwrap();
-            crate::tasks::test_support::seed_repo_folder(
+            crate::db::pg_store::test_support::seed_repo_folder(
                 ctx.pg(),
                 &root_id,
                 folder_name,

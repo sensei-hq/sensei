@@ -468,7 +468,7 @@ mod tests {
     /// so a store test that seeds through a worker or calls the domain cannot
     /// come with it; it is the daemon's test, and lives there.
     ///
-    /// Breaking mutation: call `crate::tasks::test_support::seed_node` from a
+    /// Breaking mutation: call `crate::db::pg_store::test_support::seed_node` from a
     /// store test.
     #[test]
     fn the_store_names_nothing_of_the_daemon_tests_included() {
@@ -478,6 +478,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().trim_end_matches(".rs").to_string())
             .collect();
         let reference = regex::Regex::new(r"\bcrate::([a-z_][a-z0-9_]*)").unwrap();
+        let comment = regex::Regex::new(r"//[^\n]*").unwrap();
         let mut outside: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut stack = vec![src.join("db")];
         while let Some(dir) = stack.pop() {
@@ -488,7 +489,7 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
-                let text = regex::Regex::new(r"//[^\n]*").unwrap().replace_all(&text, "");
+                let text = comment.replace_all(&text, "");
                 for cap in reference.captures_iter(&text) {
                     if cap[1] != *"db" && modules.contains(&cap[1]) {
                         let rel = path.strip_prefix(&src).unwrap().display().to_string();
@@ -500,12 +501,23 @@ mod tests {
         assert!(outside.is_empty(), "the store still names the daemon: {outside:#?}");
     }
 
-    /// Every module is placed, so a new one is put in a layer on purpose.
+    /// Every module is placed, so a new one is put in a layer on purpose. A
+    /// module only a test build compiles (`#[cfg(test)] mod store_tests;`) is
+    /// test code, and test code is in no layer.
     ///
     /// Breaking mutation: let an unmapped module through.
     #[test]
     fn every_module_has_a_declared_layer() {
         let (modules, _) = production_references();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let test_only = test_only_files(&src);
+        let modules: BTreeSet<String> = modules
+            .into_iter()
+            .filter(|m| {
+                !test_only.contains(&src.join(m).join("mod.rs"))
+                    && !test_only.contains(&src.join(format!("{m}.rs")))
+            })
+            .collect();
         let missing: Vec<&String> = modules.iter().filter(|m| layer_of(m).is_none()).collect();
         assert!(missing.is_empty(), "place these modules in `architecture::LAYERS`: {missing:?}");
         let stale: Vec<&str> =

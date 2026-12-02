@@ -1,6 +1,6 @@
 use super::graph_seed::SeedGraph;
 use super::*;
-use crate::tasks::test_support::{TEST_SCHEDULE_PREFIX, test_schedule_name};
+use crate::db::pg_store::test_support::{TEST_SCHEDULE_PREFIX, test_schedule_name};
 use sensei_model::languages::fqn::ReceiverHint;
 use sqlx_core::query_as::query_as;
 
@@ -12,51 +12,47 @@ use sqlx_core::query_as::query_as;
 // at default parallelism). `connect_test` also owns the URL default, including
 // the never-point-at-`sensei` guard.
 
-mod activity_tests;
-mod api_cost_tests;
-mod assistant_installs_tests;
-mod code_read_tests;
-mod command_catalogue_tests;
-mod config_tests;
-mod delivery_tests;
-mod dojo_tests;
-mod gateway_tests;
-mod graph_tests;
-mod graph_views_tests;
-mod libraries_tests;
-mod memories_tests;
-mod metric_rows_tests;
-mod misc_tests;
-mod overlay_core_tests;
-mod patterns_tests;
-mod personas_tests;
-mod receivers_tests;
-mod recommendation_actions_tests;
-mod repo_anchor_tests;
-mod scan_tests;
-mod session_framework_tests;
-mod session_signals_tests;
-mod stub_gc_tests;
-mod targets_tests;
-mod tasks_tests;
-mod ticket_framework_tests;
-mod turn_intent_tests;
-mod turn_usage_tests;
-mod typed_rows_tests;
-mod workspaces_tests;
-mod worktree_scope_tests;
+pub(crate) mod activity_tests;
+pub(crate) mod api_cost_tests;
+pub(crate) mod code_read_tests;
+pub(crate) mod command_catalogue_tests;
+pub(crate) mod config_tests;
+pub(crate) mod delivery_tests;
+pub(crate) mod dojo_tests;
+pub(crate) mod gateway_tests;
+pub(crate) mod graph_tests;
+pub(crate) mod graph_views_tests;
+pub(crate) mod libraries_tests;
+pub(crate) mod memories_tests;
+pub(crate) mod metric_rows_tests;
+pub(crate) mod misc_tests;
+pub(crate) mod overlay_core_tests;
+pub(crate) mod patterns_tests;
+pub(crate) mod personas_tests;
+pub(crate) mod receivers_tests;
+pub(crate) mod recommendation_actions_tests;
+pub(crate) mod repo_anchor_tests;
+pub(crate) mod scan_tests;
+pub(crate) mod stub_gc_tests;
+pub(crate) mod targets_tests;
+pub(crate) mod tasks_tests;
+pub(crate) mod turn_intent_tests;
+pub(crate) mod turn_usage_tests;
+pub(crate) mod typed_rows_tests;
+pub(crate) mod workspaces_tests;
+pub(crate) mod worktree_scope_tests;
 
 // Fixtures one group defines and others reuse.
 use dojo_tests::{seed_sync_fixture, seed_sync_fixture_at};
 use libraries_tests::{clear_test_session, session_row_folder};
 use metric_rows_tests::seed_metric;
 
-async fn pg_store() -> PgStore {
+pub(crate) async fn pg_store() -> PgStore {
     PgStore::connect_test().await.unwrap()
 }
 
 /// Generate a unique key prefix for test isolation.
-fn tkey(test: &str, key: &str) -> String {
+pub(crate) fn tkey(test: &str, key: &str) -> String {
     format!("_test:{}:{}", test, key)
 }
 
@@ -156,7 +152,10 @@ pub(crate) async fn create_test_repo_folder(
 /// reaches `repositories_in_workspaces` as well as `folders.workspace_id`. A raw
 /// `UPDATE … SET workspace_id` writes only the half that `folder_workspaces` does
 /// not read.
-async fn create_test_workspace_and_folder(s: &PgStore, suffix: &str) -> (uuid::Uuid, uuid::Uuid) {
+pub(crate) async fn create_test_workspace_and_folder(
+    s: &PgStore,
+    suffix: &str,
+) -> (uuid::Uuid, uuid::Uuid) {
     let pid = s.create_workspace(&format!("_test:{}", suffix), None, None).await.unwrap();
     let fid = create_test_folder(s, suffix).await;
     s.set_folder_workspace(&fid, &pid, "root", None).await.unwrap();
@@ -172,7 +171,7 @@ async fn create_test_workspace_and_folder(s: &PgStore, suffix: &str) -> (uuid::U
 /// failure: when the suite exhausts Postgres's connection budget — the
 /// subject of #204 — those tests report a pass having run nothing.
 #[test]
-fn no_test_passes_by_skipping_a_failed_test_db_connect() {
+pub(crate) fn no_test_passes_by_skipping_a_failed_test_db_connect() {
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
@@ -210,7 +209,7 @@ fn no_test_passes_by_skipping_a_failed_test_db_connect() {
 /// threads; this checks the cap against the server the tests actually use,
 /// leaving room for psql and other admin sessions.
 #[tokio::test]
-async fn the_test_suite_fits_postgres_connection_budget() {
+pub(crate) async fn the_test_suite_fits_postgres_connection_budget() {
     let config = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cargo/config.toml"),
     )
@@ -249,7 +248,7 @@ async fn the_test_suite_fits_postgres_connection_budget() {
 /// Libtest runs each test on its own thread, so "another test" is modelled as
 /// another thread: a row written there must not be visible here.
 #[tokio::test]
-async fn a_tests_rows_are_invisible_to_every_other_test() {
+pub(crate) async fn a_tests_rows_are_invisible_to_every_other_test() {
     let here = PgStore::test_store().await;
     let marker = format!("/_test/isolation/{}", uuid::Uuid::new_v4());
     let elsewhere = marker.clone();

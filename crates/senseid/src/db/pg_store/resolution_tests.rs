@@ -13,7 +13,7 @@ async fn fixture(pg: &PgStore, tag: &uuid::Uuid) -> (uuid::Uuid, uuid::Uuid) {
     let folder_id = pg.upsert_repo(&root_id, "res", &root).await.unwrap();
     let workspace_id =
         pg.create_workspace(&format!("_test:resolution:{tag}"), None, None).await.unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(
+    crate::db::pg_store::test_support::place_folder_in_workspace(
         pg,
         &folder_id,
         &workspace_id,
@@ -330,6 +330,11 @@ async fn language_follows_the_source_and_an_unattributable_edge_still_appears() 
 }
 
 async fn cleanup(pg: &PgStore, workspace_id: &uuid::Uuid, folder_id: &uuid::Uuid) {
-    crate::tasks::test_support::cleanup_metrics_fixture(pg, workspace_id, Some(folder_id), &[])
-        .await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(
+        pg,
+        workspace_id,
+        Some(folder_id),
+        &[],
+    )
+    .await;
 }

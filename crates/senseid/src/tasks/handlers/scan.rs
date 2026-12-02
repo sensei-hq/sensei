@@ -912,9 +912,13 @@ mod tests {
         // The repo needs its `repositories` row before the workspace: membership
         // is the repository's, so without one `set_folder_workspace` records
         // nothing and the twin-guard's workspace intersection finds no overlap.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &repo_fid, "dedup-repo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &repo_fid,
+            "dedup-repo",
+        )
+        .await
+        .unwrap();
         ctx.pg().set_folder_workspace(&repo_fid, &pid, "root", None).await.unwrap();
 
         // The canonical git-root copies, stored repo-relative: a code symbol AND
@@ -1066,9 +1070,13 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "repo", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &repo_fid, "gcorder-repo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &repo_fid,
+            "gcorder-repo",
+        )
+        .await
+        .unwrap();
         ctx.pg().set_folder_workspace(&repo_fid, &pid, "root", None).await.unwrap();
         let member_fid = ctx
             .pg()
@@ -1234,9 +1242,13 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "live", &tmp.path().join("live").to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &repo_fid, "live-repo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &repo_fid,
+            "live-repo",
+        )
+        .await
+        .unwrap();
         ctx.pg().set_folder_workspace(&repo_fid, &live, "root", None).await.unwrap();
         ctx.pg()
             .seed_node(&repo_fid, "function", "f", "live/lib.rs", None, None, None, None)
@@ -1541,10 +1553,14 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "pv", &serde_json::json!([])).await.unwrap();
-        let fid =
-            crate::tasks::test_support::seed_repo_folder(ctx.pg(), &root_id, "pv-repo", &repo_path)
-                .await
-                .unwrap();
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
+            ctx.pg(),
+            &root_id,
+            "pv-repo",
+            &repo_path,
+        )
+        .await
+        .unwrap();
 
         // Two indexed files: a.rs (still on disk) and a moved-away b.rs (orphan),
         // plus a module node (abs dir path) that must never be pruned.
@@ -1601,7 +1617,7 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "pv0", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = crate::db::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "pv0-repo",

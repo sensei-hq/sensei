@@ -18,6 +18,7 @@ fn store_sources() -> Vec<(String, String)> {
             || !name.ends_with(".rs")
             || name.ends_with("_tests.rs")
             || name == "graph_seed.rs"
+            || name == "test_support.rs"
         {
             continue;
         }

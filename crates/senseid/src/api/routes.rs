@@ -784,7 +784,7 @@ mod tests {
     /// `mcp_call_tool` — the worktree session reads the main checkout's copy.
     #[tokio::test]
     async fn a_code_search_reads_one_checkout_and_follows_a_worktree_cwd() {
-        use crate::tasks::test_support::{seed_node, seed_repo_folder};
+        use crate::db::pg_store::test_support::{seed_node, seed_repo_folder};
         let (app, state) = test_app().await;
         let pg = &state.pg;
         let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
@@ -854,7 +854,7 @@ mod tests {
     /// tool arm, or skip `annotate` — that tool's rows go back to a bare path.
     #[tokio::test]
     async fn every_code_read_names_its_checkout_branch_and_pending_files() {
-        use crate::tasks::test_support::{seed_file, seed_node, seed_repo_folder};
+        use crate::db::pg_store::test_support::{seed_file, seed_node, seed_repo_folder};
         let (app, state) = test_app().await;
         let pg = &state.pg;
         let uid = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
@@ -1184,7 +1184,8 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (ws, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         let name = state.pg.get_workspace(&ws).await.unwrap().unwrap()["name"]
             .as_str()
             .unwrap()
@@ -1221,7 +1222,8 @@ mod tests {
         let (_, body) = req(app.clone(), "POST", "/api/mcp/call", Some(call(Some("3")))).await;
         assert_eq!(body["communities"].as_array().map(Vec::len), Some(3), "{body}");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[])
+            .await;
     }
 
     /// Nudges for a run the daemon has no record of: a 404 that names the run,
@@ -1245,9 +1247,10 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (ws, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         for i in 0..201 {
-            crate::tasks::test_support::seed_file(
+            crate::db::pg_store::test_support::seed_file(
                 &state.pg,
                 &fid,
                 &format!("src/routes/r{i:03}/+page.svelte"),
@@ -1269,7 +1272,8 @@ mod tests {
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["files"].as_array().map(Vec::len), Some(200));
         assert_eq!(body["total"], 201, "{}", body["total"]);
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[])
+            .await;
     }
 
     /// `?watched=true` lists only the workspaces with a folder under a root
@@ -1280,7 +1284,8 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (watched, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         let orphan =
             state.pg.create_workspace(&format!("_test:orphan:{uniq}"), None, None).await.unwrap();
         let (st, body) = req(app.clone(), "GET", "/api/workspaces?watched=true", None).await;
@@ -1292,8 +1297,13 @@ mod tests {
             !ids.contains(&orphan.to_string().as_str()),
             "a workspace with no watched root is not"
         );
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &watched, Some(&fid), &[])
-            .await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(
+            &state.pg,
+            &watched,
+            Some(&fid),
+            &[],
+        )
+        .await;
         state.pg.delete_workspace(&orphan).await.unwrap();
     }
 
@@ -1329,7 +1339,8 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (ws, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         let (repo,): (uuid::Uuid,) =
             sqlx_core::query_as::query_as("SELECT repository_id FROM sensei.folders WHERE id = $1")
                 .bind(fid)
@@ -1370,7 +1381,8 @@ mod tests {
         assert_eq!(body["total"], 1, "{body}");
         assert_eq!(body["repositories_measured"], 1, "{body}");
         assert_eq!(body["duplicates"][0]["copies"][1]["path"], "src/b.rs", "{body}");
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[])
+            .await;
     }
 
     /// A workspace's conventions count ITS files, by their repo-relative paths.
@@ -1379,16 +1391,18 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (ws, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         for path in ["src/a.rs", "src/b.rs", "ui/App.svelte"] {
-            crate::tasks::test_support::seed_file(&state.pg, &fid, path).await.unwrap();
+            crate::db::pg_store::test_support::seed_file(&state.pg, &fid, path).await.unwrap();
         }
         let (st, body) =
             req(app.clone(), "GET", &format!("/api/patterns/{ws}/conventions"), None).await;
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["structure"]["file_count"], 3, "{body}");
         assert_eq!(body["structure"]["languages"]["rust"], 2, "{body}");
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[])
+            .await;
     }
 
     /// A workspace the daemon does not know is a 404 on every pattern read —
@@ -1469,7 +1483,8 @@ mod tests {
         let root = dir.path().canonicalize().unwrap().to_string_lossy().to_string();
         let uniq = uuid::Uuid::new_v4();
         let (ws, fid) =
-            crate::tasks::test_support::seed_workspace_folder_at(&state.pg, &uniq, &root).await;
+            crate::db::pg_store::test_support::seed_workspace_folder_at(&state.pg, &uniq, &root)
+                .await;
 
         let call = |ws: uuid::Uuid| serde_json::json!({"tool": "where", "arguments": {}, "workspace_id": ws});
         let (st, body) = req(app.clone(), "POST", &uri, Some(call(ws))).await;
@@ -1481,7 +1496,8 @@ mod tests {
         let (st, body) = req(app.clone(), "POST", &uri, Some(call(rootless))).await;
         assert_eq!(st, StatusCode::NOT_FOUND, "{body}");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(&state.pg, &ws, Some(&fid), &[])
+            .await;
         state.pg.delete_workspace(&rootless).await.unwrap();
     }
 
@@ -1565,7 +1581,8 @@ mod tests {
         use crate::db::pg_store::graph_seed::SeedGraph;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         let pkg = format!("cm{}", uniq.simple());
         let def = |file: &'static str| crate::db::pg_store::FqnDef {
             file_path: file,
@@ -2038,13 +2055,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("logo.svg"), "<svg/>").unwrap();
         let uniq = uuid::Uuid::new_v4();
-        let (here, _) = crate::tasks::test_support::seed_workspace_folder_at(
+        let (here, _) = crate::db::pg_store::test_support::seed_workspace_folder_at(
             &state.pg,
             &uniq,
             &dir.path().to_string_lossy(),
         )
         .await;
-        let (gone, _) = crate::tasks::test_support::seed_metrics_workspace_folder(
+        let (gone, _) = crate::db::pg_store::test_support::seed_metrics_workspace_folder(
             &state.pg,
             &uuid::Uuid::new_v4(),
         )
@@ -2078,7 +2095,7 @@ mod tests {
         let (app, state) = test_app().await;
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("logo.svg"), "<svg/>").unwrap();
-        let (pid, _) = crate::tasks::test_support::seed_workspace_folder_at(
+        let (pid, _) = crate::db::pg_store::test_support::seed_workspace_folder_at(
             &state.pg,
             &uuid::Uuid::new_v4(),
             &dir.path().to_string_lossy(),
@@ -2260,7 +2277,7 @@ mod tests {
         let id = uuid::Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
         let tag = uuid::Uuid::new_v4();
         for name in ["a", "b"] {
-            crate::tasks::test_support::seed_repo_folder(
+            crate::db::pg_store::test_support::seed_repo_folder(
                 &state.pg,
                 &id,
                 &format!("{name}-{tag}"),
@@ -2593,8 +2610,10 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
-        let rid = crate::tasks::test_support::seed_bare_repository(&state.pg, &pid, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
+        let rid =
+            crate::db::pg_store::test_support::seed_bare_repository(&state.pg, &pid, &uniq).await;
         let repo_key = format!("test/bare-{uniq}");
         let key = format!("_test:status:{}", uuid::Uuid::new_v4());
         let mid = seed_metric(&state.pg, &key, "pct", "higher_better").await;
@@ -2834,7 +2853,13 @@ mod tests {
             .unwrap();
         // Drops the workspace, its folders, and the repositories seeded onto them —
         // including `rid`, so there is no separate repository delete here.
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(
+            &state.pg,
+            &pid,
+            Some(&fid),
+            &[],
+        )
+        .await;
     }
 
     /// `GET /api/metrics/status/summary` — the whole estate, aggregated. The
@@ -2861,8 +2886,10 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
-        let rid = crate::tasks::test_support::seed_bare_repository(&state.pg, &pid, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
+        let rid =
+            crate::db::pg_store::test_support::seed_bare_repository(&state.pg, &pid, &uniq).await;
         let repo_key = format!("test/bare-{uniq}");
 
         // A SECOND reason code for this repository, so grouping has something to
@@ -2931,7 +2958,13 @@ mod tests {
             .execute(state.pg.pool())
             .await
             .unwrap();
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(
+            &state.pg,
+            &pid,
+            Some(&fid),
+            &[],
+        )
+        .await;
     }
 
     /// `GET /api/graph/imports` — what import edges ARE, not merely that they are
@@ -2962,7 +2995,8 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
 
         // One of each shape, so the breakdown has something known to report.
         let src = state
@@ -3028,7 +3062,13 @@ mod tests {
             );
         }
 
-        crate::tasks::test_support::cleanup_metrics_fixture(&state.pg, &pid, Some(&fid), &[]).await;
+        crate::db::pg_store::test_support::cleanup_metrics_fixture(
+            &state.pg,
+            &pid,
+            Some(&fid),
+            &[],
+        )
+        .await;
     }
 
     /// `GET /api/dojo/sync-state` — when each entity last agreed with the dōjō,
@@ -3190,8 +3230,10 @@ mod tests {
         // The repository must reach the workspace through a folder: workspace_metrics
         // derives workspace_id from that link, so an unlinked repo's rows exist but
         // are invisible to every workspace-filtered read.
-        crate::tasks::test_support::link_repository_to_workspace(&state.pg, &rid, &pid, "pme")
-            .await;
+        crate::db::pg_store::test_support::link_repository_to_workspace(
+            &state.pg, &rid, &pid, "pme",
+        )
+        .await;
 
         // Base metric A (ratio) across TWO ISO weeks → weekly trend has prior/delta.
         let key_a = format!("_test:pme:{uniq}:cov");
@@ -3378,13 +3420,15 @@ mod tests {
         // Workspace WITH ftr data — folder name is what both surfaces resolve on.
         let uniq_has = uuid::Uuid::new_v4();
         let (pid_has, fid_has) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq_has).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq_has)
+                .await;
         let name_has = format!("metrics-{uniq_has}");
         // Repo-grain (_v2): `ftr` is a SHARED registry metric — a NULL-repository write
         // is unique only per (metric,day,grain), so concurrent test workspaces writing
         // `today` collide and steal each other's workspace_id. Pin it to the fixture's
         // repository (scope=user) so this workspace's row is its own.
-        let rid_has = crate::tasks::test_support::repository_for_folder(&state.pg, &fid_has).await;
+        let rid_has =
+            crate::db::pg_store::test_support::repository_for_folder(&state.pg, &fid_has).await;
         state
             .pg
             .upsert_workspace_metric_repo(&MetricRow {
@@ -3405,9 +3449,11 @@ mod tests {
         // Workspace WITHOUT any ftr data.
         let uniq_no = uuid::Uuid::new_v4();
         let (pid_no, fid_no) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq_no).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq_no)
+                .await;
         let name_no = format!("metrics-{uniq_no}");
-        let rid_no = crate::tasks::test_support::repository_for_folder(&state.pg, &fid_no).await;
+        let rid_no =
+            crate::db::pg_store::test_support::repository_for_folder(&state.pg, &fid_no).await;
 
         // ── HTTP surface: GET /api/metrics/{workspace} ──────────────────────
         let (st, body) = req(app.clone(), "GET", &format!("/api/metrics/{name_has}"), None).await;
@@ -3473,7 +3519,7 @@ mod tests {
         let uniq = uuid::Uuid::new_v4().simple().to_string();
         let pid =
             state.pg.create_workspace(&format!("_test_pms_{uniq}"), None, None).await.unwrap();
-        let rid = crate::tasks::test_support::seed_bare_repository(
+        let rid = crate::db::pg_store::test_support::seed_bare_repository(
             &state.pg,
             &pid,
             &uuid::Uuid::new_v4(),
@@ -3599,7 +3645,8 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         let key = format!("_test_pmds_{}", uniq.simple()); // URL-safe (no colons) — it goes in the path
 
         let utc = |ts: &str| {
@@ -3702,7 +3749,8 @@ mod tests {
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (pid, fid) =
-            crate::tasks::test_support::seed_metrics_workspace_folder(&state.pg, &uniq).await;
+            crate::db::pg_store::test_support::seed_metrics_workspace_folder(&state.pg, &uniq)
+                .await;
         // URL-safe key (goes in the path). seed_metric sets name = key and
         // how_to_read = 'test how', so label = key and meaning = "test how".
         let key = format!("_test_smo_{}", uniq.simple());
@@ -4123,7 +4171,7 @@ mod tests {
         let root = format!("/_test/layering/{tag}");
         let root_id = pg.add_watch_root(&root, "lay-wt", &serde_json::json!([])).await.unwrap();
         let fid = pg.upsert_repo(&root_id, "lay", &root).await.unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(
+        crate::db::pg_store::test_support::place_folder_in_workspace(
             pg,
             &fid,
             &pid,
@@ -4292,9 +4340,14 @@ mod tests {
         let root = format!("/_test/zones/{tag}");
         let root_id = pg.add_watch_root(&root, "zone-wt", &serde_json::json!([])).await.unwrap();
         let fid = pg.upsert_repo(&root_id, "zone", &root).await.unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(pg, &fid, &pid, &format!("zn-{tag}"))
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            pg,
+            &fid,
+            &pid,
+            &format!("zn-{tag}"),
+        )
+        .await
+        .unwrap();
 
         let def = |path: &'static str| crate::db::pg_store::FqnDef {
             file_path: path,
@@ -4481,9 +4534,14 @@ mod tests {
         let root = format!("/_test/cache/{tag}");
         let root_id = pg.add_watch_root(&root, "cache-wt", &serde_json::json!([])).await.unwrap();
         let fid = pg.upsert_repo(&root_id, "cache", &root).await.unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(pg, &fid, &pid, &format!("ca-{tag}"))
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            pg,
+            &fid,
+            &pid,
+            &format!("ca-{tag}"),
+        )
+        .await
+        .unwrap();
         // A `files` row is what gives the workspace a version at all — with none,
         // every request would share the single `None` version and the test
         // could not tell a hit from a miss.
@@ -4583,9 +4641,14 @@ mod tests {
         let root = format!("/_test/hood-route/{tag}");
         let root_id = pg.add_watch_root(&root, "hood-wt", &serde_json::json!([])).await.unwrap();
         let fid = pg.upsert_repo(&root_id, &format!("h-{tag}"), &root).await.unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(pg, &fid, &mine, &format!("h-{tag}"))
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            pg,
+            &fid,
+            &mine,
+            &format!("h-{tag}"),
+        )
+        .await
+        .unwrap();
         let node = |fqn: String, name: &'static str| {
             let def = crate::db::pg_store::FqnDef {
                 file_path: "a.rs",
@@ -5199,9 +5262,14 @@ mod tests {
             .add_watch_root("/_test/del_proj", "test", &serde_json::json!([]))
             .await
             .unwrap();
-        crate::tasks::test_support::seed_repo_folder(&state.pg, &root_id, "x", "/_test/del_proj/x")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::seed_repo_folder(
+            &state.pg,
+            &root_id,
+            "x",
+            "/_test/del_proj/x",
+        )
+        .await
+        .unwrap();
         let resp = app
             .oneshot(
                 local_request().method("DELETE").uri("/api/repos/x").body(Body::empty()).unwrap(),
@@ -5325,7 +5393,7 @@ mod tests {
         // Setup: root + child folders registered under a workspace.
         let root_id =
             state.pg.add_watch_root(&root_path, "test", &serde_json::json!([])).await.unwrap();
-        let root_fid = crate::tasks::test_support::seed_repo_folder(
+        let root_fid = crate::db::pg_store::test_support::seed_repo_folder(
             &state.pg,
             &root_id,
             &root_name,
@@ -6221,9 +6289,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&state.pg, &folder_id, &pid, "repo")
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            &state.pg, &folder_id, &pid, "repo",
+        )
+        .await
+        .unwrap();
 
         // Tagged, and both context queries below are scoped to that tag, for the
         // same reason as `mcp_proxy_knowledge_and_workspace_tools_contract`:
@@ -6437,9 +6507,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&state.pg, &folder_id, &pid, &name)
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            &state.pg, &folder_id, &pid, &name,
+        )
+        .await
+        .unwrap();
 
         let mem_title = format!("_test:contract-mem-{short}");
         // Tagged, and every context query below is scoped to that tag.
@@ -6530,7 +6602,9 @@ mod tests {
         // tags live on `sensei.files`; the indexer writes no `file` node.
         let file_path = "src/widget.rs".to_string();
         let file_id =
-            crate::tasks::test_support::seed_file(&state.pg, &folder_id, &file_path).await.unwrap();
+            crate::db::pg_store::test_support::seed_file(&state.pg, &folder_id, &file_path)
+                .await
+                .unwrap();
         let tag = "route";
         sqlx_core::query::query("UPDATE sensei.files SET tags = $2 WHERE id = $1")
             .bind(file_id)
@@ -6826,7 +6900,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&state.pg, &fid, &pid, &name)
+        crate::db::pg_store::test_support::place_folder_in_workspace(&state.pg, &fid, &pid, &name)
             .await
             .unwrap();
 
@@ -6977,9 +7051,11 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::tasks::test_support::place_folder_in_workspace(&state.pg, &anchor, &pid, &pname)
-            .await
-            .unwrap();
+        crate::db::pg_store::test_support::place_folder_in_workspace(
+            &state.pg, &anchor, &pid, &pname,
+        )
+        .await
+        .unwrap();
         for i in 0..40 {
             state
                 .pg
@@ -7114,13 +7190,14 @@ mod tests {
     ///   run_completion 0.8 · memory_promotion 0.5 · unused_tools 0 · time_to_useful_result.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn metrics_pipeline_end_to_end() {
+        use crate::db::pg_store::test_support::cleanup_metrics_fixture;
         use crate::tasks::executor::spawn_workers;
         use crate::tasks::handlers::metrics::HEALTH_TASK_NAME;
         use crate::tasks::test_support::{
-            cleanup_metrics_fixture, make_ctx, purge_assistant_events, purge_corrections,
-            purge_runs, seed_assistant_event, seed_correction, seed_detected_pattern,
-            seed_file_node, seed_git_workspace_folder, seed_memory, seed_metrics_client_session,
-            seed_metrics_session, seed_metrics_turn, seed_pattern_with_instances, seed_run,
+            make_ctx, purge_assistant_events, purge_corrections, purge_runs, seed_assistant_event,
+            seed_correction, seed_detected_pattern, seed_file_node, seed_git_workspace_folder,
+            seed_memory, seed_metrics_client_session, seed_metrics_session, seed_metrics_turn,
+            seed_pattern_with_instances, seed_run,
         };
         use crate::tasks::{Task, TaskKind};
         use sensei_model::git::test_support::git_commit_on_day;

@@ -1410,7 +1410,7 @@ async fn a_nested_folder_whose_files_are_indexed_twice_is_reported_but_a_healed_
 
     for i in 0..6 {
         // The outer repo indexes both subtrees, repo-relative.
-        crate::tasks::test_support::seed_node(
+        crate::db::pg_store::test_support::seed_node(
             &s,
             &outer,
             "function",
@@ -1423,7 +1423,7 @@ async fn a_nested_folder_whose_files_are_indexed_twice_is_reported_but_a_healed_
         )
         .await
         .unwrap();
-        crate::tasks::test_support::seed_node(
+        crate::db::pg_store::test_support::seed_node(
             &s,
             &outer,
             "function",
@@ -1437,7 +1437,7 @@ async fn a_nested_folder_whose_files_are_indexed_twice_is_reported_but_a_healed_
         .await
         .unwrap();
         // The duplicate ALSO holds them, folder-relative.
-        crate::tasks::test_support::seed_node(
+        crate::db::pg_store::test_support::seed_node(
             &s,
             &dup,
             "function",
@@ -1708,7 +1708,8 @@ async fn repositories_for_workspace_lists_repos_primary_first() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &r_root, &pid, "root").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &r_root, &pid, "root")
+        .await;
     let (r_nested,): (uuid::Uuid,) = query_as(
         "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'nested') RETURNING id",
     )
@@ -1716,7 +1717,8 @@ async fn repositories_for_workspace_lists_repos_primary_first() {
     .fetch_one(s.pool())
     .await
     .unwrap();
-    crate::tasks::test_support::link_repository_to_workspace(&s, &r_nested, &pid, "nested").await;
+    crate::db::pg_store::test_support::link_repository_to_workspace(&s, &r_nested, &pid, "nested")
+        .await;
     // Root checkout (shallow path) + a nested checkout (deeper path), both in the workspace.
     let f_root =
         s.upsert_repo_kind(&root_id, "git", "root", &format!("/tmp/rfp-{tag}/root")).await.unwrap();

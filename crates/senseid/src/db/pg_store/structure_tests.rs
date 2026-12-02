@@ -128,7 +128,7 @@ async fn a_workspaces_graph_version_is_none_until_a_file_is_indexed() {
     let folder_id = pg.upsert_repo(&root_id, "ver", &root).await.unwrap();
     let workspace_id =
         pg.create_workspace(&format!("_test:version:{tag}"), None, None).await.unwrap();
-    crate::tasks::test_support::place_folder_in_workspace(
+    crate::db::pg_store::test_support::place_folder_in_workspace(
         &pg,
         &folder_id,
         &workspace_id,
@@ -167,6 +167,11 @@ async fn a_workspaces_graph_version_is_none_until_a_file_is_indexed() {
     let second = pg.workspace_graph_version(&workspace_id).await.unwrap();
     assert!(second > first, "re-indexing moves the version: {first:?} -> {second:?}");
 
-    crate::tasks::test_support::cleanup_metrics_fixture(&pg, &workspace_id, Some(&folder_id), &[])
-        .await;
+    crate::db::pg_store::test_support::cleanup_metrics_fixture(
+        &pg,
+        &workspace_id,
+        Some(&folder_id),
+        &[],
+    )
+    .await;
 }

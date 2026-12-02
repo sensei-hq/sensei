@@ -232,11 +232,12 @@ pub(super) async fn compute(
 mod tests {
     use super::*;
     use crate::db::pg_store::PgStore;
+    use crate::db::pg_store::test_support::{
+        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
+    };
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        purge_assistant_events, purge_runs, repository_for_folder, seed_assistant_event,
-        seed_assistant_event_ex, seed_metrics_client_session, seed_metrics_workspace_folder,
-        seed_run,
+        daily_workspace_metric_rows as daily_rows, make_ctx, purge_assistant_events, purge_runs,
+        seed_assistant_event, seed_assistant_event_ex, seed_metrics_client_session, seed_run,
     };
     use sqlx_core::query_as::query_as;
 
