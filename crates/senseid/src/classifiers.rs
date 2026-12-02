@@ -559,8 +559,8 @@ impl FileClassifier for DefaultClassifier {
         if matches!(e.as_str(), "md" | "mdx") {
             return true;
         }
-        // Delegate to LanguageAdapter for anything the parser understands.
-        if crate::indexer::lang::adapter_for_ext(&format!(".{e}")).is_some() {
+        // Anything a language adapter claims, by its descriptor.
+        if crate::model::code_graph::adapters::descriptor_for_ext(&format!(".{e}")).is_some() {
             return true;
         }
         // Common source languages we recognise without a parser adapter.

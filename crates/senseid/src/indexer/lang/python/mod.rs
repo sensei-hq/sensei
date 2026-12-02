@@ -45,15 +45,8 @@ impl LanguageAdapter for PythonAdapter {
         Language::Python
     }
 
-    fn name(&self) -> &'static str {
-        "python"
-    }
-
-    /// `.pyi` is a STUB for the module of the same name, so it shares that
-    /// module's identity by sharing its path rule — `foo.pyi` and `foo.py` both
-    /// reduce to `foo`, which is the merge the type checker itself performs.
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".py", ".pyi"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::PYTHON
     }
 
     fn grammar(&self) -> &'static Grammar {

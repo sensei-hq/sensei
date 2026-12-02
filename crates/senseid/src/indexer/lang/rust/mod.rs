@@ -147,12 +147,8 @@ impl LanguageAdapter for RustAdapter {
         Language::Rust
     }
 
-    fn name(&self) -> &'static str {
-        "rust"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".rs"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::RUST
     }
 
     fn grammar(&self) -> &'static Grammar {

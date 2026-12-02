@@ -23,18 +23,18 @@ pub mod rust_receiver;
 /// path (`nodes.language`).
 pub fn language_for_ext_slug(ext: &str) -> Option<&'static str> {
     let dotted = format!(".{ext}");
-    // THE ADAPTER'S OWN ANSWER, not a second table keyed on it. There was one,
+    // THE ADAPTER'S OWN ANSWER (its descriptor), not a second table keyed on it. There was one,
     // and it had drifted: `.cs` and `.php` reached an adapter that named itself
     // and then came back `other`, so `nodes.language` was wrong for every C#
     // node in the graph. A list that has to agree with the registry is a list
     // that eventually does not.
-    // `name()`, NOT `language()`. They answer different questions and the
+    // The descriptor's `name`, NOT the adapter's `language()`. They answer different questions and the
     // difference is load-bearing: `.js` and `.ts` share one `Language` so an
     // import across them merges to one identity, while `nodes.language` is what
     // a reader filters on and "javascript" is a distinction they want kept.
     // Collapsing the two relabelled every .js node typescript.
-    if let Some(adapter) = crate::indexer::lang::adapter_for_ext(&dotted) {
-        return Some(adapter.name());
+    if let Some(d) = crate::model::code_graph::adapters::descriptor_for_ext(&dotted) {
+        return Some(d.name);
     }
     match ext {
         // C++ — SOURCE, but parsed by nothing here. It is labelled so
@@ -109,17 +109,17 @@ pub fn text_language_from_content(content: &str) -> &'static str {
 /// candidates during the per-language FQN rollout.
 pub fn language_for_path(file_path: &str) -> Option<&'static str> {
     // COMPOUND EXTENSION FIRST — `foo.svelte.ts` is typescript, not svelte. The
-    // indexer's registry declares the compound forms, so asking it by the
+    // adapters' descriptors declare the compound forms, so asking them by the
     // longest matching suffix keeps one answer rather than two.
     let lower = file_path.to_ascii_lowercase();
-    if let Some(adapter) = crate::indexer::lang::all_adapters()
+    if let Some(d) = crate::model::code_graph::adapters::DESCRIPTORS
         .iter()
-        .flat_map(|a| a.extensions().iter().map(move |e| (*e, *a)))
+        .flat_map(|d| d.extensions.iter().map(move |e| (*e, *d)))
         .filter(|(ext, _)| lower.ends_with(*ext))
         .max_by_key(|(ext, _)| ext.len())
-        .map(|(_, a)| a)
+        .map(|(_, d)| d)
     {
-        return Some(adapter.name());
+        return Some(d.name);
     }
     let ext = std::path::Path::new(file_path).extension().and_then(|e| e.to_str())?;
     language_for_ext_slug(&ext.to_ascii_lowercase())

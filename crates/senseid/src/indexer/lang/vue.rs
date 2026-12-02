@@ -46,12 +46,8 @@ impl LanguageAdapter for VueAdapter {
         Language::TypeScript
     }
 
-    fn name(&self) -> &'static str {
-        "vue"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".vue"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::VUE
     }
 
     fn grammar(&self) -> &'static Grammar {

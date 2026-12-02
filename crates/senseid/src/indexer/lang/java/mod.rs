@@ -231,12 +231,8 @@ impl LanguageAdapter for JavaAdapter {
         Language::Java
     }
 
-    fn name(&self) -> &'static str {
-        "java"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".java"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::JAVA
     }
 
     fn grammar(&self) -> &'static Grammar {

@@ -263,14 +263,8 @@ impl LanguageAdapter for CAdapter {
         Language::C
     }
 
-    fn name(&self) -> &'static str {
-        "c"
-    }
-
-    /// `.c` and `.h` ONLY. See this module's header for why `.cpp`, `.hpp` and
-    /// `.cc` are not here.
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".c", ".h"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::C
     }
 
     fn grammar(&self) -> &'static Grammar {

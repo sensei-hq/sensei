@@ -72,12 +72,8 @@ impl LanguageAdapter for TypeScriptAdapter {
         Language::TypeScript
     }
 
-    fn name(&self) -> &'static str {
-        "typescript"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".ts", ".tsx", ".cts", ".mts"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::TYPESCRIPT
     }
 
     fn grammar(&self) -> &'static Grammar {
@@ -110,12 +106,8 @@ impl LanguageAdapter for JavaScriptAdapter {
         Language::TypeScript
     }
 
-    fn name(&self) -> &'static str {
-        "javascript"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".js", ".jsx", ".mjs", ".cjs"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::JAVASCRIPT
     }
 
     fn grammar(&self) -> &'static Grammar {

@@ -199,12 +199,8 @@ impl LanguageAdapter for CSharpAdapter {
         Language::CSharp
     }
 
-    fn name(&self) -> &'static str {
-        "csharp"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".cs"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::CSHARP
     }
 
     fn grammar(&self) -> &'static Grammar {

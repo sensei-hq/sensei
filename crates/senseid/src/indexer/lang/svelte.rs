@@ -44,12 +44,8 @@ impl LanguageAdapter for SvelteAdapter {
         Language::TypeScript
     }
 
-    fn name(&self) -> &'static str {
-        "svelte"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".svelte"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::SVELTE
     }
 
     fn grammar(&self) -> &'static Grammar {

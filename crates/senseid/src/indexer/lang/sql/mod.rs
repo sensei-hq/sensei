@@ -185,12 +185,8 @@ impl LanguageAdapter for SqlAdapter {
         Language::Sql
     }
 
-    fn name(&self) -> &'static str {
-        "sql"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".sql", ".ddl"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::SQL
     }
 
     fn grammar(&self) -> &'static Grammar {

@@ -287,12 +287,8 @@ impl LanguageAdapter for PhpAdapter {
         Language::Php
     }
 
-    fn name(&self) -> &'static str {
-        "php"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".php"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::PHP
     }
 
     fn grammar(&self) -> &'static Grammar {

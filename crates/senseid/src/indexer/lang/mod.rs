@@ -334,14 +334,22 @@ pub trait LanguageAdapter: Send + Sync {
     /// from [`LanguageAdapter::language`] precisely because three adapters
     /// share one language and a matrix that could not tell them apart would be
     /// useless.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &'static str {
+        self.descriptor().name
+    }
 
     /// The file extensions this adapter claims, WITH the leading dot.
     ///
-    /// No default, deliberately: it is the single source of truth that
-    /// [`adapter_for_ext`] dispatches on, so a new adapter cannot be added
-    /// without declaring what it handles.
-    fn extensions(&self) -> &'static [&'static str];
+    /// Read from [`LanguageAdapter::descriptor`], the single source of truth
+    /// that [`adapter_for_ext`] dispatches on.
+    fn extensions(&self) -> &'static [&'static str] {
+        self.descriptor().extensions
+    }
+
+    /// This adapter's entry in `model::code_graph::adapters::DESCRIPTORS`: its
+    /// name and the extensions it claims. No default, deliberately: a new
+    /// adapter cannot be added without declaring what it handles.
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor;
 
     /// What the shared resolution ladder needs to know about this language, and
     /// nothing more.

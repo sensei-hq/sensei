@@ -159,12 +159,8 @@ impl LanguageAdapter for KotlinAdapter {
         Language::Kotlin
     }
 
-    fn name(&self) -> &'static str {
-        "kotlin"
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &[".kt", ".kts"]
+    fn descriptor(&self) -> &'static crate::model::code_graph::adapters::Descriptor {
+        &crate::model::code_graph::adapters::KOTLIN
     }
 
     fn grammar(&self) -> &'static Grammar {
