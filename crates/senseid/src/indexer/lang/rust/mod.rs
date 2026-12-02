@@ -22,7 +22,6 @@
 #![allow(dead_code)]
 
 pub mod compiler;
-pub mod receiver;
 mod types;
 mod walk;
 
@@ -84,7 +83,8 @@ impl LanguageAdapter for RustAdapter {
             .filter_map(|import| {
                 let segs: Vec<&str> =
                     import.path.trim().split("::").filter(|s| !s.is_empty()).collect();
-                let (module, leaf) = receiver::internal_use_module(&facts.module, &segs)?;
+                let (module, leaf) =
+                    crate::languages::rust_receiver::internal_use_module(&facts.module, &segs)?;
                 if leaf.is_empty() {
                     return None;
                 }

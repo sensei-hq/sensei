@@ -479,6 +479,33 @@ pub fn parse(encoded: &str) -> Result<Parsed<'_>, FqnError> {
     Ok(Parsed { origin: Origin::Local { lang, reach }, package, tail: tail.to_vec() })
 }
 
+/// Normalise one STATED type into what `World::returns` holds.
+///
+/// Extracted so a caller reading declarations back out of the DATABASE produces
+/// the identical string to one reading them off a fresh parse. Two copies of
+/// this rule would disagree the first time either changed, and the symptom
+/// would be a rung that silently stops matching rather than an error.
+///
+/// `&` is stripped, because a reference to a type is that type for the purpose
+/// of asking what its members are — keeping it means `&PgStore` never matches
+/// `PgStore`.
+///
+/// `Self` IS the enclosing type, and the member's identity says which: the
+/// segment before the member name.
+pub fn stated_return_type(fqn: &str, name: &str, stated: &str) -> Option<String> {
+    let stated = stated.trim_start_matches('&').trim();
+    if stated.is_empty() {
+        return None;
+    }
+    if stated != "Self" {
+        return Some(stated.to_string());
+    }
+    let parsed = parse(fqn).ok()?;
+    let at = parsed.tail.iter().position(|s| *s == name)?;
+    let owner = parsed.tail.get(at.checked_sub(1)?)?;
+    Some((*owner).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

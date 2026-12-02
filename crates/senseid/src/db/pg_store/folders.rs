@@ -1211,7 +1211,7 @@ impl PgStore {
     /// language", and the gap is not subtle — measured on sensei 2026-09-30, the
     /// kind filter answers 8,911 and the relation answers 1,806.
     ///
-    /// `returns` is normalised through [`crate::indexer::resolve::stated_return_type`],
+    /// `returns` is normalised through [`crate::model::code_graph::fqn::stated_return_type`],
     /// the SAME function the fresh-parse builder uses, so a type read back out
     /// of the database cannot drift from one read off source.
     ///
@@ -1289,7 +1289,8 @@ impl PgStore {
         let returns = stated
             .into_iter()
             .filter_map(|(fqn, name, ty)| {
-                crate::indexer::resolve::stated_return_type(&fqn, &name, &ty).map(|t| (fqn, t))
+                crate::model::code_graph::fqn::stated_return_type(&fqn, &name, &ty)
+                    .map(|t| (fqn, t))
             })
             .collect();
 
