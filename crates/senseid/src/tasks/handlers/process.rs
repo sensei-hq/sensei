@@ -22,7 +22,7 @@ pub async fn reconcile_repo_identity(
     ctx: &TaskContext,
     repo_abs_path: &str,
 ) -> Result<u32, String> {
-    use crate::tasks::processors::metadata;
+    use crate::adapters::metadata;
     let repo_path = Path::new(repo_abs_path);
 
     let Some(folder) = ctx.pg().get_repo_by_path(repo_abs_path).await.ok().flatten() else {
@@ -274,7 +274,7 @@ pub async fn reconcile_repo_identity(
 /// event neither loops nor churns the DB. `task.path` is the workspace-root abs
 /// path (set by the watcher).
 pub async fn reconcile_repo_metadata(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    use crate::tasks::processors::metadata;
+    use crate::adapters::metadata;
     let repo_path = Path::new(&task.path);
 
     let fresh = serde_json::to_value(metadata::read_frontmatter(repo_path).unwrap_or_default())

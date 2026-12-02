@@ -8,8 +8,7 @@ mod icons;
 mod solutions;
 mod summary;
 
-// Re-export all public types and functions so callers using
-// `crate::tasks::processors::metadata::X` continue to work.
+// The readers' public surface.
 pub use frontmatter::{
     Frontmatter, find_readme, folder_role_from_frontmatter, icon_is_url,
     migrate_readme_workspace_key, read_frontmatter, slugify, write_frontmatter,

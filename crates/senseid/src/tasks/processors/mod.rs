@@ -5,7 +5,6 @@
 
 pub mod config;
 pub mod doc;
-pub mod metadata;
 pub mod router;
 pub mod types;
 

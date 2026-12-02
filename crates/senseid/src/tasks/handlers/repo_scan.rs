@@ -714,67 +714,6 @@ async fn write_file_rows(
     out
 }
 
-/// The workspace this repo belongs to, created if it does not exist yet.
-///
-/// Every repository root is its own workspace, named after itself. Grouping several
-/// folders into one workspace is OPT-IN via README frontmatter `workspace:` — never
-/// by parent directory, which once conflated every unrelated repo under a scan
-/// root into a single "Developer" workspace. A git SUBTREE (composite folder name
-/// `parent:sub`) inherits its parent repository's workspace unless its own README
-/// overrides. Scanning never writes identity back; its one write is D31's
-/// one-time key migration, run BEFORE the read: a README still on `project:` is
-/// rewritten to `workspace:`, the only key the reader understands. A README that
-/// cannot be migrated fails this repo (retried next tick) rather than regrouping
-/// it under its folder name.
-///
-/// FAILS rather than fabricating: minting a synthetic `p-<name>` id here once
-/// pushed a phantom workspace into the UI that matched no row and never
-/// reconciled. An error aborts this repo and the scan retries next tick.
-///
-/// Reuse is by NAME only when the grouping is certain: an explicit README
-/// `workspace:` (opt-in) or a subtree inheriting its parent's workspace.
-/// The default folder-name path reuses only a same-name workspace the new
-/// repo nests with — otherwise it mints a distinct row, so unrelated
-/// same-named repos never merge (#541).
-pub(crate) async fn resolve_workspace(
-    pg: &crate::db::pg_store::PgStore,
-    repo_path: &Path,
-    folder_name: &str,
-) -> Result<(uuid::Uuid, bool), String> {
-    crate::tasks::processors::metadata::migrate_readme_workspace_key(repo_path)?;
-    let fm = crate::tasks::processors::metadata::read_frontmatter(repo_path).unwrap_or_default();
-    let (name, reuse_by_name): (String, bool) = match folder_name.split_once(':') {
-        Some((parent_repo, _)) if fm.workspace.is_none() => {
-            let parent_workspace = pg
-                .get_repo_by_name(parent_repo)
-                .await
-                .ok()
-                .flatten()
-                .and_then(|f| crate::util::json_uuid(&f["workspace_id"]));
-            let parent_name = match parent_workspace {
-                Some(pid) => pg
-                    .get_workspace(&pid)
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|p| p["name"].as_str().map(String::from))
-                    .unwrap_or_else(|| parent_repo.to_string()),
-                None => parent_repo.to_string(),
-            };
-            (parent_name, true)
-        }
-        _ => (
-            fm.workspace.clone().unwrap_or_else(|| folder_name.to_string()),
-            fm.workspace.is_some(),
-        ),
-    };
-    if reuse_by_name {
-        pg.get_or_create_workspace_by_name(&name).await
-    } else {
-        pg.get_or_create_workspace_for_repo(&name, &repo_path.to_string_lossy()).await
-    }
-}
-
 /// THE REPO SCAN. `ScanRoot` enqueues one of these per repository it found.
 ///
 /// The whole pass, and it is a sequence of calls because every step is built
@@ -856,7 +795,8 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // The workspace, resolved and ATTACHED — a repository with no membership is
     // invisible to every workspace surface (UI, list_workspaces, metrics), and
     // nothing downstream repairs it.
-    let (workspace_uuid, _created) = resolve_workspace(ctx.pg(), repo_abs, &name).await?;
+    let (workspace_uuid, _created) =
+        crate::indexer::workspace::resolve_workspace(ctx.pg(), repo_abs, &name).await?;
     if repository_id.is_some()
         && let Err(e) =
             ctx.pg().set_folder_workspace(&folder_id, &workspace_uuid, "root", None).await
@@ -1472,14 +1412,19 @@ mod scan_tests {
         let readme = repo.join("README.md");
         std::fs::write(&readme, format!("---\nproject: {name}\n---\n# r\n")).unwrap();
 
-        let (wid, _) = super::resolve_workspace(ctx.pg(), &repo, "d31-repo").await.unwrap();
+        let (wid, _) = crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo, "d31-repo")
+            .await
+            .unwrap();
         let ws = ctx.pg().get_workspace(&wid).await.unwrap().expect("the workspace exists");
         assert_eq!(ws["name"], serde_json::json!(name), "grouped under the README's workspace");
         let migrated = format!("---\nworkspace: {name}\n---\n# r\n");
         assert_eq!(std::fs::read_to_string(&readme).unwrap(), migrated);
 
         // The next scan: already on `workspace:` — same workspace, file untouched.
-        let (again, created) = super::resolve_workspace(ctx.pg(), &repo, "d31-repo").await.unwrap();
+        let (again, created) =
+            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo, "d31-repo")
+                .await
+                .unwrap();
         assert_eq!((again, created), (wid, false));
         assert_eq!(std::fs::read_to_string(&readme).unwrap(), migrated);
 
@@ -3077,7 +3022,8 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         std::fs::create_dir_all(&repo_a).unwrap();
         std::fs::create_dir_all(&repo_b).unwrap();
 
-        let (w1, created1) = super::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
+        let (w1, created1) =
+            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
         assert!(created1, "first repo mints its workspace");
         // The scan links the repo after resolving; mirror that so the second
         // resolve sees the anchor it must not reuse.
@@ -3091,11 +3037,13 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         .await;
         ctx.pg().set_folder_workspace(&fa, &w1, "root", None).await.unwrap();
 
-        let (w2, created2) = super::resolve_workspace(ctx.pg(), &repo_b, &name).await.unwrap();
+        let (w2, created2) =
+            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_b, &name).await.unwrap();
         assert!(created2, "non-nested same-name repo must mint, not reuse");
         assert_ne!(w1, w2, "distinct rows for distinct paths");
 
-        let (again, created3) = super::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
+        let (again, created3) =
+            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
         assert_eq!((again, created3), (w1, false), "re-scan finds its own workspace");
 
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
@@ -3130,7 +3078,8 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         std::fs::write(repo_b.join("README.md"), format!("---\nworkspace: {group}\n---\n# b\n"))
             .unwrap();
 
-        let (w1, _) = super::resolve_workspace(ctx.pg(), &repo_a, &leaf).await.unwrap();
+        let (w1, _) =
+            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_a, &leaf).await.unwrap();
         let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
             ctx.pg(),
             &leaf,
@@ -3141,7 +3090,8 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         .await;
         ctx.pg().set_folder_workspace(&fa, &w1, "root", None).await.unwrap();
 
-        let (w2, created2) = super::resolve_workspace(ctx.pg(), &repo_b, &leaf).await.unwrap();
+        let (w2, created2) =
+            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_b, &leaf).await.unwrap();
         assert_eq!(w1, w2, "opt-in grouping survives fix 3");
         assert!(!created2, "the declared workspace is reused, not minted");
 

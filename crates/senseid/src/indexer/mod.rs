@@ -46,6 +46,7 @@ pub mod scan_logic;
 pub mod scan_repo;
 pub mod search;
 pub mod structure;
+pub mod workspace;
 
 /// Every guarded source file, as `(path relative to `src/indexer/`, body)`.
 ///

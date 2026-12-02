@@ -316,7 +316,7 @@ pub(crate) async fn sync_readme_frontmatter(
     let folder_id = crate::util::json_uuid(&folder["id"])
         .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "folder has no id".to_string()))?;
 
-    let fm = crate::tasks::processors::metadata::Frontmatter {
+    let fm = crate::adapters::metadata::Frontmatter {
         organization: body.organization,
         client: body.client,
         workspace: body.workspace,
@@ -330,9 +330,9 @@ pub(crate) async fn sync_readme_frontmatter(
 
     // Merge into the existing README (or create README.md if none exists).
     let repo = std::path::Path::new(&body.folder);
-    let readme = crate::tasks::processors::metadata::find_readme(repo)
-        .unwrap_or_else(|| repo.join("README.md"));
-    crate::tasks::processors::metadata::write_frontmatter(&readme, &fm)
+    let readme =
+        crate::adapters::metadata::find_readme(repo).unwrap_or_else(|| repo.join("README.md"));
+    crate::adapters::metadata::write_frontmatter(&readme, &fm)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     // Echo-loop guard: update the stored frontmatter snapshot so the watcher's
