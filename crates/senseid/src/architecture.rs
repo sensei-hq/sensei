@@ -392,6 +392,21 @@ mod tests {
             "ir",
             "types",
             "net/addr",
+            // Step 9: what the store reads below it, so it can be a crate.
+            "agent_spawn",
+            "corrections",
+            "correlate",
+            "git",
+            "governance",
+            "graph_facts",
+            "model_insight",
+            "pattern_effectiveness",
+            "playbook",
+            "qlty",
+            "rework_hotspots",
+            "secret_scan",
+            "stance",
+            "verdicts",
         ] {
             assert!(
                 !src.join(module).exists() && !src.join(format!("{module}.rs")).exists(),
