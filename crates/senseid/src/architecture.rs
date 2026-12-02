@@ -463,42 +463,24 @@ mod tests {
         assert!(crates.join("relay/src/lib.rs").exists(), "`relay` is not in sensei-relay");
     }
 
-    /// Step 9b, before the store becomes a crate: nothing under `db/` names the
-    /// daemon above it, tests included. A crate's tests compile with the crate,
-    /// so a store test that seeds through a worker or calls the domain cannot
-    /// come with it; it is the daemon's test, and lives there.
+    /// Step 9b: the store is its own crate, `sensei-store`. It names nothing of
+    /// the daemon above it, tests included, and a crate boundary makes that a
+    /// compile error. The store tests that drive the daemon live in
+    /// `store_tests`.
     ///
-    /// Breaking mutation: call `crate::db::pg_store::test_support::seed_node` from a
-    /// store test.
+    /// Breaking mutation: move `db` back under `senseid/src`.
     #[test]
-    fn the_store_names_nothing_of_the_daemon_tests_included() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let modules: BTreeSet<String> = std::fs::read_dir(&src)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().trim_end_matches(".rs").to_string())
-            .collect();
-        let reference = regex::Regex::new(r"\bcrate::([a-z_][a-z0-9_]*)").unwrap();
-        let comment = regex::Regex::new(r"//[^\n]*").unwrap();
-        let mut outside: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut stack = vec![src.join("db")];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                let text = std::fs::read_to_string(&path).unwrap();
-                let text = comment.replace_all(&text, "");
-                for cap in reference.captures_iter(&text) {
-                    if cap[1] != *"db" && modules.contains(&cap[1]) {
-                        let rel = path.strip_prefix(&src).unwrap().display().to_string();
-                        outside.entry(cap[1].to_string()).or_default().insert(rel);
-                    }
-                }
-            }
+    fn the_store_is_its_own_crate() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        assert!(
+            !crates.join("senseid/src/db").exists() && !crates.join("senseid/src/db.rs").exists(),
+            "`db` is still a senseid module"
+        );
+        for path in
+            ["store/src/lib.rs", "store/src/pg_store/mod.rs", "store/src/pg_store/test_support.rs"]
+        {
+            assert!(crates.join(path).exists(), "`{path}` is not in sensei-store");
         }
-        assert!(outside.is_empty(), "the store still names the daemon: {outside:#?}");
     }
 
     /// Every module is placed, so a new one is put in a layer on purpose. A
