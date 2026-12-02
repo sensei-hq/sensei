@@ -260,10 +260,14 @@ mod tests {
     /// MCP source naming to `model::mcp`, and the command-preference match to
     /// `classifiers`.
     ///
+    /// Lowered 59 -> 56 on 2026-12-01: the store's two indexer helpers moved
+    /// down: Rust's receiver-type grammar to `languages::rust_receiver`, and the
+    /// stated-return-type rule to `model::code_graph::fqn`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 59;
+        const CEILING: usize = 56;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
