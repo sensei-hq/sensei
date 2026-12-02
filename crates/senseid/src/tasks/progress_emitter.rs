@@ -25,7 +25,7 @@
 use crate::model::events::{
     ActivityEvent, ActivityLevel, FolderKind, FolderStatus, ScanFolder, StateEvent,
 };
-use crate::tasks::progress::TaskEvent;
+use crate::model::task::progress::TaskEvent;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

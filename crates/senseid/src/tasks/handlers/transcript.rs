@@ -139,7 +139,7 @@ pub async fn backfill(
     // The wave states its size (and what it repaired) before the long child
     // tail — the denominator progress needs from the first frame.
     let key = parent.map(|p| p.to_string()).unwrap_or_else(|| "manual".to_string());
-    let _ = queue.sender().send(crate::tasks::progress::TaskEvent::WaveTotals {
+    let _ = queue.sender().send(crate::model::task::progress::TaskEvent::WaveTotals {
         wave: "transcript".into(),
         key: key.clone(),
         total: enqueued as u64,
@@ -320,7 +320,7 @@ mod tests {
     /// to whoever polls `childSummary` next.
     #[tokio::test]
     async fn finalize_wave_emits_a_terminal_transcript_event() {
-        use crate::tasks::progress::TaskEvent;
+        use crate::model::task::progress::TaskEvent;
         let ctx = crate::tasks::test_support::make_ctx().await;
         let mut rx = ctx.queue.sender().subscribe();
         let mut task = Task::new(TaskKind::FinalizeTranscriptWave, "", "");

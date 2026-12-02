@@ -28,7 +28,7 @@ use super::scan_repo::{self, RepoScan};
 use super::structure::{self, ChangeKind, FileFacts};
 use crate::db::pg_store::LibraryPageRow;
 use crate::db::pg_store::PgStore;
-use crate::tasks::progress::StageEvents;
+use crate::model::task::progress::StageEvents;
 
 /// What one repo's structure write produced. Counts only — the rows are in
 /// the database, which is where they are inspected.
@@ -1505,7 +1505,7 @@ mod parse_task {
 #[cfg(test)]
 mod corpus {
     use super::*;
-    use crate::tasks::progress::TaskEvent;
+    use crate::model::task::progress::TaskEvent;
 
     /// What to scan: `SENSEI_SCAN_DIR` if set, else the repo this crate lives
     /// in (`crates/senseid` up two levels). The override is how the same

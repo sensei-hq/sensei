@@ -1241,7 +1241,7 @@ async fn walk_and_record(
     // appears in the scan progress UI. `files_expected` is the SAME denominator
     // just written to the folder row, never re-derived: a second derivation can
     // disagree with the one the rest of the system uses (08 S2).
-    let _ = ctx.queue.sender().send(crate::tasks::progress::TaskEvent::FolderQueued {
+    let _ = ctx.queue.sender().send(crate::model::task::progress::TaskEvent::FolderQueued {
         folder_path: task.folder_path.clone(),
         // TASK grain: what the gate will actually fan out. `counts.supported`
         // counts source files by EXTENSION, including ones the byte-sniff then

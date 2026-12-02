@@ -13,7 +13,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::model::events::{Action, FrameError, StateEvent};
-use crate::tasks::progress::TaskEvent;
+use crate::model::task::progress::TaskEvent;
 
 /// Envelope version. Daemon and app ship together, so frames never
 /// negotiate versions — a bump is a coordinated migration, loud by design.
@@ -499,7 +499,7 @@ mod tests {
     /// folder add with totals, stages→job updates.
     #[test]
     fn task_events_map_onto_frames() {
-        use crate::tasks::progress::TaskEvent;
+        use crate::model::task::progress::TaskEvent;
         let frame =
             |id, e: &TaskEvent| serde_json::to_value(StreamFrame::from_task_event(id, e)).unwrap();
         let q = frame(
@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn wave_totals_map_onto_their_pipeline_entity() {
-        use crate::tasks::progress::TaskEvent;
+        use crate::model::task::progress::TaskEvent;
         let w = serde_json::to_value(StreamFrame::from_task_event(
             6,
             &TaskEvent::WaveTotals {
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn wave_done_maps_to_a_terminal_frame() {
-        use crate::tasks::progress::TaskEvent;
+        use crate::model::task::progress::TaskEvent;
         let w = serde_json::to_value(StreamFrame::from_task_event(
             7,
             &TaskEvent::WaveDone { wave: "metric".into(), key: "w1".into(), settled: 5, total: 5 },

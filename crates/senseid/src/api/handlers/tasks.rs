@@ -6,7 +6,7 @@
 //!
 //! ## Why the durable log and not only the live stream
 //!
-//! The queue broadcasts [`TaskEvent`](crate::tasks::progress::TaskEvent)s, and
+//! The queue broadcasts [`TaskEvent`](crate::model::task::progress::TaskEvent)s, and
 //! `/api/tasks/progress` streams them. That is genuinely live, but it is also
 //! ephemeral and unaddressed: a subscriber who connects one second after its
 //! task finished sees nothing at all, forever, because the events already fired.
@@ -416,7 +416,7 @@ pub(crate) async fn list_kinds() -> Json<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tasks::progress::TaskEvent;
+    use crate::model::task::progress::TaskEvent;
 
     fn child(status: &str) -> serde_json::Value {
         serde_json::json!({ "taskId": 1, "status": status })

@@ -3,8 +3,8 @@
 //! Tasks are enqueued with optional depends_on IDs. Blocked tasks
 //! automatically become Pending when all dependencies complete.
 
-use super::progress::TaskEvent;
 use super::{Task, TaskStatus};
+use crate::model::task::progress::TaskEvent;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -528,9 +528,10 @@ impl TaskQueue {
     }
 
     /// Get progress counts per repo.
-    pub async fn progress(&self) -> HashMap<String, super::progress::RepoProgress> {
+    pub async fn progress(&self) -> HashMap<String, crate::model::task::progress::RepoProgress> {
         let state = self.inner.lock().await;
-        let mut result: HashMap<String, super::progress::RepoProgress> = HashMap::new();
+        let mut result: HashMap<String, crate::model::task::progress::RepoProgress> =
+            HashMap::new();
 
         for t in &state.pending {
             let p = result.entry(t.folder_path.clone()).or_default();
