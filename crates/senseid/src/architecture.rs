@@ -251,10 +251,14 @@ mod tests {
     /// Lowered 66 -> 65 on 2026-12-01: the session usage types moved from
     /// `tracker::usage` to `model::tracker::usage`.
     ///
+    /// Lowered 65 -> 64 on 2026-12-01: the store's delivery token counts due
+    /// tickets and no longer asks the tracker registry whether they will be
+    /// read; `dojo::delivery::pending_tickets` applies that rule.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 65;
+        const CEILING: usize = 64;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();

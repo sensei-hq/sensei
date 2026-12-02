@@ -690,6 +690,15 @@ mod tests {
     }
 
     #[test]
+    fn a_tracker_that_reads_no_history_has_no_pending_tickets() {
+        // GitHub and GitLab adapters read no history (G8): the history task skips
+        // them, so counting their due tickets would claim a read that never comes.
+        assert_eq!(pending_tickets(false, 3), 0);
+        assert_eq!(pending_tickets(true, 3), 3);
+        assert_eq!(pending_tickets(true, 0), 0);
+    }
+
+    #[test]
     fn a_board_over_5000_tickets_or_3_5_mb_is_too_large() {
         let small = json!({"x": "y"});
         assert!(sized_body(&small, 10).is_ok());
