@@ -295,10 +295,14 @@ mod tests {
     /// watcher still owe a code read) moved from `code_read::report` to
     /// `tasks::index_report`; `WatchState` moved to `model::code_read`.
     ///
+    /// Lowered 20 -> 18 on 2026-12-01: the federation pull loop moved from
+    /// `federation` to `tasks::federation_pull`, and `DriveConfig` from the
+    /// advance-run handler down into `relay_drivers`, which consumes it.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 20;
+        const CEILING: usize = 18;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
