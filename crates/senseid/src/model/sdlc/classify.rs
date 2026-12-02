@@ -528,7 +528,7 @@ fn recognise(
             .regex
             .captures(command)
             .and_then(|c| c.get(1))
-            .and_then(|name| crate::classifiers::command_category::categorise(name.as_str()))
+            .and_then(|name| crate::model::command_category::categorise(name.as_str()))
             .and_then(Category::parse),
     };
     Some((Some(p.toolchain.clone()), run, p.wrapper, p.compiles, p.owns.clone()))

@@ -89,7 +89,7 @@ impl ManifestAdapter for ComposerManifestAdapter {
                 Some(super::DiscoveredCommand {
                     raw_name: name.clone(),
                     command_line: format!("composer {name}"),
-                    category: crate::classifiers::command_category::categorise(name),
+                    category: crate::model::command_category::categorise(name),
                 })
             })
             .collect()

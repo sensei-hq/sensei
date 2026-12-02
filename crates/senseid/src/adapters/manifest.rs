@@ -188,7 +188,7 @@ pub trait ManifestAdapter: Send + Sync {
     /// tool + AI-assistant "how do I run tests here?" queries all read from
     /// one authoritative source.
     ///
-    /// Canonical `category` verbs (see [`crate::classifiers::command_category::categorise`]):
+    /// Canonical `category` verbs (see [`crate::model::command_category::categorise`]):
     /// `test` / `build` / `lint` / `run` / `format` / `typecheck` / `e2e`
     /// / `bench` / `docs` / `start` / `dev`. Ecosystems that don't expose
     /// named commands (Go, Maven at manifest level) return an empty vec —
@@ -211,7 +211,7 @@ pub struct DiscoveredCommand {
     /// Full command line to invoke (`bun test:unit`, `npm run build-fast`).
     pub command_line: String,
     /// Canonical verb — one of the vocabulary in
-    /// [`crate::classifiers::command_category::categorise`]. `None` for entries whose intent
+    /// [`crate::model::command_category::categorise`]. `None` for entries whose intent
     /// isn't discoverable from name alone (a caller-classifier can post-
     /// process, but the adapter shouldn't guess).
     pub category: Option<&'static str>,
