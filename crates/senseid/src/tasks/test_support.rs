@@ -69,7 +69,7 @@ pub(crate) async fn make_ctx_with_trackers(
     let queue = Arc::new(crate::tasks::queue::TaskQueue::new());
     Arc::new(crate::tasks::executor::TaskContext {
         queue,
-        pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+        store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
         gateway: crate::api::gateway_init::init_gateway_test().await,
         event_tx: {
             let (tx, _) = tokio::sync::broadcast::channel(16);
@@ -95,7 +95,7 @@ pub(crate) async fn make_state() -> crate::api::state::AppState {
 pub(crate) fn state_of(ctx: &crate::tasks::executor::TaskContext) -> crate::api::state::AppState {
     let state = Arc::new(crate::api::state::SharedState {
         task_queue: ctx.queue.clone(),
-        pg: ctx.pg.clone(),
+        pg: ctx.pg().clone(),
         gateway: ctx.gateway.clone(),
         event_tx: ctx.event_tx.clone(),
         breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),

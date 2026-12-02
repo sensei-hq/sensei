@@ -12,7 +12,8 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct TaskContext {
     pub queue: Arc<TaskQueue>,
-    pub pg: crate::db::pg_store::PgStore,
+    /// The store; handlers reach it through [`TaskContext::pg`].
+    pub store: crate::db::pg_store::PgStore,
     pub gateway: Arc<gateway::Gateway>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::model::events::StateEvent>,
     pub trackers: Arc<crate::tracker::runtime::TrackerRuntime>,
@@ -27,7 +28,7 @@ pub struct TaskContext {
 impl TaskContext {
     /// Access the PostgreSQL store (no mutex — PgPool is thread-safe).
     pub fn pg(&self) -> &crate::db::pg_store::PgStore {
-        &self.pg
+        &self.store
     }
 }
 

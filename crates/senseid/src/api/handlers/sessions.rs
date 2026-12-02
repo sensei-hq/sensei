@@ -1095,7 +1095,7 @@ mod hook_gate_tests {
             plan_graph: None,
             assistant: None,
         };
-        let id = ctx.pg.create_run(&new).await.expect("a run");
+        let id = ctx.pg().create_run(&new).await.expect("a run");
         (ctx, id)
     }
 
@@ -1104,7 +1104,7 @@ mod hook_gate_tests {
         ctx: &crate::tasks::executor::TaskContext,
         run_id: &uuid::Uuid,
     ) -> Vec<crate::runs::RunEvent> {
-        let events = ctx.pg.list_run_events(run_id, 100).await.expect("events");
+        let events = ctx.pg().list_run_events(run_id, 100).await.expect("events");
         events.into_iter().filter(|e| e.detail["via"] == "hook_gate").collect()
     }
 
