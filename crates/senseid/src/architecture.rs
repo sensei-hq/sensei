@@ -180,6 +180,53 @@ mod tests {
         (modules, refs)
     }
 
+    /// A file's production half: everything before its first inline
+    /// `#[cfg(test)] mod name {` block, with `//` comments removed.
+    fn production_text(text: &str) -> String {
+        let test_mod =
+            regex::Regex::new(r"(?m)^#\[cfg\(test\)\]\s*\n\s*(pub(\(crate\))?\s+)?mod ").unwrap();
+        let mut text = text.to_string();
+        if let Some(m) = test_mod.find(&text) {
+            text.truncate(m.start());
+        }
+        regex::Regex::new(r"//[^\n]*").unwrap().replace_all(&text, "").into_owned()
+    }
+
+    /// The files under `src` that only a test build compiles: a module declared
+    /// `#[cfg(test)] mod name;`, and everything beneath it.
+    fn test_only_files(src: &std::path::Path) -> BTreeSet<std::path::PathBuf> {
+        let _ = src;
+        BTreeSet::new()
+    }
+
+    /// A `#[cfg(test)] mod name;` declaration names a FILE; it is not the start
+    /// of the declaring file's test code, and the production code after it
+    /// counts.
+    ///
+    /// Breaking mutation: truncate at any `#[cfg(test)] mod`, body or not —
+    /// `db/pg_store/mod.rs` then goes unmeasured past line 624.
+    #[test]
+    fn a_test_module_declaration_does_not_end_the_production_code() {
+        let text = "use crate::a;\n#[cfg(test)]\nmod helpers;\nuse crate::b;\n#[cfg(test)]\nmod tests {\n    use crate::c;\n}\n";
+        let kept = production_text(text);
+        assert!(kept.contains("crate::b"), "code after a declaration is production: {kept:?}");
+        assert!(!kept.contains("crate::c"), "an inline test module is not: {kept:?}");
+    }
+
+    /// A module only a test build compiles is test code wherever it lives —
+    /// `tasks::test_support` builds an `AppState`, which is the API's, and that
+    /// is no production dependency of the workers.
+    ///
+    /// Breaking mutation: return an empty set.
+    #[test]
+    fn a_module_declared_for_tests_only_is_test_code() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let only = test_only_files(&src);
+        assert!(only.contains(&src.join("tasks/test_support.rs")), "{only:?}");
+        assert!(only.contains(&src.join("db/pg_store/graph_seed.rs")), "{only:?}");
+        assert!(!only.contains(&src.join("tasks/ticker.rs")), "{only:?}");
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose.
     ///
     /// Breaking mutation: let an unmapped module through.
