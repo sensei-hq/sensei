@@ -58,7 +58,7 @@ pub enum WatchKind {
 ///
 /// The std Mutex must not be held across an await, so this is synchronous.
 pub fn unregister_root(queue: &Arc<TaskQueue>, path: &str) {
-    let w_mutex = RootWatcher::instance(queue.clone());
+    let w_mutex: &Mutex<RootWatcher> = RootWatcher::instance(queue.clone());
     match w_mutex.lock() {
         Ok(mut w) => {
             w.unregister(&std::path::PathBuf::from(path));

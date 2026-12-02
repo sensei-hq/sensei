@@ -286,7 +286,7 @@ mod tests {
         let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(TaskContext {
             queue,
-            pg,
+            store: pg,
             gateway,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
