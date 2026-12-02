@@ -11,7 +11,7 @@
 //! focus really does call it — but never walked through.
 
 use super::*;
-use crate::languages::fqn::sql_is_not_external;
+use sensei_model::languages::fqn::sql_is_not_external;
 use sensei_model::model::analysis::neighbourhood::{Call, Side};
 use sensei_model::model::code_graph::facts::Reason;
 

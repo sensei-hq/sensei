@@ -1,5 +1,5 @@
 //! Store-side helpers shared by the handler modules. The pure file helpers
-//! live in [`crate::fsutil`].
+//! live in [`sensei_model::fsutil`].
 
 use super::super::executor::TaskContext;
 

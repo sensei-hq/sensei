@@ -153,7 +153,7 @@ pub(crate) struct TraceQuery {
 pub(crate) async fn graph_imports(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::languages::import_target::classify_import;
+    use sensei_model::languages::import_target::classify_import;
 
     let rows =
         state.pg.import_target_counts().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -175,7 +175,7 @@ pub(crate) async fn graph_imports(
         // the vocabulary keeps one owner.
         let label = match &target {
             Some(t) => classify_import(t).label(),
-            None => crate::languages::import_target::ImportTarget::Internal.label(),
+            None => sensei_model::languages::import_target::ImportTarget::Internal.label(),
         };
         let is_external = target.as_deref().is_some_and(|t| classify_import(t).is_external());
 
@@ -704,7 +704,7 @@ fn classify_case(name: &str) -> &'static str {
 /// of truth for adapter-backed + adapterless slugs); an unrecognized extension
 /// passes through as itself so callers can still bucket it.
 fn language_for_ext(ext: &str) -> &str {
-    crate::languages::language_for_ext_slug(ext).unwrap_or(ext)
+    sensei_model::languages::language_for_ext_slug(ext).unwrap_or(ext)
 }
 
 /// Aggregate naming conventions (dominant case style per node kind), directory
@@ -1126,7 +1126,7 @@ mod graph_layout_kinds_tests {
     /// GRAPH_LAYOUT_KINDS.
     #[test]
     fn every_graph_layout_kind_is_a_declared_edge_kind() {
-        let enum_values = crate::types::declared_edge_kinds();
+        let enum_values = sensei_model::types::declared_edge_kinds();
         for k in GRAPH_LAYOUT_KINDS {
             assert!(
                 enum_values.contains(k),

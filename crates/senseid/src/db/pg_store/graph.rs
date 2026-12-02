@@ -121,7 +121,7 @@ pub enum Placement {
 }
 
 #[allow(dead_code, clippy::type_complexity)]
-use crate::languages::fqn::{sql_is_external, sql_is_not_external};
+use sensei_model::languages::fqn::{sql_is_external, sql_is_not_external};
 
 /// `(id, kind, name, parent_id, line_start)` — one node as
 /// [`PgStore::get_nodes_by_file`] projects it, before it becomes JSON.
@@ -473,12 +473,12 @@ impl PgStore {
     pub async fn resolve_receiver_calls(
         &self,
         folder_ids: &[uuid::Uuid],
-        calls: &[(crate::languages::fqn::ReceiverHint, String)],
+        calls: &[(sensei_model::languages::fqn::ReceiverHint, String)],
     ) -> Result<Vec<Option<uuid::Uuid>>, String> {
         use std::collections::{HashMap, HashSet};
 
-        use crate::languages::fqn::{ReceiverHint, SEP};
-        use crate::languages::rust_receiver::ReceiverType;
+        use sensei_model::languages::fqn::{ReceiverHint, SEP};
+        use sensei_model::languages::rust_receiver::ReceiverType;
         use sensei_model::model::code_graph::facts::Language;
 
         // The language's own label, from the enum that owns it — not a `const
@@ -552,16 +552,17 @@ impl PgStore {
                 // type this is, which is the crate any relative path in it is
                 // relative to.
                 let package = fqn.split(SEP).nth(1).filter(|p| !p.is_empty())?;
-                let (tfqn, tname) = match crate::languages::rust_receiver::concrete_receiver_type(
-                    return_type.as_deref()?,
-                    package,
-                )? {
-                    ReceiverType::SelfType => (Some(self_fqn.clone()?), None),
-                    ReceiverType::Qualified { module, name } => {
-                        (receiver_type_fqn(package, &module, &name), None)
-                    }
-                    ReceiverType::Bare(name) => (None, Some(name)),
-                };
+                let (tfqn, tname) =
+                    match sensei_model::languages::rust_receiver::concrete_receiver_type(
+                        return_type.as_deref()?,
+                        package,
+                    )? {
+                        ReceiverType::SelfType => (Some(self_fqn.clone()?), None),
+                        ReceiverType::Qualified { module, name } => {
+                            (receiver_type_fqn(package, &module, &name), None)
+                        }
+                        ReceiverType::Bare(name) => (None, Some(name)),
+                    };
                 Some((tfqn, tname, member.clone()))
             })
             .collect();
@@ -698,7 +699,7 @@ impl PgStore {
         // file/section/rationale node flows through here for the whole FQN
         // transition — is what gives the same-language bare-name fallback (plan 0.8)
         // something to filter on. COALESCE on conflict backfills pre-existing rows.
-        let language = crate::languages::language_for_path(file_path);
+        let language = sensei_model::languages::language_for_path(file_path);
         // R13 / 06 S6: the file row is LOOKED UP and this FAILS CLOSED. A node
         // naming an untracked file is a pipeline bug — stage 3's barrier creates
         // every file row before any parse task exists — and get-or-creating here
@@ -1069,7 +1070,7 @@ impl PgStore {
     /// DISTINCT on purpose: 136,484 import edges reduce to 15,533 distinct targets,
     /// so the caller classifies 15k strings instead of 136k rows. The
     /// classification itself stays in Rust
-    /// ([`crate::languages::import_target::classify_import`]) — one owner. A SQL
+    /// ([`sensei_model::languages::import_target::classify_import`]) — one owner. A SQL
     /// copy of the rule is how the scan exclusion resolver came to gate the watcher
     /// while pruning nothing.
     ///
@@ -1116,7 +1117,7 @@ impl PgStore {
         // D12: the kind says WHAT — a package is a package whether it is ours or
         // a dependency's. The `lib·` fqn prefix is what says it came from
         // outside, and `fqn::SQL_IS_EXTERNAL` is the one test for that.
-        let pkg_fqn = format!("lib{}{}", crate::languages::fqn::SEP, package);
+        let pkg_fqn = format!("lib{}{}", sensei_model::languages::fqn::SEP, package);
         let container: (uuid::Uuid,) = sqlx_core::query_as::query_as(
             "INSERT INTO sensei.nodes
                  (folder_id, fqn, kind, name, resolved, props, language)
@@ -2384,11 +2385,14 @@ impl PgStore {
     #[allow(clippy::type_complexity)]
     fn hinted_calls(
         rows: &[(Option<String>, serde_json::Value)],
-    ) -> (Vec<usize>, Vec<(crate::languages::fqn::ReceiverHint, String)>) {
+    ) -> (Vec<usize>, Vec<(sensei_model::languages::fqn::ReceiverHint, String)>) {
         rows.iter()
             .enumerate()
             .filter_map(|(i, (name, props))| {
-                Some((i, (crate::languages::fqn::ReceiverHint::from_props(props)?, name.clone()?)))
+                Some((
+                    i,
+                    (sensei_model::languages::fqn::ReceiverHint::from_props(props)?, name.clone()?),
+                ))
             })
             .unzip()
     }

@@ -38,12 +38,10 @@ pub const LAYERS: &[(&str, Layer)] = &[
     // Model, pure logic and shared utilities.
     ("agent_spawn", Layer::Model),
     ("architecture", Layer::Model),
-    ("classifiers", Layer::Model),
     ("corrections", Layer::Model),
     ("correlate", Layer::Model),
     ("cost", Layer::Model),
     ("engine_boot", Layer::Model),
-    ("fsutil", Layer::Model),
     ("gateway_keys", Layer::Model),
     ("gateway_routers", Layer::Model),
     ("git", Layer::Model),
@@ -53,8 +51,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("http", Layer::Model),
     ("insights", Layer::Model),
     ("instruments", Layer::Model),
-    ("ir", Layer::Model),
-    ("languages", Layer::Model),
     ("materialize", Layer::Model),
     ("maturity", Layer::Model),
     ("memory_slot", Layer::Model),
@@ -78,7 +74,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("secret_scan", Layer::Model),
     ("shutdown", Layer::Model),
     ("stance", Layer::Model),
-    ("types", Layer::Model),
     ("verdicts", Layer::Model),
     ("workspace_overview", Layer::Model),
     // The store.
@@ -383,8 +378,7 @@ mod tests {
     #[test]
     fn the_model_is_its_own_crate() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let crate_src =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/src");
+        let crate_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/src");
         for module in [
             "model",
             "util",

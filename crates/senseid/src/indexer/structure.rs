@@ -21,7 +21,7 @@
 //! incremental update cannot disagree about what changed.
 //
 // These stages have no caller on purpose: the shipped indexer under
-// `crate::languages` keeps producing the graph until cutover
+// `sensei_model::languages` keeps producing the graph until cutover
 // (`docs/spec/indexer/10-cutover.md`), and wiring them in early would put two
 // producers with different rules on one set of tables. The allow goes when the
 // cutover gives them callers — it is not a licence for genuinely dead code.

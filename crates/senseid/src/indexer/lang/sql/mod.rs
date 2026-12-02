@@ -356,7 +356,8 @@ mod tests {
                 continue;
             }
             let Ok(bytes) = std::fs::read(path) else { continue };
-            let crate::classifiers::Decoded::Text(text) = crate::classifiers::decode_source(&bytes)
+            let sensei_model::classifiers::Decoded::Text(text) =
+                sensei_model::classifiers::decode_source(&bytes)
             else {
                 continue;
             };
@@ -483,7 +484,8 @@ mod tests {
                 unreadable += 1;
                 continue;
             };
-            let crate::classifiers::Decoded::Text(text) = crate::classifiers::decode_source(&bytes)
+            let sensei_model::classifiers::Decoded::Text(text) =
+                sensei_model::classifiers::decode_source(&bytes)
             else {
                 unreadable += 1;
                 continue;

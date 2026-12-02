@@ -11,7 +11,7 @@
 //! a function that needs one to be tested has lost that property.
 //
 // These stages have no caller on purpose: the shipped indexer under
-// `crate::languages` keeps producing the graph until cutover
+// `sensei_model::languages` keeps producing the graph until cutover
 // (`docs/spec/indexer/10-cutover.md`), and wiring them in early would put two
 // producers with different rules on one set of tables. The allow goes when the
 // cutover gives them callers — it is not a licence for genuinely dead code.
@@ -369,7 +369,7 @@ impl RepoScan {
 /// churn loop.
 pub fn scan_repo_files(repo_root: &Path) -> RepoScan {
     let mut scan = RepoScan::default();
-    for entry in crate::fsutil::build_walker(repo_root).build() {
+    for entry in sensei_model::fsutil::build_walker(repo_root).build() {
         let Ok(entry) = entry else {
             scan.ignored += 1;
             continue;

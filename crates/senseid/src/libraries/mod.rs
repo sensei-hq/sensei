@@ -432,7 +432,7 @@ mod tests {
 /// guess: `@types/node` belongs to no "types" library, and gateway's crates
 /// share no prefix at all. An invented grouping is a fabricated fact about a
 /// dependency, and it would be believed.
-pub fn group_from_workspace(members: &[crate::types::PackageInfo]) -> Vec<String> {
+pub fn group_from_workspace(members: &[sensei_model::types::PackageInfo]) -> Vec<String> {
     let mut names: Vec<String> = members
         .iter()
         .filter(|m| !m.private)
@@ -449,7 +449,7 @@ pub fn group_from_workspace(members: &[crate::types::PackageInfo]) -> Vec<String
 #[cfg(test)]
 mod grouping_tests {
     use super::*;
-    use crate::types::PackageInfo;
+    use sensei_model::types::PackageInfo;
 
     fn pkg(name: &str, private: bool) -> PackageInfo {
         PackageInfo {

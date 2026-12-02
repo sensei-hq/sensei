@@ -164,7 +164,7 @@ fn natural_key(node: &serde_json::Value) -> (String, i64, String, String, String
 /// which for a filter is the worst failure available: no error, and every
 /// community quietly different.
 fn admits_to_adjacency(edge_kind: &str, target_fqn: Option<&str>) -> bool {
-    !(edge_kind == "imports" && target_fqn.is_some_and(crate::languages::fqn::is_external))
+    !(edge_kind == "imports" && target_fqn.is_some_and(sensei_model::languages::fqn::is_external))
 }
 
 const COMMUNITY_EDGE_KINDS: &[&str] = &["calls", "imports", "extends", "references", "implements"];
@@ -560,7 +560,7 @@ mod community_edge_kind_tests {
     /// Breaking mutation: drop `"implements"`, or misspell any entry.
     #[test]
     fn community_edge_kinds_are_declared_and_include_inheritance() {
-        let declared = crate::types::declared_edge_kinds();
+        let declared = sensei_model::types::declared_edge_kinds();
         for k in COMMUNITY_EDGE_KINDS {
             assert!(declared.contains(k), "{k:?} is not an edge_kind label: {declared:?}");
         }

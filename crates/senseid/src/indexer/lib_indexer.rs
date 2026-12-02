@@ -245,7 +245,7 @@ pub fn looks_like_html(content_type: Option<&str>, body: &str) -> bool {
 // the connection is pinned to the address that was checked, so a second DNS
 // answer cannot swap it.
 
-use crate::net::addr::is_public_ip;
+use sensei_model::net::addr::is_public_ip;
 
 /// The URL and the checked address to connect to, or why it is refused.
 async fn public_target(url: &str) -> Result<(reqwest::Url, std::net::SocketAddr), String> {

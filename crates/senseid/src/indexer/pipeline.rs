@@ -13,7 +13,7 @@
 //! edges, and enqueues no parse task: stage 3's barrier ends here (R14).
 //
 // These stages have no caller on purpose: the shipped indexer under
-// `crate::languages` keeps producing the graph until cutover
+// `sensei_model::languages` keeps producing the graph until cutover
 // (`docs/spec/indexer/10-cutover.md`), and wiring them in early would put two
 // producers with different rules on one set of tables. The allow goes when the
 // cutover gives them callers — it is not a licence for genuinely dead code.
@@ -119,13 +119,13 @@ pub(crate) fn origin_remote(repo_path: &str) -> Option<String> {
 /// kept OUT of [`structure::plan_structure`] so that function stays pure and
 /// hash-only. It is a caching decision, not a classification one.
 fn file_facts(path: &std::path::Path, previous: Option<&FileFacts>) -> Option<FileFacts> {
-    let mtime = crate::fsutil::file_mtime_ms(path)?;
+    let mtime = sensei_model::fsutil::file_mtime_ms(path)?;
     if let Some(prev) = previous
         && prev.mtime == mtime
     {
         return Some(FileFacts { mtime, hash: prev.hash.clone() });
     }
-    let hash = crate::fsutil::hash_file(path)?;
+    let hash = sensei_model::fsutil::hash_file(path)?;
     Some(FileFacts { mtime, hash })
 }
 

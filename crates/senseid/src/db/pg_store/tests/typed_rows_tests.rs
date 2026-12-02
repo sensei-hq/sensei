@@ -1227,7 +1227,9 @@ async fn a_file_fingerprint_lands_field_for_field() {
         mtime: 1234,
         content_hash: "h-161",
     };
-    s.upsert_file_row(&fp, Some(crate::classifiers::ScanSkipReason::Oversized)).await.unwrap();
+    s.upsert_file_row(&fp, Some(sensei_model::classifiers::ScanSkipReason::Oversized))
+        .await
+        .unwrap();
     type File = (i64, String, Option<String>);
     let got: File = sqlx_core::query_as::query_as(
         "SELECT mtime, content_hash, skip_reason::text FROM sensei.files WHERE folder_id = $1 AND file_path = 'src/a.rs'",

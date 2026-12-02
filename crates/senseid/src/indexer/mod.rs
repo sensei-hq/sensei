@@ -11,7 +11,7 @@ pub mod placement;
 // WIRED, for the languages in `lang::PRODUCTION_LANGUAGES` and no others.
 // `tasks::handlers::process_file` dispatches on that one list: a language on it
 // goes through `pipeline::index_and_persist`, and everything else still falls to
-// the legacy indexer under `crate::languages`. Rust is cut over; the rest are
+// the legacy indexer under `sensei_model::languages`. Rust is cut over; the rest are
 // not.
 //
 // This note used to read "deliberately without a caller … until the rust
@@ -213,7 +213,7 @@ fn web_sources_under(root: &std::path::Path, tops: &[&str], least: usize) -> Vec
         // an i18n compiler's generated messages — into the corpus, so every
         // number measured over it was a property of the developer's disk
         // rather than of the source tree.
-        for entry in crate::fsutil::build_walker(&root.join(top)).build() {
+        for entry in sensei_model::fsutil::build_walker(&root.join(top)).build() {
             let Ok(entry) = entry else { continue };
             let path = entry.path();
             let claimed = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {

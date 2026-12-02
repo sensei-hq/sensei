@@ -28,7 +28,7 @@ pub async fn resolve_libs(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         let mut lib_set = std::collections::HashSet::new();
         if !repo_path_str.is_empty() {
             let repo_path = std::path::Path::new(&repo_path_str);
-            let walker = crate::fsutil::build_walker(repo_path).build();
+            let walker = sensei_model::fsutil::build_walker(repo_path).build();
 
             for entry in walker.flatten() {
                 if !entry.path().is_file() {
@@ -699,7 +699,7 @@ fn extract_lib_name(path: &str) -> String {
 /// for registration as first-party libraries. Private members are excluded so
 /// only publishable packages reach the global Libraries view (#63).
 fn public_member_libs(
-    members: &[crate::types::PackageInfo],
+    members: &[sensei_model::types::PackageInfo],
 ) -> Vec<(String, &'static str, Option<String>)> {
     members
         .iter()
@@ -724,7 +724,7 @@ mod tests {
     use super::*;
     use crate::tasks::test_support::make_ctx;
     use crate::tasks::{Task, TaskKind};
-    use crate::types::PackageInfo;
+    use sensei_model::types::PackageInfo;
 
     fn member(name: &str, pkg_type: &str, private: bool) -> PackageInfo {
         PackageInfo {

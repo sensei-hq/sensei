@@ -22,8 +22,8 @@
 
 use super::{ManifestAdapter, ParsedManifest};
 use crate::indexer::lib_indexer::DepVersion;
-use crate::types::PackageInfo;
 use regex::Regex;
+use sensei_model::types::PackageInfo;
 use std::path::Path;
 use std::sync::OnceLock;
 

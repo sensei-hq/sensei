@@ -71,7 +71,7 @@ pub(crate) struct Tally {
 ///
 /// Two rules, because there are two conventions and a language may use both:
 ///
-/// - the PATH. Delegated to [`crate::languages::is_test_path`], which is
+/// - the PATH. Delegated to [`sensei_model::languages::is_test_path`], which is
 ///   already the single source of truth for `nodes.is_test` and already knows
 ///   every convention here: a `tests`/`spec`/`e2e` path segment, `*.spec.ts`,
 ///   Rust's sibling `tests.rs` and `*_tests.rs`, and — the one Java needs —
@@ -87,7 +87,7 @@ pub(crate) struct Tally {
 /// tests into the "nothing reaches it" bucket and is most of why Rust once read
 /// as 81% untested.
 fn test_boundary(path: &str, text: &str, language: Language) -> u32 {
-    if crate::languages::is_test_path(path, Some(language.as_str())) {
+    if sensei_model::languages::is_test_path(path, Some(language.as_str())) {
         return 0;
     }
     inline_tests_begin(text, language).unwrap_or(u32::MAX)

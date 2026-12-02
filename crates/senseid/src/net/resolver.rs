@@ -52,14 +52,14 @@ pub struct PublicOnly {
 }
 
 impl PublicOnly {
-    /// The production resolver: the system lookup and [`crate::net::addr::is_public_ip`].
+    /// The production resolver: the system lookup and [`sensei_model::net::addr::is_public_ip`].
     pub fn system() -> Self {
         Self::public(Arc::new(SystemLookup))
     }
 
-    /// `lookup` under the production rule, [`crate::net::addr::is_public_ip`].
+    /// `lookup` under the production rule, [`sensei_model::net::addr::is_public_ip`].
     pub fn public(lookup: Arc<dyn Lookup>) -> Self {
-        Self::new(lookup, crate::net::addr::is_public_ip)
+        Self::new(lookup, sensei_model::net::addr::is_public_ip)
     }
 
     pub fn new(lookup: Arc<dyn Lookup>, allowed: fn(IpAddr) -> bool) -> Self {

@@ -321,9 +321,9 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
 /// Non-fatal by construction: a missing key, an unreadable config table, or a
 /// malformed value all degrade to the built-in defaults rather than blocking
 /// boot — the daemon scanning with default lists is always better than not
-/// scanning. See [`crate::classifiers::ScanRules`] for the add/remove semantics.
+/// scanning. See [`sensei_model::classifiers::ScanRules`] for the add/remove semantics.
 async fn init_scan_rules_from_config(pg: &crate::db::pg_store::PgStore) {
-    use crate::classifiers::{SCAN_RULE_CONFIG_KEYS, ScanRuleOverrides, init_scan_rules};
+    use sensei_model::classifiers::{SCAN_RULE_CONFIG_KEYS, ScanRuleOverrides, init_scan_rules};
 
     let mut values: std::collections::HashMap<&str, Option<String>> =
         std::collections::HashMap::new();

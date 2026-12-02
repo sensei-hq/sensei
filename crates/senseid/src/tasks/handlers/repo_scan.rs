@@ -584,10 +584,10 @@ async fn write_file_rows(
     // What the repository marks as not its own. Unreadable marks are reported
     // and read as no marks: the files are then indexed, not silently dropped.
     let dirs = contents.entries.iter().filter_map(|e| e.rel_path.parent().map(Path::to_path_buf));
-    let marks = crate::fsutil::LinguistMarks::load(repo_abs, dirs).unwrap_or_else(|e| {
+    let marks = sensei_model::fsutil::LinguistMarks::load(repo_abs, dirs).unwrap_or_else(|e| {
         tracing::warn!(repo = %repo_abs.display(), error = %e,
             "repo scan: .gitattributes unreadable — vendored/generated marks not applied");
-        crate::fsutil::LinguistMarks::none()
+        sensei_model::fsutil::LinguistMarks::none()
     });
     for entry in &contents.entries {
         let rel = entry.rel_path.to_string_lossy().to_string();
@@ -600,12 +600,13 @@ async fn write_file_rows(
                 // returns early for such a file WITHOUT writing a row, and a
                 // file with no row reads as changed on the next pass.
                 let abs = repo_abs.join(&entry.rel_path);
-                let skip = marks
-                    .classify(&abs)
-                    .or_else(|| crate::fsutil::classify_unscannable(&abs, ext_of(&entry.rel_path)));
+                let skip = marks.classify(&abs).or_else(|| {
+                    sensei_model::fsutil::classify_unscannable(&abs, ext_of(&entry.rel_path))
+                });
                 match skip {
                     Some(reason) => {
-                        let Some((mtime, hash)) = crate::fsutil::file_fingerprint(&abs) else {
+                        let Some((mtime, hash)) = sensei_model::fsutil::file_fingerprint(&abs)
+                        else {
                             continue;
                         };
                         let row = ctx
@@ -657,7 +658,7 @@ async fn write_file_rows(
                         // be parsed. The row still has to exist (R13 fails closed on
                         // a missing one), so this cannot `continue` the way the
                         // skip branches do.
-                        let (mtime, hash) = match crate::fsutil::file_fingerprint(&abs) {
+                        let (mtime, hash) = match sensei_model::fsutil::file_fingerprint(&abs) {
                             Some(fp) => fp,
                             None => {
                                 tracing::warn!(
@@ -685,7 +686,7 @@ async fn write_file_rows(
                 // Only fingerprint what we actually observed — a file we could
                 // not read gets no row rather than a fingerprint we invented.
                 let Some((mtime, hash)) =
-                    crate::fsutil::file_fingerprint(&repo_abs.join(&entry.rel_path))
+                    sensei_model::fsutil::file_fingerprint(&repo_abs.join(&entry.rel_path))
                 else {
                     continue;
                 };
@@ -697,7 +698,7 @@ async fn write_file_rows(
                             mtime,
                             content_hash: &hash,
                         },
-                        Some(crate::classifiers::ScanSkipReason::UnsupportedFormat),
+                        Some(sensei_model::classifiers::ScanSkipReason::UnsupportedFormat),
                     )
                     .await
             }

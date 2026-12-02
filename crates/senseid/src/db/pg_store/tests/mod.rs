@@ -1,7 +1,7 @@
 use super::graph_seed::SeedGraph;
 use super::*;
-use crate::languages::fqn::ReceiverHint;
 use crate::tasks::test_support::{TEST_SCHEDULE_PREFIX, test_schedule_name};
+use sensei_model::languages::fqn::ReceiverHint;
 use sqlx_core::query_as::query_as;
 
 // Every test here connects via `PgStore::connect_test()` — the tiny floorless

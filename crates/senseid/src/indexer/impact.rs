@@ -33,7 +33,7 @@
 //! announces itself is better than both.
 
 // Reachable only from tests until stage 10. The LEGACY indexer under
-// `crate::languages` still produces the graph the daemon serves, and the MCP
+// `sensei_model::languages` still produces the graph the daemon serves, and the MCP
 // handlers read it from Postgres; this module answers over the new indexer's
 // facts, so it acquires its caller when the cutover gives those facts a home.
 // See the note above the module list in `mod.rs`.

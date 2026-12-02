@@ -3,7 +3,7 @@
 //! Extraction produces facts; persistence writes them. Today each emit arm in
 //! `process.rs` states its own resolution ladder inline, and two of them derive
 //! a lib package from an fqn in two different ways — one hardcoding `'·'`, the
-//! other using [`crate::languages::fqn::SEP`]. If that separator ever changed,
+//! other using [`sensei_model::languages::fqn::SEP`]. If that separator ever changed,
 //! one would silently break. This module owns the shared pieces.
 //!
 //! Scoped deliberately: types and pure functions only. The persister that

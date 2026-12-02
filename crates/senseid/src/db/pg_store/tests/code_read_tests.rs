@@ -35,7 +35,7 @@ async fn pending_files_in_scope_count_only_what_awaits_a_parse() {
             mtime: 1,
             content_hash: "v",
         },
-        Some(crate::classifiers::ScanSkipReason::Vendored),
+        Some(sensei_model::classifiers::ScanSkipReason::Vendored),
     )
     .await
     .unwrap();

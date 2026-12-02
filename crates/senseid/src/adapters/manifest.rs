@@ -10,7 +10,7 @@
 //! impl is a zero-sized type so there's no allocation on the hot path.
 
 use crate::indexer::lib_indexer::DepVersion;
-use crate::types::PackageInfo;
+use sensei_model::types::PackageInfo;
 use std::path::Path;
 
 mod cargo;
@@ -36,7 +36,7 @@ mod xml;
 /// `2.8.0` is a range FLOOR indistinguishable from a pin. Only the lockfile
 /// holds what is actually installed, and that is what this carries.
 // Built ahead of its caller: cutover (`docs/spec/indexer/10-cutover.md`) is
-// what gives this one, and the shipped indexer under `crate::languages` owns
+// what gives this one, and the shipped indexer under `sensei_model::languages` owns
 // the graph until then. Not a licence for genuinely dead code.
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]

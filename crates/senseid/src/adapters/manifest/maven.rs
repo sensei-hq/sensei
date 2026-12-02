@@ -21,7 +21,7 @@
 use super::xml::{XmlEvent, XmlPath, walk, walk_leaves};
 use super::{ManifestAdapter, ParsedManifest};
 use crate::indexer::lib_indexer::DepVersion;
-use crate::types::PackageInfo;
+use sensei_model::types::PackageInfo;
 use std::path::Path;
 
 pub struct MavenManifestAdapter;

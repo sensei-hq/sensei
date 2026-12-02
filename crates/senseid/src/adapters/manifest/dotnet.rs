@@ -16,7 +16,7 @@
 use super::xml::{XmlEvent, XmlPath, attr, walk};
 use super::{ManifestAdapter, ParsedManifest};
 use crate::indexer::lib_indexer::DepVersion;
-use crate::types::PackageInfo;
+use sensei_model::types::PackageInfo;
 use std::path::Path;
 
 pub struct DotnetManifestAdapter;

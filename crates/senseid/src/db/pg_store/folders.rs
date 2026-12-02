@@ -1693,7 +1693,7 @@ impl PgStore {
     pub async fn upsert_scan_state_skipped(
         &self,
         fp: &FileFingerprint<'_>,
-        reason: crate::classifiers::ScanSkipReason,
+        reason: sensei_model::classifiers::ScanSkipReason,
     ) -> Result<(), String> {
         self.upsert_file_row(fp, Some(reason)).await.map(|_| ())
     }
@@ -1848,7 +1848,7 @@ impl PgStore {
     pub async fn upsert_file_row(
         &self,
         fp: &FileFingerprint<'_>,
-        skip_reason: Option<crate::classifiers::ScanSkipReason>,
+        skip_reason: Option<sensei_model::classifiers::ScanSkipReason>,
     ) -> Result<uuid::Uuid, String> {
         let &FileFingerprint { folder_id, file_path, mtime, content_hash } = fp;
         let row: (uuid::Uuid,) = sqlx_core::query_as::query_as(

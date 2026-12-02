@@ -13,7 +13,7 @@
 
 use super::{ManifestAdapter, ParsedManifest};
 use crate::indexer::lib_indexer::{DepVersion, clean_version};
-use crate::types::PackageInfo;
+use sensei_model::types::PackageInfo;
 use std::path::Path;
 
 pub struct GoManifestAdapter;

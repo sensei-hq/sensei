@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::types::NodeKind;
 use sensei_model::model::sdlc::framework;
+use sensei_model::types::NodeKind;
 
 /// Frontmatter parsed from YAML between --- fences.
 #[derive(Default, serde::Deserialize)]
@@ -233,7 +233,7 @@ fn classify_doc(rel_path: &str, frontmatter: &DocFrontmatter) -> DocClassificati
 /// Parse a markdown file into an IRDoc.
 /// This is the doc adapter's parse() implementation.
 #[cfg(test)]
-pub fn parse_to_ir(content: &str, rel_path: &str, repo_path: &str) -> crate::ir::IRDoc {
+pub fn parse_to_ir(content: &str, rel_path: &str, repo_path: &str) -> sensei_model::ir::IRDoc {
     let fm = parse_frontmatter(content);
     let classification = classify_doc(rel_path, &fm);
     let title = fm.name.clone().or_else(|| fm.title.clone()).or_else(|| extract_title(content));
@@ -273,8 +273,8 @@ pub fn parse_to_ir(content: &str, rel_path: &str, repo_path: &str) -> crate::ir:
         .and_then(|e| e.to_str())
         .map(|e| format!(".{}", e));
 
-    crate::ir::IRDoc {
-        base: crate::ir::IRBase {
+    sensei_model::ir::IRDoc {
+        base: sensei_model::ir::IRBase {
             name: title.clone().unwrap_or_else(|| {
                 std::path::Path::new(rel_path)
                     .file_stem()
@@ -313,7 +313,7 @@ pub fn parse_to_ir(content: &str, rel_path: &str, repo_path: &str) -> crate::ir:
 /// Public wrapper (D5b): extract a doc's heading sections for the production doc
 /// processor. Each `IRSection` carries the heading text, level, and line span —
 /// the input to the nested `section` node tree written via the D3 upsert/prune path.
-pub fn extract_sections_pub(content: &str) -> Vec<crate::ir::IRSection> {
+pub fn extract_sections_pub(content: &str) -> Vec<sensei_model::ir::IRSection> {
     extract_sections(content)
 }
 
@@ -322,7 +322,7 @@ pub fn extract_sections_pub(content: &str) -> Vec<crate::ir::IRSection> {
 /// missing). Matches an UPPERCASE marker at a word boundary, so `NOTE_CONST` or
 /// lowercase prose "note" don't trigger it, and captures the marker + trailing
 /// text on that line (trimming comment punctuation).
-pub fn extract_rationale_pub(content: &str) -> Vec<crate::ir::IRRationale> {
+pub fn extract_rationale_pub(content: &str) -> Vec<sensei_model::ir::IRRationale> {
     const MARKERS: [&str; 5] = ["NOTE", "WHY", "HACK", "TODO", "IMPORTANT"];
     let mut out = Vec::new();
     for (i, line) in content.lines().enumerate() {
@@ -334,7 +334,7 @@ pub fn extract_rationale_pub(content: &str) -> Vec<crate::ir::IRRationale> {
         {
             let text: String =
                 line[pos..].trim_end_matches(['-', '>', '*', '/', ' ']).chars().take(200).collect();
-            out.push(crate::ir::IRRationale {
+            out.push(sensei_model::ir::IRRationale {
                 marker: marker.to_string(),
                 text: text.trim().to_string(),
                 line: (i + 1) as u32,
@@ -367,7 +367,7 @@ fn is_word_byte(b: u8) -> bool {
 }
 
 /// Extract sections split by headings.
-fn extract_sections(content: &str) -> Vec<crate::ir::IRSection> {
+fn extract_sections(content: &str) -> Vec<sensei_model::ir::IRSection> {
     let lines: Vec<&str> = content.lines().collect();
     // YAML frontmatter is metadata, not content: skip the fenced block so a
     // `---` fence never reads as a heading adornment.
@@ -402,7 +402,7 @@ fn extract_sections(content: &str) -> Vec<crate::ir::IRSection> {
             if let Some((heading, lvl, start)) = current_heading.take() {
                 let end = at as u32;
                 let preview = make_preview(&lines, start as usize + 1, end as usize);
-                sections.push(crate::ir::IRSection {
+                sections.push(sensei_model::ir::IRSection {
                     heading,
                     level: lvl,
                     line_start: start + 1,
@@ -419,7 +419,7 @@ fn extract_sections(content: &str) -> Vec<crate::ir::IRSection> {
     if let Some((heading, level, start)) = current_heading {
         let end = lines.len() as u32;
         let preview = make_preview(&lines, start as usize + 1, end as usize);
-        sections.push(crate::ir::IRSection {
+        sections.push(sensei_model::ir::IRSection {
             heading,
             level,
             line_start: start + 1,
@@ -477,7 +477,7 @@ fn make_preview(lines: &[&str], start: usize, end: usize) -> Option<String> {
 
 /// Extract code blocks with language tags.
 #[cfg(test)]
-fn extract_code_blocks(content: &str) -> Vec<crate::ir::IRCodeBlock> {
+fn extract_code_blocks(content: &str) -> Vec<sensei_model::ir::IRCodeBlock> {
     let lines: Vec<&str> = content.lines().collect();
     let mut blocks = Vec::new();
     let mut i = 0;
@@ -497,7 +497,7 @@ fn extract_code_blocks(content: &str) -> Vec<crate::ir::IRCodeBlock> {
             let end = i as u32;
             let content_str = block_lines.join("\n");
             if !content_str.trim().is_empty() {
-                blocks.push(crate::ir::IRCodeBlock {
+                blocks.push(sensei_model::ir::IRCodeBlock {
                     language: lang,
                     content: content_str,
                     line_start: start + 1,

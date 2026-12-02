@@ -153,7 +153,7 @@ impl SymbolRow {
             // THE FILE decides, by the path convention `languages::is_test_path`
             // owns — the single source of truth for `nodes.is_test`, so the two
             // indexers cannot disagree about what a test file is.
-            is_test: crate::languages::is_test_path(file_path, Some(language.as_str())),
+            is_test: sensei_model::languages::is_test_path(file_path, Some(language.as_str())),
         }
     }
 }

@@ -16,7 +16,7 @@
 //! [`adapter_for`] is total over [`Language`], so a language cannot be added
 //! without answering every question it has to answer.
 //!
-//! This is the pattern `crate::languages` established for the legacy indexer
+//! This is the pattern `sensei_model::languages` established for the legacy indexer
 //! and it is kept deliberately: one trait, one registry, capabilities declared
 //! rather than inferred, and a probe test that fails the build when a
 //! declaration and the implementation disagree.
@@ -614,6 +614,37 @@ pub fn adapter_for(language: Language) -> &'static dyn LanguageAdapter {
 mod tests {
     use super::*;
 
+    /// **C++ IS NOT C, and no adapter claims it.**
+    ///
+    /// `sensei_model::languages`' registry used to answer `c` for `.cpp`, `.hpp` and `.cc`, and v1's
+    /// C adapter read them with a line-based scanner. `indexer::lang::c`
+    /// is a `tree-sitter-c` walk, and that grammar parses C: handed a class or
+    /// a template it recovers into `ERROR` nodes, and facts read out of a
+    /// recovered parse are invented ones.
+    ///
+    /// THE ABSENCE HAS TO BE TOTAL, not just a v2 absence. A `DetectionOnly`
+    /// entry claiming `.cpp` would PANIC rather than skip:
+    /// `production_adapter_for_ext` answers `None`, the file falls through to
+    /// v1's path, and `DetectionOnly::parse` is `unreachable!()`. With no entry
+    /// at all, `code::process` returns `None` at its `adapter_for_ext(..)?` and
+    /// the router files the file under "unknown file type" — a file node and no
+    /// symbols, which is where `.go` and `.rb` already sit.
+    ///
+    /// 9 files in the watched roots, against 165 `.c`/`.h`.
+    ///
+    /// MUTATION: add `.cpp` to either registry's C entry. Adding it to v2 makes
+    /// tree-sitter-c invent structure from a recovered parse; adding it to v1's
+    /// `DetectionOnly` panics the indexer on every C++ file.
+    #[test]
+    fn no_adapter_claims_a_cpp_extension() {
+        for ext in [".cpp", ".hpp", ".cc", ".cxx", ".hh"] {
+            assert!(
+                adapter_for_ext(ext).is_none(),
+                "{ext} is C++, and tree-sitter-c does not parse it"
+            );
+        }
+    }
+
     /// **EVERY ADAPTER IS ITS DESCRIPTOR, IN REGISTRY ORDER.** The name and
     /// extensions a reader below the indexer asks about live in
     /// `model::code_graph::adapters::DESCRIPTORS`; the adapters read their own
@@ -944,7 +975,7 @@ mod tests {
     /// `Language::TypeScript` rather than a language of their own. Declaring the
     /// host makes that queryable instead of being a thing one has to know.
     ///
-    /// This guarantee used to live in `crate::languages` (as
+    /// This guarantee used to live in `sensei_model::languages` (as
     /// `framework_adapters_declare_their_host_language`). It moved here with the
     /// adapters themselves when TypeScript cut over — the v1 entries are
     /// detection-only now and host nothing.

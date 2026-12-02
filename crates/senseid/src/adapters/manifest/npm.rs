@@ -8,7 +8,7 @@
 use super::workspace::{extract_npm_workspace_patterns, resolve_glob_members};
 use super::{FsSignals, ManifestAdapter, ParsedManifest, PinnedVersion};
 use crate::indexer::lib_indexer::{DepVersion, parse_npm_deps};
-use crate::types::PackageInfo;
+use sensei_model::types::PackageInfo;
 use std::path::Path;
 
 pub struct NpmManifestAdapter;

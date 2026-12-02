@@ -573,7 +573,7 @@ impl PgStore {
                       WHERE n.folder_id = $1
                         AND {ext}
                    ORDER BY n.kind, n.fqn",
-            ext = crate::languages::fqn::sql_is_external("n.fqn"),
+            ext = sensei_model::languages::fqn::sql_is_external("n.fqn"),
         ))
         .bind(folder_id)
         .fetch_all(&self.pool)

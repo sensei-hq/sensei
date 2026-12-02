@@ -4,7 +4,7 @@ use super::super::executor::TaskContext;
 
 use super::super::Task;
 use crate::db::pg_store::NodeRow;
-use crate::fsutil::classify_unscannable;
+use sensei_model::fsutil::classify_unscannable;
 use std::path::Path;
 use tracing::Instrument;
 
@@ -492,8 +492,8 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         // narrower rule here would skip a file nothing said was skippable.
         // `classifiers::decode_source` is the one owner both call.
         let text = match std::fs::read(fpath) {
-            Ok(bytes) => match crate::classifiers::decode_source(&bytes) {
-                crate::classifiers::Decoded::Text(text) => text,
+            Ok(bytes) => match sensei_model::classifiers::decode_source(&bytes) {
+                sensei_model::classifiers::Decoded::Text(text) => text,
                 other => {
                     tracing::debug!(file = %rel, ?other, "v2: not text — not indexed");
                     return Ok(0);
@@ -672,7 +672,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         )
         .await?;
         let count = written.map(|w| w.symbols as u32).unwrap_or(0);
-        if let Some((mtime, hash)) = crate::fsutil::file_fingerprint(fpath)
+        if let Some((mtime, hash)) = sensei_model::fsutil::file_fingerprint(fpath)
             && let Err(e) = ctx
                 .pg()
                 .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
@@ -1151,7 +1151,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         if result.rel_path.to_ascii_lowercase().ends_with(".txt")
             && let Ok(text) = std::fs::read_to_string(&result.abs_path)
         {
-            let lang = crate::languages::text_language_from_content(&text);
+            let lang = sensei_model::languages::text_language_from_content(&text);
             if let Err(e) =
                 ctx.pg().set_nodes_language_for_file(&folder_id, &result.rel_path, lang).await
             {
@@ -1159,9 +1159,9 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
             }
         }
 
-        let is_test = crate::languages::is_test_path(
+        let is_test = sensei_model::languages::is_test_path(
             &result.rel_path,
-            crate::languages::language_for_path(&result.rel_path),
+            sensei_model::languages::language_for_path(&result.rel_path),
         );
         ctx.pg()
             .set_nodes_is_test_for_file(&folder_id, &result.rel_path, is_test)
@@ -1183,7 +1183,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // Record this file's fingerprint LAST — only a fully-written file is "seen",
     // so a fatal failure above leaves the `files` row unadvanced and the next scan
     // retries it. A `files` write failure is itself fatal.
-    if let Some((mtime, hash)) = crate::fsutil::file_fingerprint(fpath)
+    if let Some((mtime, hash)) = sensei_model::fsutil::file_fingerprint(fpath)
         && let Err(e) = ctx
             .pg()
             .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
@@ -2235,7 +2235,7 @@ mod tests {
             sqlx_core::query_as::query_as(&format!(
                 "SELECT id, name FROM sensei.nodes WHERE folder_id=$1 \
               AND kind='package'::sensei.node_kind AND {ext}",
-                ext = crate::languages::fqn::sql_is_external("fqn")
+                ext = sensei_model::languages::fqn::sql_is_external("fqn")
             ))
             .bind(fid)
             .fetch_one(ctx.pg().pool())
@@ -3497,7 +3497,7 @@ mod tests {
         )
         .await
         .unwrap();
-        for reason in crate::classifiers::ScanSkipReason::ALL {
+        for reason in sensei_model::classifiers::ScanSkipReason::ALL {
             let file = format!("{}.txt", reason.as_db());
             ctx.pg()
                 .upsert_scan_state_skipped(
@@ -3547,7 +3547,7 @@ mod tests {
                     mtime: 111,
                     content_hash: "hashA",
                 },
-                crate::classifiers::ScanSkipReason::InvalidUtf8,
+                sensei_model::classifiers::ScanSkipReason::InvalidUtf8,
             )
             .await
             .unwrap();

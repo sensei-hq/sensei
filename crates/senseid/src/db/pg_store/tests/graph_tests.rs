@@ -2632,7 +2632,7 @@ async fn lib_node_by_fqn() {
     let (n,): (i64,) = query_as(&format!(
         "SELECT count(*) FROM sensei.nodes WHERE folder_id=$1 \
               AND {ext} AND kind <> 'package'::sensei.node_kind",
-        ext = crate::languages::fqn::sql_is_external("fqn")
+        ext = sensei_model::languages::fqn::sql_is_external("fqn")
     ))
     .bind(fid)
     .fetch_one(s.pool())

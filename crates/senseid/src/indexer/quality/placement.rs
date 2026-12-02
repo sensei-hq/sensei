@@ -68,7 +68,8 @@ async fn placement_never_falls_below_the_floor() {
     let repo = canonical(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let contents = crate::indexer::repo::scan(&repo, &[]).expect("the repository walks");
     let dirs = contents.entries.iter().filter_map(|e| e.rel_path.parent().map(Path::to_path_buf));
-    let marks = crate::fsutil::LinguistMarks::load(&repo, dirs).expect("the linguist marks read");
+    let marks =
+        sensei_model::fsutil::LinguistMarks::load(&repo, dirs).expect("the linguist marks read");
 
     // The files production indexes through a compiler: owned source, with an engine.
     let mut files = Vec::new();
@@ -77,7 +78,7 @@ async fn placement_never_falls_below_the_floor() {
         let abs = repo.join(&entry.rel_path);
         let ext = abs.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
         if marks.classify(&abs).is_some()
-            || crate::fsutil::classify_unscannable(&abs, &ext).is_some()
+            || sensei_model::fsutil::classify_unscannable(&abs, &ext).is_some()
         {
             continue;
         }

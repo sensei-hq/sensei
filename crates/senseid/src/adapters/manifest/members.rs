@@ -8,7 +8,7 @@ use std::path::Path;
 /// `pnpm-workspace.yaml`, Cargo reads `[workspace] members` + fallback dirs,
 /// Go reads `go.work`). Adding a new ecosystem is one adapter impl, not a new
 /// branch here.
-pub fn detect_workspace_members(repo_path: &Path) -> Vec<crate::types::PackageInfo> {
+pub fn detect_workspace_members(repo_path: &Path) -> Vec<sensei_model::types::PackageInfo> {
     let mut members = Vec::new();
     for adapter in super::registered_adapters() {
         members.extend(adapter.detect_workspace_members(repo_path));

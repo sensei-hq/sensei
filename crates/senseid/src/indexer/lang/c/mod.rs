@@ -78,7 +78,7 @@
 //! `tree-sitter-c` parses C: handed a class or a template it recovers into
 //! `ERROR` nodes, and facts read out of a recovered parse are invented ones.
 //! The C++ extensions are left to the "unknown file type" branch, which gives
-//! them a file node and no symbols — see the note in `crate::languages`.
+//! them a file node and no symbols — see the note in `sensei_model::languages`.
 
 use std::sync::LazyLock;
 

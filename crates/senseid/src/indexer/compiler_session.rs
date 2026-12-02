@@ -646,7 +646,9 @@ fn read_declarations(repo_root: &Path, abs: &Path) -> Result<Arc<FileFacts>, Rea
         rel.rsplit_once('.').map(|(_, e)| format!(".{e}")).ok_or(Reason::DeclarationNotFound)?;
     let adapter = lang::adapter_for_ext(&ext).ok_or(Reason::DeclarationNotFound)?;
     let bytes = std::fs::read(abs).map_err(|_| Reason::DeclarationNotFound)?;
-    let crate::classifiers::Decoded::Text(text) = crate::classifiers::decode_source(&bytes) else {
+    let sensei_model::classifiers::Decoded::Text(text) =
+        sensei_model::classifiers::decode_source(&bytes)
+    else {
         return Err(Reason::DeclarationNotFound);
     };
     let placement = crate::indexer::pipeline::placement_on_disk(abs, repo_root, adapter.language())

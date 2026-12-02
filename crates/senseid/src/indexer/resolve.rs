@@ -4550,11 +4550,14 @@ mod tests {
         // stands, so the headroom is never known at the moment it matters — the
         // one before a change that spends it. This is the second ratchet in
         // this slice to earn a print for that reason.
+        // The ceiling the assertion below holds, named once so the printout
+        // cannot drift from it (it read 1,193 after the ceiling moved to 1,165).
+        const CEILING: usize = 1_165;
         println!(
             "  dangling first-party references: {other} of {resolved} over {} identities \
-             (ceiling 1,193, headroom {})",
+             (ceiling {CEILING}, headroom {})",
             elsewhere.len(),
-            1_193_i64 - other as i64
+            CEILING as i64 - other as i64
         );
         // Lowered from 1,300 on 2026-10-26: the store's row types moved to the
         // path their callers name (`pg_store::FolderRow`), so the re-exports the
@@ -4794,7 +4797,7 @@ mod tests {
         // `Resolution·clone`, `AssistantPartStatus·clone`, `ApiToken·clone`,
         // `WorkspaceShape·clone` and `FallbackCopy·into` (-28).
         assert!(
-            other <= 1_165,
+            other <= CEILING,
             "{other} of {resolved} first-party references ({} distinct identities) name an \
              identity no declaration mints, up from the 1,045 measured 2026-10-26. Worst: {:?}",
             elsewhere.len(),

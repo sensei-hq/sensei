@@ -673,7 +673,7 @@ async fn a_forced_rescan_reopens_parsed_files_and_leaves_skipped_ones_alone() {
             mtime: 1,
             content_hash: "h2",
         },
-        Some(crate::classifiers::ScanSkipReason::BinaryContent),
+        Some(sensei_model::classifiers::ScanSkipReason::BinaryContent),
     )
     .await
     .unwrap();

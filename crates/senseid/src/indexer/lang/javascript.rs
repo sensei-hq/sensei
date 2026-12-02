@@ -4662,7 +4662,7 @@ mod tests {
         // because `placement_on_disk` finds no manifest naming a package above
         // it, which is a coincidence of that repo and not a guarantee. Tracked
         // in docs/backlog.md; this gate is where it was found.
-        let rules = crate::classifiers::scan_rules();
+        let rules = sensei_model::classifiers::scan_rules();
         for entry in walkdir::WalkDir::new(&root).into_iter().filter_map(Result::ok) {
             let path = entry.path();
             let Some(ext) = path.extension().and_then(|e| e.to_str()) else { continue };
@@ -4678,7 +4678,8 @@ mod tests {
             }
             // THE PRODUCTION DECODER, so this reads the corpus the indexer sees.
             let Ok(bytes) = std::fs::read(path) else { continue };
-            let crate::classifiers::Decoded::Text(text) = crate::classifiers::decode_source(&bytes)
+            let sensei_model::classifiers::Decoded::Text(text) =
+                sensei_model::classifiers::decode_source(&bytes)
             else {
                 continue;
             };

@@ -55,7 +55,7 @@ pub fn process_ir(
     content: &str,
     repo_path: &str,
     _project: &str,
-) -> Result<crate::ir::IRDoc, String> {
+) -> Result<sensei_model::ir::IRDoc, String> {
     let ir_doc = doc_indexer::parse_to_ir(content, rel_path, repo_path);
 
     Ok(ir_doc)
