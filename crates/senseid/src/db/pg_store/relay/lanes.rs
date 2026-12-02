@@ -46,7 +46,7 @@ impl PgStore {
             }
         }
         // The catalogue says whether a detection is an editor; read only when one came.
-        let detected = crate::relay::host::given(input.host_detected.as_deref());
+        let detected = sensei_relay::host::given(input.host_detected.as_deref());
         let names = match detected {
             Some(_) => self.relay_catalogue_names().await?,
             None => sensei_model::model::catalogue::CatalogueNames::default(),
@@ -120,15 +120,15 @@ impl PgStore {
         let offered =
             input.suggested_name.as_deref().map(str::trim).filter(|name| !name.is_empty());
         // #455: the detected editor wins; the session's own word is the fallback.
-        let resolved = crate::relay::host::resolve_host(input.host.as_deref(), detected, &names);
+        let resolved = sensei_relay::host::resolve_host(input.host.as_deref(), detected, &names);
         match &resolved.note {
-            Some(crate::relay::host::HostNote::Mismatch { reported, detected }) => {
+            Some(sensei_relay::host::HostNote::Mismatch { reported, detected }) => {
                 tracing::warn!(
                     lane = %code,
                     "relay: lane {code} reported host {reported}, detected {detected}; using {detected}"
                 );
             }
-            Some(crate::relay::host::HostNote::IgnoredDetection { detected }) => {
+            Some(sensei_relay::host::HostNote::IgnoredDetection { detected }) => {
                 tracing::warn!(
                     lane = %code,
                     "relay: lane {code} detected host {detected} is not an editor the catalogue knows; ignored"
@@ -156,7 +156,7 @@ impl PgStore {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db_err)?;
-                let minted = crate::relay::mint_codename(lane_id.as_u64_pair().1, &taken);
+                let minted = sensei_relay::mint_codename(lane_id.as_u64_pair().1, &taken);
                 if minted.is_none() {
                     tracing::warn!(%crew_id, "relay register: every codename is taken; lane goes unnamed");
                 }

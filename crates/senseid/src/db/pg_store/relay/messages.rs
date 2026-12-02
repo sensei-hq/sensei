@@ -867,7 +867,7 @@ mod tests {
         )
         .await;
         // Q15-REC: both, told apart by `direction`.
-        use crate::relay::envelope::ReviewDirection as D;
+        use sensei_relay::envelope::ReviewDirection as D;
         let env = pg.relay_envelope(u1(), a2).await.unwrap();
         let dirs: Vec<(&str, D)> =
             env.reviews.iter().map(|r| (r.task_id.as_str(), r.direction)).collect();

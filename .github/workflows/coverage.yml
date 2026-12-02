@@ -49,7 +49,7 @@ jobs:
       # modules are measured separately by the `senseid` job below.
       # llvm-cov emits absolute paths, so strip the workspace prefix to repo-root.
       - name: Rust coverage (no-DB crates)
-        run: cargo llvm-cov -p sensei-bootstrap -p sensei-cli -p sensei-mcp -p sensei-logger -p dojo-protocol -p sensei-model -p sensei-transcript --lcov --output-path target/lcov.info
+        run: cargo llvm-cov -p sensei-bootstrap -p sensei-cli -p sensei-mcp -p sensei-logger -p dojo-protocol -p sensei-model -p sensei-transcript -p sensei-relay --lcov --output-path target/lcov.info
       - name: Normalize Rust paths to repo root
         run: sed -i "s|^SF:${GITHUB_WORKSPACE}/|SF:|" target/lcov.info
       # The indexer's manifest adapters and library readers: no DB, no compiler.

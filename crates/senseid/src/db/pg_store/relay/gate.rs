@@ -586,7 +586,7 @@ mod tests {
     async fn pass_runs_the_handed_over_gate_and_announces_it() {
         // The ticker's pass: sweep, then the gate for what the sweep handed
         // over, the outcome written and the agent task announced.
-        use crate::relay::gate::FakeGateRunner;
+        use sensei_relay::gate::FakeGateRunner;
         let pg = PgStore::test_store().await;
         let (c1, _, _, a2, _, _) = fx_two_crews(&pg).await;
         let (t, g) = (v7(0xef), v7(0xf0));
@@ -621,7 +621,7 @@ mod tests {
     async fn a_gate_that_cannot_run_puts_its_ask_on_the_stream() {
         // #418: the gate's ask to the person is a decision like any other:
         // Needs you gains its row from the stream.
-        use crate::relay::gate::FakeGateRunner;
+        use sensei_relay::gate::FakeGateRunner;
         let pg = PgStore::test_store().await;
         let (c1, _, _, a2, _, _) = fx_two_crews(&pg).await;
         let (t, g) = (v7(0xf1), v7(0xf2));

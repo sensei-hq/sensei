@@ -120,7 +120,7 @@ impl PgStore {
         &self,
     ) -> Result<sqlx_core::transaction::Transaction<'static, sqlx_postgres::Postgres>, RelayError>
     {
-        let tz = crate::relay::system_timezone().map_err(RelayError::Internal)?;
+        let tz = sensei_relay::system_timezone().map_err(RelayError::Internal)?;
         let mut tx = self.pool().begin().await.map_err(db_err)?;
         // `system_timezone` allows `[A-Za-z0-9_/+-]` only, so the name cannot
         // break out of the quotes (`SET` takes no binds).
@@ -989,7 +989,7 @@ mod tests {
         // Midnight-sharp (in) vs a second before (out), computed in the Mac
         // zone the read runs under ((B) ruling: the pool is UTC, relay_now's
         // txn is local) — deterministic in any zone.
-        let tz = crate::relay::system_timezone().unwrap();
+        let tz = sensei_relay::system_timezone().unwrap();
         for (n, off) in [(0xe5, "0 seconds"), (0xe6, "-1 seconds")] {
             let t = v7(n);
             fx_task(&pg, u1(), t, c1, Some(a2), "done", "tests", 1).await;
@@ -1221,7 +1221,7 @@ mod tests {
         // UTC-morning is in UTC-today but Chicago-yesterday (excluded).
         let pg = PgStore::test_store().await;
         let (c1, _, a1, _, _, _) = fx_two_crews(&pg).await;
-        let tz = crate::relay::system_timezone().unwrap();
+        let tz = sensei_relay::system_timezone().unwrap();
         let evening: chrono::DateTime<chrono::Utc> = sqlx_core::query_scalar::query_scalar(
             "select (date_trunc('day', now() at time zone $1) + interval '23 hours 30 minutes')
                     at time zone $1",

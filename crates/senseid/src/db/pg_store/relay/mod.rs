@@ -16,14 +16,14 @@ use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
 use super::PgStore;
-use crate::relay::decision_schema::{validate_values, with_lane_order};
-use crate::relay::envelope::{
+use sensei_relay::decision_schema::{validate_values, with_lane_order};
+use sensei_relay::envelope::{
     EnvelopeAnswer, EnvelopeAssignment, EnvelopeBrief, EnvelopeMessage, EnvelopeReview,
     EnvelopeTicket, LaneEnvelope, ReviewDirection,
 };
-use crate::relay::gate::{GateOutcome, GateSpec};
-use crate::relay::plan::{PlanSpec, parse_plan, topo_order, validate_plan};
-use crate::relay::{
+use sensei_relay::gate::{GateOutcome, GateSpec};
+use sensei_relay::plan::{PlanSpec, parse_plan, topo_order, validate_plan};
+use sensei_relay::{
     Caller, DISK_FLOOR_GB, DepsStatus, LANE_LEASE_TTL_SECS, NUDGE_AFTER_SECS, REOFFER_GRACE_SECS,
     RESOURCE_LEASE_TTL_SECS, REVIEW_CLAIM_GRACE_SECS, RegisterMode, RelayActionKind, RelayError,
     RelayFindingSeverity, RelayFloors, RelayGuidance, RelayItemKind, RelayLeaseState,

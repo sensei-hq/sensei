@@ -66,17 +66,17 @@ use crate::db::pg_store::relay::{
     RelayReviewInput, RelayStartedRun, RelayStepInput, RelayStepOutput, RelayTicketInput,
     RelayTriageInput,
 };
-use crate::relay::envelope::{LaneEnvelope, empty_envelope};
-use crate::relay::{
-    DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
-    RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
-    clamp_wait_timeout,
-};
 use crate::relay_events::{
     decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
     with_task_row,
 };
 use sensei_model::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
+use sensei_relay::envelope::{LaneEnvelope, empty_envelope};
+use sensei_relay::{
+    DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
+    RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
+    clamp_wait_timeout,
+};
 
 type RelayResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
 
@@ -1168,7 +1168,7 @@ pub(crate) async fn execute_resource(
     }
     // One compile at a time across lanes AND the broker's own verify
     // builds: the lease serializes lanes, this guard the daemon.
-    let _serial = crate::relay::gate::SharedBuildSerial::acquire().await;
+    let _serial = sensei_relay::gate::SharedBuildSerial::acquire().await;
     let started = std::time::Instant::now();
     let mut child = tokio::process::Command::new("make")
         .arg("-C")
@@ -2534,13 +2534,13 @@ mod tests {
                 lane_id.parse::<uuid::Uuid>().unwrap(),
                 crate::db::pg_store::relay::RelayResourceRequest {
                     resource: "shared-build".into(),
-                    floors: Some(crate::relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
+                    floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
                 },
                 chrono::Utc::now(),
             )
             .await
             .unwrap();
-        assert_eq!(lease.state, crate::relay::RelayLeaseState::Granted);
+        assert_eq!(lease.state, sensei_relay::RelayLeaseState::Granted);
         let (status, ran) =
             call(&h, "POST", "/api/relay/resources/execute", Some(body()), Some(&token)).await;
         assert_eq!(status, StatusCode::OK, "{ran}");
@@ -2564,7 +2564,7 @@ mod tests {
         let user = h.state.pg.relay_current_user().await.unwrap();
         let req = || crate::db::pg_store::relay::RelayResourceRequest {
             resource: "shared-build".into(),
-            floors: Some(crate::relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
+            floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
         };
         let now = chrono::Utc::now();
         let _a = h
@@ -2608,7 +2608,7 @@ mod tests {
             .relay_request_resource(user, coord_id.parse::<uuid::Uuid>().unwrap(), req(), now)
             .await
             .unwrap();
-        assert_eq!(again.state, crate::relay::RelayLeaseState::Granted, "{again:?}");
+        assert_eq!(again.state, sensei_relay::RelayLeaseState::Granted, "{again:?}");
     }
 
     #[tokio::test]
@@ -4288,8 +4288,8 @@ mod tests {
     fn assert_codename(name: &Value) {
         let name = name.as_str().unwrap_or_else(|| panic!("a codename: {name}"));
         let (colour, star) = name.split_once('-').unwrap_or_else(|| panic!("colour-star: {name}"));
-        assert!(crate::relay::CODENAME_COLOURS.contains(&colour), "{name}");
-        assert!(crate::relay::CODENAME_STARS.contains(&star), "{name}");
+        assert!(sensei_relay::CODENAME_COLOURS.contains(&colour), "{name}");
+        assert!(sensei_relay::CODENAME_STARS.contains(&star), "{name}");
     }
 
     #[tokio::test]

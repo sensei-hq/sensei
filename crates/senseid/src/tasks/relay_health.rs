@@ -76,7 +76,7 @@ fn swap_used_pct() -> Option<u8> {
 
 /// Claim gate: refuse new work while the host is critical (#444 §10.1).
 /// Called by both claim endpoints after auth. A blind probe passes.
-pub fn gate_claims() -> Result<(), crate::relay::RelayError> {
+pub fn gate_claims() -> Result<(), sensei_relay::RelayError> {
     #[cfg(test)]
     let reading = test_probe::get();
     #[cfg(not(test))]
@@ -121,9 +121,9 @@ pub mod test_probe {
 
 fn gate_claims_inner(
     (disk, swap): (Option<u64>, Option<u8>),
-) -> Result<(), crate::relay::RelayError> {
+) -> Result<(), sensei_relay::RelayError> {
     if classify(disk, swap) == Health::Critical {
-        return Err(crate::relay::RelayError::ServiceUnavailable(
+        return Err(sensei_relay::RelayError::ServiceUnavailable(
             "relay_host_disk_exhausted".into(),
         ));
     }

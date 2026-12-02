@@ -658,7 +658,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     crate::tasks::relay_lease_sweep::spawn(
         Arc::new(state.pg.clone()),
         state.event_tx.clone(),
-        Arc::new(crate::relay::gate::GitGateRunner),
+        Arc::new(sensei_relay::gate::GitGateRunner),
     );
     // Relay janitor: the `relay_janitor` schedule owns the hourly cadence;
     // the sweep also triggers a pass when a run ends.

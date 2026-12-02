@@ -14,10 +14,10 @@ use tokio::sync::broadcast;
 
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::relay::{RelaySweepReport, RelaySweptTask};
-use crate::relay::RelayError;
-use crate::relay::gate::GateRunner;
 use crate::relay_events::{decision_asked, with_lane_row, with_run_row, with_task_row};
 use sensei_model::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
+use sensei_relay::RelayError;
+use sensei_relay::gate::GateRunner;
 
 /// One pass at wall-clock now.
 pub async fn tick<G: GateRunner>(
@@ -65,7 +65,7 @@ pub async fn tick<G: GateRunner>(
             }
             Ok(())
         }
-        Err(crate::relay::RelayError::Internal(detail)) if is_missing_schema(&detail) => {
+        Err(sensei_relay::RelayError::Internal(detail)) if is_missing_schema(&detail) => {
             Err("relay_lease: relay schema not converged yet".to_string())
         }
         Err(other) => Err(format!("relay_lease: sweep failed: {other:?}")),

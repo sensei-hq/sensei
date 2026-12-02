@@ -28,7 +28,6 @@ pub mod observatory_home;
 pub mod plan_graph;
 pub mod planner;
 pub mod ranking;
-mod relay;
 pub mod relay_drivers;
 mod relay_events;
 pub mod resolution;
