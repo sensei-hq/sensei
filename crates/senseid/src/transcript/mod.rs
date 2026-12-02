@@ -10,16 +10,13 @@
 //! with other work (scans, etc.) and one huge/bad file can't block the rest.
 
 use crate::db::pg_store::HookEventRow;
-use crate::tasks::executor::TaskContext;
-use crate::tasks::{Task, TaskKind, TaskStatus};
-use crate::watcher::root_watcher::TranscriptGranularity;
 use std::path::PathBuf;
 
 pub mod consent;
 
 use crate::model::transcript::{
-    ParsedTranscript, TranscriptAdapter, claude_root, copilot_home, cursor_transcript_root,
-    muse_sessions_root, opencode_db_path, transcript_test_root, vscode_user_root, zed_db_path,
+    ParsedTranscript, TranscriptAdapter, TranscriptGranularity, claude_root, copilot_home,
+    cursor_transcript_root, muse_sessions_root, opencode_db_path, vscode_user_root, zed_db_path,
 };
 use crate::model::transcript::{claude, copilot_cli, cursor, muse, opencode, vscode, zed};
 
@@ -33,14 +30,14 @@ pub struct BackfillReport {
 }
 
 /// Outcome of ingesting one transcript file.
-struct IngestOutcome {
+pub(crate) struct IngestOutcome {
     #[cfg_attr(not(test), allow(dead_code))] // read by backfill_all (test helper)
-    skipped: bool,
-    turns: u32,
+    pub(crate) skipped: bool,
+    pub(crate) turns: u32,
     /// Workspace to (re)analyze because a historical session was synthesized (#75).
-    analyze_workspace: Option<uuid::Uuid>,
+    pub(crate) analyze_workspace: Option<uuid::Uuid>,
     /// The client session whose turns were written, when any were.
-    session_id: Option<String>,
+    pub(crate) session_id: Option<String>,
 }
 
 impl IngestOutcome {
@@ -82,67 +79,6 @@ pub(crate) fn transcript_watch_targets(
     out
 }
 
-/// Whether this daemon watches transcript dirs at all: the real install
-/// always may (consent still gates per source); an isolated instance only
-/// in transcript test mode, when every root redirects at fixtures.
-fn watches_transcripts() -> bool {
-    !sensei_bootstrap::SenseiConfig::from_env().is_isolated_instance()
-        || transcript_test_root().is_some()
-}
-
-/// Reconcile transcript watches with consent: register watcher entries for
-/// consented sources, drop the rest (and everything on an isolated
-/// instance outside test mode), restarting the watcher iff the set
-/// changed. Called at boot, after every consent change, and on every
-/// scheduler tick (so an adapter dir created later is picked up).
-pub async fn sync_transcript_watches(
-    pg: &crate::db::pg_store::PgStore,
-    queue: &std::sync::Arc<crate::tasks::queue::TaskQueue>,
-) {
-    use crate::watcher::root_watcher::{RootWatcher, WatchKind};
-    let desired: std::collections::HashMap<PathBuf, (&'static str, TranscriptGranularity)> =
-        if !watches_transcripts() {
-            std::collections::HashMap::new()
-        } else {
-            let consented =
-                consent::consented(pg).await.unwrap_or_else(|_| std::collections::HashSet::new());
-            transcript_watch_targets(&consented).into_iter().map(|(p, s, g)| (p, (s, g))).collect()
-        };
-    let mutex = RootWatcher::instance(queue.clone());
-    let Ok(mut watcher) = mutex.lock() else {
-        tracing::warn!(
-            "sync_transcript_watches: watcher mutex poisoned; transcript watches unchanged"
-        );
-        return;
-    };
-    let current: Vec<PathBuf> = watcher
-        .roots()
-        .iter()
-        .filter(|(_, r)| matches!(r.kind, WatchKind::Transcript { .. }))
-        .map(|(p, _)| p.clone())
-        .collect();
-    let mut changed = false;
-    for path in &current {
-        if !desired.contains_key(path) {
-            watcher.unregister(path);
-            changed = true;
-        }
-    }
-    for (path, (source, granularity)) in &desired {
-        if !current.iter().any(|p| p == path) {
-            watcher.register_transcript(path.clone(), source, *granularity);
-            changed = true;
-        }
-    }
-    if changed {
-        // Same restart the roots API performs after membership changes; a
-        // transcript-only install starts its thread here too.
-        if let Err(e) = watcher.start() {
-            tracing::warn!(error = %e, "sync_transcript_watches: watcher restart failed");
-        }
-    }
-}
-
 /// All configured transcript adapters.
 fn adapters() -> Vec<Box<dyn TranscriptAdapter>> {
     vec![
@@ -158,7 +94,7 @@ fn adapters() -> Vec<Box<dyn TranscriptAdapter>> {
 
 /// The adapters the user has consented to (#218) — and ONLY those. `dispatch`
 /// walks this, never `adapters()` directly.
-fn consented_adapters(
+pub(crate) fn consented_adapters(
     consented: &std::collections::HashSet<String>,
 ) -> Vec<Box<dyn TranscriptAdapter>> {
     adapters().into_iter().filter(|a| consented.contains(a.source())).collect()
@@ -166,7 +102,7 @@ fn consented_adapters(
 
 /// Resolve an adapter for a capture source (used by the per-unit handler — the
 /// root/db-path only matters for `units`, which the per-unit path doesn't use).
-fn adapter_for_source(source: &str) -> Option<Box<dyn TranscriptAdapter>> {
+pub(crate) fn adapter_for_source(source: &str) -> Option<Box<dyn TranscriptAdapter>> {
     match source {
         "claude_code" => Some(Box::new(claude::ClaudeAdapter::new(claude_root()))),
         "zed" => Some(Box::new(zed::ZedAdapter::new(zed_db_path()))),
@@ -182,7 +118,7 @@ fn adapter_for_source(source: &str) -> Option<Box<dyn TranscriptAdapter>> {
 /// Ingest one transcript unit (a file for Claude, a thread row for Zed): skip if
 /// unchanged since last ingest (cursor) or gone/oversized, else parse + upsert
 /// turns + advance the cursor. Idempotent.
-async fn ingest_one(
+pub(crate) async fn ingest_one(
     pg: &crate::db::pg_store::PgStore,
     adapter: &dyn TranscriptAdapter,
     key: &str,
@@ -508,100 +444,6 @@ pub async fn backfill_all(
     report
 }
 
-/// Dispatcher for `TaskKind::IngestCaptures`: enqueue one
-/// `IngestCapture` task per changed/new transcript so ingestion
-/// interleaves with other work and a single huge/bad file can't block the rest.
-/// Skips files unchanged since last ingest (the per-file task re-checks to stay
-/// race-safe). Returns the number of files enqueued.
-pub async fn run_backfill(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    // Thin wrapper: the task kind exists to schedule the work, not to define it.
-    // The task's own id is passed as the parent so every per-file child links back
-    // to it in `activity.task_executions` — that link is what lets a caller follow
-    // this dispatcher and see the ingestion progress rather than a task that
-    // "completed" in milliseconds having done none of the work.
-    let out = backfill(&ctx.queue, ctx.pg(), Some(task.id), task.as_of_stamp_ns()).await;
-    Ok(out.enqueued)
-}
-
-/// What a transcript backfill IS — enqueue every unit, then repair sessions.
-///
-/// One definition with ONE caller: the `IngestCaptures` task. It was briefly
-/// shared by the task and the `/api/transcripts/backfill` endpoint (before that,
-/// two drifted copies of the same sequence — the endpoint ran only the
-/// events-based repair, so a fix added to the task path silently did not reach
-/// the button).
-///
-/// Sharing the definition fixed the drift but left the endpoint executing a
-/// ~2,700-file filesystem sweep on the request thread. The endpoint now ENQUEUES
-/// this task instead, so the work has one home: the queue supplies dedup, retry,
-/// restart survival, and progress on `/api/tasks/progress` — none of which an
-/// HTTP handler running the sweep inline can offer.
-///
-/// Keep it that way. A call surface that needs this work enqueues the task; it
-/// does not call this directly.
-/// `parent` is the dispatching task's id, stamped on every child so the
-/// execution log forms a tree a follower can aggregate.
-pub async fn backfill(
-    queue: &crate::tasks::queue::TaskQueue,
-    pg: &crate::db::pg_store::PgStore,
-    parent: Option<u64>,
-    since: Option<i64>,
-) -> BackfillOutcome {
-    // FAIL CLOSED: a consent that cannot be read is not a yes, so an unreadable
-    // config reads nothing rather than everything (#218).
-    let consented = crate::transcript::consent::consented(pg).await.unwrap_or_else(|e| {
-        tracing::error!(error = %e, "transcript backfill: consent unreadable; reading no transcripts");
-        std::collections::HashSet::new()
-    });
-    // Once per rule change: re-read the transcripts ingested under the old rule.
-    // A failure retries on the next backfill.
-    for &(done, sources, why) in WATERMARK_RESETS {
-        match pg.reset_watermarks_once(done, sources).await {
-            Ok(true) => {
-                tracing::info!(done, why, "transcript backfill: re-reading transcripts once")
-            }
-            Ok(false) => {}
-            Err(e) => {
-                tracing::warn!(error = %e, done, "transcript backfill: watermark reset failed")
-            }
-        }
-    }
-    let (files_seen, enqueued, child_ids) = dispatch(queue, parent, since, &consented).await;
-    let sessions_repaired = repair_sessions(pg).await;
-    // The wave states its size (and what it repaired) before the long child
-    // tail — the denominator progress needs from the first frame.
-    let key = parent.map(|p| p.to_string()).unwrap_or_else(|| "manual".to_string());
-    let _ = queue.sender().send(crate::tasks::progress::TaskEvent::WaveTotals {
-        wave: "transcript".into(),
-        key: key.clone(),
-        total: enqueued as u64,
-        repaired: Some(sessions_repaired as u64),
-    });
-    crate::tasks::progress::open_wave(pg, "transcript", &key, parent, enqueued as u64).await;
-    // The barrier runs when every child settled and emits the terminal wave
-    // event. With no children it runs immediately (an empty wave still ends).
-    let mut barrier = Task::new(TaskKind::FinalizeTranscriptWave, "", "");
-    if let Some(p) = parent {
-        barrier = barrier.with_parent(p);
-    }
-    if child_ids.is_empty() {
-        barrier.status = TaskStatus::Pending;
-    } else {
-        barrier.status = TaskStatus::Blocked;
-        barrier.depends_on = child_ids;
-    }
-    queue.enqueue(barrier).await;
-    BackfillOutcome { files_seen, enqueued, sessions_repaired }
-}
-
-/// What one backfill did — the shape both callers report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct BackfillOutcome {
-    pub files_seen: u32,
-    pub enqueued: u32,
-    pub sessions_repaired: u32,
-}
-
 /// Both session repairs, run together — the ONE place either is invoked.
 ///
 /// There are two entry points to a transcript backfill (the scheduled task and
@@ -654,130 +496,16 @@ pub async fn repair_sessions(pg: &crate::db::pg_store::PgStore) -> u32 {
     repaired
 }
 
-/// The rule changes that re-read transcripts once: (config key set when done,
-/// sources re-read, why).
-const WATERMARK_RESETS: &[(&str, &[&str], &str)] = &[
-    (
-        "transcripts.messages_v1",
-        &["claude_code"],
-        "each response counted once (session-api-cost C6)",
-    ),
-    (
-        "transcripts.slash_prompts_v1",
-        &["claude_code", "cursor"],
-        "a slash command is a prompt (decisions 2026-10-28)",
-    ),
-    (
-        "transcripts.turn_origins_v1",
-        &["claude_code"],
-        "an automated prompt is a turn, labelled with its origin (user, 2026-10-29)",
-    ),
-];
-
-/// Scan all adapters and enqueue one `IngestCapture` task per
-/// transcript. Returns `(files_seen, enqueued)`. Each per-file task does the
-/// smart skip (cursor for prose + session-has-events for synthesis), so the
-/// dispatcher stays trivial and correct across upgrades. Callable from the
-/// dispatcher task or directly from the trigger endpoint (immediate feedback).
-///
-/// Only CONSENTED sources are walked (#218). Configuring an assistant's hooks is
-/// not consent to read its history, and before this every adapter was read
-/// every tick whatever the user had chosen.
-pub async fn dispatch(
-    queue: &crate::tasks::queue::TaskQueue,
-    parent: Option<u64>,
-    since: Option<i64>,
-    consented: &std::collections::HashSet<String>,
-) -> (u32, u32, Vec<u64>) {
-    let mut count = 0u32;
-    let mut skipped = 0u32;
-    let mut child_ids = Vec::new();
-    for ad in consented_adapters(consented) {
-        for unit in ad.units() {
-            // `since` is what makes a backfill a PARAMETER rather than a separate
-            // kind: the same coordinator ingests everything (None) or only units
-            // changed after a point (Some). One code path, two requests.
-            //
-            // Filtering on the unit's cheap change-stamp — no content read — so a
-            // catch-up run enqueues only what moved instead of a task per unit
-            // across every source (~2,700 here) that then no-ops against its own
-            // cursor.
-            //
-            // Deliberately NOT derived from "the last successful run": a unit
-            // modified while a run was in flight would be skipped forever. An
-            // explicit caller-supplied bound cannot silently lose data that way,
-            // and the default (None) keeps the cursor-guarded full walk.
-            if let Some(cutoff) = since
-                && unit.stamp < cutoff
-            {
-                skipped += 1;
-                continue;
-            }
-            // folder_path = capture source, path = unit key (file path or thread id).
-            let mut task = Task::for_capture(TaskKind::IngestCapture, ad.source(), &unit.key);
-            if let Some(p) = parent {
-                task = task.with_parent(p);
-            }
-            child_ids.push(queue.enqueue(task).await);
-            count += 1;
-        }
-    }
-    tracing::info!(count, skipped, "capture ingest: dispatched per-unit tasks");
-    (count, count, child_ids)
-}
-
-/// Handler for `TaskKind::FinalizeTranscriptWave`: the wave barrier. Enqueued
-/// blocked on every dispatched child, so it runs exactly when the wave
-/// settles, and emits the terminal wave event. Exact because transcript
-/// children are non-retryable: no retry can still be in flight when the
-/// barrier's deps release. Idempotent (a re-run re-emits the same terminal
-/// event, which applies idempotently by key+done).
-pub async fn run_finalize_wave(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    crate::tasks::progress::emit_wave_done(
-        ctx.pg(),
-        ctx.queue.sender(),
-        "transcript",
-        task.parent_task_id,
-        Some(task.id),
-        ctx.queue.session_start(),
-    )
-    .await
-}
-
-/// Handler for `TaskKind::IngestCapture`: ingest one transcript.
-/// `task.folder_path` = capture source, `task.path` = transcript file path.
-pub async fn run_ingest_capture(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
-    let Some(adapter) = adapter_for_source(task.capture_source()) else {
-        return Err(format!("unknown transcript source '{}'", task.folder_path));
-    };
-    // Re-checked HERE, not only at dispatch: a task queued before the user
-    // withdrew consent must not read the file afterwards (#218). An unreadable
-    // consent is an error — the task retries — never a yes.
-    let consented = consent::consented(ctx.pg()).await?;
-    if !consented.contains(task.capture_source()) {
-        tracing::info!(
-            source = task.capture_source(),
-            "ingest skipped: no consent to read this source"
-        );
-        return Ok(0);
-    }
-    let outcome = ingest_one(ctx.pg(), adapter.as_ref(), &task.path).await?;
-    // A freshly-synthesized historical session needs enrichment to light up its
-    // FTR/churn/correction signals (#75). AnalyzeWorkspace is idempotent + incremental.
-    if let Some(workspace_id) = outcome.analyze_workspace {
-        ctx.queue
-            .enqueue(Task::new(TaskKind::AnalyzeWorkspace, "", &workspace_id.to_string()))
-            .await;
-    }
-    // New turns may name a ticket the tracker hasn't synced yet (tracker spec R11).
-    // A failure here costs only latency: the next full sync links it.
-    if let Some(sid) = &outcome.session_id
-        && let Err(e) = crate::tracker::discover::after_ingest(ctx.pg(), &ctx.queue, sid).await
-    {
-        tracing::warn!("ingest: could not queue tracker discovery: {e}");
-    }
-    Ok(outcome.turns)
-}
+/// A two-prompt Claude Code transcript, shared by this module's tests and
+/// the transcript task handlers'.
+#[cfg(test)]
+pub(crate) const SAMPLE: &str = r#"
+{"type":"user","timestamp":"2026-06-22T10:00:00.000Z","message":{"role":"user","content":"add a login page"}}
+{"type":"assistant","timestamp":"2026-06-22T10:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"On it."}]}}
+{"type":"user","timestamp":"2026-06-22T10:00:04.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}
+{"type":"user","timestamp":"2026-06-22T10:01:00.000Z","message":{"role":"user","content":"now wire it up"}}
+{"type":"assistant","timestamp":"2026-06-22T10:01:01.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Wired."}]}}
+"#;
 
 #[cfg(test)]
 mod tests {
@@ -829,7 +557,7 @@ mod tests {
         let targets = transcript_watch_targets(&consented);
         let by_source: std::collections::HashMap<_, _> =
             targets.iter().map(|(_, s, g)| (*s, *g)).collect();
-        use crate::watcher::root_watcher::TranscriptGranularity;
+        use crate::model::transcript::TranscriptGranularity;
         assert_eq!(by_source.get("claude_code"), Some(&TranscriptGranularity::PerFile));
         assert_eq!(by_source.get("opencode"), Some(&TranscriptGranularity::WholeDb));
         assert!(!by_source.contains_key("cursor"), "missing dir is not watched");
@@ -837,19 +565,6 @@ mod tests {
 
         unsafe { std::env::remove_var("SENSEI_TRANSCRIPT_TEST_ROOT") };
         std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// Claude Code transcripts read before automated prompts were turns are read once
-    /// more, so their scheduled, peer and task-notification turns — and tokens — land.
-    #[test]
-    fn claude_transcripts_are_re_read_once_for_automated_turns() {
-        assert!(
-            WATERMARK_RESETS
-                .iter()
-                .any(|&(done, sources, _)| done == "transcripts.turn_origins_v1"
-                    && sources == ["claude_code"]),
-            "no once-only re-read for turn origins"
-        );
     }
 
     /// #280: a backfill's repair pass brings existing sessions to their turn sums.
@@ -935,67 +650,6 @@ mod tests {
         pg.close().await;
         let got = ingest_one(&pg, &GoneTranscript, "/gone.jsonl").await;
         assert!(got.is_err(), "a read that failed was reported as {:?}", got.map(|o| o.skipped));
-    }
-
-    /// The wave barrier runs after every child settled: it emits the wave's
-    /// terminal event (settled/total counts) on the queue channel, which the
-    /// framed mapping turns into a done frame — instead of leaving completion
-    /// to whoever polls `childSummary` next.
-    #[tokio::test]
-    async fn finalize_wave_emits_a_terminal_transcript_event() {
-        use crate::tasks::progress::TaskEvent;
-        let ctx = crate::tasks::test_support::make_ctx().await;
-        let mut rx = ctx.queue.sender().subscribe();
-        let mut task = Task::new(TaskKind::FinalizeTranscriptWave, "", "");
-        task.parent_task_id = Some(9);
-        run_finalize_wave(&ctx, &task).await.unwrap();
-        let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
-            .await
-            .expect("terminal event")
-            .unwrap();
-        match event {
-            TaskEvent::WaveDone { wave, key, settled: _, total: _ } => {
-                assert_eq!(wave, "transcript");
-                assert_eq!(key, "9");
-            }
-            other => panic!("expected WaveDone, got {other:?}"),
-        }
-    }
-
-    /// A task queued BEFORE consent was withdrawn must not read the file after
-    /// it (#218): the per-file handler re-checks, so "off" takes effect on the
-    /// next task, not the next dispatch.
-    ///
-    /// Mutation that must break this: drop the consent check in
-    /// `run_ingest_capture`.
-    #[tokio::test]
-    async fn a_queued_ingest_reads_nothing_once_consent_is_withdrawn() {
-        let ctx = crate::tasks::test_support::make_ctx().await;
-        let dir = std::env::temp_dir().join(format!("sensei-consent-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("proj")).unwrap();
-        let sid = format!("_test-consent-{}", uuid::Uuid::new_v4());
-        let file = dir.join("proj").join(format!("{sid}.jsonl"));
-        std::fs::write(&file, SAMPLE).unwrap();
-        // An attributed session, so only consent decides whether it is read (#125).
-        sqlx_core::query::query("INSERT INTO activity.sessions (client_session_id) VALUES ($1)")
-            .bind(&sid)
-            .execute(ctx.pg().pool())
-            .await
-            .unwrap();
-        let task =
-            Task::for_capture(TaskKind::IngestCapture, "claude_code", &file.to_string_lossy());
-
-        consent::set(ctx.pg(), "claude_code", false).await.unwrap();
-        assert_eq!(run_ingest_capture(&ctx, &task).await.unwrap(), 0, "no consent, no turns read");
-
-        consent::set(ctx.pg(), "claude_code", true).await.unwrap();
-        assert!(
-            run_ingest_capture(&ctx, &task).await.unwrap() > 0,
-            "with consent, the file is read"
-        );
-
-        consent::set(ctx.pg(), "claude_code", false).await.unwrap();
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// The live-file guarantee: a present file's raw backup must never expire
@@ -1093,14 +747,6 @@ mod tests {
         let got: Vec<&str> = consented_adapters(&zed).iter().map(|a| a.source()).collect();
         assert_eq!(got, vec!["zed"]);
     }
-
-    const SAMPLE: &str = r#"
-{"type":"user","timestamp":"2026-06-22T10:00:00.000Z","message":{"role":"user","content":"add a login page"}}
-{"type":"assistant","timestamp":"2026-06-22T10:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"On it."}]}}
-{"type":"user","timestamp":"2026-06-22T10:00:04.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}
-{"type":"user","timestamp":"2026-06-22T10:01:00.000Z","message":{"role":"user","content":"now wire it up"}}
-{"type":"assistant","timestamp":"2026-06-22T10:01:01.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Wired."}]}}
-"#;
 
     /// #123 A5: a test that needs a real-data sample must not pass by skipping.
     /// `let Ok(dir) = env::var("SENSEI_…_SAMPLE") else { return; }` reports `ok`

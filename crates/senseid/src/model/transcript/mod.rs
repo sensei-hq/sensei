@@ -543,3 +543,12 @@ pub(crate) fn muse_sessions_root() -> PathBuf {
         .unwrap_or_else(|| crate::paths::home().join(".local/share"))
         .join("muse/sessions")
 }
+
+/// How finely transcript changes address work: per file (file-backed
+/// sources — one narrowed ingest per changed file) or whole-db (sqlite
+/// sources, whose changes name no unit — a cursor-guarded sweep instead).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptGranularity {
+    PerFile,
+    WholeDb,
+}

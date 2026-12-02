@@ -32,6 +32,7 @@ pub(crate) mod scan;
 pub(crate) mod session_process;
 mod session_retro;
 pub(crate) mod tool_insights;
+pub(crate) mod transcript;
 pub(crate) mod turn_intent;
 mod verdicts;
 mod verdicts_classify;

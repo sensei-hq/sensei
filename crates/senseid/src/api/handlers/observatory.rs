@@ -564,7 +564,7 @@ pub(crate) async fn set_transcript_consent(
     })?;
     // Consent changed the watch set: re-register transcript watches now, so
     // granting starts ingesting on change and withdrawing stops watching.
-    crate::transcript::sync_transcript_watches(&state.pg, &state.task_queue).await;
+    crate::tasks::handlers::transcript::sync_transcript_watches(&state.pg, &state.task_queue).await;
     Ok(Json(serde_json::json!({ "ok": true, "source": source, "consented": body.consented })))
 }
 

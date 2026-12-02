@@ -22,8 +22,8 @@
 //! boot tick and its cadence, so there is one place that knows when this work
 //! happens. Leaving the enqueue in the boot block and adding a cadence beside
 //! it would have made a second site to keep in step — and a third copy of that
-//! sequence is exactly what `transcript::backfill`'s own doc comment records
-//! having already drifted once.
+//! sequence is exactly what the doc comment on
+//! `tasks::handlers::transcript::backfill` records having already drifted once.
 
 use std::sync::Arc;
 
@@ -105,7 +105,7 @@ async fn run(queue: Arc<TaskQueue>, pg: Arc<PgStore>) {
             let queue = queue.clone();
             let pg = pg.clone();
             async move {
-                crate::transcript::sync_transcript_watches(&pg, &queue).await;
+                crate::tasks::handlers::transcript::sync_transcript_watches(&pg, &queue).await;
                 enqueue_backfill(&queue).await;
                 Ok(())
             }

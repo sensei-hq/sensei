@@ -5,6 +5,7 @@
 // fixtures still seed one to prove a batch resolves WITHOUT it.
 #[cfg(test)]
 use crate::db::pg_store::PgStore;
+use crate::model::transcript::TranscriptGranularity;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
@@ -45,15 +46,6 @@ pub enum WatcherStatus {
 pub enum WatchKind {
     Code,
     Transcript { source: &'static str, granularity: TranscriptGranularity },
-}
-
-/// How finely transcript changes address work: per file (file-backed
-/// sources — one narrowed ingest per changed file) or whole-db (sqlite
-/// sources, whose changes name no unit — a cursor-guarded sweep instead).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TranscriptGranularity {
-    PerFile,
-    WholeDb,
 }
 
 /// A root directory with its exclusion list.
