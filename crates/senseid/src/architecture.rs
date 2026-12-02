@@ -255,10 +255,15 @@ mod tests {
     /// tickets and no longer asks the tracker registry whether they will be
     /// read; `dojo::delivery::pending_tickets` applies that rule.
     ///
+    /// Lowered 64 -> 59 on 2026-12-01: code-read provenance moved to
+    /// `model::code_read`, the git-history walk from `indexer` to `git::history`,
+    /// MCP source naming to `model::mcp`, and the command-preference match to
+    /// `classifiers`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 64;
+        const CEILING: usize = 59;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
