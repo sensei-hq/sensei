@@ -136,9 +136,7 @@ mod tests {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
             modules.insert(name.trim_end_matches(".rs").to_string());
         }
-        let test_mod =
-            regex::Regex::new(r"(?m)^#\[cfg\(test\)\]\s*\n\s*(pub(\(crate\))?\s+)?mod ").unwrap();
-        let line_comment = regex::Regex::new(r"//[^\n]*").unwrap();
+        let test_only = test_only_files(&src);
         let reference = regex::Regex::new(r"\bcrate::([a-z_][a-z0-9_]*)").unwrap();
         let mut refs = BTreeMap::new();
         let mut stack = vec![src.clone()];
@@ -152,7 +150,11 @@ mod tests {
                     continue;
                 }
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                if !name.ends_with(".rs") || name == "tests.rs" || name.ends_with("_tests.rs") {
+                if !name.ends_with(".rs")
+                    || name == "tests.rs"
+                    || name.ends_with("_tests.rs")
+                    || test_only.contains(&path)
+                {
                     continue;
                 }
                 let rel = path.strip_prefix(&src).unwrap();
@@ -164,11 +166,7 @@ mod tests {
                     .to_string_lossy()
                     .trim_end_matches(".rs")
                     .to_string();
-                let mut text = std::fs::read_to_string(&path).unwrap();
-                if let Some(m) = test_mod.find(&text) {
-                    text.truncate(m.start());
-                }
-                let text = line_comment.replace_all(&text, "");
+                let text = production_text(&std::fs::read_to_string(&path).unwrap());
                 for cap in reference.captures_iter(&text) {
                     let to = cap[1].to_string();
                     if to != from && modules.contains(&to) {
@@ -183,8 +181,10 @@ mod tests {
     /// A file's production half: everything before its first inline
     /// `#[cfg(test)] mod name {` block, with `//` comments removed.
     fn production_text(text: &str) -> String {
-        let test_mod =
-            regex::Regex::new(r"(?m)^#\[cfg\(test\)\]\s*\n\s*(pub(\(crate\))?\s+)?mod ").unwrap();
+        let test_mod = regex::Regex::new(
+            r"(?m)^#\[cfg\(test\)\]\s*\n\s*(pub(\(crate\))?\s+)?mod [a-z_][a-z0-9_]*\s*\{",
+        )
+        .unwrap();
         let mut text = text.to_string();
         if let Some(m) = test_mod.find(&text) {
             text.truncate(m.start());
@@ -195,8 +195,45 @@ mod tests {
     /// The files under `src` that only a test build compiles: a module declared
     /// `#[cfg(test)] mod name;`, and everything beneath it.
     fn test_only_files(src: &std::path::Path) -> BTreeSet<std::path::PathBuf> {
-        let _ = src;
-        BTreeSet::new()
+        let declared = regex::Regex::new(
+            r"(?m)^#\[cfg\(test\)\]\s*\n\s*(pub(\(crate\))?\s+)?mod ([a-z_][a-z0-9_]*)\s*;",
+        )
+        .unwrap();
+        let mut files = Vec::new();
+        let mut stack = vec![src.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        let mut only = BTreeSet::new();
+        for file in &files {
+            let text = std::fs::read_to_string(file).unwrap();
+            // A `mod.rs`, `main.rs` or `lib.rs` declares its children beside it;
+            // `x.rs` declares them in `x/`.
+            let stem = file.file_stem().unwrap().to_string_lossy();
+            let parent = file.parent().unwrap();
+            let dir = match stem.as_ref() {
+                "mod" | "main" | "lib" => parent.to_path_buf(),
+                _ => parent.join(stem.as_ref()),
+            };
+            for cap in declared.captures_iter(&text) {
+                let name = &cap[3];
+                let sub = dir.join(name);
+                only.extend(
+                    files
+                        .iter()
+                        .filter(|f| **f == dir.join(format!("{name}.rs")) || f.starts_with(&sub))
+                        .cloned(),
+                );
+            }
+        }
+        only
     }
 
     /// A `#[cfg(test)] mod name;` declaration names a FILE; it is not the start
@@ -364,10 +401,17 @@ mod tests {
     /// to `dojo_client::live_session`, where the dōjō client and the sync
     /// cycle take their bearer from.
     ///
+    /// Lowered 9 -> 3 on 2026-12-01 by a measurement fix, not a move: a module
+    /// declared `#[cfg(test)] mod name;` is test code (`tasks::test_support`
+    /// held six references to the API it builds an `AppState` from), and such a
+    /// declaration no longer truncates the declaring file — which had left
+    /// `db/pg_store/mod.rs` and `indexer/mod.rs` unmeasured past it. Those added
+    /// none.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 9;
+        const CEILING: usize = 3;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
