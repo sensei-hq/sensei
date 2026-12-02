@@ -449,6 +449,21 @@ mod tests {
         }
     }
 
+    /// Step 9: the relay's pure core is its own crate, `sensei-relay`, below the
+    /// store that persists its runs and lanes.
+    ///
+    /// Breaking mutation: move `relay` back under `senseid/src`.
+    #[test]
+    fn the_relay_core_is_its_own_crate() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        assert!(
+            !crates.join("senseid/src/relay").exists()
+                && !crates.join("senseid/src/relay.rs").exists(),
+            "`relay` is still a senseid module"
+        );
+        assert!(crates.join("relay/src/lib.rs").exists(), "`relay` is not in sensei-relay");
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose.
     ///
     /// Breaking mutation: let an unmapped module through.
