@@ -403,8 +403,9 @@ mod tests {
         }
     }
 
-    /// Step 8, before the indexer becomes a crate: the indexer and its manifest
-    /// adapters name nothing of the daemon but each other. Everything else they
+    /// Step 8, before the indexer becomes a crate: the indexer, its manifest
+    /// adapters and the library readers name nothing of the daemon but each
+    /// other. Everything else they
     /// use is in `sensei-model` or another crate. The store above all: the
     /// indexer takes data in and returns data, and the worker that runs it reads
     /// its inputs from the store and writes its results back (`tasks::code_index`).
@@ -412,7 +413,7 @@ mod tests {
     /// Breaking mutation: name `crate::db::PgStore` from any indexer file.
     #[test]
     fn the_indexer_names_nothing_of_the_daemon_but_itself() {
-        const CLUSTER: [&str; 2] = ["indexer", "adapters"];
+        const CLUSTER: [&str; 3] = ["indexer", "adapters", "libraries"];
         let (_, refs) = production_references();
         let outside: BTreeMap<_, _> = refs
             .into_iter()
