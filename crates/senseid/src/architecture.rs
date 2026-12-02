@@ -308,10 +308,15 @@ mod tests {
     /// `adapters::metadata`, and `resolve_workspace` from the repo-scan handler
     /// to `indexer::workspace`, where the pipeline calls it.
     ///
+    /// Lowered 16 -> 11 on 2026-12-01: the ticket routes moved from
+    /// `targets::http` to `api::handlers::tickets` (the `targets` module held
+    /// nothing else and is gone), and the toggles `effective` route to
+    /// `api::handlers::toggles`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 16;
+        const CEILING: usize = 11;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
