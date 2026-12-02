@@ -244,10 +244,14 @@ mod tests {
     /// Lowered 75 -> 72 on 2026-12-01: `libraries`' docs-route choice, semver
     /// parsing and the registry URL type moved to `model::libraries`.
     ///
+    /// Lowered 72 -> 66 on 2026-12-01: the task schedule rules and the
+    /// watchdog's log prefix moved from `tasks` to `model::task`, and the
+    /// tool-signal derivation from `api::handlers` to `model::tool_signals`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 72;
+        const CEILING: usize = 66;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
