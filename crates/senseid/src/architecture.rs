@@ -403,25 +403,27 @@ mod tests {
         }
     }
 
-    /// Step 8, before the indexer becomes a crate: the indexer, its manifest
-    /// adapters and the library readers name nothing of the daemon but each
-    /// other. Everything else they
-    /// use is in `sensei-model` or another crate. The store above all: the
-    /// indexer takes data in and returns data, and the worker that runs it reads
-    /// its inputs from the store and writes its results back (`tasks::code_index`).
+    /// Step 8: the indexer is its own crate, `sensei-indexer`, with the
+    /// manifest adapters and the library readers it is built with. It sits on
+    /// `sensei-model` and names nothing of the daemon: the worker that runs it
+    /// (`tasks::code_index`) reads its inputs from the store and writes its
+    /// results back. Before the cut this was a test over `crate::` references;
+    /// the crate boundary makes it a compile error.
     ///
-    /// Breaking mutation: name `crate::db::PgStore` from any indexer file.
+    /// Breaking mutation: move `indexer` back under `senseid/src`.
     #[test]
-    fn the_indexer_names_nothing_of_the_daemon_but_itself() {
-        const CLUSTER: [&str; 3] = ["indexer", "adapters", "libraries"];
-        let (_, refs) = production_references();
-        let outside: BTreeMap<_, _> = refs
-            .into_iter()
-            .filter(|((from, to), _)| {
-                CLUSTER.contains(&from.as_str()) && !CLUSTER.contains(&to.as_str())
-            })
-            .collect();
-        assert!(outside.is_empty(), "the indexer still names the daemon: {outside:?}");
+    fn the_indexer_is_its_own_crate() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let crate_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../indexer/src");
+        for module in ["indexer", "adapters", "libraries"] {
+            assert!(
+                !src.join(module).exists() && !src.join(format!("{module}.rs")).exists(),
+                "`{module}` is still a senseid module"
+            );
+        }
+        for module in ["lang", "resolve.rs", "index.rs", "adapters", "libraries"] {
+            assert!(crate_src.join(module).exists(), "`{module}` is not in sensei-indexer");
+        }
     }
 
     /// Every module is placed, so a new one is put in a layer on purpose.
