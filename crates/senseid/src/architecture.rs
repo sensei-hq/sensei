@@ -279,10 +279,13 @@ mod tests {
     /// (prompts, request, reply parsing) moved from `api::handlers::knowledge`
     /// to `model::collective::generalise`.
     ///
+    /// Lowered 40 -> 36 on 2026-12-01: MCP config discovery and the MCP probe
+    /// moved from `tasks` into `tool_discovery`, the domain that uses them.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 40;
+        const CEILING: usize = 36;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
