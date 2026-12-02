@@ -268,10 +268,14 @@ mod tests {
     /// extensions are a `model::code_graph::adapters::Descriptor`, so
     /// `languages` and `classifiers` read the descriptors, not the indexer.
     ///
+    /// Lowered 53 -> 52 on 2026-12-01: workspace-member detection, a fold over
+    /// the manifest adapters, moved from `config::detector` to
+    /// `adapters::manifest`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 53;
+        const CEILING: usize = 52;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
