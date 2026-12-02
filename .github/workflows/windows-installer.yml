@@ -23,7 +23,9 @@ permissions:
 jobs:
   installer:
     runs-on: windows-latest
-    timeout-minutes: 60
+    # A full release build of the CLI tools and the app; ~40 min, and it
+    # grows with the code (it passed 60 once develop added 219 commits).
+    timeout-minutes: 90
     # bash: a Windows runner's default shell is PowerShell, which checks only a
     # multi-line step's last exit code.
     defaults:
