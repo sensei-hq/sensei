@@ -299,10 +299,14 @@ mod tests {
     /// `federation` to `tasks::federation_pull`, and `DriveConfig` from the
     /// advance-run handler down into `relay_drivers`, which consumes it.
     ///
+    /// Lowered 18 -> 17 on 2026-12-01: the progress event types (`TaskEvent`,
+    /// `StageEvents`, `Stage`, `RepoProgress`) moved to `model::task::progress`;
+    /// `tasks::progress` keeps the wave-history writes.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 18;
+        const CEILING: usize = 17;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
