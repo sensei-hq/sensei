@@ -132,7 +132,7 @@ pub(crate) async fn mcp_call_tool(
             tracing::warn!(error = %e, tool, "mcp: checkout_roots failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-        let waited = crate::code_read::report::await_pending(
+        let waited = crate::tasks::index_report::await_pending(
             &state.task_queue,
             &roots,
             params["wait_ms"].as_u64(),
@@ -571,7 +571,7 @@ pub(crate) async fn mcp_call_tool(
         if matches!(tool, "search" | "context_pack" | "get_symbol") {
             result["found"] = serde_json::json!(found);
         }
-        let index = crate::code_read::report::index_report(
+        let index = crate::tasks::index_report::index_report(
             &state.pg,
             &state.task_queue,
             scope,

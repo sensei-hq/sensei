@@ -5,6 +5,7 @@
 // fixtures still seed one to prove a batch resolves WITHOUT it.
 #[cfg(test)]
 use crate::db::pg_store::PgStore;
+use crate::model::code_read::WatchState;
 use crate::model::transcript::TranscriptGranularity;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
@@ -186,18 +187,6 @@ impl WatcherHealth {
     fn unflushed_set(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<PathBuf>> {
         self.unflushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-}
-
-/// Whether the watcher keeps a checkout's index current.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WatchState {
-    /// A code root covers it and the watch thread is healthy.
-    Watching,
-    /// A code root covers it, but the watch thread is not running or unhealthy.
-    Stopped,
-    /// No code root covers it.
-    Unwatched,
 }
 
 /// Flips `thread_alive` false whenever the watch thread unwinds — break, return,

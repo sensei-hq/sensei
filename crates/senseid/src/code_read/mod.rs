@@ -2,5 +2,4 @@
 //! from, and what the index has not processed yet (`add-code-read-provenance`).
 
 pub mod envelope;
-pub mod report;
 pub mod scope;

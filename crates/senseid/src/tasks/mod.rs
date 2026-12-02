@@ -32,6 +32,7 @@ pub mod git_history_pruner;
 pub mod graph_push;
 pub mod handlers;
 pub mod index_audit;
+pub mod index_report;
 pub mod library_update_scheduler;
 pub mod log_pruner;
 pub mod metrics_scheduler;
