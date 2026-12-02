@@ -265,6 +265,102 @@ mod tests {
         assert!(!only.contains(&src.join("tasks/ticker.rs")), "{only:?}");
     }
 
+    /// The groups of modules that reference each other in a cycle, by the
+    /// production references: the strongly connected components with more than
+    /// one module, each sorted, largest first.
+    fn module_cycles(refs: &BTreeMap<(String, String), usize>) -> Vec<Vec<String>> {
+        let mut next: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (from, to) in refs.keys() {
+            next.entry(from).or_default().push(to);
+            next.entry(to).or_default();
+        }
+        // Tarjan's algorithm, iterative so a deep module graph cannot overflow.
+        let mut index: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut low: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut stack: Vec<&str> = Vec::new();
+        let mut on_stack: BTreeSet<&str> = BTreeSet::new();
+        let mut cycles = Vec::new();
+        for &root in next.keys() {
+            if index.contains_key(root) {
+                continue;
+            }
+            let mut work: Vec<(&str, usize)> = vec![(root, 0)];
+            while let Some(&mut (v, ref mut i)) = work.last_mut() {
+                if *i == 0 && !index.contains_key(v) {
+                    let n = index.len();
+                    index.insert(v, n);
+                    low.insert(v, n);
+                    stack.push(v);
+                    on_stack.insert(v);
+                }
+                if let Some(&w) = next[v].get(*i) {
+                    *i += 1;
+                    if !index.contains_key(w) {
+                        work.push((w, 0));
+                    } else if on_stack.contains(w) {
+                        let l = low[v].min(index[w]);
+                        low.insert(v, l);
+                    }
+                    continue;
+                }
+                work.pop();
+                if let Some(&(parent, _)) = work.last() {
+                    let l = low[parent].min(low[v]);
+                    low.insert(parent, l);
+                }
+                if low[v] == index[v] {
+                    let mut group = Vec::new();
+                    while let Some(w) = stack.pop() {
+                        on_stack.remove(w);
+                        group.push(w.to_string());
+                        if w == v {
+                            break;
+                        }
+                    }
+                    if group.len() > 1 {
+                        group.sort();
+                        cycles.push(group);
+                    }
+                }
+            }
+        }
+        cycles.sort_by(|a, b| b.len().cmp(&a.len()).then(a.cmp(b)));
+        cycles
+    }
+
+    /// The cycle finder finds a cycle, and only a cycle.
+    ///
+    /// Breaking mutation: report every component, single modules included.
+    #[test]
+    fn module_cycles_are_the_groups_that_reach_each_other() {
+        let refs: BTreeMap<(String, String), usize> =
+            [("a", "b"), ("b", "c"), ("c", "a"), ("c", "d"), ("e", "f"), ("f", "e")]
+                .into_iter()
+                .map(|(f, t)| ((f.to_string(), t.to_string()), 1))
+                .collect();
+        assert_eq!(module_cycles(&refs), vec![vec!["a", "b", "c"], vec!["e", "f"]]);
+    }
+
+    /// A RATCHET ON MODULE CYCLES: groups of modules that reference each other
+    /// round a loop. Upward references are gone, so every remaining cycle is
+    /// between modules of one layer; each is a pair that cannot be split into
+    /// crates, and the tangle the layering work broke up was one of them.
+    /// Measured 5 on 2026-12-01; it may only go down.
+    ///
+    /// Breaking mutation: reference `model` from `util`, which `model` uses.
+    #[test]
+    fn module_cycles_only_go_down() {
+        const CEILING: usize = 5;
+        let (_, refs) = production_references();
+        let cycles = module_cycles(&refs);
+        println!(
+            "  module cycles: {} (ceiling {CEILING}, headroom {}); {cycles:?}",
+            cycles.len(),
+            CEILING as i64 - cycles.len() as i64
+        );
+        assert!(cycles.len() <= CEILING, "{} module cycles: {cycles:?}", cycles.len());
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose.
     ///
     /// Breaking mutation: let an unmapped module through.
