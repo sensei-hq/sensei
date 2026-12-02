@@ -57,11 +57,11 @@
 
 use std::sync::Arc;
 
-use crate::api::handlers::auth::{AuthError, live_access_token};
 use crate::db::pg_store::PgStore;
 use crate::db::pg_store::sync::{RepositoryVerdict, RepositoryVerdictState, SyncMark};
 use crate::dojo::memberships::NewConnection;
 use crate::dojo_client::dojo_auth;
+use crate::dojo_client::live_session::{AuthError, live_access_token};
 use crate::dojo_client::settings::dojo_url;
 use crate::dojo_client::user_plane::{
     self, HttpUserPlane, MyMembership, RepoInput, RepoWorkspaceInput, UserPlane,

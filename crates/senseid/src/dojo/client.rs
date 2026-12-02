@@ -96,7 +96,7 @@ impl TenantCredential {
     pub async fn bearer(&self) -> Result<String, DojoClientError> {
         match self {
             TenantCredential::Session { slot } => {
-                crate::api::handlers::auth::live_access_token(slot).await.map_err(|e| {
+                crate::dojo_client::live_session::live_access_token(slot).await.map_err(|e| {
                     if e.needs_sign_in() {
                         DojoClientError::SignedOut
                     } else {

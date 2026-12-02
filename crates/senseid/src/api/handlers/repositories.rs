@@ -25,11 +25,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 
-use crate::api::handlers::auth::{LiveSessions, SessionTokens};
 use crate::api::handlers::dojo::credential_status;
 use crate::api::handlers::err;
 use crate::api::origin_guard::origin_may_mutate;
 use crate::api::state::AppState;
+use crate::dojo_client::live_session::{LiveSessions, SessionTokens};
 use crate::dojo_client::repository_rulings::{ElectionOutcome, ListFailure, RepositoryPlane};
 use crate::dojo_client::user_plane::HttpUserPlane;
 
@@ -278,7 +278,7 @@ mod tests {
     // ── WP8 daemon side (spec: docs/plan/dojo-sync-handoff.md WP8; reviews
     // reviews/L3/wp8-tests-r1.md, reviews/L2/wp8-daemon-tests-r2.md + L0 rulings) ──
 
-    use crate::api::handlers::auth::AuthError;
+    use crate::dojo_client::live_session::AuthError;
 
     /// A scripted dōjō: answers every election with `answer` and every list with
     /// `listed`, and records each call.
