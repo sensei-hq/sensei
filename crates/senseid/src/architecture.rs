@@ -303,10 +303,15 @@ mod tests {
     /// `StageEvents`, `Stage`, `RepoProgress`) moved to `model::task::progress`;
     /// `tasks::progress` keeps the wave-history writes.
     ///
+    /// Lowered 17 -> 16 on 2026-12-01: the repo metadata readers (README
+    /// frontmatter, icons, summary) moved from `tasks::processors::metadata` to
+    /// `adapters::metadata`, and `resolve_workspace` from the repo-scan handler
+    /// to `indexer::workspace`, where the pipeline calls it.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 17;
+        const CEILING: usize = 16;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
