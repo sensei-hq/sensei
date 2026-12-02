@@ -351,10 +351,14 @@ mod tests {
     /// `classifiers::command_category` to `model::command_category`, breaking
     /// `classifiers` <-> `model`.
     ///
+    /// Lowered 4 -> 3 on 2026-12-01: a tracker kind's capabilities and a
+    /// sprint's session window moved to `model::tracker`, so `sdlc` no longer
+    /// asks `tracker`, which builds on `sdlc`.
+    ///
     /// Breaking mutation: reference `model` from `util`, which `model` uses.
     #[test]
     fn module_cycles_only_go_down() {
-        const CEILING: usize = 4;
+        const CEILING: usize = 3;
         let (_, refs) = production_references();
         let cycles = module_cycles(&refs);
         println!(
