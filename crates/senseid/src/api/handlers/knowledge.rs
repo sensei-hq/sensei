@@ -1362,7 +1362,7 @@ pub(crate) async fn sync_source(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "no such source"))?;
-    let client = crate::federation::http_client();
+    let client = crate::http::http_client();
     let stats = crate::federation::pull_source(&state.pg, &client, &src)
         .await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
@@ -1836,7 +1836,8 @@ mod tests {
         // this test composed for itself — otherwise a call site could quietly
         // stop using the shared contract and nothing would notice.
         let initial = system_prompt_of(&build_generalise_request("a title", "a body"));
-        let polish = system_prompt_of(&crate::collective::anonymize::build_polish_request("text"));
+        let polish =
+            system_prompt_of(&crate::model::collective::anonymize::build_polish_request("text"));
         assert!(initial.contains(GENERALISE_REPLY_CONTRACT), "stage 1 sends the contract");
         assert!(polish.contains(GENERALISE_REPLY_CONTRACT), "stage 2 sends the same contract");
         // ...while each keeps the framing its own stage needs.

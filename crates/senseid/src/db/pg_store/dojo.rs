@@ -276,7 +276,7 @@ impl PgStore {
     }
 
     /// The stable local contributor key (a machine-local secret that NEVER leaves
-    /// the machine — only its rotated hash does, via [`crate::collective::anonymize`]).
+    /// the machine — only its rotated hash does, via [`crate::model::collective::anonymize`]).
     /// Get-or-create in `sensei.config` under `collective.contributor_key`.
     pub async fn get_or_create_contributor_key(&self) -> Result<String, String> {
         const KEY: &str = "collective.contributor_key";

@@ -260,7 +260,7 @@ pub async fn register_repositories(
     repos: &[RepoInput<'_>],
 ) -> Result<RegisterResult, String> {
     register_in_batches(repos, REGISTER_BATCH, |batch| async move {
-        let req = crate::federation::http_client()
+        let req = crate::http::http_client()
             .post(endpoint(dojo_url, "repositories"))
             .json(&serde_json::json!({ "repos": batch }));
         decode("registration", &send(req, token, "registration").await?)
@@ -485,7 +485,7 @@ pub async fn withdraw_delivery(
     tenant_id: uuid::Uuid,
     source: uuid::Uuid,
 ) -> Result<(), DeliveryError> {
-    let r = crate::federation::http_client()
+    let r = crate::http::http_client()
         .delete(endpoint(dojo_url, &format!("delivery/{board_key}")))
         .query(&[("tenant_id", tenant_id.to_string()), ("source", source.to_string())])
         .bearer_auth(token)
@@ -507,7 +507,7 @@ pub async fn push_delivery(
     token: &str,
     body: &[u8],
 ) -> Result<DeliveryOutcome, DeliveryError> {
-    let r = crate::federation::http_client()
+    let r = crate::http::http_client()
         .post(endpoint(dojo_url, "delivery"))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(body.to_vec())
@@ -557,12 +557,12 @@ impl UserPlane for HttpUserPlane {
         my_memberships(&self.dojo_url, token).await
     }
     async fn toggle_overrides(&self, token: &str, tenant_key: &str) -> Result<String, String> {
-        let req = crate::federation::http_client()
+        let req = crate::http::http_client()
             .get(format!("{}/v1/t/{}/relay/toggles/overrides", self.dojo_url, tenant_key));
         send(req, token, "toggle overrides").await
     }
     async fn preferences(&self, token: &str) -> Result<super::glyph_sync::GlyphPref, String> {
-        let req = crate::federation::http_client().get(endpoint(&self.dojo_url, "preferences"));
+        let req = crate::http::http_client().get(endpoint(&self.dojo_url, "preferences"));
         decode("preferences", &send(req, token, "preferences").await?)
     }
     async fn put_glyphs(
@@ -570,9 +570,8 @@ impl UserPlane for HttpUserPlane {
         token: &str,
         choice: &super::glyph_sync::GlyphPref,
     ) -> Result<super::glyph_sync::GlyphPref, String> {
-        let req = crate::federation::http_client()
-            .put(endpoint(&self.dojo_url, "preferences"))
-            .json(choice);
+        let req =
+            crate::http::http_client().put(endpoint(&self.dojo_url, "preferences")).json(choice);
         decode("preferences", &send(req, token, "preferences").await?)
     }
     async fn set_metric_activation(
@@ -710,7 +709,7 @@ pub async fn push_metrics(
     token: &str,
     metrics: &[MetricPush<'_>],
 ) -> Result<IngestResult, String> {
-    let req = crate::federation::http_client()
+    let req = crate::http::http_client()
         .post(endpoint(dojo_url, "metrics"))
         .json(&serde_json::json!({ "metrics": metrics }));
     decode("metric push result", &send(req, token, "metric push").await?)
@@ -724,7 +723,7 @@ pub async fn graph_hashes(
     repo_key: &str,
     branch: &str,
 ) -> Result<GraphHashes, String> {
-    let req = crate::federation::http_client()
+    let req = crate::http::http_client()
         .get(endpoint(dojo_url, "graph"))
         .query(&[("repo_key", repo_key), ("branch", branch)]);
     decode("graph hashes", &send(req, token, "graph hashes").await?)
@@ -736,7 +735,7 @@ pub async fn push_graph(
     token: &str,
     push: &GraphPush<'_>,
 ) -> Result<GraphPushResult, String> {
-    let req = crate::federation::http_client().post(endpoint(dojo_url, "graph")).json(push);
+    let req = crate::http::http_client().post(endpoint(dojo_url, "graph")).json(push);
     decode("graph push result", &send(req, token, "graph push").await?)
 }
 
@@ -746,13 +745,13 @@ pub async fn push_graph(
 /// lapses, and acting on a stale allow-list is the one failure this endpoint
 /// exists to prevent.
 pub async fn sync_plan(dojo_url: &str, token: &str) -> Result<SyncPlan, String> {
-    let req = crate::federation::http_client().get(endpoint(dojo_url, "sync/plan"));
+    let req = crate::http::http_client().get(endpoint(dojo_url, "sync/plan"));
     decode("sync plan", &send(req, token, "sync plan").await?)
 }
 
 /// `GET /v1/you/memberships` — the signed-in person's own active memberships.
 pub async fn my_memberships(dojo_url: &str, token: &str) -> Result<Vec<MyMembership>, String> {
-    let req = crate::federation::http_client().get(endpoint(dojo_url, "memberships"));
+    let req = crate::http::http_client().get(endpoint(dojo_url, "memberships"));
     decode::<MyMemberships>("membership list", &send(req, token, "membership list").await?)
         .map(|m| m.memberships)
 }
@@ -769,13 +768,13 @@ pub async fn set_metric_activation(
     metric: &str,
     enabled: bool,
 ) -> Result<ActivationOutcome, String> {
-    let req = crate::federation::http_client()
-        .patch(endpoint(dojo_url, "metrics/activation"))
-        .json(&serde_json::json!({
+    let req = crate::http::http_client().patch(endpoint(dojo_url, "metrics/activation")).json(
+        &serde_json::json!({
             "repo_key": repo_key,
             "metric": metric,
             "enabled": enabled,
-        }));
+        }),
+    );
     decode("metric activation", &send(req, token, "metric activation").await?)
 }
 
@@ -879,7 +878,7 @@ pub async fn provision(
     token: &str,
     provider_token: &str,
 ) -> Result<ProvisionOutcome, String> {
-    let req = crate::federation::http_client()
+    let req = crate::http::http_client()
         .post(endpoint(dojo_url, "provision"))
         .json(&serde_json::json!({ "provider_token": provider_token }));
     provision_verdict(&send(req, token, "provision").await?)

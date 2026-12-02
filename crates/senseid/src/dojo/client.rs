@@ -230,7 +230,7 @@ impl DojoClient {
             registry_url: m.registry_url.trim_end_matches('/').to_string(),
             tenant_key: m.tenant_key.clone(),
             credential: TenantCredential::of(m),
-            http: crate::federation::http_client(),
+            http: crate::http::http_client(),
         }
     }
 

@@ -14,7 +14,7 @@ Stay faithful: do not invent scope, do not add advice the original did not conta
 
 /// The reply contract shared by BOTH generalisation stages: the stage-1 rewrite
 /// of a raw memory ([`GENERALISE_PREAMBLE`]) and the pre-publish polish of
-/// already-dereferenced text (`collective::anonymize::GLOBAL_ANONYMISE_PREAMBLE`).
+/// already-dereferenced text (`model::collective::anonymize::GLOBAL_ANONYMISE_PREAMBLE`).
 ///
 /// Shared rather than copy-pasted, and the two are NOT interchangeable elsewhere:
 /// the stages differ in what they are GIVEN (a raw workspace memory vs. text whose

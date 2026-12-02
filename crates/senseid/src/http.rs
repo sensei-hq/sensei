@@ -13,3 +13,11 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub fn bounded_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT).timeout(REQUEST_TIMEOUT)
 }
+/// A client with [`bounded_builder`]'s timeouts, for the dōjō and federation
+/// calls: a hung or unreachable dōjō can never wedge the (sequential) pull loop
+/// or pile up push tasks.
+pub fn http_client() -> reqwest::Client {
+    bounded_builder()
+        .build()
+        .unwrap_or_else(|e| { tracing::warn!(error = %e, "http: bounded client build failed, using default client without timeouts"); reqwest::Client::new() })
+}

@@ -387,7 +387,7 @@ async fn a_module_qualified_return_type_picks_its_own_type_out_of_two() {
 /// first-party dependency.
 ///
 /// Live call sites that emit exactly this hint: `cli/src/main.rs` `client()`
-/// (`-> reqwest::blocking::Client`), `federation/mod.rs` `http_client()` and
+/// (`-> reqwest::blocking::Client`), `http.rs` `http_client()` and
 /// `dojo/client.rs` `http()` (`-> &reqwest::Client`).
 #[tokio::test]
 async fn an_external_return_type_never_lands_on_a_same_named_first_party_type() {

@@ -1063,7 +1063,7 @@ pub(crate) async fn orgs(
         }
     };
 
-    let resp = crate::federation::http_client()
+    let resp = crate::http::http_client()
         .get("https://api.github.com/user/orgs")
         .header("Authorization", format!("Bearer {token}"))
         .header("Accept", "application/vnd.github+json")
@@ -1240,7 +1240,7 @@ struct VerifiedEmails {
 
 async fn github_verified_emails(provider_token: &str) -> VerifiedEmails {
     let none = |status| VerifiedEmails { emails: Vec::new(), status, expiry_header: None };
-    let Ok(r) = crate::federation::http_client()
+    let Ok(r) = crate::http::http_client()
         .get("https://api.github.com/user/emails")
         .header("Authorization", format!("Bearer {provider_token}"))
         .header("Accept", "application/vnd.github+json")

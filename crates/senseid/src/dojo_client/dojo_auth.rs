@@ -31,7 +31,7 @@ pub async fn start(
     flow: &str,
 ) -> Result<String, String> {
     // `flow` names this sign-in (#294); dōjō sends it back on the callback.
-    let mut req = crate::federation::http_client().get(endpoint(dojo_url, "start")).query(&[
+    let mut req = crate::http::http_client().get(endpoint(dojo_url, "start")).query(&[
         ("challenge", challenge),
         ("port", &port.to_string()),
         ("flow", flow),
@@ -67,7 +67,7 @@ pub async fn exchange(dojo_url: &str, code: &str, verifier: &str) -> Result<Toke
 /// without this check is the lie the status endpoint exists to prevent: the
 /// caller would find out at the next sync instead.
 pub async fn whoami(dojo_url: &str, access_token: &str) -> Result<serde_json::Value, String> {
-    let r = crate::federation::http_client()
+    let r = crate::http::http_client()
         .get(endpoint(dojo_url, "whoami"))
         .header("Authorization", format!("Bearer {access_token}"))
         .send()
@@ -88,7 +88,7 @@ pub async fn refresh(dojo_url: &str, refresh_token: &str) -> Result<TokenRespons
 
 /// POST a body to a leg and parse the session out of the response.
 async fn post(dojo_url: &str, leg: &str, body: serde_json::Value) -> Result<TokenResponse, String> {
-    let r = crate::federation::http_client()
+    let r = crate::http::http_client()
         .post(endpoint(dojo_url, leg))
         .json(&body)
         .send()

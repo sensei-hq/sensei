@@ -53,7 +53,7 @@ const PROBE_URL: &str = "https://api.github.com/user";
 
 /// Ask the forge about one token.
 async fn probe(token: &str) -> ProbeOutcome {
-    let resp = crate::federation::http_client()
+    let resp = crate::http::http_client()
         .get(PROBE_URL)
         .bearer_auth(token)
         .header("User-Agent", "sensei-daemon")

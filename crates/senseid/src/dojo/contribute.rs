@@ -35,14 +35,14 @@ use std::future::Future;
 
 use uuid::Uuid;
 
-use crate::collective::anonymize::{
-    ContributorIdentity, GatewayGeneralizer, Generalizer, WorkspaceShape, anonymize_for_global,
-    current_rotation_bucket,
-};
 use crate::db::pg_store::{DojoMembership, PgStore, ShareBatchItem};
 use crate::dojo::client::{DojoClient, DojoClientError};
 use crate::dojo::memberships::MembershipKind;
 use crate::dojo::routing::{Contribution, MembershipRef, RoutingDecision, client_precedence_route};
+use crate::model::collective::anonymize::{
+    ContributorIdentity, GatewayGeneralizer, Generalizer, WorkspaceShape, anonymize_for_global,
+    current_rotation_bucket,
+};
 use crate::model::dojo::attribution::{Dereferenced, WorkspaceIdentifiers};
 use dojo_protocol::{
     ArtifactKind, ArtifactPayload, ArtifactScope, Attribution, AttributionMode, PatternFamily,
@@ -1008,8 +1008,8 @@ mod tests {
 
     // The model seam is mocked ONCE, next to the anonymiser it defends. Reused
     // here so both layers agree on what "the model returned this" looks like.
-    use crate::collective::anonymize::tests::{MockGeneralizer, polish_with};
     use crate::dojo::routing::{RouteTarget, RoutingDecision};
+    use crate::model::collective::anonymize::tests::{MockGeneralizer, polish_with};
 
     fn ctx() -> WorkspaceIdentifiers {
         WorkspaceIdentifiers {

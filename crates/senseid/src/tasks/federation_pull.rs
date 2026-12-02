@@ -4,13 +4,13 @@
 //! [`crate::federation`].
 
 use crate::db::pg_store::PgStore;
-use crate::federation::{http_client, pull_source};
+use crate::federation::pull_source;
 use crate::tasks::ticker::ticker;
 
 /// Spawned background task: every `interval_secs`, pull every pull-capable source.
 pub fn run_pull_loop(pg: PgStore, interval_secs: u64) {
     tokio::spawn(async move {
-        let client = http_client();
+        let client = crate::http::http_client();
         let mut tick = ticker(interval_secs);
         loop {
             tick.tick().await;

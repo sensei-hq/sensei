@@ -167,7 +167,7 @@ async fn execute(
 #[async_trait::async_trait]
 impl RepositoryPlane for HttpUserPlane {
     async fn list(&self, token: &str) -> Result<Vec<serde_json::Value>, ListFailure> {
-        let client = crate::federation::http_client();
+        let client = crate::http::http_client();
         let req = list_request(&client, &self.dojo_url, token);
         let (status, text) =
             execute(&client, req, "repository list").await.map_err(ListFailure::Unavailable)?;
@@ -175,7 +175,7 @@ impl RepositoryPlane for HttpUserPlane {
     }
 
     async fn set_election(&self, token: &str, repo_key: &str, elected: bool) -> ElectionOutcome {
-        let client = crate::federation::http_client();
+        let client = crate::http::http_client();
         let req = election_request(&client, &self.dojo_url, token, repo_key, elected);
         match execute(&client, req, "election").await {
             Ok((status, text)) => classify_election(status, &text),

@@ -11,7 +11,7 @@
 //!
 //! 1. **Deterministic, no LLM.** This layer NEVER calls a model. It is a pure
 //!    function of `(text, WorkspaceIdentifiers)`; it always runs; it is the
-//!    guarantee. The LLM prose-generalisation in [`crate::collective::anonymize`]
+//!    guarantee. The LLM prose-generalisation in [`crate::model::collective::anonymize`]
 //!    sits ON TOP of this for readability and is never trusted to strip.
 //! 2. **Fail closed.** After stripping, a heuristic re-scans the output for any
 //!    surviving identifier (an absolute path, a still-present known token, a

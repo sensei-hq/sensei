@@ -33,12 +33,12 @@
 
 use std::sync::Arc;
 
-use crate::collective::anonymize::{
-    ContributorIdentity, GatewayGeneralizer, Generalizer, current_rotation_bucket,
-};
 use crate::collective::preferences;
 use crate::db::pg_store::PgStore;
 use crate::dojo::contribute::{PgOutbox, StageOutcome, load_batch, stage_contribution};
+use crate::model::collective::anonymize::{
+    ContributorIdentity, GatewayGeneralizer, Generalizer, current_rotation_bucket,
+};
 use crate::tasks::ticker;
 
 /// `sensei.config` key holding the ms-epoch of the last cadence batch we PREPARED

@@ -17,15 +17,6 @@ use crate::db::pg_store::{
 use crate::dojo::client::{TenantCredential, tenant_base_url};
 use dojo_protocol::{PublishedRule, PullResponse, content_hash};
 
-/// HTTP client for all federation calls. Bounded connect + total timeouts so a
-/// hung/unreachable dojo can never wedge the (sequential) pull loop or pile up
-/// push tasks — same liveness discipline as the daemon's other outbound clients.
-pub fn http_client() -> reqwest::Client {
-    crate::http::bounded_builder()
-        .build()
-        .unwrap_or_else(|e| { tracing::warn!(error = %e, "federation: http client build failed, using default client without timeouts"); reqwest::Client::new() })
-}
-
 /// Build the wire payload for a memory being published. `published_by`/`published_at`
 /// are stamped server-side by the dojo (the dojo overrides them from the API key's
 /// member + now()), so we send harmless best-effort placeholders.
@@ -81,7 +72,7 @@ pub async fn push_promoted(pg: &PgStore, memory_id: uuid::Uuid) {
         }
     };
     let pr = build_published_rule(&payload, None);
-    let client = http_client();
+    let client = crate::http::http_client();
     for src in sources.into_iter().filter(|s| {
         s.enabled
             && matches!(s.direction.as_str(), "push" | "both")
@@ -524,7 +515,7 @@ mod tests {
         // 2. The membership that owns the tenant, and the source on it. The stub
         // ignores the bearer, but `pull_source` resolves the membership's, so the
         // test registers one.
-        let client = crate::federation::http_client();
+        let client = crate::http::http_client();
         let membership = uuid::Uuid::new_v4();
         pg.create_dojo_membership(&crate::db::pg_store::NewDojoMembership {
             id: membership,

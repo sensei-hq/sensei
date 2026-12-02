@@ -18,8 +18,8 @@
 //!
 //! Not here yet: [`promote`] (C8, receiving side) — the pipeline owner-files list
 //! it. [`inbox`] (C7, the downstream distribution / Upgrades inbox) now lives
-//! here alongside [`anonymize`].
+//! here; anonymisation is pure and lives in
+//! [`crate::model::collective::anonymize`].
 
-pub mod anonymize;
 pub mod inbox;
 pub mod preferences;
