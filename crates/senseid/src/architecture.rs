@@ -408,10 +408,14 @@ mod tests {
     /// `db/pg_store/mod.rs` and `indexer/mod.rs` unmeasured past it. Those added
     /// none.
     ///
+    /// Lowered 3 -> 2 on 2026-12-01: dropping a root from the live watcher
+    /// moved from the workspace handlers to `watcher::root_watcher`, so the
+    /// scan handler no longer calls into the API to do it.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 3;
+        const CEILING: usize = 2;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
