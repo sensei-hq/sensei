@@ -22,7 +22,7 @@
 //! surface is `dead_code`-allowed.
 #![allow(dead_code)]
 
-use crate::api::handlers::knowledge::Generalisation;
+use crate::model::collective::generalise::Generalisation;
 use crate::model::dojo::attribution::{
     Dereferenced, Redaction, ResidualRisk, WorkspaceIdentifiers, dereference,
 };
@@ -245,7 +245,9 @@ pub(crate) fn build_polish_request(text: &str) -> gateway::types::request::Infer
     use gateway::types::capability::Capability;
     use gateway::types::request::{InferenceRequest, Message, MessageRole, Payload};
     // Reuse the shipped generalise message builder + system-prompt composer (DRY).
-    use crate::api::handlers::knowledge::{build_generalise_message, generalise_system_prompt};
+    use crate::model::collective::generalise::{
+        build_generalise_message, generalise_system_prompt,
+    };
 
     InferenceRequest {
         capability: Capability::TextChat,
@@ -277,7 +279,7 @@ pub(crate) fn build_polish_request(text: &str) -> gateway::types::request::Infer
 impl Generalizer for GatewayGeneralizer {
     fn generalize(&self, text: &str) -> impl Future<Output = Option<Generalisation>> + Send {
         // Reuse the shipped response parser (DRY) — one parser, both stages.
-        use crate::api::handlers::knowledge::parse_generalise_response;
+        use crate::model::collective::generalise::parse_generalise_response;
 
         let gateway = self.gateway.clone();
         let request = build_polish_request(text);

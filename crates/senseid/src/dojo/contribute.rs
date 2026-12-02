@@ -856,7 +856,7 @@ impl Generalizer for NoLlm {
     async fn generalize(
         &self,
         _text: &str,
-    ) -> Option<crate::api::handlers::knowledge::Generalisation> {
+    ) -> Option<crate::model::collective::generalise::Generalisation> {
         None
     }
 }
