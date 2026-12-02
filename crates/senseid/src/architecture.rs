@@ -355,10 +355,15 @@ mod tests {
     /// sprint's session window moved to `model::tracker`, so `sdlc` no longer
     /// asks `tracker`, which builds on `sdlc`.
     ///
+    /// Lowered 3 -> 2 on 2026-12-01: the bounded HTTP client moved from
+    /// `federation` to `http`, and contribution anonymisation from `collective`
+    /// to `model::collective`, breaking `collective`/`dojo`/`dojo_client`/
+    /// `federation`.
+    ///
     /// Breaking mutation: reference `model` from `util`, which `model` uses.
     #[test]
     fn module_cycles_only_go_down() {
-        const CEILING: usize = 3;
+        const CEILING: usize = 2;
         let (_, refs) = production_references();
         let cycles = module_cycles(&refs);
         println!(
