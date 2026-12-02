@@ -605,6 +605,22 @@ pub fn adapter_for(language: Language) -> &'static dyn LanguageAdapter {
 mod tests {
     use super::*;
 
+    /// **EVERY ADAPTER IS ITS DESCRIPTOR, IN REGISTRY ORDER.** The name and
+    /// extensions a reader below the indexer asks about live in
+    /// `model::code_graph::adapters::DESCRIPTORS`; the adapters read their own
+    /// entry, so the two lists cannot say different things.
+    ///
+    /// MUTATION: add an adapter without a descriptor, or reorder either list.
+    #[test]
+    fn every_adapter_is_the_descriptor_at_its_place() {
+        use crate::model::code_graph::adapters::DESCRIPTORS;
+        let adapters = all_adapters();
+        assert_eq!(adapters.len(), DESCRIPTORS.len(), "one descriptor per adapter");
+        for (a, d) in adapters.iter().zip(DESCRIPTORS) {
+            assert!(std::ptr::eq(a.descriptor(), *d), "{} reads another descriptor", a.name());
+        }
+    }
+
     /// **THE RUST WALK TAKES NO CROSS-FILE TABLE** (stage 11, S5).
     ///
     /// The sibling of [`no_adapter_reads_the_filesystem`] below, and it exists

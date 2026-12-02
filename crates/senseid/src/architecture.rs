@@ -264,10 +264,14 @@ mod tests {
     /// down: Rust's receiver-type grammar to `languages::rust_receiver`, and the
     /// stated-return-type rule to `model::code_graph::fqn`.
     ///
+    /// Lowered 56 -> 53 on 2026-12-01: each language adapter's name and
+    /// extensions are a `model::code_graph::adapters::Descriptor`, so
+    /// `languages` and `classifiers` read the descriptors, not the indexer.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 56;
+        const CEILING: usize = 53;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
