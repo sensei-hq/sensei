@@ -17,14 +17,22 @@ pub const IMAGE: &str = "pgvector/pgvector:pg17";
 pub const VOLUME: &str = "sensei-pgdata";
 
 /// A Postgres client tool, ready for its arguments: the host's own on macOS
-/// and Linux, the container's on Windows. The credentials reach the
-/// container's tool through `docker exec -e`, which forwards their values from
-/// this process's environment without putting them on a command line.
+/// and Linux, the container's on Windows.
+///
+/// In the container the user goes on the command line (`-e PGUSER=<user>`; a
+/// user name is no secret) and the password through `docker`'s environment
+/// (`-e PGPASSWORD` takes it from there), so it is never on a command line.
+/// Both are read now ([`crate::credentials::current`]), not from what this
+/// process loaded at startup.
 pub fn pg_tool(tool: &str) -> Result<Command, String> {
     #[cfg(windows)]
     {
+        use crate::credentials::{PGPASSWORD, PGUSER, current};
+        let user = current(PGUSER)?.ok_or_else(|| format!("{PGUSER} is not set"))?;
+        let password = current(PGPASSWORD)?.ok_or_else(|| format!("{PGPASSWORD} is not set"))?;
         let mut cmd = crate::util::command_for("docker")?;
-        cmd.args(exec_args(tool));
+        cmd.env(PGPASSWORD, password);
+        cmd.args(exec_args(tool, &user));
         Ok(cmd)
     }
     #[cfg(not(windows))]
@@ -32,13 +40,11 @@ pub fn pg_tool(tool: &str) -> Result<Command, String> {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn exec_args(tool: &str) -> Vec<String> {
-    let mut args = vec!["exec".to_string()];
-    for key in crate::credentials::KEYS {
-        args.extend(["-e".to_string(), key.to_string()]);
-    }
-    args.extend([CONTAINER.to_string(), tool.to_string()]);
-    args
+fn exec_args(tool: &str, user: &str) -> Vec<String> {
+    use crate::credentials::{PGPASSWORD, PGUSER};
+    ["exec", "-e", &format!("{PGUSER}={user}"), "-e", PGPASSWORD, CONTAINER, tool]
+        .map(String::from)
+        .into()
 }
 
 /// `docker run` for a new container. The credentials are named, not valued:
@@ -205,10 +211,10 @@ mod tests {
     }
 
     #[test]
-    fn exec_forwards_the_credentials_by_name() {
+    fn exec_names_the_user_and_takes_the_password_from_the_environment() {
         assert_eq!(
-            exec_args("psql"),
-            ["exec", "-e", "PGUSER", "-e", "PGPASSWORD", "sensei-pg", "psql"]
+            exec_args("psql", "sensei"),
+            ["exec", "-e", "PGUSER=sensei", "-e", "PGPASSWORD", "sensei-pg", "psql"]
         );
     }
 
