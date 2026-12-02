@@ -3,7 +3,7 @@
 //!
 //! Everything here belongs to this indexer and has no caller on the shipped
 //! path. The policy —
-//! which fact becomes which row — lives in `crate::indexer::persist`; this file
+//! which fact becomes which row — lives in `crate::tasks::code_index::persist`; this file
 //! is only the SQL that layer cannot write for itself.
 //!
 //! Deliberately thin. The node MERGE is not here: `upsert_node_by_fqn` already
@@ -15,7 +15,7 @@ use super::{FqnDef, PgStore};
 
 /// One `sensei.nodes` row, as the columns hold it.
 ///
-/// Raw on purpose: `crate::indexer::persist` owns the decoding, because turning
+/// Raw on purpose: `crate::tasks::code_index::persist` owns the decoding, because turning
 /// a `kind` label back into a [`sensei_model::model::code_graph::facts::SymbolKind`] is the
 /// indexer's grammar, and this file is not where that lives (R7).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -559,7 +559,7 @@ impl PgStore {
 
     /// Every external node of a folder — the rows an edge to a dependency mints.
     ///
-    /// The read side of the four writes `crate::indexer::persist`'s
+    /// The read side of the four writes `crate::tasks::code_index::persist`'s
     /// `target_ref_of` reaches with a package: the container's fqn, the
     /// container's name, and `props.package` on both the container and the
     /// symbol. Until this existed nothing read any of them, so inverting the one

@@ -69,7 +69,8 @@ pub async fn detect_communities(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // error would `?`-propagate before the mark below and leave the folder at
     // `indexing` forever.
     let detect =
-        crate::indexer::community::detect_communities_for_folder(ctx.pg(), &folder_id).await;
+        crate::tasks::code_index::community::detect_communities_for_folder(ctx.pg(), &folder_id)
+            .await;
     #[cfg(test)]
     let detect = if fault::should_fail(&task.folder_path) {
         Err("injected: detect failure (test fault seam)".to_string())
@@ -95,7 +96,7 @@ pub async fn detect_communities(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // D4.5 description enrichment — NON-authoritative, fail-open (spec W3): runs
     // AFTER `indexed`, synchronously but best-effort and bounded, so a slow or
     // failing model can never strand the folder. Never a template.
-    crate::indexer::community::enrich_community_descriptions(
+    crate::tasks::code_index::community::enrich_community_descriptions(
         ctx.pg(),
         ctx.gateway.as_ref(),
         &folder_id,

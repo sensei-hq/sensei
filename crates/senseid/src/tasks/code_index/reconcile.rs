@@ -49,7 +49,7 @@ use sensei_model::model::code_graph::facts::{FileFacts, Language};
 /// Where a file is, in the terms its own identity is minted from.
 ///
 /// A file cannot state its package or its module path; the processor supplies
-/// both from the manifest and the path, and [`super::lang::rust::read`] carries
+/// both from the manifest and the path, and [`crate::indexer::lang::rust::read`] carries
 /// them through onto the facts. Reconcile needs them for a file that is GONE,
 /// where there are no facts to carry them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,7 +398,7 @@ mod tests {
     use super::*;
     use crate::db::pg_store::PgStore;
     use crate::db::pg_store::tests::create_test_folder;
-    use crate::indexer::persist::TargetRow;
+    use crate::tasks::code_index::persist::TargetRow;
     use sensei_model::model::code_graph::facts::RelationKind;
 
     use crate::indexer::walked_rust as walk_of;
@@ -566,9 +566,10 @@ mod tests {
         .await
         .expect("the re-index");
 
-        let stored =
-            crate::indexer::persist::read_back(&store, &folder).await.expect("the rows read back");
-        let calls: Vec<&crate::indexer::persist::ReferenceRow> = stored
+        let stored = crate::tasks::code_index::persist::read_back(&store, &folder)
+            .await
+            .expect("the rows read back");
+        let calls: Vec<&crate::tasks::code_index::persist::ReferenceRow> = stored
             .references
             .iter()
             .filter(|r| matches!(&r.target, TargetRow::Resolved { fqn, .. } if fqn == toll))
@@ -624,8 +625,9 @@ mod tests {
         assert_eq!((done.released, done.demoted), (1, 1), "one claim released, one node demoted");
         assert_eq!(done.contested, vec![], "no other file declared it");
 
-        let stored =
-            crate::indexer::persist::read_back(&store, &folder).await.expect("the rows read back");
+        let stored = crate::tasks::code_index::persist::read_back(&store, &folder)
+            .await
+            .expect("the rows read back");
         assert_eq!(
             stored.symbols.iter().map(|s| s.fqn.as_str()).collect::<Vec<&str>>(),
             vec!["rust·senseid·bell·kept·item", "rust·senseid··bell·mod"],
@@ -920,7 +922,7 @@ mod tests {
         assert_eq!(done.braked, Brake::Confirmed);
         assert_eq!((done.released, done.demoted), (1, 1));
         assert_eq!(
-            crate::indexer::persist::read_back(&store, &folder)
+            crate::tasks::code_index::persist::read_back(&store, &folder)
                 .await
                 .expect("the rows read back")
                 .symbols
@@ -1381,8 +1383,13 @@ mod tests {
                 .collect();
             let mut sources = claims.clone();
             sources.push(
-                crate::indexer::persist::file_identity_of(Language::Rust, package, module, path)
-                    .expect("the file identity"),
+                crate::tasks::code_index::persist::file_identity_of(
+                    Language::Rust,
+                    package,
+                    module,
+                    path,
+                )
+                .expect("the file identity"),
             );
             let found: BTreeSet<uuid::Uuid> = store
                 .edges_contributed_by(&folder, path, &sources)

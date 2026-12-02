@@ -61,7 +61,7 @@ pub async fn import_dbd_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
         return Ok(0);
     };
 
-    let scope = crate::indexer::persist::BatchScope {
+    let scope = crate::tasks::code_index::persist::BatchScope {
         source: sensei_model::model::code_graph::facts::SchemaSource::Dbd,
         package: package.clone(),
     };
@@ -76,9 +76,13 @@ pub async fn import_dbd_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
         .map_err(|e| format!("import_dbd_schema: the import task failed: {e}"))??
     };
 
-    let written =
-        crate::indexer::persist::write_schema(ctx.pg(), &folder_id, &scope, &imported.facts)
-            .await?;
+    let written = crate::tasks::code_index::persist::write_schema(
+        ctx.pg(),
+        &folder_id,
+        &scope,
+        &imported.facts,
+    )
+    .await?;
     if !imported.skipped.is_empty() || !written.unplaced_refs.is_empty() {
         tracing::warn!(
             design = %design.display(),

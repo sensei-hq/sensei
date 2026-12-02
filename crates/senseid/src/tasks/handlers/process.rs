@@ -481,7 +481,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         }
 
         let Some(placement) =
-            crate::indexer::pipeline::placement_on_disk(fpath, repo_root, language)
+            crate::indexer::placement_on_disk::placement_on_disk(fpath, repo_root, language)
         else {
             tracing::debug!(file = %rel, "v2: no manifest names a package — not indexed");
             return Ok(0);
@@ -518,13 +518,13 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         // Logged, because a degraded world loses edges silently.
         let t0 = std::time::Instant::now();
         let told = async {
-            match crate::indexer::pipeline::TellFile::shared(ctx.pg(), fid).await {
+            match crate::tasks::code_index::pipeline::shared_world(ctx.pg(), fid).await {
                 Ok(w) => w,
                 Err(e) => {
                     tracing::warn!(error = %e, folder_id = %fid,
                         "world unavailable — resolving with this file's package alone, so \
                          cross-package and receiver-typed edges will not place");
-                    std::sync::Arc::new(crate::indexer::pipeline::TellFile::about(
+                    std::sync::Arc::new(crate::indexer::tell_file::TellFile::about(
                         &placement.package,
                     ))
                 }
@@ -549,8 +549,9 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
         let mut pending = false;
         let project = match engine {
             Some(engine) => {
-                match crate::indexer::pipeline::owning_manifest_on_disk(fpath, repo_root, language)
-                {
+                match crate::indexer::placement_on_disk::owning_manifest_on_disk(
+                    fpath, repo_root, language,
+                ) {
                     Some((package_dir, _)) if task.live && !task.awaits_compile => {
                         let ready = match sessions.ready_for(engine, &package_dir).await {
                             Ok(ready) => ready,
@@ -652,7 +653,7 @@ pub async fn process_file(ctx: &TaskContext, task: &Task) -> Result<u32, String>
             }),
             _ => None,
         };
-        let written = crate::indexer::pipeline::index_and_persist(
+        let written = crate::tasks::code_index::pipeline::index_and_persist(
             ctx.pg(),
             fid,
             crate::indexer::index::FileInput {
@@ -2733,7 +2734,9 @@ mod tests {
                 let abs = root.join("repo").join(rel).to_string_lossy().to_string();
                 processed(ctx, &repo_path, &abs).await.unwrap();
             }
-            crate::indexer::community::detect_communities_for_folder(ctx.pg(), &fid).await.unwrap();
+            crate::tasks::code_index::community::detect_communities_for_folder(ctx.pg(), &fid)
+                .await
+                .unwrap();
             fid
         }
 

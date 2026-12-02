@@ -134,7 +134,7 @@ pub struct ActivityPruneCounts {
 /// This is the AUTHORITATIVE payload; it is written with an honest-empty
 /// `description` (`props.source = "null"`). The non-authoritative model-authored
 /// description is filled in afterwards, off the terminal barrier, by
-/// [`crate::indexer::community::enrich_community_descriptions`] (spec W3 fail-open).
+/// [`crate::tasks::code_index::community::enrich_community_descriptions`] (spec W3 fail-open).
 #[derive(Debug, Clone)]
 pub struct CommunityAssignment {
     pub community_id: i32,

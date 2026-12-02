@@ -2868,7 +2868,7 @@ impl PgStore {
         // Assign members FIRST, each guarded by `IS DISTINCT FROM`, THEN NULL only
         // the leftovers (nodes that had a community but are in none of the new ones)
         // — instead of null-all-then-reset. `community_id` is deterministic for an
-        // identical graph (indexer::community, invariant 2), so an unchanged
+        // identical graph (tasks::code_index::community, invariant 2), so an unchanged
         // re-detect rewrites 0 node rows. The committed state is identical to the
         // old clear-all-then-reset — a pure function of the graph (invariant 5),
         // atomic in one tx — but a steady-state re-scan no longer rewrites every

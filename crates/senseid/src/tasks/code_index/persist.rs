@@ -1573,7 +1573,7 @@ pub(crate) fn file_identity_of(
     module: &str,
     path: &str,
 ) -> Result<String, String> {
-    let fqn = super::lang::adapter_for(language).file_fqn(package, module, path);
+    let fqn = crate::indexer::lang::adapter_for(language).file_fqn(package, module, path);
     fqn.map(|fqn| fqn.as_str().to_string())
         .map_err(|e| format!("{path} ({package}::{module}) has no file identity: {e:?}"))
 }
@@ -2018,8 +2018,8 @@ mod tests {
     use crate::db::pg_store::tests::create_test_folder;
     use crate::indexer::lang::Source;
     use crate::indexer::lang::rust;
-    use crate::indexer::persist;
     use crate::indexer::resolve::{World, resolve};
+    use crate::tasks::code_index::persist;
     use sensei_model::model::code_graph::facts::{
         DeclaredType, FileFacts, Language, Param, Reason, RelationKind, Rung, SchemaFact,
         SchemaSource, Symbol,
@@ -2992,7 +2992,7 @@ public class ShopContext : DbContext {
     fn every_conversion_between_a_fact_and_a_row_names_every_field() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let sources = [
-            ("indexer/persist.rs", root.join("src/indexer/persist.rs")),
+            ("tasks/code_index/persist.rs", root.join("src/tasks/code_index/persist.rs")),
             ("db/pg_store/indexer.rs", root.join("src/db/pg_store/indexer.rs")),
         ];
         // Every type that crosses the fact/row boundary in either direction.

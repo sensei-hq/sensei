@@ -1,6 +1,6 @@
 //! Call sites with readable arguments (spec 20 §7b, #251): the SQL. Which fact
 //! becomes which row, and how receivers and arguments are spelled, is
-//! `crate::indexer::persist`'s.
+//! `crate::tasks::code_index::persist`'s.
 
 use super::*;
 

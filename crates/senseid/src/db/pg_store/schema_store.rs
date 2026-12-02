@@ -2,7 +2,7 @@
 //! the database objects the graph holds as nodes.
 //!
 //! The rules for what lands — which producer, which node, what replaces what —
-//! live in `crate::indexer::persist::write_schema`; this file is the SQL.
+//! live in `crate::tasks::code_index::persist::write_schema`; this file is the SQL.
 //! Spec: `docs/spec/indexer/20-schema-entities.md`.
 
 use super::*;

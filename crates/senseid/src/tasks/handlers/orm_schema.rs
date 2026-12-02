@@ -35,12 +35,14 @@ pub async fn derive_orm_schema(ctx: &TaskContext, task: &Task) -> Result<u32, St
         return Err(format!("derive_orm_schema: repo row for {} has no id", task.folder_path));
     };
 
-    let input = crate::indexer::ef_core::load(ctx.pg(), &folder_id, &task.folder_path).await?;
-    let derived = crate::indexer::ef_core::derive(&input)?;
+    let input =
+        crate::tasks::code_index::ef_core::load(ctx.pg(), &folder_id, &task.folder_path).await?;
+    let derived = crate::tasks::code_index::ef_core::derive(&input)?;
     let mut objects = 0usize;
     for (scope, facts) in &derived.batches {
         let written =
-            crate::indexer::persist::write_schema(ctx.pg(), &folder_id, scope, facts).await?;
+            crate::tasks::code_index::persist::write_schema(ctx.pg(), &folder_id, scope, facts)
+                .await?;
         objects += written.objects;
         if !written.unplaced_refs.is_empty() {
             tracing::warn!(repo = %task.folder_path, package = %scope.package,

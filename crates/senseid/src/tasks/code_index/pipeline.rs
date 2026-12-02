@@ -4,8 +4,8 @@
 //! `03-structure-write.md`.
 //!
 //! This is the IO half. The decisions all live in the pure functions those
-//! stages already provide — [`super::repo::discover`],
-//! [`super::scan_repo::scan_repo_files`], [`super::structure::plan_structure`]
+//! stages already provide — [`crate::indexer::repo::discover`],
+//! [`crate::indexer::scan_repo::scan_repo_files`], [`crate::indexer::structure::plan_structure`]
 //! — and this module only executes a plan it does not think about. That split
 //! is why the interesting behaviour is testable without a database.
 //!
@@ -23,11 +23,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tracing::Instrument;
 
-use super::repo;
-use super::scan_repo::{self, RepoScan};
-use super::structure::{self, ChangeKind, FileFacts};
 use crate::db::pg_store::LibraryPageRow;
 use crate::db::pg_store::PgStore;
+use crate::indexer::repo;
+use crate::indexer::scan_repo::{self, RepoScan};
+use crate::indexer::structure::{self, ChangeKind, FileFacts};
+use crate::indexer::tell_file::TellFile;
 use sensei_model::model::task::progress::StageEvents;
 
 /// What one repo's structure write produced. Counts only — the rows are in
@@ -212,13 +213,14 @@ async fn write_one_repo(
     // The workspace is recorded BELOW, against the repository, once the folder
     // and its repository both exist. It is deliberately not an argument to the
     // folder upsert: since #211 there is no `folders.workspace_id` to put it in.
-    let workspace_id = match crate::indexer::workspace::resolve_workspace(pg, root, &name).await {
-        Ok((id, _created)) => Some(id),
-        Err(e) => {
-            out.errors.push(format!("resolve_workspace({name}): {e}"));
-            None
-        }
-    };
+    let workspace_id =
+        match crate::tasks::code_index::workspace::resolve_workspace(pg, root, &name).await {
+            Ok((id, _created)) => Some(id),
+            Err(e) => {
+                out.errors.push(format!("resolve_workspace({name}): {e}"));
+                None
+            }
+        };
 
     let folder_id = match pg
         .upsert_folder(&crate::db::pg_store::FolderRow {
@@ -900,7 +902,7 @@ pub async fn index_and_persist(
     pg: &PgStore,
     folder_id: &uuid::Uuid,
     input: crate::indexer::index::FileInput<'_>,
-) -> Result<Option<crate::indexer::persist::Written>, String> {
+) -> Result<Option<crate::tasks::code_index::persist::Written>, String> {
     let index = crate::indexer::index::index_file(input);
     match index.indexed {
         crate::indexer::index::Indexed::Read(facts) => {
@@ -918,19 +920,20 @@ pub async fn index_and_persist(
             // the text we were handed — this function is given the bytes, so a
             // re-read is the same bytes and the brake compares like with like.
             let for_again = facts.clone();
-            let stated = crate::indexer::reconcile::Stated::Parsed(facts);
-            let again = move || Ok(crate::indexer::reconcile::Stated::Parsed(for_again.clone()));
+            let stated = crate::tasks::code_index::reconcile::Stated::Parsed(facts);
+            let again =
+                move || Ok(crate::tasks::code_index::reconcile::Stated::Parsed(for_again.clone()));
             let t0 = std::time::Instant::now();
             let reconciled = async {
-                crate::indexer::reconcile::reconcile(pg, folder_id, &stated, &again).await
+                crate::tasks::code_index::reconcile::reconcile(pg, folder_id, &stated, &again).await
             }
             .instrument(tracing::debug_span!("indexer.phase", phase = "write"))
             .await?;
             let write_ms = t0.elapsed().as_millis() as i64;
             crate::indexer::phases::PhaseSplits::record(|p| p.write_ms = Some(write_ms));
             Ok(match reconciled.wrote {
-                crate::indexer::reconcile::Wrote::Facts(w) => Some(w),
-                crate::indexer::reconcile::Wrote::Nothing => None,
+                crate::tasks::code_index::reconcile::Wrote::Facts(w) => Some(w),
+                crate::tasks::code_index::reconcile::Wrote::Nothing => None,
             })
         }
         // No nodes and no edges, and the reason is already in `index`. Writing
@@ -941,35 +944,8 @@ pub async fn index_and_persist(
     }
 }
 
-/// The sets a PER-FILE scan is told, owned so a [`World`] can borrow them.
-///
-/// **AN EMPTY WORLD IS SAFE BY CONSTRUCTION, AND THAT IS THE DESIGN RATHER THAN
-/// A COMPROMISE.** Four of [`World`]'s five fields are repo-wide artifacts of a
-/// completed pass, and each documents the same contract: *"Empty means 'not
-/// supplied', and then nothing is reclassified — the previous behaviour, and
-/// never a guess."* The rung that would call a member external guards on
-/// `!first_party_members.is_empty()`, so an unsupplied set reclassifies
-/// nothing. A file indexed alone therefore resolves what its OWN TEXT
-/// establishes (S7) and leaves the rest unresolved — never mis-filed as
-/// external.
-///
-/// That is heal-later in one sentence: the unresolved edge carries the name,
-/// and when the file that DECLARES the target is indexed, `persist`'s
-/// `OnMiss::CreateStub` has already minted that fqn's node and the declaring
-/// write fills it in. Nothing needs relinking because the id was never wrong.
-///
-/// `first_party` IS supplied: the package set is a fact the scan holds and the
-/// file is told, exactly like its package and module.
-pub struct TellFile {
-    first_party: std::collections::BTreeSet<String>,
-    members: std::collections::BTreeSet<String>,
-    declared: std::collections::BTreeSet<sensei_model::model::code_graph::facts::Fqn>,
-    returns: std::collections::BTreeMap<sensei_model::model::code_graph::facts::Fqn, String>,
-    scanned: std::collections::BTreeSet<sensei_model::model::code_graph::facts::Fqn>,
-}
-
-/// Per-repo world cache. See [`TellFile::shared`] for why it exists and
-/// [`TellFile::forget`] for who is allowed to clear it.
+/// Per-repo world cache. See [`shared_world`] for why it exists and
+/// [`forget_world`] for who is allowed to clear it.
 fn cache()
 -> &'static std::sync::Mutex<std::collections::HashMap<uuid::Uuid, std::sync::Arc<TellFile>>> {
     static CACHE: std::sync::OnceLock<
@@ -978,247 +954,61 @@ fn cache()
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-impl TellFile {
-    /// What the scan knows, for a file in `package` — and NOTHING ELSE first-party.
-    ///
-    /// Prefer [`TellFile::about_packages`]. A single-package world cannot place
-    /// an edge across a package boundary, because every sibling crate is foreign
-    /// to it; measured on sensei 2026-09-30, that meant ZERO placed edges whose
-    /// source and target packages differ, across 16 packages. This constructor
-    /// remains for tests that deliberately want a one-package world.
-    pub fn about(package: &str) -> Self {
-        Self {
-            first_party: [package.to_string()].into_iter().collect(),
-            members: std::collections::BTreeSet::new(),
-            declared: std::collections::BTreeSet::new(),
-            returns: std::collections::BTreeMap::new(),
-            scanned: std::collections::BTreeSet::new(),
-        }
+/// Build the repo-wide world ONCE and hand out shared references to it.
+///
+/// The sets are ~15,800 rows on this repository and `process_file` runs per
+/// FILE, so rebuilding per file would move tens of millions of rows per
+/// scan. It would also be WRONG: `World` is a barrier artifact built from a
+/// completed pass, and a world that grew as the scan progressed would let
+/// file 500 resolve against more knowledge than file 1 — the same repository
+/// would then index differently depending on order, which is exactly what R6
+/// forbids. Stale within a scan is the contract, not a compromise.
+///
+/// An `Arc` rather than a clone because `World` BORROWS its collections;
+/// copying them per file would reintroduce the cost the cache removes.
+pub async fn shared_world(
+    pg: &crate::db::pg_store::PgStore,
+    folder_id: &uuid::Uuid,
+) -> Result<std::sync::Arc<TellFile>, String> {
+    if let Some(found) = cache().lock().map_err(|_| "world cache poisoned")?.get(folder_id) {
+        return Ok(found.clone());
     }
+    let first_party = pg.first_party_packages(folder_id).await?;
+    let (members, declared_names, returns_by_name) = pg.world_sets_for_folder(folder_id).await?;
 
-    /// Build the repo-wide world ONCE and hand out shared references to it.
-    ///
-    /// The sets are ~15,800 rows on this repository and `process_file` runs per
-    /// FILE, so rebuilding per file would move tens of millions of rows per
-    /// scan. It would also be WRONG: `World` is a barrier artifact built from a
-    /// completed pass, and a world that grew as the scan progressed would let
-    /// file 500 resolve against more knowledge than file 1 — the same repository
-    /// would then index differently depending on order, which is exactly what R6
-    /// forbids. Stale within a scan is the contract, not a compromise.
-    ///
-    /// An `Arc` rather than a clone because `World` BORROWS its collections;
-    /// copying them per file would reintroduce the cost the cache removes.
-    pub async fn shared(
-        pg: &crate::db::pg_store::PgStore,
-        folder_id: &uuid::Uuid,
-    ) -> Result<std::sync::Arc<Self>, String> {
-        if let Some(found) = cache().lock().map_err(|_| "world cache poisoned")?.get(folder_id) {
-            return Ok(found.clone());
-        }
-        let first_party = pg.first_party_packages(folder_id).await?;
-        let (members, declared_names, returns_by_name) =
-            pg.world_sets_for_folder(folder_id).await?;
+    // `from_stored`, because these strings came OUT of the graph, where the
+    // encoder put them. Re-deriving them here would be a second minting site
+    // and the two would drift — which is the whole reason fqn minting has one
+    // owner.
+    let declared =
+        declared_names.into_iter().map(sensei_model::model::code_graph::fqn::from_stored).collect();
+    let returns = returns_by_name
+        .into_iter()
+        .map(|(f, t)| (sensei_model::model::code_graph::fqn::from_stored(f), t))
+        .collect();
 
-        // `from_stored`, because these strings came OUT of the graph, where the
-        // encoder put them. Re-deriving them here would be a second minting site
-        // and the two would drift — which is the whole reason fqn minting has one
-        // owner.
-        let declared = declared_names
-            .into_iter()
-            .map(sensei_model::model::code_graph::fqn::from_stored)
-            .collect();
-        let returns = returns_by_name
-            .into_iter()
-            .map(|(f, t)| (sensei_model::model::code_graph::fqn::from_stored(f), t))
-            .collect();
+    let built = std::sync::Arc::new(TellFile::of_repo(first_party, members, declared, returns));
+    cache().lock().map_err(|_| "world cache poisoned")?.insert(*folder_id, built.clone());
+    Ok(built)
+}
 
-        let built = std::sync::Arc::new(Self {
-            first_party,
-            members,
-            declared,
-            returns,
-            // NEVER POPULATED. `scanned` is the field R6 forbids reading, and a
-            // world that carried it would make placement depend on how much of
-            // the scan had happened yet.
-            scanned: std::collections::BTreeSet::new(),
-        });
-        cache().lock().map_err(|_| "world cache poisoned")?.insert(*folder_id, built.clone());
-        Ok(built)
-    }
-
-    /// Drop the cached world for one repo.
-    ///
-    /// ONE WRITER, and it is `process_repo_files` — the manifest gate, which
-    /// runs once per repo immediately before the file fan-out. A second
-    /// invalidation point would let the world change mid-scan and reintroduce
-    /// the order dependence the cache exists to prevent.
-    pub fn forget(folder_id: &uuid::Uuid) {
-        if let Ok(mut c) = cache().lock() {
-            c.remove(folder_id);
-        }
-    }
-
-    /// Test-only: how many times a world has been built, so a test can assert
-    /// "once per scan" as a COUNT rather than by reading the code.
-    #[cfg(test)]
-    pub fn cached_count() -> usize {
-        cache().lock().map(|c| c.len()).unwrap_or(0)
-    }
-
-    /// What the scan knows, for a file in a repo that owns `packages`.
-    ///
-    /// THIS IS THE CONTRACT `World::first_party` STATES: "Every package this scan
-    /// owns the source of, from the manifests — NOT from what has been read so
-    /// far." The caller reads them from the manifest-derived `kind='module'`
-    /// folders (`PgStore::first_party_packages`); this type does not go looking,
-    /// so a test can hand it any set.
-    ///
-    /// An empty set would be a world that owns nothing, in which every target is
-    /// foreign — strictly worse than the single-package form. The file's own
-    /// package is therefore always included, whatever the caller passes.
-    pub fn about_packages(package: &str, packages: impl IntoIterator<Item = String>) -> Self {
-        let mut first_party: std::collections::BTreeSet<String> = packages.into_iter().collect();
-        first_party.insert(package.to_string());
-        Self {
-            first_party,
-            members: std::collections::BTreeSet::new(),
-            declared: std::collections::BTreeSet::new(),
-            returns: std::collections::BTreeMap::new(),
-            scanned: std::collections::BTreeSet::new(),
-        }
-    }
-
-    pub fn world(&self) -> crate::indexer::resolve::World<'_> {
-        crate::indexer::resolve::World {
-            first_party: &self.first_party,
-            first_party_members: &self.members,
-            declared_members: &self.declared,
-            returns: &self.returns,
-            scanned: &self.scanned,
-        }
+/// Drop the cached world for one repo.
+///
+/// ONE WRITER, and it is `process_repo_files` — the manifest gate, which
+/// runs once per repo immediately before the file fan-out. A second
+/// invalidation point would let the world change mid-scan and reintroduce
+/// the order dependence the cache exists to prevent.
+pub fn forget_world(folder_id: &uuid::Uuid) {
+    if let Ok(mut c) = cache().lock() {
+        c.remove(folder_id);
     }
 }
 
-/// The package and module a file sits in, resolved FROM DISK.
-///
-/// The IO counterpart of [`super::placement`], which is pure and takes the
-/// manifest list as an argument. This is the half that goes and finds it: climb
-/// from the file to the repo root looking for a registered manifest filename,
-/// read it, and let the pure functions decide.
-///
-/// **THE HANDLER CLIMBS; THE ADAPTER NEVER DOES.** A language adapter is TOLD
-/// its package and module (`no_adapter_reads_the_filesystem` enforces it), so
-/// somebody has to resolve them first and that somebody is the task layer. Kept
-/// here rather than in `placement.rs` so the pure module stays testable without
-/// a filesystem.
-///
-/// `None` when no manifest at or above the file names a package — the same
-/// verdict `load_repo` reaches as `Skipped::Unplaced`. An unplaced file is NOT
-/// indexed: without a package there is no identity to mint, and inventing one
-/// would put every file of a manifest-less tree under a fabricated package.
-pub fn placement_on_disk(
-    file: &std::path::Path,
-    repo_root: &std::path::Path,
-    language: sensei_model::model::code_graph::facts::Language,
-) -> Option<crate::indexer::placement::Placement> {
-    let (dir, package) = owning_manifest_on_disk(file, repo_root, language)?;
-    Some(crate::indexer::placement::placement_of(file, &package, &dir, language))
-}
-
-/// The directory of the manifest that owns `file`, and the package it names —
-/// the climb [`placement_on_disk`] places a file by, exposed for the compiler
-/// step, which needs the package DIRECTORY to ask the build tool which project
-/// the package belongs to.
-pub fn owning_manifest_on_disk(
-    file: &std::path::Path,
-    repo_root: &std::path::Path,
-    language: sensei_model::model::code_graph::facts::Language,
-) -> Option<(std::path::PathBuf, String)> {
-    let mut dir = file.parent()?;
-    loop {
-        // EVERY manifest an adapter claims, by name OR by extension. Probing the
-        // fixed names alone never opened a `.csproj`, so a C# file whose only
-        // manifest was its project went unplaced — see
-        // `a_cs_file_is_placed_by_its_csproj`.
-        //
-        // Deterministic: the pure `owning_manifest` breaks a several-manifests
-        // -in-one-directory tie by NAME rather than by walk order (R6), so the
-        // candidates for this directory are sorted the same way before asking.
-        let mut here: Vec<std::path::PathBuf> = match std::fs::read_dir(dir) {
-            Ok(entries) => entries
-                .filter_map(Result::ok)
-                .map(|e| e.path())
-                .filter(|p| p.is_file())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .and_then(crate::adapters::manifest::manifest_adapter_for_filename)
-                        .is_some_and(|a| crate::indexer::placement::serves(a.ecosystem(), language))
-                })
-                .collect(),
-            // An unreadable directory holds no manifest this walk can read; the
-            // climb continues, exactly as a missing fixed name did.
-            Err(_) => Vec::new(),
-        };
-        here.sort();
-        for manifest in &here {
-            let Ok(text) = std::fs::read_to_string(manifest) else { continue };
-            if let Some(package) = crate::indexer::placement::package_named_by(manifest, &text) {
-                return Some((dir.to_path_buf(), package));
-            }
-        }
-        if dir == repo_root {
-            return None;
-        }
-        dir = dir.parent()?;
-    }
-}
-
+/// Test-only: how many times a world has been built, so a test can assert
+/// "once per scan" as a COUNT rather than by reading the code.
 #[cfg(test)]
-mod placement_on_disk_tests {
-    use super::placement_on_disk;
-    use sensei_model::model::code_graph::facts::Language;
-
-    /// **A C# FILE IS PLACED BY ITS `.csproj`.** The walk up used to try only
-    /// the FIXED manifest filenames, so an extension-named manifest was never
-    /// opened: every C# file whose only manifest was a `.csproj` read "no
-    /// manifest names a package — not indexed", named project or not.
-    ///
-    /// Mutations that must break this: consider fixed names only; drop the
-    /// MSBuild default name.
-    #[test]
-    fn a_cs_file_is_placed_by_its_csproj() {
-        let t = tempfile::tempdir().unwrap();
-        let repo = t.path();
-        std::fs::create_dir_all(repo.join("src/Store")).unwrap();
-        std::fs::write(repo.join("Store.sln"), "").unwrap();
-        std::fs::write(
-            repo.join("src/Store/Store.Api.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>",
-        )
-        .unwrap();
-        let file = repo.join("src/Store/Orders.cs");
-        std::fs::write(&file, "namespace Store;").unwrap();
-
-        let placed =
-            placement_on_disk(&file, repo, Language::CSharp).expect("the csproj places it");
-        assert_eq!(placed.package, "Store.Api");
-
-        // A .NET project places .NET files ONLY. An ASP.NET folder holding a
-        // `package.json` beside its `.csproj` keeps its JavaScript under npm —
-        // the name sort would otherwise hand it to `Store.Api.csproj`.
-        std::fs::write(repo.join("src/Store/package.json"), "{\"name\":\"store-web\"}").unwrap();
-        let script = repo.join("src/Store/app.js");
-        std::fs::write(&script, "export const a = 1;").unwrap();
-        let js = placement_on_disk(&script, repo, Language::TypeScript).expect("npm places it");
-        assert_eq!(js.package, "store-web");
-        assert_eq!(placement_on_disk(&file, repo, Language::CSharp).unwrap().package, "Store.Api");
-
-        // A solution names no package, so a file beside only a `.sln` is not placed.
-        let loose = repo.join("Loose.cs");
-        std::fs::write(&loose, "class C {}").unwrap();
-        assert_eq!(placement_on_disk(&loose, repo, Language::CSharp), None);
-    }
+pub fn cached_world_count() -> usize {
+    cache().lock().map(|c| c.len()).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1241,10 +1031,10 @@ mod parse_task {
     async fn the_world_is_built_once_per_repo_and_shared() {
         let pg = PgStore::test_store().await;
         let folder = uuid::Uuid::new_v4();
-        TellFile::forget(&folder);
+        forget_world(&folder);
 
-        let first = TellFile::shared(&pg, &folder).await.expect("a world is built");
-        let second = TellFile::shared(&pg, &folder).await.expect("and reused");
+        let first = shared_world(&pg, &folder).await.expect("a world is built");
+        let second = shared_world(&pg, &folder).await.expect("and reused");
 
         assert!(
             std::sync::Arc::ptr_eq(&first, &second),
@@ -1253,14 +1043,14 @@ mod parse_task {
         );
 
         // And the gate clears it: the next scan gets a fresh one.
-        TellFile::forget(&folder);
-        let third = TellFile::shared(&pg, &folder).await.expect("a later scan rebuilds");
+        forget_world(&folder);
+        let third = shared_world(&pg, &folder).await.expect("a later scan rebuilds");
         assert!(
             !std::sync::Arc::ptr_eq(&first, &third),
             "forget() did not clear the cache — a later scan would resolve against \
              a world from before its own changes"
         );
-        TellFile::forget(&folder);
+        forget_world(&folder);
     }
 
     /// `scanned` must stay empty. It is the one field R6 forbids reading, and a
@@ -1272,13 +1062,13 @@ mod parse_task {
     async fn the_shared_world_never_carries_scanned() {
         let pg = PgStore::test_store().await;
         let folder = uuid::Uuid::new_v4();
-        TellFile::forget(&folder);
-        let world = TellFile::shared(&pg, &folder).await.expect("a world is built");
+        forget_world(&folder);
+        let world = shared_world(&pg, &folder).await.expect("a world is built");
         assert!(
             world.world().scanned.is_empty(),
             "`scanned` is the field order-independence depends on staying empty"
         );
-        TellFile::forget(&folder);
+        forget_world(&folder);
     }
 
     /// **THE ONE MISSING JOIN: `index_file` -> `persist::write`.**
@@ -1378,7 +1168,8 @@ mod parse_task {
         .await
         .expect("the seam writes");
 
-        let stored = crate::indexer::persist::read_back(&pg, &folder_id).await.expect("read back");
+        let stored =
+            crate::tasks::code_index::persist::read_back(&pg, &folder_id).await.expect("read back");
         assert!(
             stored.symbols.iter().any(|s| s.name == "Widget"),
             "the declarations the walk read must reach the database: wrote {written:?}, read \
@@ -1406,8 +1197,10 @@ mod parse_task {
             .references
             .iter()
             .filter_map(|r| match &r.target {
-                crate::indexer::persist::TargetRow::Resolved { fqn, .. } => Some(fqn.as_str()),
-                crate::indexer::persist::TargetRow::Unresolved { .. } => None,
+                crate::tasks::code_index::persist::TargetRow::Resolved { fqn, .. } => {
+                    Some(fqn.as_str())
+                }
+                crate::tasks::code_index::persist::TargetRow::Unresolved { .. } => None,
             })
             .collect();
         let unplaced = stored
@@ -1416,7 +1209,7 @@ mod parse_task {
             .filter(|r| {
                 matches!(
                     &r.target,
-                    crate::indexer::persist::TargetRow::Unresolved {
+                    crate::tasks::code_index::persist::TargetRow::Unresolved {
                         reason: sensei_model::model::code_graph::facts::Reason::Unplaced,
                         ..
                     }
@@ -1966,7 +1759,7 @@ mod corpus {
     }
 
     /// A README that opts into a workspace (`workspace:` frontmatter) is grouped
-    /// there by THIS scan too, the same rule `indexer::workspace::resolve_workspace` applies.
+    /// there by THIS scan too, the same rule `tasks::code_index::workspace::resolve_workspace` applies.
     /// Otherwise one `sensei scan` puts the repo in two workspaces: the grouped
     /// one, and a second named after its folder.
     ///
@@ -2010,7 +1803,7 @@ mod corpus {
         assert_eq!(minted, 0, "no workspace named after the folder");
     }
 
-    /// cargo test -p senseid --lib indexer::pipeline::corpus -- --ignored --nocapture
+    /// cargo test -p senseid --lib tasks::code_index::pipeline::corpus -- --ignored --nocapture
     /// ```
     ///
     /// Defaults to `sensei_test`. Point it at another database with

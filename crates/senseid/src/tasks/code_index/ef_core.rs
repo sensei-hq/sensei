@@ -201,7 +201,7 @@ pub fn derive(input: &Input) -> Result<Derived, String> {
                 skipped.push(Skipped { entity: entity.clone(), reason: SkipReason::NoSchema });
                 continue;
             };
-            let fqn = super::lang::sql::facts::object_identity(&package, &schema, &table)
+            let fqn = crate::indexer::lang::sql::facts::object_identity(&package, &schema, &table)
                 .map_err(|e| format!("ef core: {schema}.{table}: {e:?}"))?;
             let properties = ix.properties(&class.fqn);
             let key = match config.key.get(entity.as_str()) {

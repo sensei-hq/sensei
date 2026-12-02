@@ -143,9 +143,9 @@ pub async fn process_manifest(ctx: &TaskContext, task: &Task) -> Result<u32, Str
         .map(|f| repo_root.join(&f.rel_path))
         .collect();
 
-    let outcome = crate::indexer::pipeline::apply_manifest(
+    let outcome = crate::tasks::code_index::pipeline::apply_manifest(
         ctx.pg(),
-        crate::indexer::pipeline::ManifestJob {
+        crate::tasks::code_index::pipeline::ManifestJob {
             repo_root,
             manifest: &manifest_abs,
             ecosystem: adapter.ecosystem(),
@@ -217,9 +217,11 @@ pub async fn compile_projects(ctx: &TaskContext, task: &Task) -> Result<u32, Str
         let ext = abs.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
         let Some(adapter) = crate::indexer::lang::adapter_for_ext(&ext) else { continue };
         let Some(engine) = adapter.compiler() else { continue };
-        if let Some((dir, _)) =
-            crate::indexer::pipeline::owning_manifest_on_disk(&abs, repo_root, adapter.language())
-        {
+        if let Some((dir, _)) = crate::indexer::placement_on_disk::owning_manifest_on_disk(
+            &abs,
+            repo_root,
+            adapter.language(),
+        ) {
             packages.entry((engine.manifest(), dir)).or_insert(engine);
         }
     }
@@ -249,7 +251,7 @@ pub async fn process_repo_files(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // file of this scan sees one world, built from the pass that finished. A
     // second invalidation site would let it change mid-scan and reintroduce the
     // order dependence R6 forbids.
-    crate::indexer::pipeline::TellFile::forget(&folder_id);
+    crate::tasks::code_index::pipeline::forget_world(&folder_id);
     // The compiler's answers are NOT cleared here: they are keyed by the state
     // of the sources they were compiled from (`CompilerSessions::project_for`),
     // so a gate that fires twice in one scan shares one compile.
@@ -776,7 +778,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
         .repository_for_checkout(
             &folder_id,
             &name,
-            crate::indexer::pipeline::origin_remote(&task.folder_path).as_deref(),
+            crate::tasks::code_index::pipeline::origin_remote(&task.folder_path).as_deref(),
         )
         .await
     {
@@ -798,7 +800,7 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
     // invisible to every workspace surface (UI, list_workspaces, metrics), and
     // nothing downstream repairs it.
     let (workspace_uuid, _created) =
-        crate::indexer::workspace::resolve_workspace(ctx.pg(), repo_abs, &name).await?;
+        crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), repo_abs, &name).await?;
     if repository_id.is_some()
         && let Err(e) =
             ctx.pg().set_folder_workspace(&folder_id, &workspace_uuid, "root", None).await
@@ -897,9 +899,14 @@ pub async fn process_git_folder(ctx: &TaskContext, task: &Task) -> Result<u32, S
             Some((repo_abs.join(&e.rel_path), adapter.ecosystem()))
         })
         .collect();
-    let mut library = crate::indexer::pipeline::RepoResult::default();
-    crate::indexer::pipeline::ingest_library(ctx.pg(), repo_abs, &root_manifests, &mut library)
-        .await;
+    let mut library = crate::tasks::code_index::pipeline::RepoResult::default();
+    crate::tasks::code_index::pipeline::ingest_library(
+        ctx.pg(),
+        repo_abs,
+        &root_manifests,
+        &mut library,
+    )
+    .await;
     if let Some(lib) = &library.library {
         emit(
             ActivityLevel::Info,
@@ -1414,9 +1421,10 @@ mod scan_tests {
         let readme = repo.join("README.md");
         std::fs::write(&readme, format!("---\nproject: {name}\n---\n# r\n")).unwrap();
 
-        let (wid, _) = crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo, "d31-repo")
-            .await
-            .unwrap();
+        let (wid, _) =
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo, "d31-repo")
+                .await
+                .unwrap();
         let ws = ctx.pg().get_workspace(&wid).await.unwrap().expect("the workspace exists");
         assert_eq!(ws["name"], serde_json::json!(name), "grouped under the README's workspace");
         let migrated = format!("---\nworkspace: {name}\n---\n# r\n");
@@ -1424,7 +1432,7 @@ mod scan_tests {
 
         // The next scan: already on `workspace:` — same workspace, file untouched.
         let (again, created) =
-            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo, "d31-repo")
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo, "d31-repo")
                 .await
                 .unwrap();
         assert_eq!((again, created), (wid, false));
@@ -3028,7 +3036,9 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         std::fs::create_dir_all(&repo_b).unwrap();
 
         let (w1, created1) =
-            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_a, &name)
+                .await
+                .unwrap();
         assert!(created1, "first repo mints its workspace");
         // The scan links the repo after resolving; mirror that so the second
         // resolve sees the anchor it must not reuse.
@@ -3043,12 +3053,16 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         ctx.pg().set_folder_workspace(&fa, &w1, "root", None).await.unwrap();
 
         let (w2, created2) =
-            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_b, &name).await.unwrap();
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_b, &name)
+                .await
+                .unwrap();
         assert!(created2, "non-nested same-name repo must mint, not reuse");
         assert_ne!(w1, w2, "distinct rows for distinct paths");
 
         let (again, created3) =
-            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_a, &name).await.unwrap();
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_a, &name)
+                .await
+                .unwrap();
         assert_eq!((again, created3), (w1, false), "re-scan finds its own workspace");
 
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
@@ -3084,7 +3098,9 @@ public class Customer { public int Id { get; set; } public string Name { get; se
             .unwrap();
 
         let (w1, _) =
-            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_a, &leaf).await.unwrap();
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_a, &leaf)
+                .await
+                .unwrap();
         let (fa, _) = crate::db::pg_store::tests::create_test_repo_folder(
             ctx.pg(),
             &leaf,
@@ -3096,7 +3112,9 @@ public class Customer { public int Id { get; set; } public string Name { get; se
         ctx.pg().set_folder_workspace(&fa, &w1, "root", None).await.unwrap();
 
         let (w2, created2) =
-            crate::indexer::workspace::resolve_workspace(ctx.pg(), &repo_b, &leaf).await.unwrap();
+            crate::tasks::code_index::workspace::resolve_workspace(ctx.pg(), &repo_b, &leaf)
+                .await
+                .unwrap();
         assert_eq!(w1, w2, "opt-in grouping survives fix 3");
         assert!(!created2, "the declared workspace is reused, not minted");
 

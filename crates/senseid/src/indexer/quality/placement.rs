@@ -88,7 +88,7 @@ async fn placement_never_falls_below_the_floor() {
             continue;
         };
         let Some((package_dir, _)) =
-            crate::indexer::pipeline::owning_manifest_on_disk(&abs, &repo, language)
+            crate::indexer::placement_on_disk::owning_manifest_on_disk(&abs, &repo, language)
         else {
             continue;
         };
@@ -111,7 +111,8 @@ async fn placement_never_falls_below_the_floor() {
 
     let mut cells: BTreeMap<(&'static str, String, &'static str), Cell> = BTreeMap::new();
     for (rel, abs, language, engine, package_dir) in &files {
-        let Some(placement) = crate::indexer::pipeline::placement_on_disk(abs, &repo, *language)
+        let Some(placement) =
+            crate::indexer::placement_on_disk::placement_on_disk(abs, &repo, *language)
         else {
             continue;
         };
@@ -127,7 +128,7 @@ async fn placement_never_falls_below_the_floor() {
             }
             _ => None,
         };
-        let told = crate::indexer::pipeline::TellFile::about(&placement.package);
+        let told = crate::indexer::tell_file::TellFile::about(&placement.package);
         let indexed = index_file(FileInput {
             repo: &repo.to_string_lossy(),
             path: rel,

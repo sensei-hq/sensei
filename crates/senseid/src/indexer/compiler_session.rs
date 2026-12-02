@@ -651,8 +651,9 @@ fn read_declarations(repo_root: &Path, abs: &Path) -> Result<Arc<FileFacts>, Rea
     else {
         return Err(Reason::DeclarationNotFound);
     };
-    let placement = crate::indexer::pipeline::placement_on_disk(abs, repo_root, adapter.language())
-        .ok_or(Reason::DeclarationNotFound)?;
+    let placement =
+        crate::indexer::placement_on_disk::placement_on_disk(abs, repo_root, adapter.language())
+            .ok_or(Reason::DeclarationNotFound)?;
     let source =
         Source { package: &placement.package, module: &placement.module, path: &rel, text: &text };
     adapter

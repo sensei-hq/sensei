@@ -59,7 +59,7 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     };
 
     // Remote-less repositories get a fresh id per upsert; see the module doc.
-    let remote = crate::indexer::pipeline::origin_remote(&task.folder_path);
+    let remote = crate::tasks::code_index::pipeline::origin_remote(&task.folder_path);
     if remote.is_none() {
         tracing::info!(
             folder = %folder_id, path = %task.folder_path,

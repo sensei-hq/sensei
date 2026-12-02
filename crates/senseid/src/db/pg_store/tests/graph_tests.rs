@@ -1525,7 +1525,7 @@ async fn detect_communities_assigns_deterministic_ids_by_natural_key() {
         }
     };
 
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
     let first: Vec<Option<i32>> = read_ids(&s, &n).await;
     // {a,b,c} share a community; {d,e,f} share another; triangle-a (earliest
     // natural key) is community 1, triangle-d is 2.
@@ -1551,7 +1551,7 @@ async fn detect_communities_assigns_deterministic_ids_by_natural_key() {
     assert_eq!(claimed, real, "per-folder claimed == real after detect_communities (invariant 5)");
 
     // Re-running over the identical graph yields the identical assignment.
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
     let second: Vec<Option<i32>> = read_ids(&s, &n).await;
     assert_eq!(first, second, "identical graph ⇒ identical community ids (deterministic)");
 
@@ -1568,7 +1568,7 @@ async fn detect_communities_clears_stale_on_empty_folder() {
     assert_eq!(s.list_communities(&fid).await.unwrap().len(), 1, "seeded a stale community");
 
     // No nodes exist for this folder → detection must clear the stale rows.
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
     assert!(
         s.list_communities(&fid).await.unwrap().is_empty(),
         "an empty folder's stale communities are cleared"
@@ -1631,7 +1631,7 @@ async fn community_coverage_full_singletons_inherit_file_community() {
     .await
     .unwrap();
 
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
     let (total,): (i64,) = query_as("SELECT count(*) FROM sensei.nodes WHERE folder_id=$1")
         .bind(fid)
@@ -1694,7 +1694,7 @@ async fn community_adjacency_includes_extends() {
         .await
         .unwrap();
 
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
     let cid = |id: uuid::Uuid| {
         let pool = s.pool().clone();
@@ -1752,7 +1752,7 @@ async fn god_node_ids_rank_by_adjacency_not_by_a_stored_column() {
     s.insert_edge(&fid, &c, crate::db::pg_store::EdgeTarget::Node(&hub), "calls").await.unwrap();
     s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
 
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
     let (god,): (Vec<uuid::Uuid>,) = query_as(
             "SELECT god_node_ids FROM inference.communities WHERE folder_id=$1 ORDER BY community_id LIMIT 1")
@@ -1786,7 +1786,7 @@ async fn community_description_authoritative_write_is_honest_null() {
         .unwrap();
     s.insert_edge(&fid, &a, crate::db::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
 
-    crate::indexer::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
 
     let rows: Vec<(Option<String>, serde_json::Value)> =
         query_as("SELECT description, props FROM inference.communities WHERE folder_id=$1")

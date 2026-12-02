@@ -1,4 +1,3 @@
-pub mod community;
 pub mod compiler_session;
 pub mod cross_repo;
 pub mod doc_indexer;
@@ -6,11 +5,12 @@ pub mod index;
 pub mod lib_indexer;
 pub mod llms_indexer;
 pub mod placement;
+pub mod placement_on_disk;
 
 // ── the indexer (docs/design/indexer.md, docs/spec/indexer/README.md) ───────
 // WIRED, for the languages in `lang::PRODUCTION_LANGUAGES` and no others.
 // `tasks::handlers::process_file` dispatches on that one list: a language on it
-// goes through `pipeline::index_and_persist`, and everything else still falls to
+// goes through `tasks::code_index::pipeline::index_and_persist`, and everything else still falls to
 // the legacy indexer under `sensei_model::languages`. Rust is cut over; the rest are
 // not.
 //
@@ -22,13 +22,10 @@ pub mod placement;
 // owns any given language, and flipping one is a single commit with deleting
 // `languages/<that language>.rs`.
 pub mod dbd_import;
-pub mod ef_core;
 pub mod impact;
 pub mod incremental;
 pub mod lang;
-pub mod persist;
 pub mod phases;
-pub mod pipeline;
 /// How good the produced graph is, measured over real source — §6's criteria
 /// and R8 in `acceptance`, lost-edge reachability in `reachability`.
 ///
@@ -39,14 +36,13 @@ pub mod pipeline;
 /// (§6's first line) — a graph is judged against what a reader needs from it.
 #[cfg(test)]
 pub mod quality;
-pub mod reconcile;
 pub mod repo;
 pub mod resolve;
 pub mod scan_logic;
 pub mod scan_repo;
 pub mod search;
 pub mod structure;
-pub mod workspace;
+pub mod tell_file;
 
 #[cfg(test)]
 mod code_graph_tests;
@@ -91,15 +87,15 @@ pub(crate) fn guard_sources() -> Vec<(String, String)> {
     ];
 
     // The code-graph model (`facts.rs`, `fqn.rs`) lives in the `sensei-model`
-    // crate, below the indexer; it is still this indexer's to constrain.
+    // crate, below the indexer, and the writes of what it produces (`persist.rs`,
+    // `reconcile.rs`) in the worker that runs it (`tasks::code_index`). All four
+    // are still this indexer's to constrain.
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let model_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/src");
-    let root_of = |name: &str| {
-        if matches!(name, "facts.rs" | "fqn.rs") {
-            model_src.join("model/code_graph")
-        } else {
-            src.join("indexer")
-        }
+    let root_of = |name: &str| match name {
+        "facts.rs" | "fqn.rs" => model_src.join("model/code_graph"),
+        "persist.rs" | "reconcile.rs" => src.join("tasks/code_index"),
+        _ => src.join("indexer"),
     };
     let mut out = Vec::new();
     for (root, entry) in OWNED.iter().flat_map(|name| {
@@ -151,7 +147,7 @@ pub(crate) fn guard_sources() -> Vec<(String, String)> {
 /// language module's tests because both the walk and the ladder are measured
 /// against the same files, and two readers would be two corpora.
 #[cfg(test)]
-fn corpus_rust_sources() -> Vec<(String, String)> {
+pub(crate) fn corpus_rust_sources() -> Vec<(String, String)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(|p| p.parent())

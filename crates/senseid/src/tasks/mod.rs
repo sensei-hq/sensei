@@ -23,6 +23,7 @@ pub mod activity_pruner;
 pub mod advance_run_scheduler;
 pub mod analyzer_scheduler;
 pub mod capture_drain;
+pub mod code_index;
 pub mod contribute_scheduler;
 pub mod dojo_delivery;
 pub mod dojo_sync;
