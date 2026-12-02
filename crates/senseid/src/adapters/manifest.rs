@@ -21,6 +21,7 @@ mod dotnet;
 mod go;
 mod gradle;
 mod maven;
+pub mod members;
 mod npm;
 mod pyproject;
 mod ruby;
@@ -160,7 +161,7 @@ pub trait ManifestAdapter: Send + Sync {
 
     /// Enumerate workspace-member packages of a repo root. Default: none —
     /// ecosystems that don't have a workspace concept (pyproject today) return
-    /// an empty vector. Called by `config::detector::detect_workspace_members`.
+    /// an empty vector. Called by [`members::detect_workspace_members`].
     fn detect_workspace_members(&self, _repo_root: &Path) -> Vec<PackageInfo> {
         Vec::new()
     }

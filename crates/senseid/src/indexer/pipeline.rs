@@ -140,9 +140,8 @@ fn file_facts(path: &std::path::Path, previous: Option<&FileFacts>) -> Option<Fi
 /// globs), which is why it lives here in the IO half rather than inside
 /// [`structure::plan_folders`], which stays pure and is handed the result.
 fn declared_workspace_members(repo_root: &std::path::Path) -> BTreeSet<String> {
-    crate::adapters::manifest::registered_adapters()
-        .iter()
-        .flat_map(|a| a.detect_workspace_members(repo_root))
+    crate::adapters::manifest::members::detect_workspace_members(repo_root)
+        .into_iter()
         .map(|m| m.path)
         .collect()
 }

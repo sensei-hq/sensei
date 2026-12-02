@@ -40,7 +40,6 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("architecture", Layer::Model),
     ("canonical_json", Layer::Model),
     ("classifiers", Layer::Model),
-    ("config", Layer::Model),
     ("corrections", Layer::Model),
     ("correlate", Layer::Model),
     ("cost", Layer::Model),

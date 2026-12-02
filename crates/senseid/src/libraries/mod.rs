@@ -159,7 +159,7 @@ pub async fn ingest_manifest_at(
     // library at all. `private` still decides: rokkit's root (`rokkit`) and
     // kavach's (`kavach-workspace`) are both private container names and stay
     // out.
-    let mut members = crate::config::detector::detect_workspace_members(root);
+    let mut members = crate::adapters::manifest::members::detect_workspace_members(root);
     members.extend(
         crate::adapters::manifest::registered_adapters()
             .iter()

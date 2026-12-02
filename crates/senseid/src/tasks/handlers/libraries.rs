@@ -572,8 +572,9 @@ pub async fn extract_deps(ctx: &TaskContext, task: &Task) -> Result<u32, String>
     // packages/*). Register the PUBLIC ones so they appear in the Libraries
     // view attributed to this folder, independent of whether any indexed repo
     // depends on them. Private (non-publishable) members are skipped (#63).
-    let members =
-        crate::config::detector::detect_workspace_members(std::path::Path::new(repo_path));
+    let members = crate::adapters::manifest::members::detect_workspace_members(
+        std::path::Path::new(repo_path),
+    );
     let mut member_count = 0u32;
     for (name, ecosystem, version) in public_member_libs(&members) {
         let lib_id = match ctx

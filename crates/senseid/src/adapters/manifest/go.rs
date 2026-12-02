@@ -67,7 +67,7 @@ impl ManifestAdapter for GoManifestAdapter {
     fn is_workspace_root(&self, _content: &str) -> bool {
         // Go workspaces live in `go.work`, not `go.mod`. Anything else is a
         // regular module. The go.work adapter lives outside this trait for
-        // now (see config/detector.rs).
+        // now (see manifest/members.rs).
         false
     }
 

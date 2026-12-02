@@ -9,7 +9,6 @@ pub mod checker;
 mod classifiers;
 mod code_read;
 mod collective;
-mod config;
 pub mod corrections;
 pub mod correlate;
 pub mod cost;

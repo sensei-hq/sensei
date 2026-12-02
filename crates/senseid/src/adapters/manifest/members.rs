@@ -10,7 +10,7 @@ use std::path::Path;
 /// branch here.
 pub fn detect_workspace_members(repo_path: &Path) -> Vec<crate::types::PackageInfo> {
     let mut members = Vec::new();
-    for adapter in crate::adapters::manifest::registered_adapters() {
+    for adapter in super::registered_adapters() {
         members.extend(adapter.detect_workspace_members(repo_path));
     }
     members
