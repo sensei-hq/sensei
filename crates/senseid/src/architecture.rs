@@ -427,6 +427,25 @@ mod tests {
         }
     }
 
+    /// Step 8: the assistant transcript parsers are their own crate,
+    /// `sensei-transcript`, out of the model they sat in. They read an
+    /// assistant's files and return turns; nothing in the model uses them, and
+    /// the ingest that writes their output to the store stays the daemon's
+    /// (`transcript`). The fixtures they are tested on live with them.
+    ///
+    /// Breaking mutation: move `transcript` back under `model/src/model`.
+    #[test]
+    fn the_transcript_parsers_are_their_own_crate() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        assert!(
+            !crates.join("model/src/model/transcript").exists(),
+            "the transcript parsers are still in sensei-model"
+        );
+        for path in ["transcript/src/lib.rs", "transcript/src/claude.rs", "transcript/tests/fixtures"] {
+            assert!(crates.join(path).exists(), "`{path}` is not in sensei-transcript");
+        }
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose.
     ///
     /// Breaking mutation: let an unmapped module through.
