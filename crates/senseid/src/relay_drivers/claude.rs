@@ -3,7 +3,7 @@
 //! Extracts P3's inline `claude -p` spawn out of
 //! [`crate::tasks::handlers::advance_run::drive_run`] behind the [`RunDriver`]
 //! seam, byte-for-byte: the same `AgentCommand::new(cmd, ["-p", prompt], timeout)
-//! .with_cwd(cwd)` fed to the same [`crate::agent_spawn::run_agent`] primitive.
+//! .with_cwd(cwd)` fed to the same [`sensei_model::agent_spawn::run_agent`] primitive.
 //! Zero behavior change — this is purely the backend extraction.
 //!
 //! Capability = [`DriveCapability::Hooks`]: the spawned `claude -p` carries the
@@ -11,7 +11,7 @@
 //! so gating is out-of-band and the driver does not own it (relay-engine §5/§7).
 
 use super::trait_def::{DriveCapability, DriveStep, RunDriver};
-use crate::agent_spawn::{AgentCommand, AgentOutput, AgentSpawnError, run_agent};
+use sensei_model::agent_spawn::{AgentCommand, AgentOutput, AgentSpawnError, run_agent};
 
 /// Drives a run by spawning `claude -p <prompt>` headless (the P3 mechanism).
 pub struct ClaudeDriver {

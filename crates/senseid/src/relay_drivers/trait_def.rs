@@ -16,9 +16,9 @@
 //! whose blocking `PreToolUse` hook hits the daemon's `/hook/gate`), so the
 //! driver does **not** own gating in P5.1.
 
-use crate::agent_spawn::{AgentOutput, AgentSpawnError};
 use agent_client_protocol::schema::v1::SessionUpdate;
 use dojo_protocol::relay::RelaySegment;
+use sensei_model::agent_spawn::{AgentOutput, AgentSpawnError};
 use std::future::Future;
 use std::path::Path;
 use std::time::Duration;

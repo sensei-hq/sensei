@@ -1749,10 +1749,10 @@ mod tests {
         let fid = ctx.pg().upsert_repo_kind(&rid, "git", "callarms", &repo_path).await.unwrap();
         ctx.pg().update_folder_status(&fid, "indexing").await.unwrap();
 
-        crate::graph_facts::arm_tally::reset();
+        sensei_model::graph_facts::arm_tally::reset();
         let abs = repo.join("src/caller.rs").to_string_lossy().to_string();
         processed(&ctx, &repo_path, &abs).await.unwrap();
-        let fired = crate::graph_facts::arm_tally::take();
+        let fired = sensei_model::graph_facts::arm_tally::take();
 
         assert!(!fired.is_empty(), "no arms fired — calls are not going through the persister");
         for arm in &ARMS {
@@ -1829,12 +1829,12 @@ mod tests {
         )
         .unwrap();
 
-        crate::graph_facts::arm_tally::reset();
+        sensei_model::graph_facts::arm_tally::reset();
         for f in ["src/widget.rs", "src/pair.rs"] {
             let abs = repo.join(f).to_string_lossy().to_string();
             processed(&ctx, &repo_path, &abs).await.unwrap();
         }
-        let fired = crate::graph_facts::arm_tally::take();
+        let fired = sensei_model::graph_facts::arm_tally::take();
 
         assert!(!fired.is_empty(), "no arms fired at all — the tally is not wired");
         for arm in ARMS {

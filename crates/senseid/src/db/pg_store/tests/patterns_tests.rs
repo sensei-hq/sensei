@@ -177,7 +177,7 @@ async fn correction_upsert_is_idempotent_by_signature() {
     let s = pg_store().await;
     let p = uuid::Uuid::new_v4();
     let sig = format!("corr-test-{}", uuid::Uuid::new_v4());
-    let row = crate::corrections::CorrectionRow {
+    let row = sensei_model::corrections::CorrectionRow {
         signature: sig.clone(),
         text: "Use $state for reactive locals".into(),
         suggestion: Some("Reinforce the svelte5 memory".into()),

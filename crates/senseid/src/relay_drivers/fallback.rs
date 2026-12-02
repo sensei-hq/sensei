@@ -31,9 +31,9 @@
 //!   `advance_run`'s drive tick — fallback is observe-coarse, never driven.
 
 use super::trait_def::{DriveCapability, DriveStep, RunDriver};
-use crate::agent_spawn::{AgentOutput, AgentSpawnError};
 use crate::assistants::business_elapsed_hours;
 use dojo_protocol::relay::RelayRunStatus;
+use sensei_model::agent_spawn::{AgentOutput, AgentSpawnError};
 use std::time::Duration;
 
 /// The coarse feed a fallback backend can offer: exactly the three states

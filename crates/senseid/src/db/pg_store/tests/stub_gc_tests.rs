@@ -1979,7 +1979,7 @@ async fn the_sweep_takes_mislabelled_containment_and_spares_real_inheritance() {
 /// create a node — the unresolved assertion finds a target_id.
 #[tokio::test]
 async fn persist_edge_fact_reproduces_every_inheritance_arm() {
-    use crate::graph_facts::{EdgeFact, OnMiss, TargetRef};
+    use sensei_model::graph_facts::{EdgeFact, OnMiss, TargetRef};
     use std::collections::HashMap;
 
     let s = pg_store().await;

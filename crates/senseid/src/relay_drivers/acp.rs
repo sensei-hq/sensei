@@ -38,9 +38,9 @@
 //!   untested loop.
 
 use super::trait_def::{DriveCapability, DriveStep, RunDriver};
-use crate::agent_spawn::{AgentOutput, AgentSpawnError};
 use agent_client_protocol::schema::v1::{PlanEntryStatus, SessionUpdate};
 use dojo_protocol::relay::{RelaySegment, SegmentState};
+use sensei_model::agent_spawn::{AgentOutput, AgentSpawnError};
 
 /// Map an ACP [`PlanEntryStatus`] to a relay [`SegmentState`]. Mirrors the
 /// TodoWrite projection's `todo_state` exactly (pending → Pending, in-progress →

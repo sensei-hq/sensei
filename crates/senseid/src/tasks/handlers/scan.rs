@@ -118,10 +118,11 @@ pub async fn scan_root(ctx: &TaskContext, task: &Task) -> Result<u32, String> {
                 // Written only when some were READ, so a transient `git` failure
                 // never clobbers a captured set with an empty one.
                 let owned = path_str.to_string();
-                let remotes =
-                    tokio::task::spawn_blocking(move || crate::git::read_git_remotes(&owned))
-                        .await
-                        .unwrap_or_default();
+                let remotes = tokio::task::spawn_blocking(move || {
+                    sensei_model::git::read_git_remotes(&owned)
+                })
+                .await
+                .unwrap_or_default();
                 if !remotes.is_empty()
                     && let Err(e) = ctx
                         .pg()

@@ -103,7 +103,7 @@ impl ScanSummary {
 /// shelling out a second time — a second copy would be a second place for
 /// "what counts as this repo's remote" to be answered differently.
 pub(crate) fn origin_remote(repo_path: &str) -> Option<String> {
-    let remotes = crate::git::read_git_remotes(repo_path);
+    let remotes = sensei_model::git::read_git_remotes(repo_path);
     let pick = remotes.iter().find(|r| r["name"] == "origin").or_else(|| remotes.first())?;
     pick["url"].as_str().map(str::to_string)
 }

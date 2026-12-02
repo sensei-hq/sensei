@@ -82,7 +82,7 @@ use crate::db::pg_store::{
     CallSiteColumns, EdgeColumns, NodeColumns, PgStore, StoredCallSite, StoredSchemaEntity,
     UnplacedRef,
 };
-use crate::graph_facts::{EdgeFact, OnMiss, TargetRef};
+use sensei_model::graph_facts::{EdgeFact, OnMiss, TargetRef};
 
 use sensei_model::model::code_graph::facts::{
     Binding, CallArg, CallSite, DeclaredType, Evidence, FileFacts, FkAction, Import, ImportOrigin,
@@ -1641,7 +1641,7 @@ pub(crate) fn stub_kind_and_name(fqn: &str) -> Result<(&'static str, String), St
 }
 
 /// The write policy for one edge's target — the SHARED one
-/// (`crate::graph_facts`), so this indexer does not arrive with a second idea of what a
+/// (`sensei_model::graph_facts`), so this indexer does not arrive with a second idea of what a
 /// miss means.
 ///
 /// A proven first-party target that has not been indexed yet becomes a STUB and

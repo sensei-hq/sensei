@@ -22,7 +22,7 @@ pub async fn measure_complexity(ctx: &TaskContext, task: &Task) -> Result<u32, S
         |root| {
             let root = root.to_string();
             async move {
-                tokio::task::spawn_blocking(move || crate::qlty::measure_head(&root))
+                tokio::task::spawn_blocking(move || sensei_model::qlty::measure_head(&root))
                     .await
                     .map_err(|e| format!("measure_complexity: {e}"))?
             }
@@ -41,7 +41,7 @@ pub(crate) async fn measure_with<H, M, Fut>(
 where
     H: Fn(&str) -> Option<String>,
     M: Fn(&str) -> Fut,
-    Fut: std::future::Future<Output = Result<Option<crate::qlty::HeadMeasure>, String>>,
+    Fut: std::future::Future<Output = Result<Option<sensei_model::qlty::HeadMeasure>, String>>,
 {
     let sha = head(root).ok_or_else(|| format!("measure_complexity: no HEAD at {root}"))?;
     if pg.complexity_sha(repo).await?.as_deref() == Some(sha.as_str()) {
@@ -61,7 +61,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::qlty::{DuplicateGroup, FileComplexity, HeadMeasure, Span};
+    use sensei_model::qlty::{DuplicateGroup, FileComplexity, HeadMeasure, Span};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[tokio::test]

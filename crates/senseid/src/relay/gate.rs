@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::agent_spawn::{AgentCommand, AgentOutput, run_agent};
+use sensei_model::agent_spawn::{AgentCommand, AgentOutput, run_agent};
 
 /// The whole gate's wall-clock budget when `deterministic` names none.
 pub const GATE_DEFAULT_TIMEOUT_SECS: u64 = 900;

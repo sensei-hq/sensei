@@ -9,7 +9,7 @@
 //!
 //! **P3.3b scope (this chunk):** OFF-by-default agent drive. When
 //! `SENSEI_RUN_DRIVE` is enabled the tick spawns `claude -p` headless (via the
-//! P3.3a [`crate::agent_spawn`] primitive) to drive the run's next step in the
+//! P3.3a [`sensei_model::agent_spawn`] primitive) to drive the run's next step in the
 //! workspace's working directory, capturing the outcome as run_events. Disabled,
 //! the handler keeps the exact P3.2 behavior (heartbeat + housekeeping only) so
 //! the daemon never autonomously executes Claude until the owner opts in — the
@@ -42,9 +42,9 @@
 
 use super::super::Task;
 use super::super::executor::TaskContext;
-use crate::agent_spawn::AgentOutput;
 use crate::relay_drivers::{DriveConfig, DriveStep, RunDriver, driver_for};
 use crate::run_limits::{LimitHit, detect_limit, resolve_paused_until};
+use sensei_model::agent_spawn::AgentOutput;
 use sensei_model::runs::{Run, RunEventKind};
 
 /// P3.4 limit-pause tuning. `LIMIT_JITTER_SECS` spreads the resume herd so many
@@ -244,7 +244,10 @@ async fn drive_run(ctx: &TaskContext, cfg: &DriveConfig, run: &Run) -> Result<()
     //     fallback stance (`ask_on_guarded`, which permits the launch), because
     //     the drive already sits behind the OFF-by-default master switch.
     let stance = resolve_run_stance(ctx, run, &cwd).await;
-    if !crate::stance::autonomy_permits(&stance.autonomy, crate::stance::StepRisk::Ordinary) {
+    if !sensei_model::stance::autonomy_permits(
+        &stance.autonomy,
+        sensei_model::stance::StepRisk::Ordinary,
+    ) {
         return flag(
             ctx,
             run,
@@ -471,13 +474,13 @@ async fn resolve_run_stance(
     ctx: &TaskContext,
     run: &Run,
     cwd: &std::path::Path,
-) -> crate::stance::ResolvedStance {
+) -> sensei_model::stance::ResolvedStance {
     let author_email =
         ctx.pg().run_author(&run.id).await.ok().and_then(|(_, email)| email).unwrap_or_default();
     // No attributable author → strict. (resolve_stance("") would match no row
     // and hand back the permissive fallback(), so short-circuit before that.)
     if author_email.is_empty() {
-        return crate::stance::ResolvedStance::strict();
+        return sensei_model::stance::ResolvedStance::strict();
     }
     let folder_id = ctx
         .pg()
@@ -489,7 +492,7 @@ async fn resolve_run_stance(
     ctx.pg()
         .resolve_stance(&author_email, folder_id.as_ref())
         .await
-        .unwrap_or_else(|_| crate::stance::ResolvedStance::strict())
+        .unwrap_or_else(|_| sensei_model::stance::ResolvedStance::strict())
 }
 
 async fn flag(ctx: &TaskContext, run: &Run, note: &str) -> Result<(), String> {

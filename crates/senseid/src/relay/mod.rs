@@ -351,7 +351,7 @@ pub fn guard_markdown(text: &str) -> Result<(), Vec<String>> {
     // The shared detector owns the patterns (DRY: no second secret list);
     // relay reports its kinds verbatim — kinds only, never a value.
     let mut kinds: Vec<String> = Vec::new();
-    for finding in crate::secret_scan::scan(text) {
+    for finding in sensei_model::secret_scan::scan(text) {
         if !kinds.iter().any(|k: &String| k == finding.kind) {
             kinds.push(finding.kind.to_string());
         }

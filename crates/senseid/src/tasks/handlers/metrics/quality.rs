@@ -68,8 +68,8 @@
 //! duplicates/smells writes a real `0.0` (row written, never suppressed). A ratio
 //! with a 0 denominator (empty touched surface) writes NO row.
 
-pub(super) use crate::qlty::scan_at_commit;
-use crate::qlty::{pin_qlty_config, run_qlty, strip_ansi};
+pub(super) use sensei_model::qlty::scan_at_commit;
+use sensei_model::qlty::{pin_qlty_config, run_qlty, strip_ansi};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -145,7 +145,7 @@ impl QualityScan {
     }
 }
 
-// ── qlty parsers (pure where it counts); the subprocess is crate::qlty ──────
+// ── qlty parsers (pure where it counts); the subprocess is sensei_model::qlty ──────
 
 /// Parse `qlty metrics --all`' table into `(whole-tree TOTAL lines, per-file lines)`.
 /// Locates the `name` + `lines` columns by their header names (robust to column
@@ -250,7 +250,7 @@ fn parse_smells(json: &str) -> Result<SmellCounts, String> {
     let mut dup_per_file: HashMap<String, HashSet<i64>> = HashMap::new();
     let mut maint_per_file: HashMap<String, i64> = HashMap::new();
     for result in results {
-        if crate::qlty::is_duplication(result) {
+        if sensei_model::qlty::is_duplication(result) {
             collect_dup_lines(result, &mut dup_per_file);
         } else {
             // A maintainability finding with no locatable file still counts toward the
@@ -632,9 +632,10 @@ async fn write_ratio_rows(
 mod tests {
     use super::*;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, git_commit_on_day,
-        make_ctx, repository_for_folder, seed_git_workspace_folder, seed_metrics_workspace_folder,
+        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
+        repository_for_folder, seed_git_workspace_folder, seed_metrics_workspace_folder,
     };
+    use sensei_model::git::test_support::git_commit_on_day;
     use sqlx_core::query_as::query_as;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {

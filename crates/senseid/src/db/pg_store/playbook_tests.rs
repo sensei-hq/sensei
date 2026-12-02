@@ -192,7 +192,7 @@ async fn apply_learn_plan_reweights_and_upserts() {
     pg.execute_raw("delete from sensei.playbook_rules where source='learned'").await.ok(); // clean slate — shared test DB
     let rules = pg.list_playbook_rules().await.unwrap();
     let debug = rules.iter().find(|r| r.playbook == "debug_flow").unwrap();
-    use crate::playbook::{Intent, LearnPlan, LearnedRule, Lifecycle, Risk};
+    use sensei_model::playbook::{Intent, LearnPlan, LearnedRule, Lifecycle, Risk};
     let plan = LearnPlan {
         reweights: vec![(debug.id.unwrap(), debug.base_priority + 5)],
         proposals: vec![LearnedRule {
@@ -226,7 +226,7 @@ async fn apply_learn_plan_reweights_and_upserts() {
 async fn accept_flips_proposal_enabled() {
     let pg = PgStore::test_store().await;
     pg.execute_raw("delete from sensei.playbook_rules where source='learned'").await.ok(); // clean slate — shared test DB
-    use crate::playbook::{Intent, LearnPlan, LearnedRule, Lifecycle, Risk};
+    use sensei_model::playbook::{Intent, LearnPlan, LearnedRule, Lifecycle, Risk};
     pg.apply_learn_plan(&LearnPlan {
         reweights: vec![],
         proposals: vec![LearnedRule {

@@ -52,9 +52,9 @@ impl PgStore {
             .collect())
     }
 
-    /// Returns the rule set as pure `crate::playbook::Rule`s (ready for the resolver).
-    pub async fn list_playbook_rules(&self) -> Result<Vec<crate::playbook::Rule>, String> {
-        use crate::playbook::{Intent, Lifecycle, Risk, Rule};
+    /// Returns the rule set as pure `sensei_model::playbook::Rule`s (ready for the resolver).
+    pub async fn list_playbook_rules(&self) -> Result<Vec<sensei_model::playbook::Rule>, String> {
+        use sensei_model::playbook::{Intent, Lifecycle, Risk, Rule};
         let rows: Vec<(
             uuid::Uuid,
             String,
@@ -106,8 +106,8 @@ impl PgStore {
 
     pub async fn playbook_combo_stats(
         &self,
-    ) -> Result<Vec<crate::playbook::ComboPlaybookStat>, String> {
-        use crate::playbook::{ComboPlaybookStat, Intent, Lifecycle, Risk};
+    ) -> Result<Vec<sensei_model::playbook::ComboPlaybookStat>, String> {
+        use sensei_model::playbook::{ComboPlaybookStat, Intent, Lifecycle, Risk};
         let rows: Vec<(String, String, String, String, i64, f64)> = sqlx_core::query_as::query_as(
             "SELECT lifecycle::text, intent::text, risk::text, playbook,
                     count(*)::int8, avg(outcome_ftr::int)::float8
@@ -221,7 +221,10 @@ impl PgStore {
     /// `source='learned', enabled=false` (invisible to the resolver's
     /// `list_playbook_rules` until accepted). Upsert targets the learned
     /// partial-unique index so re-running the same plan is idempotent.
-    pub async fn apply_learn_plan(&self, plan: &crate::playbook::LearnPlan) -> Result<(), String> {
+    pub async fn apply_learn_plan(
+        &self,
+        plan: &sensei_model::playbook::LearnPlan,
+    ) -> Result<(), String> {
         for (id, new_priority) in &plan.reweights {
             sqlx_core::query::query("UPDATE sensei.playbook_rules SET priority = $2 WHERE id = $1")
                 .bind(id)

@@ -211,7 +211,7 @@ fn nth_commit_day_before(root: &str, day: NaiveDate, n: u32) -> Option<NaiveDate
 /// they were file paths — 8.6% of what it called a path could not be one. It
 /// also turned a binary file's UNKNOWN churn into a reported `0` via
 /// `unwrap_or(0)`. Reading bytes under `-z` through
-/// [`crate::git::history`] fixes both at the source, and the DRY rule
+/// [`sensei_model::git::history`] fixes both at the source, and the DRY rule
 /// means there is now exactly one such reader in the tree.
 ///
 /// WHAT IS DELIBERATELY UNCHANGED, because churn's values must not move:
@@ -225,7 +225,7 @@ fn nth_commit_day_before(root: &str, day: NaiveDate, n: u32) -> Option<NaiveDate
 /// Pure over already-parsed commits so it is unit-testable without a git
 /// subprocess, exactly as its predecessor was.
 fn fold_churn_by_day(
-    commits: &[crate::git::history::Commit],
+    commits: &[sensei_model::git::history::Commit],
 ) -> HashMap<NaiveDate, HashMap<String, i64>> {
     let mut by_day: HashMap<NaiveDate, HashMap<String, i64>> = HashMap::new();
     for c in commits {
@@ -295,7 +295,7 @@ fn git_day_file_churn(
         "-z",
         "-M",
         "--numstat",
-        crate::git::history::PRETTY_FORMAT,
+        sensei_model::git::history::PRETTY_FORMAT,
         "--since",
         &since,
         "--until",
@@ -306,10 +306,10 @@ fn git_day_file_churn(
     }
     // Bytes, not a lossy string: a path is not guaranteed UTF-8 and
     // `from_utf8_lossy` would rename it to something that was never there.
-    let Ok(out) = crate::git::run_bytes(std::path::Path::new(root), &args) else {
+    let Ok(out) = sensei_model::git::run_bytes(std::path::Path::new(root), &args) else {
         return HashMap::new();
     };
-    let Ok(commits) = crate::git::history::parse_log(&out) else {
+    let Ok(commits) = sensei_model::git::history::parse_log(&out) else {
         return HashMap::new();
     };
     let mut by_day = fold_churn_by_day(&commits);
@@ -525,10 +525,11 @@ mod tests {
     use super::*;
     use crate::tasks::metrics_scheduler::BaselineHistory;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, git_commit_on_day,
-        make_ctx, repository_for_folder, seed_detected_pattern, seed_file_node,
-        seed_git_workspace_folder, seed_metrics_workspace_folder, seed_repo_ai_start,
+        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
+        repository_for_folder, seed_detected_pattern, seed_file_node, seed_git_workspace_folder,
+        seed_metrics_workspace_folder, seed_repo_ai_start,
     };
+    use sensei_model::git::test_support::git_commit_on_day;
     use sqlx_core::query_as::query_as;
 
     /// Delete the fixture's default (2000-01-01) AI-start session so a floor test can
@@ -556,7 +557,7 @@ mod tests {
     /// counting as a touched file.
     #[test]
     fn churn_folds_line_churn_by_committer_day_and_file() {
-        use crate::git::history::parse_log;
+        use sensei_model::git::history::parse_log;
 
         // Two commits on 2020-01-01 (a.rs +3/-1, b.rs +0/-2; then a.rs +2/-0)
         // and one on 2020-01-02 (a.rs +5/-0, bin.png binary). Author dates are

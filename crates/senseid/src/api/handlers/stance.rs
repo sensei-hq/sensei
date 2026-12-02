@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::api::handlers::err;
 use crate::api::state::AppState;
 use crate::git_identity::read_git_user;
-use crate::stance::StanceInput;
+use sensei_model::stance::StanceInput;
 
 /// Resolve `dir` (explicit `under`, else the daemon cwd) and `user_key`
 /// (explicit `user`, else the git author at `dir`) from a request field-getter —
@@ -69,7 +69,7 @@ pub(crate) async fn get_stance(
         .pg
         .resolve_stance(&user_key, folder_id.as_ref())
         .await
-        .unwrap_or_else(|_| crate::stance::ResolvedStance::fallback());
+        .unwrap_or_else(|_| sensei_model::stance::ResolvedStance::fallback());
 
     Json(serde_json::json!({
         "dir": dir,

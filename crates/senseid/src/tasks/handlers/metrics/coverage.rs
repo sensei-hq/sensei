@@ -372,9 +372,10 @@ mod run_command_tests {
 mod tests {
     use super::*;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, git_commit_on_day,
-        make_ctx, repository_for_folder, seed_git_workspace_folder,
+        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
+        repository_for_folder, seed_git_workspace_folder,
     };
+    use sensei_model::git::test_support::git_commit_on_day;
 
     use sqlx_core::query_as::query_as;
 

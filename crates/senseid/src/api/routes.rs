@@ -1325,7 +1325,7 @@ mod tests {
     /// were measured.
     #[tokio::test]
     async fn duplicates_are_the_scans_groups() {
-        use crate::qlty::{DuplicateGroup, FileComplexity, Span};
+        use sensei_model::qlty::{DuplicateGroup, FileComplexity, Span};
         let (app, state) = test_app().await;
         let uniq = uuid::Uuid::new_v4();
         let (ws, fid) =
@@ -1724,13 +1724,13 @@ mod tests {
             .unwrap()
             .expect("the fixture's repository");
         let at = chrono::DateTime::parse_from_rfc3339("2026-10-01T10:00:00+00:00").unwrap();
-        let touch = |path: &str| crate::git::history::FileTouch {
-            path: crate::git::history::GitBytes::from(path.as_bytes()),
+        let touch = |path: &str| sensei_model::git::history::FileTouch {
+            path: sensei_model::git::history::GitBytes::from(path.as_bytes()),
             lines_changed: Some(1),
             renamed_from: None,
         };
         let commits: Vec<_> = (0..10)
-            .map(|i| crate::git::history::Commit {
+            .map(|i| sensei_model::git::history::Commit {
                 sha: format!("{i:040x}"),
                 authored_at: at,
                 committed_at: at,
@@ -1777,18 +1777,18 @@ mod tests {
             .await
             .unwrap()
             .expect("the fixture's repository");
-        let measured: std::collections::HashMap<String, crate::qlty::FileComplexity> = [
+        let measured: std::collections::HashMap<String, sensei_model::qlty::FileComplexity> = [
             (
                 "alpha/a.rs".to_string(),
-                crate::qlty::FileComplexity { functions: 4, complex: 1, max_cyclo: 14 },
+                sensei_model::qlty::FileComplexity { functions: 4, complex: 1, max_cyclo: 14 },
             ),
             (
                 "alpha/tests/a_test.rs".to_string(),
-                crate::qlty::FileComplexity { functions: 2, complex: 0, max_cyclo: 3 },
+                sensei_model::qlty::FileComplexity { functions: 2, complex: 0, max_cyclo: 3 },
             ),
             (
                 "beta/b.rs".to_string(),
-                crate::qlty::FileComplexity { functions: 1, complex: 0, max_cyclo: 2 },
+                sensei_model::qlty::FileComplexity { functions: 1, complex: 0, max_cyclo: 2 },
             ),
         ]
         .into_iter()
@@ -1837,18 +1837,18 @@ mod tests {
             .await
             .unwrap()
             .expect("the fixture's repository");
-        let measured: std::collections::HashMap<String, crate::qlty::FileComplexity> = [
+        let measured: std::collections::HashMap<String, sensei_model::qlty::FileComplexity> = [
             (
                 "alpha/a.rs".to_string(),
-                crate::qlty::FileComplexity { functions: 4, complex: 1, max_cyclo: 14 },
+                sensei_model::qlty::FileComplexity { functions: 4, complex: 1, max_cyclo: 14 },
             ),
             (
                 "alpha/tests/a_test.rs".to_string(),
-                crate::qlty::FileComplexity { functions: 2, complex: 0, max_cyclo: 3 },
+                sensei_model::qlty::FileComplexity { functions: 2, complex: 0, max_cyclo: 3 },
             ),
             (
                 "beta/b.rs".to_string(),
-                crate::qlty::FileComplexity { functions: 1, complex: 0, max_cyclo: 2 },
+                sensei_model::qlty::FileComplexity { functions: 1, complex: 0, max_cyclo: 2 },
             ),
         ]
         .into_iter()
@@ -7117,13 +7117,13 @@ mod tests {
         use crate::tasks::executor::spawn_workers;
         use crate::tasks::handlers::metrics::HEALTH_TASK_NAME;
         use crate::tasks::test_support::{
-            cleanup_metrics_fixture, git_commit_on_day, make_ctx, purge_assistant_events,
-            purge_corrections, purge_runs, seed_assistant_event, seed_correction,
-            seed_detected_pattern, seed_file_node, seed_git_workspace_folder, seed_memory,
-            seed_metrics_client_session, seed_metrics_session, seed_metrics_turn,
-            seed_pattern_with_instances, seed_run,
+            cleanup_metrics_fixture, make_ctx, purge_assistant_events, purge_corrections,
+            purge_runs, seed_assistant_event, seed_correction, seed_detected_pattern,
+            seed_file_node, seed_git_workspace_folder, seed_memory, seed_metrics_client_session,
+            seed_metrics_session, seed_metrics_turn, seed_pattern_with_instances, seed_run,
         };
         use crate::tasks::{Task, TaskKind};
+        use sensei_model::git::test_support::git_commit_on_day;
         use sqlx_core::query_as::query_as;
         use std::collections::HashMap;
 

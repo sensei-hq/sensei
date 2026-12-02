@@ -17,12 +17,12 @@ impl PgStore {
     /// `workspace_id` is that workspace's convention, not a global rule. Ordering is
     /// the two-axis precedence — enforcement desc (mandatory first), then scope
     /// level desc (most-specific first), then strength. Structuring (dedup +
-    /// mandatory-lock) is done by `crate::governance::structure_ruleset` so it
+    /// mandatory-lock) is done by `sensei_model::governance::structure_ruleset` so it
     /// stays pure.
     pub async fn resolve_rules_raw(
         &self,
         folder_id: &uuid::Uuid,
-    ) -> Result<Vec<crate::governance::RawRule>, String> {
+    ) -> Result<Vec<sensei_model::governance::RawRule>, String> {
         let rows: Vec<(uuid::Uuid, String, String, Option<String>, String, String, Option<String>)> =
             sqlx_core::query_as::query_as(
                 "SELECT m.id, m.title, m.content, m.impact, m.enforcement::text,
@@ -69,7 +69,7 @@ impl PgStore {
         Ok(rows
             .into_iter()
             .map(|(id, title, content, impact, enforcement, scope, namespace)| {
-                crate::governance::RawRule {
+                sensei_model::governance::RawRule {
                     id: id.to_string(),
                     title,
                     content,
@@ -93,7 +93,7 @@ impl PgStore {
     pub async fn resolve_repo_raw_local(
         &self,
         folder_id: &uuid::Uuid,
-    ) -> Result<Vec<crate::governance::RawRule>, String> {
+    ) -> Result<Vec<sensei_model::governance::RawRule>, String> {
         let mut raw = self.resolve_rules_raw(folder_id).await?;
         raw.extend(self.resolve_local_pack_raws(Some(folder_id)).await?);
         Ok(raw)
@@ -115,7 +115,7 @@ impl PgStore {
     pub async fn resolve_local_pack_raws(
         &self,
         folder_id: Option<&uuid::Uuid>,
-    ) -> Result<Vec<crate::governance::RawRule>, String> {
+    ) -> Result<Vec<sensei_model::governance::RawRule>, String> {
         let rows: Vec<(String, String, String, Option<String>, String, String, String)> =
             sqlx_core::query_as::query_as(
                 "SELECT r.id::text, r.statement, r.body, r.rationale,
@@ -142,7 +142,7 @@ impl PgStore {
         Ok(rows
             .into_iter()
             .map(|(id, title, content, impact, enforcement, scope, source)| {
-                crate::governance::RawRule {
+                sensei_model::governance::RawRule {
                     id,
                     title,
                     content,
@@ -230,7 +230,7 @@ impl PgStore {
     /// Resolve a user's effective behavioural stance for a repo: the most-specific
     /// namespace stance on the `sensei.scopes` ladder wins, falling back to the
     /// user's namespace-less default, then to the enum defaults (via
-    /// [`crate::stance::pick_stance`]). `folder_id` is optional — with `None` (the
+    /// [`sensei_model::stance::pick_stance`]). `folder_id` is optional — with `None` (the
     /// repo isn't indexed / unknown) only the user's default row is a candidate.
     /// Daemon-local (D-STANCE-SCOPE): stance drives the local session, never a
     /// tenant-shared value.
@@ -238,7 +238,7 @@ impl PgStore {
         &self,
         user_key: &str,
         folder_id: Option<&uuid::Uuid>,
-    ) -> Result<crate::stance::ResolvedStance, String> {
+    ) -> Result<sensei_model::stance::ResolvedStance, String> {
         // Candidate rows: the user's namespace-less default (level NULL) plus any
         // stance bound to a namespace this folder belongs to. The pure
         // pick_stance applies precedence, so SQL only needs to gather + tag level.
@@ -257,16 +257,16 @@ impl PgStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
-        let candidates: Vec<crate::stance::StanceCandidate> = rows
+        let candidates: Vec<sensei_model::stance::StanceCandidate> = rows
             .into_iter()
-            .map(|(level, autonomy, sharing, review)| crate::stance::StanceCandidate {
+            .map(|(level, autonomy, sharing, review)| sensei_model::stance::StanceCandidate {
                 level,
                 autonomy,
                 sharing,
                 review,
             })
             .collect();
-        Ok(crate::stance::pick_stance(&candidates))
+        Ok(sensei_model::stance::pick_stance(&candidates))
     }
 
     /// Upsert a user's stance at a scope and return the new `updated_at`.
@@ -275,7 +275,7 @@ impl PgStore {
     /// the scoped rows have different uniqueness (a partial unique index on
     /// `user_key` where `namespace_id IS NULL` vs. the `(user_key, namespace_id)`
     /// composite), so the conflict target differs by branch. Callers validate the
-    /// enum fields first (via [`crate::stance::StanceInput`]).
+    /// enum fields first (via [`sensei_model::stance::StanceInput`]).
     pub async fn upsert_stance(&self, stance: &StanceRow<'_>) -> Result<String, String> {
         let &StanceRow { user_key, namespace_id, autonomy, sharing, review } = stance;
         let sql = if namespace_id.is_some() {
@@ -315,7 +315,9 @@ impl PgStore {
     /// global, so it is deliberately excluded here — it surfaces only via
     /// [`Self::resolve_rules_raw`] for its own repo. Same ordering as
     /// `resolve_rules_raw` but with no folder dimension.
-    pub async fn resolve_global_rules(&self) -> Result<Vec<crate::governance::RawRule>, String> {
+    pub async fn resolve_global_rules(
+        &self,
+    ) -> Result<Vec<sensei_model::governance::RawRule>, String> {
         let rows: Vec<(
             uuid::Uuid,
             String,
@@ -346,7 +348,7 @@ impl PgStore {
         Ok(rows
             .into_iter()
             .map(|(id, title, content, impact, enforcement, scope, namespace)| {
-                crate::governance::RawRule {
+                sensei_model::governance::RawRule {
                     id: id.to_string(),
                     title,
                     content,

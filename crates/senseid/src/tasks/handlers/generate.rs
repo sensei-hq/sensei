@@ -194,7 +194,7 @@ pub(crate) fn plan_artifacts(patterns: &[PatternRow]) -> Vec<Planned> {
                 if rework_max_edits(&p.instances) < REWORK_REC_MIN_EDITS {
                     continue;
                 }
-                let file = crate::rework_hotspots::rework_file(other).unwrap_or(other);
+                let file = sensei_model::rework_hotspots::rework_file(other).unwrap_or(other);
                 out.push(Planned::Recommendation {
                     source_pattern: p.id,
                     title: format!("High rework: {file}"),

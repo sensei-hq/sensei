@@ -920,7 +920,7 @@ pub async fn analyze_workspace(ctx: &TaskContext, task: &Task) -> Result<u32, St
 
 /// Rework/churn anti-pattern name for a file.
 fn churn_pattern_name(file: &str) -> String {
-    format!("{}{file}", crate::rework_hotspots::REWORK_PREFIX)
+    format!("{}{file}", sensei_model::rework_hotspots::REWORK_PREFIX)
 }
 
 /// Churn confidence from the max re-edits in a single session (caps at 10).

@@ -7,7 +7,7 @@
 
 use super::super::executor::TaskContext;
 use crate::db::pg_store::RecommendationRow;
-use crate::model_insight;
+use sensei_model::model_insight;
 
 /// Generate the per-workspace "prefer model X" recommendation if the data warrants
 /// it. Returns 1 if a rec was written, else 0.

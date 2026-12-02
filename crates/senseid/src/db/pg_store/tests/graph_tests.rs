@@ -3298,7 +3298,7 @@ async fn community_upsert_and_list() {
 /// repositories were measured, so "none found" and "not measured" differ.
 #[tokio::test]
 async fn a_workspaces_duplicates_are_its_repositories_measured_groups() {
-    use crate::qlty::{DuplicateGroup, FileComplexity, Span};
+    use sensei_model::qlty::{DuplicateGroup, FileComplexity, Span};
     let s = pg_store().await;
     let uniq = uuid::Uuid::new_v4();
     let (ws, fid) = crate::tasks::test_support::seed_metrics_workspace_folder(&s, &uniq).await;

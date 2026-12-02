@@ -1077,7 +1077,7 @@ impl PgStore {
     /// stays constant across re-derivations).
     pub async fn upsert_correction(
         &self,
-        row: &crate::corrections::CorrectionRow,
+        row: &sensei_model::corrections::CorrectionRow,
     ) -> Result<uuid::Uuid, String> {
         let r: (uuid::Uuid,) = sqlx_core::query_as::query_as(
             "INSERT INTO inference.corrections
@@ -1465,8 +1465,9 @@ impl PgStore {
             Option<String>,
             Option<i64>,
         )| {
-            let kind = crate::pattern_effectiveness::pattern_kind(is_anti, &lifecycle);
-            let ftr_delta = crate::pattern_effectiveness::ftr_delta(folder_ftr, workspace_ftr);
+            let kind = sensei_model::pattern_effectiveness::pattern_kind(is_anti, &lifecycle);
+            let ftr_delta =
+                sensei_model::pattern_effectiveness::ftr_delta(folder_ftr, workspace_ftr);
             serde_json::json!({
                 "id":            id,
                 "name":          name,
@@ -1486,20 +1487,22 @@ impl PgStore {
         // (#287) — one row per file flooded the view. A promoted one reads as
         // itself: the user reviewed that file.
         let (rework, anti): (Vec<_>, Vec<_>) = anti.into_iter().partition(|r| {
-            r.4 == "suggested" && crate::rework_hotspots::rework_file(&r.1).is_some()
+            r.4 == "suggested" && sensei_model::rework_hotspots::rework_file(&r.1).is_some()
         });
-        let files: Vec<crate::rework_hotspots::Hotspot> = rework
+        let files: Vec<sensei_model::rework_hotspots::Hotspot> = rework
             .iter()
             .filter_map(|r| {
-                crate::rework_hotspots::rework_file(&r.1).map(|f| crate::rework_hotspots::Hotspot {
-                    file: f.to_string(),
-                    confidence: r.5,
-                    peak_edits: r.11,
+                sensei_model::rework_hotspots::rework_file(&r.1).map(|f| {
+                    sensei_model::rework_hotspots::Hotspot {
+                        file: f.to_string(),
+                        confidence: r.5,
+                        peak_edits: r.11,
+                    }
                 })
             })
             .collect();
         let mut anti_patterns: Vec<serde_json::Value> = anti.into_iter().map(map_row).collect();
-        anti_patterns.extend(crate::rework_hotspots::hotspots(&files));
+        anti_patterns.extend(sensei_model::rework_hotspots::hotspots(&files));
         Ok(serde_json::json!({
             "followed": followed.into_iter().map(map_row).collect::<Vec<_>>(),
             "antiPatterns": anti_patterns,
@@ -1591,7 +1594,8 @@ impl PgStore {
 /// opens is never guessed. Lexical only: the read also confines it on disk,
 /// through symlinks (see `rework_file_on_disk`).
 fn rework_file_path(pattern_name: &str, folder_abs_path: Option<&str>) -> Option<String> {
-    let file = crate::rework_hotspots::rework_file(pattern_name).filter(|f| !f.is_empty())?;
+    let file =
+        sensei_model::rework_hotspots::rework_file(pattern_name).filter(|f| !f.is_empty())?;
     if std::path::Path::new(file).components().any(|c| c == std::path::Component::ParentDir) {
         return None;
     }

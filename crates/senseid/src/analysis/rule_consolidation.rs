@@ -1,6 +1,6 @@
 //! Governance Tier-2 consolidation orchestrator (#19 / G7).
 //!
-//! Composes the pure Tier-1 → Tier-2 helpers ([`crate::governance`]) with the DB
+//! Composes the pure Tier-1 → Tier-2 helpers ([`sensei_model::governance`]) with the DB
 //! and the gateway: resolve the always-on global rules, skip if unchanged since
 //! the last merge (source-hash guard), otherwise ask the model to merge them
 //! into one coherent markdown ruleset and store it as a new `proposed` version
@@ -36,11 +36,11 @@ pub async fn consolidate_global_rules(
     use gateway::types::capability::Capability;
     use gateway::types::request::{InferenceRequest, Message, MessageRole, Payload};
 
-    let set = crate::governance::structure_ruleset(pg.resolve_global_rules().await?);
+    let set = sensei_model::governance::structure_ruleset(pg.resolve_global_rules().await?);
     if set.total == 0 {
         return Ok(ConsolidationOutcome::Skipped("no global rules to merge"));
     }
-    let hash = crate::governance::ruleset_source_hash(&set);
+    let hash = sensei_model::governance::ruleset_source_hash(&set);
     if pg.latest_ruleset_source_hash(SCOPE).await? == Some(hash.clone()) {
         return Ok(ConsolidationOutcome::Skipped("unchanged since last consolidation"));
     }
@@ -55,7 +55,7 @@ pub async fn consolidate_global_rules(
         payload: Payload::Chat {
             messages: vec![Message::text(
                 MessageRole::User,
-                crate::governance::build_merge_prompt(&set),
+                sensei_model::governance::build_merge_prompt(&set),
             )],
             system: Some(
                 "You merge governance rules into a single clean markdown ruleset.".to_string(),
@@ -96,7 +96,7 @@ pub async fn consolidate_global_rules(
 
 // No unit test here: this orchestrator is thin glue over the pure governance
 // helpers (`structure_ruleset` / `ruleset_source_hash` / `build_merge_prompt`,
-// all unit-tested in `crate::governance`) plus the DB + gateway. A DB test would
+// all unit-tested in `sensei_model::governance`) plus the DB + gateway. A DB test would
 // read GLOBAL rule state that other tests mutate concurrently (the source hash
 // can change between snapshot and call, taking it down the model-calling path) —
 // inherently flaky in the shared test DB. Both paths (skip when unchanged/empty,

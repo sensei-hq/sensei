@@ -7,7 +7,7 @@ use super::super::Task;
 use super::super::executor::TaskContext;
 use super::corrections_llm::{ClusterSummary, summarize_cluster};
 use super::turn_intent::prompt_class;
-use crate::corrections::{
+use sensei_model::corrections::{
     self, Cluster, CorrItem, CorrectionRow, parse_cluster_min, parse_similarity_threshold,
 };
 use sensei_transcript::intent::PromptClass;

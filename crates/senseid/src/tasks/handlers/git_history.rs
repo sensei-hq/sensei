@@ -24,7 +24,7 @@
 //! over it, and says so in the log.
 //!
 //! **A git failure is never a successful scan of zero commits.** That is why
-//! `crate::git` returns a `Result` carrying the exit code instead of the
+//! `sensei_model::git` returns a `Result` carrying the exit code instead of the
 //! `Option` the older helpers return.
 
 use super::super::executor::TaskContext;
@@ -73,7 +73,7 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
     // A tip the repository no longer has (a rewrite, a force-push then gc) is
     // dropped rather than handed to `git log`, which would refuse it on every
     // pass (#253).
-    let (stop_at, dropped) = crate::git::history::existing_tips(repo_path, &stored)
+    let (stop_at, dropped) = sensei_model::git::history::existing_tips(repo_path, &stored)
         .map_err(|e| format!("scan_git_history: checking tips in {}: {e}", task.folder_path))?;
     if !dropped.is_empty() {
         tracing::warn!(
@@ -81,22 +81,22 @@ pub async fn scan_git_history(ctx: &TaskContext, task: &Task) -> Result<u32, Str
             "scan_git_history: stored tips no longer exist (history rewritten?) — walking past them"
         );
     }
-    let args =
-        crate::git::history::log_args(&stop_at).map_err(|e| format!("scan_git_history: {e}"))?;
+    let args = sensei_model::git::history::log_args(&stop_at)
+        .map_err(|e| format!("scan_git_history: {e}"))?;
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
 
-    let stdout = crate::git::run_bytes(repo_path, &argv)
+    let stdout = sensei_model::git::run_bytes(repo_path, &argv)
         .map_err(|e| format!("scan_git_history: git log failed for {}: {e}", task.folder_path))?;
-    let commits = crate::git::history::parse_log(&stdout)
+    let commits = sensei_model::git::history::parse_log(&stdout)
         .map_err(|e| format!("scan_git_history: parsing {}: {e}", task.folder_path))?;
 
     let (n_commits, n_touches) = ctx.pg().insert_commits(&repository_id, &commits).await?;
 
     // The cursor advances only after the facts are committed. The other order
     // would record "I have walked to here" over history that failed to land.
-    let tips_args = crate::git::history::tips_args();
+    let tips_args = sensei_model::git::history::tips_args();
     let tips_argv: Vec<&str> = tips_args.iter().map(String::as_str).collect();
-    let tips = match crate::git::run_text(repo_path, &tips_argv) {
+    let tips = match sensei_model::git::run_text(repo_path, &tips_argv) {
         Ok(out) => out.split_whitespace().map(str::to_string).collect::<Vec<_>>(),
         Err(e) => {
             // The facts are already stored and correct; only the optimisation
@@ -162,7 +162,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let repo = t.path().join("hist");
         std::fs::create_dir_all(&repo).unwrap();
-        crate::tasks::test_support::git_init_repo(&repo);
+        sensei_model::git::test_support::git_init_repo(&repo);
         std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
         run_git(&repo, &["add", "-A"]);
         run_git(&repo, &["commit", "-m", "first"]);
@@ -219,7 +219,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let repo = t.path().join("noremote");
         std::fs::create_dir_all(&repo).unwrap();
-        crate::tasks::test_support::git_init_repo(&repo);
+        sensei_model::git::test_support::git_init_repo(&repo);
         std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
         run_git(&repo, &["add", "-A"]);
         run_git(&repo, &["commit", "-m", "only"]);

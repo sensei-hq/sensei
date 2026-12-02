@@ -245,11 +245,11 @@ pub(crate) async fn get_rules(
             Some(list) => list
                 .split(',')
                 .map(str::trim)
-                .filter(|t| crate::governance::ALL_TIERS.contains(t))
+                .filter(|t| sensei_model::governance::ALL_TIERS.contains(t))
                 .collect(),
-            None => crate::governance::ALL_TIERS.to_vec(),
+            None => sensei_model::governance::ALL_TIERS.to_vec(),
         };
-        let markdown = crate::governance::render_rules_tiers(&ruleset, &tiers);
+        let markdown = sensei_model::governance::render_rules_tiers(&ruleset, &tiers);
         // The hooks skip a `{` body, so the unavailable state rides a leading
         // banner whatever `tiers` says — without it an outage silently drops
         // every adopted rule from the injection.
@@ -293,11 +293,13 @@ pub(crate) async fn materialize_global_rules(
     // Fail closed: a pack-resolution DB error must NOT silently drop adopted
     // (possibly mandatory) pack rules from the governing set — propagate it.
     raw.extend(pg.resolve_local_pack_raws(None).await?);
-    let ruleset = crate::governance::structure_ruleset(raw);
+    let ruleset = sensei_model::governance::structure_ruleset(raw);
     // Prefer an approved Tier-2 (LLM-merged) ruleset; fall back to the Tier-1 render.
     let md = match pg.get_consolidated_ruleset("global", Some("approved")).await? {
-        Some(row) => crate::governance::wrap_managed(row["content"].as_str().unwrap_or_default()),
-        None => crate::governance::render_rules_md(&ruleset),
+        Some(row) => {
+            sensei_model::governance::wrap_managed(row["content"].as_str().unwrap_or_default())
+        }
+        None => sensei_model::governance::render_rules_md(&ruleset),
     };
     std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let path = dir.join("rules.md");
@@ -462,7 +464,7 @@ async fn insert_with_status(
     }
     // C4: never persist a secret into the shared memory / governance store. Fail
     // closed — reject the write, surfacing only the secret KIND, never the value.
-    let hits = crate::secret_scan::scan(&format!("{}\n{}", body.title, body.content));
+    let hits = sensei_model::secret_scan::scan(&format!("{}\n{}", body.title, body.content));
     if !hits.is_empty() {
         let kinds: Vec<&str> = hits.iter().map(|h| h.kind).collect();
         tracing::warn!(kinds = ?kinds, "rejected a memory write carrying a secret");
@@ -1386,8 +1388,8 @@ pub(crate) async fn source_status(
 
 /// Map a Dōjō resolved pack rule to the daemon's `RawRule`: the pack's `area` is
 /// the display/grouping scope label and `source` the authority namespace. Pure.
-fn pack_rule_to_raw(w: crate::dojo::client::PackRuleWire) -> crate::governance::RawRule {
-    crate::governance::RawRule {
+fn pack_rule_to_raw(w: crate::dojo::client::PackRuleWire) -> sensei_model::governance::RawRule {
+    sensei_model::governance::RawRule {
         id: w.rule_id,
         title: w.statement,
         content: w.body,
@@ -1433,7 +1435,7 @@ impl DojoRulesState {
 async fn resolve_adopted_pack_raws(
     state: &AppState,
     folder_id: &uuid::Uuid,
-) -> Result<(Vec<crate::governance::RawRule>, DojoRulesState), String> {
+) -> Result<(Vec<sensei_model::governance::RawRule>, DojoRulesState), String> {
     let not_bound = || Ok((Vec::new(), DojoRulesState::NotBound));
     let workspace_id = match state.pg.folder_workspace_id(folder_id).await? {
         Some(id) => id,
@@ -1456,7 +1458,7 @@ async fn resolve_adopted_pack_raws(
     let client = crate::dojo::client::DojoClient::for_membership(&membership);
     match client.resolved_pack_rules(&pairs).await {
         Ok(wires) => {
-            let raws: Vec<crate::governance::RawRule> =
+            let raws: Vec<sensei_model::governance::RawRule> =
                 wires.into_iter().map(pack_rule_to_raw).collect();
             let count = raws.len();
             Ok((raws, DojoRulesState::Ok { count }))
@@ -1548,7 +1550,7 @@ pub(crate) async fn resolve_folder(
 pub(crate) async fn resolve_repo_ruleset(
     state: &AppState,
     folder_id: &uuid::Uuid,
-) -> Result<(crate::governance::ResolvedRuleset, DojoRulesState), String> {
+) -> Result<(sensei_model::governance::ResolvedRuleset, DojoRulesState), String> {
     let mut raw = state.pg.resolve_rules_raw(folder_id).await?;
     // Rule packs resolve from TWO planes, in tandem (D-LOCAL-PACKS): the LOCAL
     // sensei.rule_packs replica (offline — bundled/adopted/synced packs) and the
@@ -1561,7 +1563,7 @@ pub(crate) async fn resolve_repo_ruleset(
     raw.extend(state.pg.resolve_local_pack_raws(Some(folder_id)).await?);
     let (remote, dojo_state) = resolve_adopted_pack_raws(state, folder_id).await?;
     raw.extend(remote);
-    Ok((crate::governance::structure_ruleset(raw), dojo_state))
+    Ok((sensei_model::governance::structure_ruleset(raw), dojo_state))
 }
 
 /// Group a resolved ruleset into the CONSTITUTION LADDER: one rung per scope,
@@ -1569,13 +1571,13 @@ pub(crate) async fn resolve_repo_ruleset(
 /// ladder's reading order), each rung's rules kept strongest-first. `general` /
 /// unknown scopes sort first (level -1). Pure.
 fn group_into_ladder(
-    set: &crate::governance::ResolvedRuleset,
+    set: &sensei_model::governance::ResolvedRuleset,
     scopes: &[(String, String, i32)],
 ) -> Vec<serde_json::Value> {
     use std::collections::BTreeMap;
     let meta = |key: &str| scopes.iter().find(|(k, _, _)| k == key).cloned();
     // (level, scope_key) → rules in resolved (strongest-first) order.
-    let mut by_scope: BTreeMap<(i32, String), Vec<&crate::governance::ResolvedRule>> =
+    let mut by_scope: BTreeMap<(i32, String), Vec<&sensei_model::governance::ResolvedRule>> =
         BTreeMap::new();
     for r in &set.rules {
         let key = if r.scope.is_empty() { "general".to_string() } else { r.scope.clone() };
@@ -1649,7 +1651,7 @@ mod tests {
 
     #[test]
     fn group_into_ladder_orders_rungs_by_scope_level() {
-        use crate::governance::{ResolvedRule, ResolvedRuleset};
+        use sensei_model::governance::{ResolvedRule, ResolvedRuleset};
         let mk = |title: &str, scope: &str, enf: &str| ResolvedRule {
             id: title.into(),
             title: title.into(),

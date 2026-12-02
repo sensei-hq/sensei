@@ -212,7 +212,7 @@ pub(crate) async fn seed_git_workspace_folder(
     uniq: &uuid::Uuid,
 ) -> (uuid::Uuid, uuid::Uuid, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    git_init_repo(dir.path());
+    sensei_model::git::test_support::git_init_repo(dir.path());
     let root = dir.path().to_string_lossy().to_string();
     let (pid, fid) = seed_workspace_folder_at(pg, uniq, &root).await;
     // Anchor an early AI-transcript start (2000-01-01) on the repository. The
@@ -397,51 +397,6 @@ pub(crate) async fn seed_second_repository(
     // against an empty set it mistakes for a real one.
     pg.link_workspace_repository(workspace_id, &rid).await.unwrap();
     (fid, rid)
-}
-
-/// `git init` a fresh repo at `dir` with a local commit identity and signing
-/// disabled — the shared bootstrap for the git-sourced churn fixtures. Panics on
-/// any git failure so a broken fixture fails loud rather than silently producing
-/// no churn.
-pub(crate) fn git_init_repo(dir: &std::path::Path) {
-    for args in [
-        &["init", "-q"][..],
-        &["config", "user.email", "test@sensei.test"][..],
-        &["config", "user.name", "Sensei Test"][..],
-        &["config", "commit.gpgsign", "false"][..],
-    ] {
-        let ok = std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok, "git {args:?} failed initializing the churn fixture repo");
-    }
-}
-
-/// Commit `files` (name → content) into the repo at `dir` with the author AND
-/// committer date pinned to `day` (`YYYY-MM-DD`), so `git log`'s committer-day
-/// (`%cd --date=short` — the field churn buckets on) lands on `day`. Writes each
-/// file, `git add -A`, then commits with `GIT_*_DATE` fixed to noon on `day`. Use
-/// distinct content across commits so `--numstat` reflects real per-file line churn.
-pub(crate) fn git_commit_on_day(dir: &std::path::Path, day: &str, files: &[(&str, &str)]) {
-    for (name, content) in files {
-        std::fs::write(dir.join(name), content).unwrap();
-    }
-    let add =
-        std::process::Command::new("git").args(["add", "-A"]).current_dir(dir).status().unwrap();
-    assert!(add.success(), "git add -A failed in the churn fixture repo");
-    let stamp = format!("{day}T12:00:00");
-    let ok = std::process::Command::new("git")
-        .args(["commit", "-q", "-m", "churn fixture"])
-        .current_dir(dir)
-        .env("GIT_AUTHOR_DATE", &stamp)
-        .env("GIT_COMMITTER_DATE", &stamp)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "git commit failed in the churn fixture repo (day {day})");
 }
 
 /// Insert one `activity.sessions` row (with `repo_folder_id = fid`, the durable repo
@@ -632,7 +587,7 @@ pub(crate) async fn seed_correction(
     count: i32,
     workspace_ids: &[uuid::Uuid],
 ) -> uuid::Uuid {
-    let row = crate::corrections::CorrectionRow {
+    let row = sensei_model::corrections::CorrectionRow {
         signature: signature.to_string(),
         text: "test correction".to_string(),
         suggestion: None,

@@ -1758,16 +1758,16 @@ impl PgStore {
     pub async fn persist_edge_fact(
         &self,
         folder_id: &uuid::Uuid,
-        fact: &crate::graph_facts::EdgeFact,
+        fact: &sensei_model::graph_facts::EdgeFact,
         known: &std::collections::HashMap<String, uuid::Uuid>,
         language: Option<&str>,
     ) -> Result<uuid::Uuid, String> {
-        use crate::graph_facts::{OnMiss, TargetRef};
+        use sensei_model::graph_facts::{OnMiss, TargetRef};
 
         let (target_id, target_name) = match &fact.target {
             TargetRef::Lib { fqn, name, package } => {
                 #[cfg(test)]
-                crate::graph_facts::arm_tally::bump(fact.kind, "lib");
+                sensei_model::graph_facts::arm_tally::bump(fact.kind, "lib");
                 let id = self
                     .upsert_lib_node_by_fqn(&crate::db::pg_store::LibNodeRow {
                         folder_id,
@@ -1786,13 +1786,13 @@ impl PgStore {
                     // demonstrated by probe, both end as a resolved edge to an
                     // enriched node — so nothing else can prove it still runs.
                     #[cfg(test)]
-                    crate::graph_facts::arm_tally::bump(fact.kind, "in-file");
+                    sensei_model::graph_facts::arm_tally::bump(fact.kind, "in-file");
                     (Some(*id), None)
                 }
                 None => match on_miss {
                     OnMiss::CreateStub { kind } => {
                         #[cfg(test)]
-                        crate::graph_facts::arm_tally::bump(fact.kind, "stub");
+                        sensei_model::graph_facts::arm_tally::bump(fact.kind, "stub");
                         let id = self
                             .upsert_node_by_fqn(crate::db::pg_store::FqnNode {
                                 folder_id,
@@ -1815,7 +1815,7 @@ impl PgStore {
             },
             TargetRef::Unresolvable { name } => {
                 #[cfg(test)]
-                crate::graph_facts::arm_tally::bump(fact.kind, "unresolvable");
+                sensei_model::graph_facts::arm_tally::bump(fact.kind, "unresolvable");
                 (None, Some(name.clone()))
             }
         };
@@ -3894,7 +3894,7 @@ impl PgStore {
         &self,
         repository_id: &uuid::Uuid,
         sha: &str,
-        files: &std::collections::HashMap<String, crate::qlty::FileComplexity>,
+        files: &std::collections::HashMap<String, sensei_model::qlty::FileComplexity>,
     ) -> Result<u64, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         sqlx_core::query::query("DELETE FROM sensei.file_complexity WHERE repository_id = $1")
@@ -3948,7 +3948,7 @@ impl PgStore {
         &self,
         repository_id: &uuid::Uuid,
         sha: &str,
-        groups: &[crate::qlty::DuplicateGroup],
+        groups: &[sensei_model::qlty::DuplicateGroup],
     ) -> Result<u64, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         sqlx_core::query::query("DELETE FROM sensei.code_duplicates WHERE repository_id = $1")

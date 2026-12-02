@@ -468,9 +468,10 @@ pub(super) async fn compute_group(ctx: &TaskContext, task: &Task) -> Result<u32,
 mod tests {
     use super::*;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, git_commit_on_day, make_ctx, seed_git_workspace_folder,
-        seed_metrics_session, seed_metrics_turn, seed_metrics_workspace_folder,
+        cleanup_metrics_fixture, make_ctx, seed_git_workspace_folder, seed_metrics_session,
+        seed_metrics_turn, seed_metrics_workspace_folder,
     };
+    use sensei_model::git::test_support::git_commit_on_day;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()

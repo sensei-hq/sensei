@@ -198,7 +198,7 @@ pub enum TaskKind {
     WarmInsightCopy,
     /// Global: §9 learning loop — attribute confirmed `playbook_run`s' outcomes
     /// from `activity.sessions`, aggregate per-(axes×playbook) FTR stats, run the
-    /// pure `crate::playbook::learn` policy (bounded reweight + propose), and
+    /// pure `sensei_model::playbook::learn` policy (bounded reweight + propose), and
     /// apply the plan (UPDATE priorities off `base_priority`; UPSERT
     /// `source='learned', enabled=false` proposals). Idempotent; enqueued once
     /// per scheduler tick alongside the other global passes.

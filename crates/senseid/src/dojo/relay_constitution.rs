@@ -10,8 +10,8 @@
 //! duplicate that lost to a higher-authority scope), and the ★-lock count. Pure —
 //! unit-tested without a database.
 
-use crate::governance::RawRule;
 use dojo_protocol::relay::{RelayConstitution, RelayConstitutionConflict, RelayConstitutionRule};
+use sensei_model::governance::RawRule;
 
 /// Compose the effective constitution from already-ordered (strongest-first) raw
 /// rules. Dedup keeps the highest-authority instance of identical content (the

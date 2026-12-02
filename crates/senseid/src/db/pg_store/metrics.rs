@@ -38,7 +38,7 @@ impl PgStore {
         // Per-row measure so we can also compose the MOE consensus JSON
         // the Observatory Impact panel renders. The classification rule
         // is the same ±0.05 FTR band the old bulk UPDATE used; kept in
-        // `crate::verdicts::Verdict::from_ftr_delta` so it's testable.
+        // `sensei_model::verdicts::Verdict::from_ftr_delta` so it's testable.
         //
         // Two-phase per rec:
         //   1. UPDATE the rec (verdict / current_ftr / measured_at).
@@ -86,9 +86,10 @@ impl PgStore {
 
         let mut updated: i64 = 0;
         for (rec_id, trace_id, baseline_ftr, current_ftr, models_used_opt, based_on) in rows {
-            let verdict = crate::verdicts::Verdict::from_ftr_delta(current_ftr - baseline_ftr);
+            let verdict =
+                sensei_model::verdicts::Verdict::from_ftr_delta(current_ftr - baseline_ftr);
             let models_used = models_used_opt.unwrap_or_default();
-            let consensus = crate::verdicts::synthesize_reasoning(
+            let consensus = sensei_model::verdicts::synthesize_reasoning(
                 verdict,
                 baseline_ftr,
                 current_ftr,
@@ -124,7 +125,7 @@ impl PgStore {
             // fires at most once per rec (the atomic pending→negative flip above is
             // the transition signal). Non-fatal: a challenge-write failure must not
             // abort verdict measurement.
-            if verdict == crate::verdicts::Verdict::Negative
+            if verdict == sensei_model::verdicts::Verdict::Negative
                 && let Err(e) = self.challenge_source_memory_for_rec(&rec_id, &based_on).await
             {
                 tracing::warn!(error = %e, rec = %rec_id, "measure_pending_verdicts: challenge source memory failed");
@@ -132,7 +133,7 @@ impl PgStore {
             // Positive mirror: an FTR improvement vindicates the source memory —
             // reinforce it (bumps reinforced_count/strength, drives the promotion
             // ladder). Same once-per-rec transition signal; non-fatal.
-            if verdict == crate::verdicts::Verdict::Positive
+            if verdict == sensei_model::verdicts::Verdict::Positive
                 && let Err(e) = self.reinforce_source_memory_for_rec(&rec_id, &based_on).await
             {
                 tracing::warn!(error = %e, rec = %rec_id, "measure_pending_verdicts: reinforce source memory failed");
@@ -282,7 +283,7 @@ impl PgStore {
     ///
     /// Reads the daily workspace-scope values as (workspace, day) CELLS and the
     /// registry's `derives_from` suppression lists, then defers to
-    /// [`crate::correlate::correlations`] for the statistics — the maths is pure
+    /// [`sensei_model::correlate::correlations`] for the statistics — the maths is pure
     /// and unit-tested there, this only supplies observations.
     /// `workspace_id = None` correlates across EVERY workspace (the portfolio view).
     ///
@@ -318,12 +319,12 @@ impl PgStore {
 
         let mut by_day: std::collections::HashMap<
             (uuid::Uuid, chrono::NaiveDate),
-            crate::correlate::Cell,
+            sensei_model::correlate::Cell,
         > = std::collections::HashMap::new();
         for (pid, day, key, value) in obs {
             by_day.entry((pid, day)).or_default().insert(key, value);
         }
-        let cells: Vec<crate::correlate::Cell> = by_day.into_values().collect();
+        let cells: Vec<sensei_model::correlate::Cell> = by_day.into_values().collect();
 
         let rows: Vec<(String, Option<Vec<String>>)> = sqlx_core::query_as::query_as(
             "SELECT key, derives_from FROM sensei.metrics WHERE derives_from IS NOT NULL",
@@ -334,11 +335,11 @@ impl PgStore {
         let derives: std::collections::HashMap<String, Vec<String>> =
             rows.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))).collect();
 
-        let found = crate::correlate::correlations(&cells, &derives);
+        let found = sensei_model::correlate::correlations(&cells, &derives);
         Ok(serde_json::json!({
             "cells": cells.len(),
-            "min_pairs": crate::correlate::MIN_PAIRS,
-            "min_rho": crate::correlate::MIN_RHO,
+            "min_pairs": sensei_model::correlate::MIN_PAIRS,
+            "min_rho": sensei_model::correlate::MIN_RHO,
             "correlations": found.iter().map(|c| serde_json::json!({
                 "a": c.a, "b": c.b, "rho": c.rho, "n": c.n,
             })).collect::<Vec<_>>(),
@@ -1225,7 +1226,7 @@ impl PgStore {
                 (provider.unwrap_or_default(), model, sessions, ftr, corr, turns)
             })
             .collect();
-        Ok(crate::model_insight::fold_effectiveness(raw))
+        Ok(sensei_model::model_insight::fold_effectiveness(raw))
     }
 
     /// Per-(provider, canonical-model) FTR over a workspace's enriched, model-tagged
@@ -1234,7 +1235,7 @@ impl PgStore {
     pub async fn get_workspace_model_stats(
         &self,
         workspace_id: &uuid::Uuid,
-    ) -> Result<Vec<crate::model_insight::ModelStat>, String> {
+    ) -> Result<Vec<sensei_model::model_insight::ModelStat>, String> {
         let rows: Vec<(Option<String>, String, i64, i64)> = sqlx_core::query_as::query_as(
             "SELECT provider, model, count(*) AS sessions,
                     count(*) FILTER (WHERE ftr)::int8 AS ftr_sessions
@@ -1252,7 +1253,7 @@ impl PgStore {
                 (provider.unwrap_or_default(), model, sessions, ftr)
             })
             .collect();
-        Ok(crate::model_insight::fold_model_stats(raw))
+        Ok(sensei_model::model_insight::fold_model_stats(raw))
     }
 
     pub async fn get_workspace_ftr(

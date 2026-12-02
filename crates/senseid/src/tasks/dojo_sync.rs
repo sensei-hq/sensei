@@ -950,7 +950,7 @@ async fn push_checkout(
     use crate::tasks::graph_push::{HEAD_FORMAT, batch, parse_head, parse_porcelain_z, plan_push};
     let dir = std::path::Path::new(&checkout.abs_path);
     let git = |args: &[&str]| {
-        crate::git::run_text(dir, args)
+        sensei_model::git::run_text(dir, args)
             .map_err(|e| format!("git {args:?} in {}: {e}", checkout.abs_path))
     };
 
@@ -961,8 +961,11 @@ async fn push_checkout(
     }
     let (sha, committed_at) = parse_head(&git(&["log", "-1", HEAD_FORMAT])?)?;
     let dirty = parse_porcelain_z(
-        &crate::git::run_bytes(dir, &["status", "--porcelain", "-z", "--untracked-files=all"])
-            .map_err(|e| format!("git status in {}: {e}", checkout.abs_path))?,
+        &sensei_model::git::run_bytes(
+            dir,
+            &["status", "--porcelain", "-z", "--untracked-files=all"],
+        )
+        .map_err(|e| format!("git status in {}: {e}", checkout.abs_path))?,
     );
 
     // Held back: what is not committed, and what is committed but not yet parsed
