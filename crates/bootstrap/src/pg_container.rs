@@ -13,7 +13,9 @@ use std::process::Command;
 use std::time::Duration;
 
 pub const CONTAINER: &str = "sensei-pg";
-pub const IMAGE: &str = "pgvector/pgvector:pg17";
+/// Fully qualified: Podman refuses a short name it cannot resolve without a
+/// prompt, and Docker reads `docker.io/` as its default anyway.
+pub const IMAGE: &str = "docker.io/pgvector/pgvector:pg17";
 pub const VOLUME: &str = "sensei-pgdata";
 
 /// A Postgres client tool, ready for its arguments: the host's own on macOS
@@ -30,7 +32,7 @@ pub fn pg_tool(tool: &str) -> Result<Command, String> {
         use crate::credentials::{PGPASSWORD, PGUSER, current};
         let user = current(PGUSER)?.ok_or_else(|| format!("{PGUSER} is not set"))?;
         let password = current(PGPASSWORD)?.ok_or_else(|| format!("{PGPASSWORD} is not set"))?;
-        let mut cmd = crate::util::command_for("docker")?;
+        let mut cmd = engine_cli()?;
         cmd.env(PGPASSWORD, password);
         cmd.args(exec_args(tool, &user));
         Ok(cmd)
@@ -63,6 +65,22 @@ pub fn start_args() -> Vec<String> {
     ["start", CONTAINER].map(String::from).into()
 }
 
+/// The container engine's CLI, in order of preference: `docker` (Docker
+/// Desktop, Rancher Desktop, or a Podman install that added the `docker`
+/// alias), else `podman`. Both take the same arguments for everything here.
+pub const ENGINE_CLIS: [&str; 2] = ["docker", "podman"];
+
+pub fn engine_cli() -> Result<Command, String> {
+    pick_engine_cli(crate::util::which_binary).map(Command::new)
+}
+
+fn pick_engine_cli(which: impl Fn(&str) -> Option<String>) -> Result<String, String> {
+    ENGINE_CLIS
+        .iter()
+        .find_map(|name| which(name))
+        .ok_or_else(|| format!("neither {} is installed", ENGINE_CLIS.join(" nor ")))
+}
+
 /// One `docker` invocation's result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
@@ -76,7 +94,7 @@ pub type Runner = fn(&[&str]) -> Result<Run, String>;
 
 /// The real [`Runner`], bounded so a wedged engine cannot hang a health check.
 pub fn docker(args: &[&str]) -> Result<Run, String> {
-    let mut cmd = crate::util::command_for("docker")?;
+    let mut cmd = engine_cli()?;
     cmd.args(args);
     match output_with_timeout(cmd, Duration::from_secs(15)) {
         TimedOutcome::Done(o) => Ok(Run {
@@ -150,6 +168,23 @@ mod tests {
     }
     fn fail(stderr: &str) -> Result<Run, String> {
         Ok(Run { ok: false, stdout: String::new(), stderr: stderr.into() })
+    }
+
+    #[test]
+    fn docker_is_preferred_over_podman() {
+        let found = pick_engine_cli(|name| Some(format!("C:/bin/{name}.exe")));
+        assert_eq!(found, Ok("C:/bin/docker.exe".into()));
+    }
+
+    #[test]
+    fn podman_is_used_when_there_is_no_docker() {
+        let found = pick_engine_cli(|name| (name == "podman").then(|| "C:/bin/podman.exe".into()));
+        assert_eq!(found, Ok("C:/bin/podman.exe".into()));
+    }
+
+    #[test]
+    fn with_neither_the_error_names_both() {
+        assert_eq!(pick_engine_cli(|_| None), Err("neither docker nor podman is installed".into()));
     }
 
     #[test]
@@ -237,7 +272,7 @@ mod tests {
                 "POSTGRES_USER",
                 "-e",
                 "POSTGRES_PASSWORD",
-                "pgvector/pgvector:pg17"
+                "docker.io/pgvector/pgvector:pg17"
             ]
         );
         assert!(!run_args().iter().any(|a| a.contains('=')), "no value on the command line");

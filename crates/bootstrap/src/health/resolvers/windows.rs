@@ -231,7 +231,7 @@ fn winget_remedy(package: &str, name: &str, detail: &str) -> Remedy {
 
 fn install_docker_remedy() -> Remedy {
     Remedy {
-        message: "Postgres runs in Docker on Windows. Install Docker Desktop (Rancher Desktop or Podman also work), start it, then run `sensei doctor --fix` again.".into(),
+        message: "Postgres runs in a container on Windows. Install Docker Desktop, Rancher Desktop or Podman, start it, then run `sensei doctor --fix` again.".into(),
         script: "winget install --id Docker.DockerDesktop -e".into(),
         url: Some("https://docs.docker.com/desktop/setup/install/windows-install/".into()),
     }
@@ -239,7 +239,7 @@ fn install_docker_remedy() -> Remedy {
 
 fn start_docker_remedy() -> Remedy {
     Remedy {
-        message: "Docker is installed but its engine is not running. Start Docker Desktop, wait until it reports the engine running, then run `sensei doctor --fix` again.".into(),
+        message: "The container engine is installed but not running. Start Docker Desktop (or `podman machine start` for Podman), wait until it reports running, then run `sensei doctor --fix` again.".into(),
         script: "docker desktop start".into(),
         url: None,
     }

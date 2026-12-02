@@ -24,11 +24,11 @@ impl Checker for DockerPostgresChecker {
 pub(crate) fn describe(state: &State) -> String {
     match state {
         State::Running => format!("container {CONTAINER} is running"),
-        State::NoDocker(e) => format!("Docker is not installed ({e})"),
-        State::EngineDown(e) => format!("the Docker engine is not running ({e})"),
+        State::NoDocker(e) => format!("no container engine is installed ({e})"),
+        State::EngineDown(e) => format!("the container engine is not running ({e})"),
         State::Missing => format!("container {CONTAINER} does not exist"),
         State::Stopped => format!("container {CONTAINER} is stopped"),
-        State::Unknown(e) => format!("docker could not report on {CONTAINER}: {e}"),
+        State::Unknown(e) => format!("the container engine could not report on {CONTAINER}: {e}"),
     }
 }
 
@@ -102,15 +102,16 @@ mod tests {
         };
         let o = c.check();
         assert!(matches!(o.status, ComponentStatus::Failed));
-        assert!(o.detail.unwrap().starts_with("the Docker engine is not running"));
+        assert!(o.detail.unwrap().starts_with("the container engine is not running"));
     }
 
     #[test]
     fn no_docker_fails_naming_docker() {
-        let c = DockerPostgresChecker { run: |_| Err("docker not installed".into()) };
+        let c =
+            DockerPostgresChecker { run: |_| Err("neither docker nor podman is installed".into()) };
         assert_eq!(
             c.check().detail.as_deref(),
-            Some("Docker is not installed (docker not installed)")
+            Some("no container engine is installed (neither docker nor podman is installed)")
         );
     }
 
