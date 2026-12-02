@@ -211,7 +211,7 @@ fn nth_commit_day_before(root: &str, day: NaiveDate, n: u32) -> Option<NaiveDate
 /// they were file paths — 8.6% of what it called a path could not be one. It
 /// also turned a binary file's UNKNOWN churn into a reported `0` via
 /// `unwrap_or(0)`. Reading bytes under `-z` through
-/// [`crate::indexer::git_history`] fixes both at the source, and the DRY rule
+/// [`crate::git::history`] fixes both at the source, and the DRY rule
 /// means there is now exactly one such reader in the tree.
 ///
 /// WHAT IS DELIBERATELY UNCHANGED, because churn's values must not move:
@@ -225,7 +225,7 @@ fn nth_commit_day_before(root: &str, day: NaiveDate, n: u32) -> Option<NaiveDate
 /// Pure over already-parsed commits so it is unit-testable without a git
 /// subprocess, exactly as its predecessor was.
 fn fold_churn_by_day(
-    commits: &[crate::indexer::git_history::Commit],
+    commits: &[crate::git::history::Commit],
 ) -> HashMap<NaiveDate, HashMap<String, i64>> {
     let mut by_day: HashMap<NaiveDate, HashMap<String, i64>> = HashMap::new();
     for c in commits {
@@ -295,7 +295,7 @@ fn git_day_file_churn(
         "-z",
         "-M",
         "--numstat",
-        crate::indexer::git_history::PRETTY_FORMAT,
+        crate::git::history::PRETTY_FORMAT,
         "--since",
         &since,
         "--until",
@@ -309,7 +309,7 @@ fn git_day_file_churn(
     let Ok(out) = crate::git::run_bytes(std::path::Path::new(root), &args) else {
         return HashMap::new();
     };
-    let Ok(commits) = crate::indexer::git_history::parse_log(&out) else {
+    let Ok(commits) = crate::git::history::parse_log(&out) else {
         return HashMap::new();
     };
     let mut by_day = fold_churn_by_day(&commits);
@@ -556,7 +556,7 @@ mod tests {
     /// counting as a touched file.
     #[test]
     fn churn_folds_line_churn_by_committer_day_and_file() {
-        use crate::indexer::git_history::parse_log;
+        use crate::git::history::parse_log;
 
         // Two commits on 2020-01-01 (a.rs +3/-1, b.rs +0/-2; then a.rs +2/-0)
         // and one on 2020-01-02 (a.rs +5/-0, bin.png binary). Author dates are

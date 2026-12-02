@@ -23,7 +23,6 @@ pub mod placement;
 // `languages/<that language>.rs`.
 pub mod dbd_import;
 pub mod ef_core;
-pub mod git_history;
 pub mod impact;
 pub mod incremental;
 pub mod lang;

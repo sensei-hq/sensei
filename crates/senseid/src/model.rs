@@ -4,9 +4,11 @@
 pub mod analysis;
 pub mod catalogue;
 pub mod code_graph;
+pub mod code_read;
 pub mod collective;
 pub mod dojo;
 pub mod libraries;
+pub mod mcp;
 pub mod sdlc;
 pub mod task;
 pub mod tool_signals;

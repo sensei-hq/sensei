@@ -69,6 +69,8 @@
 //! the failure this module exists to prevent. If a deadline is ever added it
 //! must surface as its own error variant. It must never truncate an `Ok`.
 
+pub mod history;
+
 use std::path::Path;
 use std::process::{Command, Stdio};
 

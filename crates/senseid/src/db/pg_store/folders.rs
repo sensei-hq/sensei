@@ -2555,7 +2555,7 @@ impl PgStore {
         &self,
         node_ids: &[uuid::Uuid],
     ) -> Result<
-        std::collections::HashMap<uuid::Uuid, crate::code_read::provenance::Provenance>,
+        std::collections::HashMap<uuid::Uuid, crate::model::code_read::provenance::Provenance>,
         String,
     > {
         type Row = (uuid::Uuid, String, Option<String>, String, i64);
@@ -2583,7 +2583,7 @@ impl PgStore {
             .map(|(id, checkout, branch, file, indexed_mtime)| {
                 (
                     id,
-                    crate::code_read::provenance::Provenance {
+                    crate::model::code_read::provenance::Provenance {
                         checkout,
                         branch,
                         file,

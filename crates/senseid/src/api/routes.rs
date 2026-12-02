@@ -1724,13 +1724,13 @@ mod tests {
             .unwrap()
             .expect("the fixture's repository");
         let at = chrono::DateTime::parse_from_rfc3339("2026-10-01T10:00:00+00:00").unwrap();
-        let touch = |path: &str| crate::indexer::git_history::FileTouch {
-            path: crate::indexer::git_history::GitBytes::from(path.as_bytes()),
+        let touch = |path: &str| crate::git::history::FileTouch {
+            path: crate::git::history::GitBytes::from(path.as_bytes()),
             lines_changed: Some(1),
             renamed_from: None,
         };
         let commits: Vec<_> = (0..10)
-            .map(|i| crate::indexer::git_history::Commit {
+            .map(|i| crate::git::history::Commit {
                 sha: format!("{i:040x}"),
                 authored_at: at,
                 committed_at: at,
