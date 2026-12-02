@@ -347,10 +347,14 @@ mod tests {
     /// crates, and the tangle the layering work broke up was one of them.
     /// Measured 5 on 2026-12-01; it may only go down.
     ///
+    /// Lowered 5 -> 4 on 2026-12-01: the script-name classifier moved from
+    /// `classifiers::command_category` to `model::command_category`, breaking
+    /// `classifiers` <-> `model`.
+    ///
     /// Breaking mutation: reference `model` from `util`, which `model` uses.
     #[test]
     fn module_cycles_only_go_down() {
-        const CEILING: usize = 5;
+        const CEILING: usize = 4;
         let (_, refs) = production_references();
         let cycles = module_cycles(&refs);
         println!(
