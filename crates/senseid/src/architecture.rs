@@ -463,6 +463,43 @@ mod tests {
         assert!(crates.join("relay/src/lib.rs").exists(), "`relay` is not in sensei-relay");
     }
 
+    /// Step 9b, before the store becomes a crate: nothing under `db/` names the
+    /// daemon above it, tests included. A crate's tests compile with the crate,
+    /// so a store test that seeds through a worker or calls the domain cannot
+    /// come with it; it is the daemon's test, and lives there.
+    ///
+    /// Breaking mutation: call `crate::tasks::test_support::seed_node` from a
+    /// store test.
+    #[test]
+    fn the_store_names_nothing_of_the_daemon_tests_included() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let modules: BTreeSet<String> = std::fs::read_dir(&src)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().trim_end_matches(".rs").to_string())
+            .collect();
+        let reference = regex::Regex::new(r"\bcrate::([a-z_][a-z0-9_]*)").unwrap();
+        let mut outside: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut stack = vec![src.join("db")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let text = regex::Regex::new(r"//[^\n]*").unwrap().replace_all(&text, "");
+                for cap in reference.captures_iter(&text) {
+                    if cap[1] != *"db" && modules.contains(&cap[1]) {
+                        let rel = path.strip_prefix(&src).unwrap().display().to_string();
+                        outside.entry(cap[1].to_string()).or_default().insert(rel);
+                    }
+                }
+            }
+        }
+        assert!(outside.is_empty(), "the store still names the daemon: {outside:#?}");
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose.
     ///
     /// Breaking mutation: let an unmapped module through.
