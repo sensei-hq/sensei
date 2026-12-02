@@ -248,10 +248,13 @@ mod tests {
     /// watchdog's log prefix moved from `tasks` to `model::task`, and the
     /// tool-signal derivation from `api::handlers` to `model::tool_signals`.
     ///
+    /// Lowered 66 -> 65 on 2026-12-01: the session usage types moved from
+    /// `tracker::usage` to `model::tracker::usage`.
+    ///
     /// Breaking mutation: add a `crate::api::…` reference to a task handler.
     #[test]
     fn upward_references_only_go_down() {
-        const CEILING: usize = 66;
+        const CEILING: usize = 65;
         let (_, refs) = production_references();
         let mut upward = 0;
         let mut by_pair: BTreeMap<(Layer, Layer), usize> = BTreeMap::new();
