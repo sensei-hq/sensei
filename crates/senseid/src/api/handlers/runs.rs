@@ -21,7 +21,7 @@ use axum::{
 };
 
 use crate::api::state::AppState;
-use dojo_protocol::relay::{RelayRunStatus, SegmentState};
+use dojo_protocol::runs::{RunStatus, StepState};
 use sensei_model::runs::{NewRun, RunEventKind};
 
 /// Cap on the cadence events returned for a single run — the recent tail is what
@@ -223,7 +223,7 @@ pub(crate) async fn pause_run(
     };
 
     if let Err(e) =
-        state.pg.update_run_status(&run_id, RelayRunStatus::Paused, Some(until), reason).await
+        state.pg.update_run_status(&run_id, RunStatus::Paused, Some(until), reason).await
     {
         tracing::error!(error = %e, "pause_run failed");
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
@@ -334,7 +334,7 @@ pub(crate) async fn update_task_status(
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let run_id = uuid::Uuid::parse_str(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let Some(new_state) = body["state"].as_str().and_then(SegmentState::from_db_str) else {
+    let Some(new_state) = body["state"].as_str().and_then(StepState::from_db_str) else {
         return Err(StatusCode::BAD_REQUEST);
     };
     let note = body["note"].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -381,14 +381,14 @@ pub(crate) async fn update_task_status(
 /// progress clock). `Pending` emits nothing (the initial state, not a
 /// transition). A task-level failure/block is a `Flagged` marker — NOT a run-level
 /// `Failed` (only `report_run_outcome` fails a run).
-fn task_event_kind(state: SegmentState) -> Option<RunEventKind> {
+fn task_event_kind(state: StepState) -> Option<RunEventKind> {
     match state {
-        SegmentState::Active => Some(RunEventKind::FeatureStarted),
-        SegmentState::Done | SegmentState::Skipped => Some(RunEventKind::FeatureDone),
-        SegmentState::Failed | SegmentState::Blocked | SegmentState::NeedsReview => {
+        StepState::Active => Some(RunEventKind::FeatureStarted),
+        StepState::Done | StepState::Skipped => Some(RunEventKind::FeatureDone),
+        StepState::Failed | StepState::Blocked | StepState::NeedsReview => {
             Some(RunEventKind::Flagged)
         }
-        SegmentState::Pending => None,
+        StepState::Pending => None,
     }
 }
 
@@ -404,8 +404,8 @@ pub(crate) async fn report_run_outcome(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let run_id = uuid::Uuid::parse_str(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
     let status = match body["outcome"].as_str().map(str::trim) {
-        Some("done") => RelayRunStatus::Done,
-        Some("failed") => RelayRunStatus::Failed,
+        Some("done") => RunStatus::Done,
+        Some("failed") => RunStatus::Failed,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
     let summary = body["summary"].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -423,8 +423,7 @@ pub(crate) async fn report_run_outcome(
         tracing::error!(error = %e, run = %id, "report_run_outcome: complete_run failed");
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
     }
-    let kind =
-        if status == RelayRunStatus::Done { RunEventKind::Done } else { RunEventKind::Failed };
+    let kind = if status == RunStatus::Done { RunEventKind::Done } else { RunEventKind::Failed };
     let _ = state
         .pg
         .append_run_event(
