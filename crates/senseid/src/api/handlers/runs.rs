@@ -90,7 +90,7 @@ async fn resolve_workspace_and_author(
     let (author_name, author_email) = match workspace_id {
         Some(pid) => match state.pg.workspace_root_path(&pid).await.ok().flatten() {
             Some(dir) => {
-                let user = crate::git_identity::read_git_user(std::path::Path::new(&dir));
+                let user = sensei_engine::git_identity::read_git_user(std::path::Path::new(&dir));
                 (user.name, user.email)
             }
             None => (None, None),
@@ -111,11 +111,12 @@ async fn run_created_response(
     state: &AppState,
     run: sensei_model::runs::Run,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let memberships =
-        crate::tasks::handlers::resolve_run_memberships(&state.pg, &run).await.unwrap_or_default();
-    let track_url = crate::resolution::Resolution::from_unique(memberships.iter())
+    let memberships = sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, &run)
+        .await
+        .unwrap_or_default();
+    let track_url = sensei_engine::resolution::Resolution::from_unique(memberships.iter())
         .resolved()
-        .map(|m| crate::dojo::memberships::dojo_run_url(&m.registry_url, &run.id));
+        .map(|m| sensei_engine::dojo::memberships::dojo_run_url(&m.registry_url, &run.id));
     (StatusCode::CREATED, Json(serde_json::json!({ "run": run, "track_url": track_url })))
 }
 
@@ -264,7 +265,8 @@ pub(crate) async fn register_plan(
     let Some(plan_val) = body.get("plan").filter(|v| !v.is_null()) else {
         return bad("plan is required and must be a valid JSON object".into());
     };
-    let graph: crate::plan_graph::PlanGraph = match serde_json::from_value(plan_val.clone()) {
+    let graph: sensei_engine::plan_graph::PlanGraph = match serde_json::from_value(plan_val.clone())
+    {
         Ok(g) => g,
         Err(e) => return bad(format!("invalid plan structure: {e}")),
     };
@@ -274,7 +276,7 @@ pub(crate) async fn register_plan(
     if graph.task_count() == 0 {
         return bad("plan has no tasks".into());
     }
-    if let Err(e) = crate::plan_graph::validate(&graph) {
+    if let Err(e) = sensei_engine::plan_graph::validate(&graph) {
         return bad(format!("invalid plan graph: {e}"));
     }
 
@@ -302,7 +304,7 @@ pub(crate) async fn register_plan(
         author_name,
         author_email,
         plan_graph: Some(normalized),
-        assistant: crate::plan_graph::primary_agent(&graph),
+        assistant: sensei_engine::plan_graph::primary_agent(&graph),
     };
     let id = match state.pg.create_run(&new).await {
         Ok(id) => id,
@@ -345,14 +347,14 @@ pub(crate) async fn update_task_status(
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
-    let mut graph: crate::plan_graph::PlanGraph = match serde_json::from_value(raw) {
+    let mut graph: sensei_engine::plan_graph::PlanGraph = match serde_json::from_value(raw) {
         Ok(g) => g,
         Err(e) => {
             tracing::error!(error = %e, run = %id, "update_task_status: plan_graph parse failed");
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
-    if !crate::plan_graph::set_task_state(&mut graph, &task_id, new_state) {
+    if !sensei_engine::plan_graph::set_task_state(&mut graph, &task_id, new_state) {
         return Err(StatusCode::NOT_FOUND); // unknown task id — never a silent no-op
     }
     let updated = match serde_json::to_value(&graph) {
@@ -440,7 +442,8 @@ pub(crate) async fn report_run_outcome(
     // federating it. Enqueue ONE final PublishRun so the terminal status
     // (done/failed) reaches Dōjō — otherwise the last-federated "running" stays
     // stale on the phone/console.
-    crate::tasks::advance_run_scheduler::enqueue_publish_run(&state.task_queue, &run_id).await;
+    sensei_engine::tasks::advance_run_scheduler::enqueue_publish_run(&state.task_queue, &run_id)
+        .await;
 
     match state.pg.get_run(&run_id).await {
         Ok(Some(run)) => Ok(Json(serde_json::json!({ "run": run }))),
@@ -475,7 +478,9 @@ pub(crate) async fn get_pending_nudges(
         }
     };
     let empty = || Ok(Json(serde_json::json!({ "nudges": [] })));
-    let memberships = match crate::tasks::handlers::resolve_run_memberships(&state.pg, &run).await {
+    let memberships = match sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, &run)
+        .await
+    {
         Ok(m) => m,
         Err(e) => {
             tracing::warn!(error = %e, run = %id, "get_pending_nudges: membership resolve failed (fail-soft)");
@@ -485,17 +490,19 @@ pub(crate) async fn get_pending_nudges(
     // Poll THIS run's dōjō only. Exactly one resolved → use it; ambiguous
     // (unbound run, several enabled dōjōs) → surface nothing rather than an
     // arbitrary tenant's inbox.
-    let m = match crate::resolution::Resolution::from_unique(memberships.iter()) {
-        crate::resolution::Resolution::Resolved(m) => m,
-        crate::resolution::Resolution::Ambiguous { count } => {
+    let m = match sensei_engine::resolution::Resolution::from_unique(memberships.iter()) {
+        sensei_engine::resolution::Resolution::Resolved(m) => m,
+        sensei_engine::resolution::Resolution::Ambiguous { count } => {
             tracing::debug!(run = %id, count, "get_pending_nudges: {count} enabled memberships for an unbound run — no steer surfaced (ambiguous dōjō)");
             return empty();
         }
-        crate::resolution::Resolution::Unresolved => return empty(),
+        sensei_engine::resolution::Resolution::Unresolved => return empty(),
     };
-    let client = crate::dojo::client::DojoClient::for_membership(m);
+    let client = sensei_engine::dojo::client::DojoClient::for_membership(m);
     let nudges = match client.poll_inbox(0).await {
-        Ok(pull) => crate::dojo::relay_nudge::pickup_nudges(&pull.items, &run_id.to_string()),
+        Ok(pull) => {
+            sensei_engine::dojo::relay_nudge::pickup_nudges(&pull.items, &run_id.to_string())
+        }
         Err(e) => {
             tracing::warn!(error = %e, run = %id, "get_pending_nudges: inbox poll failed (fail-soft)");
             Vec::new()
@@ -514,13 +521,13 @@ pub(crate) async fn get_pending_nudges(
 mod tests {
     use super::*;
     use crate::api::state::SharedState;
-    use crate::tasks::queue::TaskQueue;
+    use sensei_engine::tasks::queue::TaskQueue;
     use sensei_model::runs::{NewRun, RunEventKind};
     use std::sync::Arc;
 
     async fn make_state() -> Option<AppState> {
         let queue = Arc::new(TaskQueue::new());
-        let gateway = crate::gateway_setup::init::init_gateway_test().await;
+        let gateway = sensei_engine::gateway_setup::init::init_gateway_test().await;
         let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(SharedState {
             task_queue: queue,
@@ -531,7 +538,7 @@ mod tests {
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -820,7 +827,7 @@ mod tests {
         assert!(
             state
                 .task_queue
-                .has_pending_kind_path(crate::tasks::TaskKind::PublishRun, &id.to_string())
+                .has_pending_kind_path(sensei_engine::tasks::TaskKind::PublishRun, &id.to_string())
                 .await,
             "report_run_outcome enqueues a final PublishRun for the terminal status"
         );

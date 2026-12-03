@@ -22,7 +22,9 @@ async fn re_detect_preserves_the_model_authored_description() {
         .unwrap();
     s.insert_edge(&fid, &n1, sensei_store::pg_store::EdgeTarget::Node(&n2), "calls").await.unwrap();
 
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    sensei_engine::tasks::code_index::community::detect_communities_for_folder(&s, &fid)
+        .await
+        .unwrap();
 
     // What enrich_community_descriptions writes, off-barrier, after a model call.
     sqlx_core::query::query(
@@ -36,7 +38,9 @@ async fn re_detect_preserves_the_model_authored_description() {
     .unwrap();
 
     // An unchanged graph re-detected — the common case on any re-scan.
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    sensei_engine::tasks::code_index::community::detect_communities_for_folder(&s, &fid)
+        .await
+        .unwrap();
 
     let rows: Vec<(Option<String>, serde_json::Value)> = sqlx_core::query_as::query_as(
         "SELECT description, props FROM inference.communities WHERE folder_id = $1",
@@ -73,7 +77,9 @@ async fn re_detect_discards_a_description_whose_cluster_changed() {
         .await
         .unwrap();
     s.insert_edge(&fid, &a, sensei_store::pg_store::EdgeTarget::Node(&b), "calls").await.unwrap();
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    sensei_engine::tasks::code_index::community::detect_communities_for_folder(&s, &fid)
+        .await
+        .unwrap();
 
     sqlx_core::query::query(
         "UPDATE inference.communities
@@ -100,7 +106,9 @@ async fn re_detect_discards_a_description_whose_cluster_changed() {
             .await
             .unwrap();
     }
-    crate::tasks::code_index::community::detect_communities_for_folder(&s, &fid).await.unwrap();
+    sensei_engine::tasks::code_index::community::detect_communities_for_folder(&s, &fid)
+        .await
+        .unwrap();
 
     let stale: (i64,) = sqlx_core::query_as::query_as(
         "SELECT count(*) FROM inference.communities

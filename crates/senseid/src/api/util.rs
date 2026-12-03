@@ -153,15 +153,15 @@ mod tests {
     async fn make_state() -> Option<crate::api::state::AppState> {
         let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(std::sync::Arc::new(crate::api::state::SharedState {
-            task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
+            task_queue: std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
             pg,
-            gateway: crate::gateway_setup::init::init_gateway_test().await,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,

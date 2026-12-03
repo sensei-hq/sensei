@@ -388,7 +388,7 @@ pub(crate) async fn graph_tree(
         tracing::warn!(error = %e, repo_id = %repo_id, "graph_tree: get_nodes_scoped failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok(Json(crate::code_tree::build_tree(&folders, &nodes)))
+    Ok(Json(sensei_engine::code_tree::build_tree(&folders, &nodes)))
 }
 
 // ── Patterns ────────────────────────────────────────────────────────────────

@@ -1,8 +1,8 @@
 use super::routes::{create_degraded_router, create_router};
 use super::state::SharedState;
-use crate::tasks::executor::{TaskContext, spawn_workers};
-use crate::tasks::queue::TaskQueue;
 use axum::http::Method;
+use sensei_engine::tasks::executor::{TaskContext, spawn_workers};
+use sensei_engine::tasks::queue::TaskQueue;
 use std::sync::Arc;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
@@ -227,10 +227,10 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
                     // boot, so no flap guard is needed. Provisioning stays
                     // silent — a wait is not news.
                     {
-                        use crate::notifications::Notifier;
+                        use sensei_engine::notifications::Notifier;
                         let (level, title, body) =
-                            crate::notifications::degraded_note(&cfg.db_name);
-                        crate::notifications::DesktopNotifier.notify(level, &title, &body);
+                            sensei_engine::notifications::degraded_note(&cfg.db_name);
+                        sensei_engine::notifications::DesktopNotifier.notify(level, &title, &body);
                     }
                     tracing::warn!(
                         "senseid listening on :{} (degraded — DB unavailable; self-heal armed)",
@@ -275,7 +275,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
             // block never ran in normal operation and the daemon was killed
             // outright. Measured 2026-09-30: 56 orphaned Postgres backends, the
             // oldest nearly three hours, with no owning process alive.
-            crate::shutdown::shutdown_signal().await;
+            sensei_engine::shutdown::shutdown_signal().await;
             tracing::info!("Shutting down...");
 
             // ORDER IS THE DESIGN. Stop taking new work first, so nothing starts
@@ -285,7 +285,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
                 q.begin_shutdown().await;
             }
             if let Some(q) = watcher_queue {
-                let watcher = crate::watcher::root_watcher::RootWatcher::instance(q);
+                let watcher = sensei_engine::watcher::root_watcher::RootWatcher::instance(q);
                 if let Ok(mut w) = watcher.lock() {
                     w.stop();
                     tracing::info!("Watcher stopped");
@@ -382,26 +382,27 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
     // Table-driven gateway config (#76): load routers/models/chains from the
     // `gateway.*` tables. A load error is logged and degrades to the in-code
     // baseline rather than failing daemon startup.
-    let db_config = match crate::gateway_setup::config_loader::load_gateway_config(&pg).await {
-        Ok(Some(cfg)) => {
-            tracing::info!(
-                "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
-                cfg.routers.len(),
-                cfg.models.len(),
-                cfg.chains.len()
-            );
-            Some(cfg)
-        }
-        Ok(None) => {
-            tracing::info!("Gateway: no chains in DB — falling back to baseline config");
-            None
-        }
-        Err(e) => {
-            tracing::warn!("Gateway: failed to load table-driven config ({e}); using baseline");
-            None
-        }
-    };
-    let (gateway, provisioning) = crate::gateway_setup::init::init_gateway(db_config).await;
+    let db_config =
+        match sensei_engine::gateway_setup::config_loader::load_gateway_config(&pg).await {
+            Ok(Some(cfg)) => {
+                tracing::info!(
+                    "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
+                    cfg.routers.len(),
+                    cfg.models.len(),
+                    cfg.chains.len()
+                );
+                Some(cfg)
+            }
+            Ok(None) => {
+                tracing::info!("Gateway: no chains in DB — falling back to baseline config");
+                None
+            }
+            Err(e) => {
+                tracing::warn!("Gateway: failed to load table-driven config ({e}); using baseline");
+                None
+            }
+        };
+    let (gateway, provisioning) = sensei_engine::gateway_setup::init::init_gateway(db_config).await;
 
     // One toggle-config read at boot. A read FAILURE is not absence: it is
     // said (warn) and the manifest stands for that layer — never a silent
@@ -425,10 +426,13 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
     // Bound once: every `release_pubkey` use site dangles in the indexer
     // (a re-export it cannot follow), so two calls would spend the
     // dangling-references ratchet for nothing.
-    let release_key = crate::toggles::release_pubkey();
-    let toggles = crate::toggles::ToggleState::load(&crate::toggles::manifest_path(), &release_key);
-    let pushed = boot_toggle_config(&pg, crate::toggles::PUSHED_OVERRIDES_KEY).await;
-    let local = boot_toggle_config(&pg, crate::toggles::LOCAL_OVERRIDES_KEY).await;
+    let release_key = sensei_engine::toggles::release_pubkey();
+    let toggles = sensei_engine::toggles::ToggleState::load(
+        &sensei_engine::toggles::manifest_path(),
+        &release_key,
+    );
+    let pushed = boot_toggle_config(&pg, sensei_engine::toggles::PUSHED_OVERRIDES_KEY).await;
+    let local = boot_toggle_config(&pg, sensei_engine::toggles::LOCAL_OVERRIDES_KEY).await;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -449,7 +453,7 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
         toggles: std::sync::Arc::new(toggles),
     });
     // Dev-key loudness lives at the callers (bootstrap holds no logger).
-    if crate::toggles::using_dev_key() {
+    if sensei_engine::toggles::using_dev_key() {
         tracing::warn!(
             "toggles: SENSEI_RELEASE_PUBKEY unset — using the DEV key; release builds must set it"
         );
@@ -469,7 +473,7 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
         trackers: state.trackers.clone(),
         _graph_path: None,
         logger: task_logger,
-        notifier: Arc::new(crate::notifications::DesktopNotifier),
+        notifier: Arc::new(sensei_engine::notifications::DesktopNotifier),
     });
     // The router needs only `state`, so it serves while boot runs. Boot's steps
     // wait on the database (schema deploy, startup reconciles, the version
@@ -487,7 +491,7 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
 async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc<TaskContext>) {
     // Schema first (#260): a new binary deploys its release's schema before any
     // worker touches the database — `brew upgrade` neither deploys nor restarts.
-    crate::tasks::schema_deploy::on_boot(&state.pg).await;
+    sensei_engine::tasks::schema_deploy::on_boot(&state.pg).await;
 
     // First run (#455): a machine that skipped the setup wizard still gets its
     // installs. Detected once, when no install row exists; never on every boot
@@ -496,7 +500,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
         let pg = state.pg.clone();
         tokio::spawn(async move {
             match pg.assistant_installs_empty().await {
-                Ok(true) => match crate::assistants::sync_installs(&pg, &[]).await {
+                Ok(true) => match sensei_engine::assistants::sync_installs(&pg, &[]).await {
                     Ok(rows) => {
                         tracing::info!(stored = rows.len(), "startup: detected assistant installs")
                     }
@@ -543,7 +547,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     tracing::info!(workers = n, cores, "spawning task workers");
     spawn_workers(task_ctx, n);
 
-    crate::tasks::progress_emitter::spawn(
+    sensei_engine::tasks::progress_emitter::spawn(
         task_queue.sender().subscribe(),
         state.event_tx.clone(),
         Arc::new(state.pg.clone()),
@@ -565,7 +569,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     //
     // Crash-safe through the cleared per-file gate; the version is recorded as
     // soon as every root is cleared and queued (#544).
-    crate::tasks::version_rescan::maybe_rescan_on_version_change(
+    sensei_engine::tasks::version_rescan::maybe_rescan_on_version_change(
         &state.pg,
         &task_queue,
         env!("CARGO_PKG_VERSION"),
@@ -574,13 +578,13 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
 
     // Periodically enrich/analyze workspaces whose sessions changed (#67). First
     // tick fires immediately, so a freshly-started daemon backfills enrichment.
-    crate::tasks::analyzer_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::analyzer_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
 
     // Metrics pipeline (Phase 4): once-daily (watermarked), enqueue the active
     // metric registry per workspace — one ComputeGroupMetrics per base group + a
     // ComputeHealth barrier. Mirrors the analyzer scheduler's spawn/watermark
     // pattern; the first tick backfills if a day has elapsed since the last run.
-    crate::tasks::metrics_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::metrics_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
 
     // First-install / boot metric-history recovery. Two complementary triggers,
     // because they cover different boot shapes:
@@ -620,7 +624,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
             // completes and finds little — trigger #1's analysis hook re-plans as
             // sessions become measurable; on a persist-boot the sessions are already
             // measurable, so THIS is what backfills their history.
-            match crate::tasks::metrics_scheduler::enqueue_backfill_all(&queue, &pg).await {
+            match sensei_engine::tasks::metrics_scheduler::enqueue_backfill_all(&queue, &pg).await {
                 Ok(0) => tracing::debug!(
                     "startup: metric backfill skipped (a plan wave is already in flight)"
                 ),
@@ -637,7 +641,10 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // auto-resumes due pauses and enqueues an AdvanceRun per active run. P3.2
     // only heartbeats + logs housekeeping; the agent spawn/drive is P3.3. DB
     // errors (incl. a not-yet-deployed runs table) are logged, never fatal.
-    crate::tasks::advance_run_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::advance_run_scheduler::spawn(
+        task_queue.clone(),
+        Arc::new(state.pg.clone()),
+    );
 
     // Relay-engine (P3.6): the run watchdog. Every 60s it sweeps running/stalled
     // runs — a stale-heartbeat running run is marked stalled, a stalled run is
@@ -645,33 +652,33 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // the recovery cap escalates to crashed. Degrade-never-stop: a hung/dead run
     // is recovered or surfaced, never left silently wedged. Tolerates a
     // not-yet-deployed runs table (warn, never fatal).
-    crate::tasks::watchdog_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::watchdog_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
     // Forge-token standing. Cheap (one GET /user per signed-in persona, only when
     // the decision says asking is worth it) and the only thing that turns a
     // silently-dead token into a fact the UI can act on.
-    crate::tasks::forge_token_check::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::forge_token_check::spawn(Arc::new(state.pg.clone()));
     // Relay lanes: expire lapsed lane leases, suspend their work, re-offer
     // past the grace, end limit pauses, release abandoned review claims,
     // nudge about floating reviews, and run the merge gate for approved
     // branches. The `relay_lease` schedule owns the cadence; a
     // not-yet-converged relay schema warns, never fatals.
-    crate::tasks::relay_lease_sweep::spawn(
+    sensei_engine::tasks::relay_lease_sweep::spawn(
         Arc::new(state.pg.clone()),
         state.event_tx.clone(),
         Arc::new(sensei_relay::gate::GitGateRunner),
     );
     // Relay janitor: the `relay_janitor` schedule owns the hourly cadence;
     // the sweep also triggers a pass when a run ends.
-    crate::tasks::relay_janitor::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::relay_janitor::spawn(Arc::new(state.pg.clone()));
     // Relay health sentinel: the `relay_health` schedule owns the 15 s
     // cadence; it warns, cleans, and throttles claims when the host fills.
-    crate::tasks::relay_health::spawn(
+    sensei_engine::tasks::relay_health::spawn(
         Arc::new(state.pg.clone()),
         state.event_tx.clone(),
-        Arc::new(crate::notifications::DesktopNotifier),
+        Arc::new(sensei_engine::notifications::DesktopNotifier),
     );
     // Tracker integrations: mirror connected boards, drain removed credentials.
-    crate::tasks::tracker_sync::spawn(Arc::new(state.pg.clone()), state.trackers.clone());
+    sensei_engine::tasks::tracker_sync::spawn(Arc::new(state.pg.clone()), state.trackers.clone());
 
     // Watcher safety net: frequently (boot + the `reconcile` schedule,
     // default 300s) re-scan every watch root so the index converges even when
@@ -680,7 +687,10 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // (Bug 3) + prunes orphan nodes (Bug 2). The two-tier mtime gate makes a
     // no-op re-scan stat-only, so this is cheap to run often. The boot reconcile
     // ALWAYS runs (drift-safety); overlap-guarded so reconciles never stack.
-    crate::tasks::reconcile_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::reconcile_scheduler::spawn(
+        task_queue.clone(),
+        Arc::new(state.pg.clone()),
+    );
 
     // Index integrity self-audit (P2): a conservative (daily, watermark-gated)
     // sweep that GENERALIZES the point-fix self-heals into one continuous
@@ -689,44 +699,50 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // file/folder (heavier than the reconcile), so it runs on its own
     // `audit.last_run` cadence, NOT every reconcile tick. Read-only twin behind
     // `GET /api/index/doctor` / `sensei index doctor`.
-    crate::tasks::index_audit::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::index_audit::spawn(Arc::new(state.pg.clone()));
 
     // Log retention (#74): periodically prune `public.logs` older than the
     // configured window (default 30d, daily). First tick prunes on startup.
-    crate::tasks::log_pruner::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::log_pruner::spawn(Arc::new(state.pg.clone()));
     // Workstream F: daily library-update detection → 'library_update' recommendations.
-    crate::tasks::library_update_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::library_update_scheduler::spawn(
+        task_queue.clone(),
+        Arc::new(state.pg.clone()),
+    );
 
     // Activity-data retention (#74): periodically prune raw activity older
     // than `activity.retention_days` (default 30d, daily), guarded by
     // `analyzed_at IS NOT NULL` so the pruner never drops a session before
     // the analyzer has derived its insights.
-    crate::tasks::activity_pruner::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::activity_pruner::spawn(Arc::new(state.pg.clone()));
     // Git-history retention (#224) — the only thing that deletes a commit.
-    crate::tasks::git_history_pruner::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::git_history_pruner::spawn(Arc::new(state.pg.clone()));
 
     // Capture-spool drain: hook events that failed to reach the daemon (daemon
     // down, or a POST slower than the hook's 2s budget) are dead-lettered to
     // ~/.sensei/events.jsonl by the hook fallback. Import them into
     // activity.assistant_events so analysis isn't missing them; runs on boot +
     // every tick of the `capture_drain` schedule (seeded 300s).
-    crate::tasks::capture_drain::spawn(
+    sensei_engine::tasks::capture_drain::spawn(
         Arc::new(state.pg.clone()),
         sensei_model::paths::sensei_dir(),
     );
-    crate::tasks::session_signals::spawn(Arc::new(state.pg.clone()));
+    sensei_engine::tasks::session_signals::spawn(Arc::new(state.pg.clone()));
 
     // Transcript ingestion: a boot pass, then the `ingest_captures` cadence.
     // Beside capture_drain because the two are halves of one story — that one
     // drains the hook-event spool, this one ingests the transcripts those
     // events belong to — and only one of them had a schedule.
-    crate::tasks::transcript_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::transcript_scheduler::spawn(
+        task_queue.clone(),
+        Arc::new(state.pg.clone()),
+    );
 
     // Re-enqueue tasks for folders left in a non-terminal state by a
     // previous daemon session. Must run after workers and the progress
     // emitter are live so resumed tasks get picked up immediately and
     // their progress is broadcast to subscribers.
-    let resumed = crate::tasks::resume::resume_pending_scans(&task_queue, &state.pg).await;
+    let resumed = sensei_engine::tasks::resume::resume_pending_scans(&task_queue, &state.pg).await;
     if resumed > 0 {
         tracing::info!("startup: resumed {} pending folder scan(s)", resumed);
     }
@@ -735,7 +751,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // fan-out (wave re-drive, folder resume) had its chance — `enqueue_unique`
     // dedups whatever they already covered, so the sweep is strictly the
     // catch-all and nothing runs twice.
-    let orphans = crate::tasks::resume::resume_orphaned_tasks(&task_queue, &state.pg).await;
+    let orphans = sensei_engine::tasks::resume::resume_orphaned_tasks(&task_queue, &state.pg).await;
     if orphans > 0 {
         tracing::info!("startup: re-queued {} crash-orphaned task(s)", orphans);
     }
@@ -803,7 +819,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
             // Small delay so the initial scan queue drains and any
             // fresh-boot workspace rows land first.
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            match crate::tool_discovery::run_capture(&pg).await {
+            match sensei_engine::tool_discovery::run_capture(&pg).await {
                 Ok(c) => tracing::info!(
                     "startup: tool capture — {} servers, {} builtins, probed_ok {}, probed_err {}",
                     c.discovered,
@@ -863,7 +879,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     }
 
     // Federation: poll registered Dōjō rules sources for applicable rule deltas.
-    crate::tasks::federation_pull::run_pull_loop(state.pg.clone(), 300);
+    sensei_engine::tasks::federation_pull::run_pull_loop(state.pg.clone(), 300);
 
     // Dōjō upstream contribute cadence (R1): the upstream twin of the pull loop
     // above. On the user's configured cadence (PAUSED by default) it PREPARES an
@@ -871,17 +887,20 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // the same strict anonymise + confidentiality gate as the manual publish.
     // STAGE-ONLY — it never publishes / egresses; the outbox→dojo send stays the
     // explicit manual C6 step. No-op until the user sets a daily/weekly cadence.
-    crate::tasks::contribute_scheduler::spawn(Arc::new(state.pg.clone()), state.gateway.clone());
+    sensei_engine::tasks::contribute_scheduler::spawn(
+        Arc::new(state.pg.clone()),
+        state.gateway.clone(),
+    );
 
     // Dōjō sync: establishes repository IDENTITY (which tenant) and ENTITLEMENT
     // (what may sync) for every signed-in persona. Pushes no metrics yet — see
     // the module docs for why that is a separate slice.
-    crate::tasks::dojo_sync::spawn(
+    sensei_engine::tasks::dojo_sync::spawn(
         Arc::new(state.pg.clone()),
         state.trackers.clone(),
         task_queue.clone(),
         state.toggles.clone(),
-        crate::toggles::release_pubkey(),
+        sensei_engine::toggles::release_pubkey(),
     );
 
     // Capture watchdog: hourly sweep over configured ACP adapters. Auto-resolves
@@ -890,8 +909,8 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     {
         let pg = state.pg.clone();
         let breaker = state.breaker.clone();
-        let notifier: std::sync::Arc<dyn crate::notifications::Notifier> =
-            std::sync::Arc::new(crate::notifications::DesktopNotifier);
+        let notifier: std::sync::Arc<dyn sensei_engine::notifications::Notifier> =
+            std::sync::Arc::new(sensei_engine::notifications::DesktopNotifier);
         // DB audit logger (writes to public.logs), mirrors the task_logger above.
         let watchdog_logger = sensei_logger::Logger::new(
             sensei_logger::LogWriter::pg(state.pg.pool().clone()),
@@ -904,8 +923,14 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             loop {
                 let now_ms = chrono::Utc::now().timestamp_millis();
-                crate::assistants::run_sweep(&pg, &notifier, &breaker, &watchdog_logger, now_ms)
-                    .await;
+                sensei_engine::assistants::run_sweep(
+                    &pg,
+                    &notifier,
+                    &breaker,
+                    &watchdog_logger,
+                    now_ms,
+                )
+                .await;
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -916,7 +941,11 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
 async fn spawn_root_watchers(state: &Arc<SharedState>, queue: Arc<TaskQueue>) {
     // Transcript watches first: consent-gated, independent of code roots, so
     // a transcript-only install still starts its thread below.
-    crate::tasks::handlers::transcript::sync_transcript_watches(&state.pg, &state.task_queue).await;
+    sensei_engine::tasks::handlers::transcript::sync_transcript_watches(
+        &state.pg,
+        &state.task_queue,
+    )
+    .await;
     // Get all watch roots from PgStore — (id, path) for roots that still exist
     // on disk (skip stale rows pointing at deleted dirs).
     let roots = state.pg.list_watch_roots_to_sync().await.unwrap_or_else(|e| {
@@ -940,7 +969,7 @@ async fn spawn_root_watchers(state: &Arc<SharedState>, queue: Arc<TaskQueue>) {
     // Register + start inside the lock; capture whether the watcher is live.
     // (Don't hold the std Mutex across an await.)
     let started = {
-        let watcher = crate::watcher::root_watcher::RootWatcher::instance(queue);
+        let watcher = sensei_engine::watcher::root_watcher::RootWatcher::instance(queue);
         match watcher.lock() {
             Ok(mut w) => {
                 for (_, root) in &live {
@@ -948,7 +977,7 @@ async fn spawn_root_watchers(state: &Arc<SharedState>, queue: Arc<TaskQueue>) {
                     tracing::info!("Root watcher: registered {}", root);
                 }
                 w.start().is_ok()
-                    && *w.status() == crate::watcher::root_watcher::WatcherStatus::Watching
+                    && *w.status() == sensei_engine::watcher::root_watcher::WatcherStatus::Watching
             }
             Err(_) => false,
         }

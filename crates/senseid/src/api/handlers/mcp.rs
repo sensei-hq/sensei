@@ -112,7 +112,7 @@ pub(crate) async fn code_scope(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let workspace = params["repoId"].as_str().unwrap_or("");
     let scope = code_scope_for_call(&state, "use_checkout", workspace, &params).await?;
-    Ok(Json(serde_json::json!({ "scope": crate::code_read::envelope::scope_json(&scope) })))
+    Ok(Json(serde_json::json!({ "scope": sensei_engine::code_read::envelope::scope_json(&scope) })))
 }
 
 pub(crate) async fn mcp_call_tool(
@@ -132,7 +132,7 @@ pub(crate) async fn mcp_call_tool(
             tracing::warn!(error = %e, tool, "mcp: checkout_roots failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-        let waited = crate::tasks::index_report::await_pending(
+        let waited = sensei_engine::tasks::index_report::await_pending(
             &state.task_queue,
             &roots,
             params["wait_ms"].as_u64(),
@@ -410,8 +410,8 @@ pub(crate) async fn mcp_call_tool(
                         {
                             Ok(lib_id) => {
                                 // Enqueue IndexLibrary task for async ingestion.
-                                let task = crate::tasks::Task::new(
-                                    crate::tasks::TaskKind::IndexLibrary,
+                                let task = sensei_engine::tasks::Task::new(
+                                    sensei_engine::tasks::TaskKind::IndexLibrary,
                                     &lib_id.to_string(),
                                     name,
                                 )
@@ -571,7 +571,7 @@ pub(crate) async fn mcp_call_tool(
         if matches!(tool, "search" | "context_pack" | "get_symbol") {
             result["found"] = serde_json::json!(found);
         }
-        let index = crate::tasks::index_report::index_report(
+        let index = sensei_engine::tasks::index_report::index_report(
             &state.pg,
             &state.task_queue,
             scope,
@@ -598,8 +598,8 @@ async fn code_scope_for_call(
     tool: &str,
     workspace: &str,
     params: &serde_json::Value,
-) -> Result<crate::code_read::scope::CodeScope, StatusCode> {
-    use crate::code_read::scope::{
+) -> Result<sensei_engine::code_read::scope::CodeScope, StatusCode> {
+    use sensei_engine::code_read::scope::{
         BranchPick, ScopeReason, checkout_for_branch, resolve_code_scope,
     };
     let cwd = params["cwd"].as_str().unwrap_or("");
@@ -669,9 +669,13 @@ async fn code_scope_for_call(
     }
     if scope.reason == Some(ScopeReason::CheckoutNotDiscovered) {
         let q = &state.task_queue;
-        if !q.has_pending_kind_path(crate::tasks::TaskKind::ScanRoot, &scope.asked).await {
-            q.enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::ScanRoot, "", &scope.asked))
-                .await;
+        if !q.has_pending_kind_path(sensei_engine::tasks::TaskKind::ScanRoot, &scope.asked).await {
+            q.enqueue(sensei_engine::tasks::Task::new(
+                sensei_engine::tasks::TaskKind::ScanRoot,
+                "",
+                &scope.asked,
+            ))
+            .await;
         }
     }
     Ok(scope)

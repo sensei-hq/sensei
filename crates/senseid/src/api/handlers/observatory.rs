@@ -135,8 +135,9 @@ fn mark_icon_available(mut workspace: serde_json::Value) -> serde_json::Value {
                 fs.iter().filter_map(|f| f["abs_path"].as_str().map(str::to_string)).collect()
             })
             .unwrap_or_default();
-        workspace["icon"]["available"] =
-            serde_json::json!(crate::analysis::workspace_icon::icon_available(&roots, &rel));
+        workspace["icon"]["available"] = serde_json::json!(
+            sensei_engine::analysis::workspace_icon::icon_available(&roots, &rel)
+        );
     }
     workspace
 }
@@ -417,7 +418,11 @@ pub(crate) async fn analyze_solution(
     // folder_path, path) — the handler reads the workspace id from `path`.
     state
         .task_queue
-        .enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::AnalyzeWorkspace, "", &id))
+        .enqueue(sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::AnalyzeWorkspace,
+            "",
+            &id,
+        ))
         .await;
 
     // TODO: implement full cross-repo analysis
@@ -441,8 +446,8 @@ pub(crate) async fn analyze_process(
     let workspace_id = resolve_workspace_uuid(&state, &id).await?.ok_or(StatusCode::NOT_FOUND)?;
     state
         .task_queue
-        .enqueue(crate::tasks::Task::new(
-            crate::tasks::TaskKind::AnalyzeSessionProcess,
+        .enqueue(sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::AnalyzeSessionProcess,
             "",
             &workspace_id.to_string(),
         ))
@@ -476,7 +481,10 @@ pub(crate) async fn backfill_workspace_sessions(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     state
         .task_queue
-        .enqueue(crate::tasks::Task::for_workspace(crate::tasks::TaskKind::AnalyzeWorkspace, &uuid))
+        .enqueue(sensei_engine::tasks::Task::for_workspace(
+            sensei_engine::tasks::TaskKind::AnalyzeWorkspace,
+            &uuid,
+        ))
         .await;
     Ok(Json(serde_json::json!({ "reset": reset, "queued": true })))
 }
@@ -504,14 +512,14 @@ pub(crate) async fn ingest_captures(
     State(state): State<AppState>,
     Query(q): Query<CaptureIngestQuery>,
 ) -> Json<serde_json::Value> {
-    let kind = crate::tasks::TaskKind::IngestCaptures;
+    let kind = sensei_engine::tasks::TaskKind::IngestCaptures;
     if state.task_queue.has_pending_kind(kind.clone()).await {
         return Json(serde_json::json!({ "ok": true, "queued": false, "running": true }));
     }
     // `?from=YYYY-MM-DD` bounds the walk; omitted ingests everything. Same kind,
     // same handler — the range is a parameter, which is why there is no separate
     // "backfill" task to keep in sync with the normal one.
-    let mut task = crate::tasks::Task::new(kind, "", "");
+    let mut task = sensei_engine::tasks::Task::new(kind, "", "");
     task.as_of = q.from;
     let task_id = state.task_queue.enqueue(task).await;
     Json(serde_json::json!({ "ok": true, "queued": true, "taskId": task_id, "from": q.from }))
@@ -525,7 +533,7 @@ pub(crate) async fn ingest_captures(
 pub(crate) async fn transcript_consent(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::transcript::consent;
+    use sensei_engine::transcript::consent;
     let yes = consent::consented(&state.pg).await.map_err(|e| {
         tracing::error!(error = %e, "transcript_consent: read failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -554,7 +562,7 @@ pub(crate) async fn set_transcript_consent(
     Path(source): Path<String>,
     Json(body): Json<ConsentBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::transcript::consent;
+    use sensei_engine::transcript::consent;
     if !consent::is_known(&source) {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -564,7 +572,11 @@ pub(crate) async fn set_transcript_consent(
     })?;
     // Consent changed the watch set: re-register transcript watches now, so
     // granting starts ingesting on change and withdrawing stops watching.
-    crate::tasks::handlers::transcript::sync_transcript_watches(&state.pg, &state.task_queue).await;
+    sensei_engine::tasks::handlers::transcript::sync_transcript_watches(
+        &state.pg,
+        &state.task_queue,
+    )
+    .await;
     Ok(Json(serde_json::json!({ "ok": true, "source": source, "consented": body.consented })))
 }
 
@@ -631,7 +643,7 @@ pub(crate) async fn backfill_metrics(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let enqueued =
-        crate::tasks::metrics_scheduler::enqueue_backfill_all(&state.task_queue, &state.pg)
+        sensei_engine::tasks::metrics_scheduler::enqueue_backfill_all(&state.task_queue, &state.pg)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({ "ok": true, "enqueued": enqueued })))
@@ -899,8 +911,11 @@ pub(crate) async fn workspace_maturity(
         .get_workspace_maturity_inputs(&workspace_id)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let sig =
-        crate::maturity::maturity_signal(watched, has_insights, crate::maturity::MATURITY_TARGET);
+    let sig = sensei_engine::maturity::maturity_signal(
+        watched,
+        has_insights,
+        sensei_engine::maturity::MATURITY_TARGET,
+    );
     Ok(Json(serde_json::json!({
         "stage": sig.stage,
         "watched": sig.watched,
@@ -931,7 +946,7 @@ pub(crate) async fn tool_usage(
 pub(crate) async fn tool_signals(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
     use sensei_model::model::tool_signals as ts;
 
     let rows = state.pg.get_tool_usage_stats().await.map_err(|e| {
@@ -1039,13 +1054,13 @@ fn relative_when(
 
 /// GET /api/observatory/today — the assembled Today payload. The daemon owns
 /// every decision this screen renders (maturity, hero koan, insights, adopted
-/// lane); the pure assembly lives in [`crate::observatory_home`]. The UI is a
+/// lane); the pure assembly lives in [`sensei_engine::observatory_home`]. The UI is a
 /// dumb renderer of this payload plus `/api/observatory/ftr`.
 pub(crate) async fn observatory_today(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::observatory_home as home;
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::observatory_home as home;
     use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let now_local = chrono::Local::now();
@@ -1058,8 +1073,11 @@ pub(crate) async fn observatory_today(
         tracing::error!(error = %e, "observatory_today: maturity inputs failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    let sig =
-        crate::maturity::maturity_signal(watched, has_insights, crate::maturity::MATURITY_TARGET);
+    let sig = sensei_engine::maturity::maturity_signal(
+        watched,
+        has_insights,
+        sensei_engine::maturity::MATURITY_TARGET,
+    );
 
     // Recent sessions — reuse the raw shape `/api/sessions` returns so the app's
     // existing RecentSessions component + toRecentSessions() render them without
@@ -1188,7 +1206,7 @@ pub(crate) async fn observatory_today(
         // text; routing it through the model risks inventing a teaching where
         // there is no signal (spec wrong-gate: "Koan is generic → early state").
         (
-            home::early_hero(watched, crate::maturity::MATURITY_TARGET, &recent_ids),
+            home::early_hero(watched, sensei_engine::maturity::MATURITY_TARGET, &recent_ids),
             home::early_insights(),
             Vec::new(),
         )
@@ -1233,8 +1251,8 @@ pub(crate) async fn get_insights(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<InsightsQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::insights as ins;
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::insights as ins;
     use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let workspace: Option<uuid::Uuid> = match q.workspace.as_deref() {

@@ -16,7 +16,7 @@ use sensei_store::pg_store::test_support::LINEAGE_TEST_ID;
 async fn task_failures_lists_only_jobs_whose_latest_run_failed_and_counts_their_attempts() {
     let s = PgStore::test_store().await;
     let fp = format!("/_test/failures/{}", uuid::Uuid::new_v4());
-    let kind = crate::tasks::TaskKind::ProcessFile.to_string();
+    let kind = sensei_engine::tasks::TaskKind::ProcessFile.to_string();
 
     // "stuck" — failed twice and never recovered. Belongs on the restart list,
     // with both failures counted.
@@ -122,7 +122,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
         .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 1,
             parent_task_id: None,
-            task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
+            task_kind: &sensei_engine::tasks::TaskKind::ProcessFile.to_string(),
             folder_path: &fp,
             path: "a",
             retry_number: 0,
@@ -142,7 +142,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
         .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 2,
             parent_task_id: None,
-            task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
+            task_kind: &sensei_engine::tasks::TaskKind::ProcessFile.to_string(),
             folder_path: &fp,
             path: "b",
             retry_number: 0,
@@ -155,7 +155,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
         .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 3,
             parent_task_id: None,
-            task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
+            task_kind: &sensei_engine::tasks::TaskKind::ProcessFile.to_string(),
             folder_path: &fp,
             path: "c",
             retry_number: 0,
@@ -176,7 +176,7 @@ async fn reconcile_orphaned_task_executions_terminates_only_prior_session_runnin
         .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 4,
             parent_task_id: None,
-            task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
+            task_kind: &sensei_engine::tasks::TaskKind::ProcessFile.to_string(),
             folder_path: &fp,
             path: "d",
             retry_number: 0,
@@ -250,7 +250,7 @@ async fn rollup_keeps_failures_raw_and_is_idempotent() {
     // log at all.
     let s = PgStore::test_store().await;
     let fp = format!("/_test/rollup/{}", uuid::Uuid::new_v4());
-    let kind = crate::tasks::TaskKind::ProcessFile.to_string();
+    let kind = sensei_engine::tasks::TaskKind::ProcessFile.to_string();
 
     // Three old rows: two completed, one failed. All past the 14d window.
     for (tid, status) in [(901i64, "completed"), (902, "completed"), (903, "failed")] {
@@ -335,7 +335,7 @@ async fn start_task_execution_records_retry_number() {
         .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: 77,
             parent_task_id: None,
-            task_kind: &crate::tasks::TaskKind::ProcessFile.to_string(),
+            task_kind: &sensei_engine::tasks::TaskKind::ProcessFile.to_string(),
             folder_path: &fp,
             path: "a.rs",
             retry_number: 2,
@@ -368,13 +368,13 @@ async fn start_task_execution_records_retry_number() {
 async fn watchdog_abandonments_count_per_day_and_name_the_worst_offenders() {
     let s = PgStore::test_store().await;
     let fp = format!("/_test/watchdog/{}", uuid::Uuid::new_v4());
-    let file = crate::tasks::TaskKind::ProcessFile;
-    let group = crate::tasks::TaskKind::ComputeGroupMetrics;
-    let abandon = |kind: &crate::tasks::TaskKind| {
-        crate::tasks::executor::watchdog_message(kind, 7, kind.watchdog_timeout())
+    let file = sensei_engine::tasks::TaskKind::ProcessFile;
+    let group = sensei_engine::tasks::TaskKind::ComputeGroupMetrics;
+    let abandon = |kind: &sensei_engine::tasks::TaskKind| {
+        sensei_engine::tasks::executor::watchdog_message(kind, 7, kind.watchdog_timeout())
     };
 
-    let fail = async |kind: &crate::tasks::TaskKind, path: &str, message: String| {
+    let fail = async |kind: &sensei_engine::tasks::TaskKind, path: &str, message: String| {
         let id = s
             .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: 7,
@@ -451,10 +451,10 @@ async fn failed_tasks_lists_terminal_failures_with_reasons() {
     s.fail_task_execution(
         &gone,
         200_000,
-        &crate::tasks::executor::watchdog_message(
-            &crate::tasks::TaskKind::ProcessFile,
+        &sensei_engine::tasks::executor::watchdog_message(
+            &sensei_engine::tasks::TaskKind::ProcessFile,
             11,
-            crate::tasks::TaskKind::ProcessFile.watchdog_timeout(),
+            sensei_engine::tasks::TaskKind::ProcessFile.watchdog_timeout(),
         ),
     )
     .await
@@ -496,10 +496,10 @@ async fn abandoned_task_list_names_per_task_rows() {
     };
     fail(
         "src/huge.rs",
-        crate::tasks::executor::watchdog_message(
-            &crate::tasks::TaskKind::ProcessFile,
+        sensei_engine::tasks::executor::watchdog_message(
+            &sensei_engine::tasks::TaskKind::ProcessFile,
             13,
-            crate::tasks::TaskKind::ProcessFile.watchdog_timeout(),
+            sensei_engine::tasks::TaskKind::ProcessFile.watchdog_timeout(),
         ),
     )
     .await;
@@ -518,7 +518,7 @@ async fn a_retry_names_the_exact_prior_attempt_row_and_its_task() {
     let old_id = LINEAGE_TEST_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let new_id = LINEAGE_TEST_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let fp = format!("/_test/lineage/{}", uuid::Uuid::new_v4());
-    let kind = crate::tasks::TaskKind::ProcessFile.to_string();
+    let kind = sensei_engine::tasks::TaskKind::ProcessFile.to_string();
     let first = s
         .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
             task_id: old_id,

@@ -35,7 +35,8 @@ pub(crate) async fn health() -> Json<HealthPayload> {
 // ── Watcher endpoints (unchanged) ───────────────────────────────────────────
 
 pub(crate) async fn watcher_status(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let watcher = crate::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
+    let watcher =
+        sensei_engine::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
 
     if let Ok(w) = watcher.lock() {
         let status = format!("{:?}", w.status());
@@ -76,8 +77,8 @@ pub(crate) async fn watcher_unregister(
         return Json(serde_json::json!({ "error": "path required" }));
     }
 
-    let queue = std::sync::Arc::new(crate::tasks::queue::TaskQueue::new());
-    let watcher = crate::watcher::root_watcher::RootWatcher::instance(queue);
+    let queue = std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new());
+    let watcher = sensei_engine::watcher::root_watcher::RootWatcher::instance(queue);
 
     if let Ok(mut w) = watcher.lock() {
         w.unregister(&std::path::PathBuf::from(path));

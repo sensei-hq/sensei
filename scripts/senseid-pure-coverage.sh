@@ -76,7 +76,7 @@ for r in "${SKIP_ROOTS[@]}"; do FILTERS+=(--skip "${r}::"); done
 # fails the run with "Connection refused". Such tests belong in
 # `crates/store/src/pg_store/tests/`. An `#[ignore]`d test is exempt: the filters never
 # run it.
-"$PY" - "crates/senseid/src" "${PURE_MODULES[@]}" <<'PY'
+"$PY" - "crates/engine/src" "${PURE_MODULES[@]}" <<'PY'
 import os, re, sys
 src, mods = sys.argv[1], sys.argv[2:]
 opens_db = re.compile(r'\b(?:test_store|connect_test)\s*\(')
@@ -115,9 +115,9 @@ PY
 echo "senseid-pure-coverage: running DB-free module tests (${#PURE_MODULES[@]} modules)…"
 RUN_LOG="$(mktemp)"
 if [ "$TEST_ONLY" = 1 ]; then
-  cargo test -p senseid --bin senseid --no-fail-fast -- "${FILTERS[@]}" 2>&1 | tee "$RUN_LOG"
+  cargo test -p sensei-engine --lib --no-fail-fast -- "${FILTERS[@]}" 2>&1 | tee "$RUN_LOG"
 else
-  cargo llvm-cov -p senseid --no-fail-fast --lcov --output-path "$RAW" \
+  cargo llvm-cov -p sensei-engine --lib --no-fail-fast --lcov --output-path "$RAW" \
     -- "${FILTERS[@]}" 2>&1 | tee "$RUN_LOG"
 fi
 

@@ -2,7 +2,7 @@
 //! database (blueprint 2026-11-10-ticket-sdd-framework B4–B12, #390). Each test has
 //! its own database, so pass counts are exact.
 use super::*;
-use crate::tasks::session_signals::{Probe, pass, pass_with};
+use sensei_engine::tasks::session_signals::{Probe, pass, pass_with};
 use sensei_model::model::sdlc::signals::DERIVE_VERSION;
 use sensei_store::pg_store::session_signals::SignalMark;
 use serde_json::json;

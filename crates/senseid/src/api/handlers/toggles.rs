@@ -1,7 +1,7 @@
 //! The toggles route the app reads for nav gating. What a toggle is, and the
-//! guard that enforces one, live in `crate::toggles`.
+//! guard that enforces one, live in `sensei_engine::toggles`.
 
-use crate::toggles::effective_payload;
+use sensei_engine::toggles::effective_payload;
 
 /// `GET /api/toggles/effective`: states for nav gating plus the locally
 /// overridden ids (for the "modified toggles" badge). Ungated itself (a

@@ -15,8 +15,8 @@ use axum::extract::{Query, State};
 use serde::Deserialize;
 
 use crate::api::state::AppState;
-use crate::git_identity::read_git_user;
-use crate::resolution::Resolution;
+use sensei_engine::git_identity::read_git_user;
+use sensei_engine::resolution::Resolution;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct UserQuery {

@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::tool_discovery::mcp_discovery;
+use sensei_engine::tool_discovery::mcp_discovery;
 
 #[derive(Deserialize)]
 pub(crate) struct ListQuery {
@@ -111,10 +111,11 @@ pub(crate) async fn get_tools(
 
     // Probe path: fetch the server config and spawn the tool manifest probe.
     let (command, args, env) = server_launch(&state, &uuid).await?;
-    let outcome = crate::tool_discovery::mcp_probe::probe_tools(&command, &args, &env, None).await;
+    let outcome =
+        sensei_engine::tool_discovery::mcp_probe::probe_tools(&command, &args, &env, None).await;
 
     match outcome {
-        crate::tool_discovery::mcp_probe::ProbeOutcome::Ok(manifest) => {
+        sensei_engine::tool_discovery::mcp_probe::ProbeOutcome::Ok(manifest) => {
             let tools = serde_json::Value::Array(manifest.tools.clone());
             state
                 .pg
@@ -130,7 +131,7 @@ pub(crate) async fn get_tools(
                 .await
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
         }
-        crate::tool_discovery::mcp_probe::ProbeOutcome::Error(msg) => {
+        sensei_engine::tool_discovery::mcp_probe::ProbeOutcome::Error(msg) => {
             // Cache the error so callers see WHY the probe failed and don't
             // spam retries; TTL still applies so it retries eventually.
             let empty = serde_json::Value::Array(vec![]);
@@ -224,7 +225,7 @@ pub(crate) async fn call(
         None => None,
     };
     let started = std::time::Instant::now();
-    let outcome = crate::tool_discovery::mcp_probe::call_tool(
+    let outcome = sensei_engine::tool_discovery::mcp_probe::call_tool(
         &command,
         &args,
         &env,
@@ -235,10 +236,10 @@ pub(crate) async fn call(
     .await;
     let duration_ms = started.elapsed().as_millis() as u64;
     match outcome {
-        crate::tool_discovery::mcp_probe::CallOutcome::Ok { result, is_error } => Ok(Json(
+        sensei_engine::tool_discovery::mcp_probe::CallOutcome::Ok { result, is_error } => Ok(Json(
             serde_json::json!({"result": result, "isError": is_error, "duration_ms": duration_ms}),
         )),
-        crate::tool_discovery::mcp_probe::CallOutcome::Error(e) => {
+        sensei_engine::tool_discovery::mcp_probe::CallOutcome::Error(e) => {
             Err(err(StatusCode::BAD_GATEWAY, &e))
         }
     }

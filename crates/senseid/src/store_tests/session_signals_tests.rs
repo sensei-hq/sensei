@@ -3,7 +3,7 @@
 //! failing session never blocks the ones after it. Each test has its own database,
 //! so pass counts are exact.
 use super::*;
-use crate::tasks::session_signals::pass;
+use sensei_engine::tasks::session_signals::pass;
 use serde_json::json;
 
 const T0: i64 = 1_790_000_000_000;

@@ -4,13 +4,13 @@
 //! shape its view already produces, so the screen and any other consumer cannot
 //! disagree about what a span or a level means.
 
-use crate::analysis::codemap::{COCHANGE_MIN, CODEMAP_KINDS};
 use crate::api::state::AppState;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
+use sensei_engine::analysis::codemap::{COCHANGE_MIN, CODEMAP_KINDS};
 use sensei_model::model::analysis::neighbourhood::Side;
 use serde::Deserialize;
 
@@ -179,7 +179,7 @@ pub(crate) async fn schema(
             state.pg.schema_deps_in(&folders),
         )
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let payload = crate::analysis::schema_model::assemble(&entities, &deps).map_err(|e| {
+        let payload = sensei_engine::analysis::schema_model::assemble(&entities, &deps).map_err(|e| {
             tracing::error!(workspace = %workspace_id, error = %e, "schema diagram: the store and the graph disagree");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
@@ -519,7 +519,7 @@ const LIBRARIES_TOP: usize = 5;
 /// GET /api/workspaces/{id}/diagrams/codemap?groupBy=layers|folders
 ///
 /// The Code map's L0 (M17): modules as blocks — at most
-/// [`codemap::BLOCK_BUDGET`](crate::analysis::codemap::BLOCK_BUDGET), the
+/// [`codemap::BLOCK_BUDGET`](sensei_engine::analysis::codemap::BLOCK_BUDGET), the
 /// smallest of a group folded into "+N more", hubs in their own lane — grouped
 /// by layer (default) or by package, and one band per module pair weighted by
 /// the calls and imports behind it. Each band between two drawn modules
@@ -535,7 +535,7 @@ pub(crate) async fn codemap(
     Path(id): Path<String>,
     Query(q): Query<CodemapQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::codemap::{BLOCK_BUDGET, Module, ModuleEdge, level0};
+    use sensei_engine::analysis::codemap::{BLOCK_BUDGET, Module, ModuleEdge, level0};
     let group_by = q.group_by.unwrap_or_else(|| "layers".to_string());
     if !matches!(group_by.as_str(), "layers" | "folders") {
         return Err(StatusCode::BAD_REQUEST);
@@ -557,14 +557,14 @@ pub(crate) async fn codemap(
         let (nodes, edges, deps, unplaced, complexity, paths, libraries) = tokio::try_join!(
             state.pg.structure_nodes(&workspace_id, "module"),
             state.pg.structure_edges(&workspace_id, "module", &kinds),
-            crate::analysis::codemap::module_dependencies(&state.pg, &workspace_id),
+            sensei_engine::analysis::codemap::module_dependencies(&state.pg, &workspace_id),
             state.pg.structure_unplaced(&workspace_id, &kinds),
             state.pg.codemap_module_complexity(&workspace_id),
             state.pg.codemap_module_paths(&workspace_id),
             state.pg.list_libraries_with_usage(None, Some(&workspace_id), 1),
         )
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let roles = crate::analysis::codemap::role_counts(&paths);
+        let roles = sensei_engine::analysis::codemap::role_counts(&paths);
 
         let units: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
         let ranked = sensei_model::model::analysis::layering::analyse(&units, &deps);
@@ -594,7 +594,7 @@ pub(crate) async fn codemap(
                 symbols: n.symbols,
                 roles: roles.get(&n.id).copied().unwrap_or_default(),
                 complexity: complexity.get(&n.id).map(|&(functions, complex)| {
-                    crate::analysis::codemap::Complexity { functions, complex }
+                    sensei_engine::analysis::codemap::Complexity { functions, complex }
                 }),
             })
             .collect();
@@ -614,13 +614,13 @@ pub(crate) async fn codemap(
                     "module" => {
                         modules.iter().filter(|m| &m.id == id).map(|m| m.id.clone()).collect()
                     }
-                    _ => crate::analysis::codemap::segment_members(&modules, id),
+                    _ => sensei_engine::analysis::codemap::segment_members(&modules, id),
                 };
                 if members.is_empty() {
                     return Err(StatusCode::NOT_FOUND);
                 }
                 let scoped =
-                    crate::analysis::codemap::focus_scope(&modules, &module_edges, &members);
+                    sensei_engine::analysis::codemap::focus_scope(&modules, &module_edges, &members);
                 let mut members: Vec<String> = members.into_iter().collect();
                 members.sort_unstable();
                 Some((*kind, id.clone(), members, scoped))
@@ -668,7 +668,7 @@ pub(crate) async fn codemap(
             "budget": l0.budget,
             "cycles": cycles,
             "coverage": { "unplaced": unplaced },
-            "libraries": crate::analysis::codemap::libraries_summary(&libraries, LIBRARIES_TOP),
+            "libraries": sensei_engine::analysis::codemap::libraries_summary(&libraries, LIBRARIES_TOP),
             "focus": focus_json,
         }))
     })
@@ -684,7 +684,7 @@ pub(crate) struct CodemapModuleQuery {
 ///
 /// The Code map's L1 (M17): the module's files in role columns (code, test,
 /// docs, config, generated; at most
-/// [`COLUMN_BUDGET`](crate::analysis::codemap::COLUMN_BUDGET) each, the rest
+/// [`COLUMN_BUDGET`](sensei_engine::analysis::codemap::COLUMN_BUDGET) each, the rest
 /// folded), and the modules it depends on and is used by, each with its weight
 /// and the layering's direction. A module the workspace does not have is 404.
 pub(crate) async fn codemap_module(
@@ -692,7 +692,7 @@ pub(crate) async fn codemap_module(
     Path(id): Path<String>,
     Query(q): Query<CodemapModuleQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::codemap::{ModuleFile, level1};
+    use sensei_engine::analysis::codemap::{ModuleFile, level1};
     let workspace_id = resolve_workspace_id(&state, &id).await?;
     let module = q.id;
 
@@ -700,7 +700,7 @@ pub(crate) async fn codemap_module(
         let (files, nodes, deps) = tokio::try_join!(
             state.pg.codemap_module_files(&workspace_id, &module),
             state.pg.structure_nodes(&workspace_id, "module"),
-            crate::analysis::codemap::module_dependencies(&state.pg, &workspace_id),
+            sensei_engine::analysis::codemap::module_dependencies(&state.pg, &workspace_id),
         )
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         if files.is_empty() {
@@ -784,7 +784,7 @@ pub(crate) async fn codemap_file(
         Ok(serde_json::json!({
             "level": "symbol",
             "file": file_id,
-            "role": crate::analysis::codemap::file_role(&path),
+            "role": sensei_engine::analysis::codemap::file_role(&path),
             "path": path,
             "symbols": symbols
                 .into_iter()
@@ -815,10 +815,13 @@ pub(crate) async fn codemap_cochange(
     let workspace_id = resolve_workspace_id(&state, &id).await?;
 
     cached(&state, "codemap-cochange", &workspace_id, String::new(), async {
-        let (hidden, pairs, commits) =
-            crate::analysis::codemap::hidden_pairs(&state.pg, &workspace_id, COCHANGE_LIMIT)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let (hidden, pairs, commits) = sensei_engine::analysis::codemap::hidden_pairs(
+            &state.pg,
+            &workspace_id,
+            COCHANGE_LIMIT,
+        )
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         Ok(serde_json::json!({
             "hidden": hidden,
             "pairs": pairs,
@@ -840,7 +843,7 @@ pub(crate) async fn codemap_complexity(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::codemap::{MeasuredFile, complexity_tree};
+    use sensei_engine::analysis::codemap::{MeasuredFile, complexity_tree};
     let workspace_id = resolve_workspace_id(&state, &id).await?;
 
     cached(&state, "codemap-complexity", &workspace_id, String::new(), async {

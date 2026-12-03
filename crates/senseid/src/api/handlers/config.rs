@@ -48,7 +48,7 @@ pub(crate) async fn set_config_handler(
         }
         // The glyph choice syncs with the dōjō, the later choice winning (#133):
         // record when it was made.
-        use crate::dojo_client::glyph_sync::{GLYPHS_KEY, GLYPHS_SET_AT_KEY};
+        use sensei_engine::dojo_client::glyph_sync::{GLYPHS_KEY, GLYPHS_SET_AT_KEY};
         if obj.contains_key(GLYPHS_KEY) && !obj.contains_key(GLYPHS_SET_AT_KEY) {
             let now = chrono::Utc::now().to_rfc3339();
             state
@@ -70,11 +70,11 @@ fn config_value_is_valid(key: &str, value: &str) -> bool {
         return true;
     }
     match key {
-        crate::cost::SUBSCRIPTION_CONFIG_KEY => {
-            crate::cost::Subscription::parse(Some(value)).is_some()
+        sensei_engine::cost::SUBSCRIPTION_CONFIG_KEY => {
+            sensei_engine::cost::Subscription::parse(Some(value)).is_some()
         }
-        crate::review::RISK_MODELS_CONFIG_KEY => {
-            crate::review::RiskModels::parse(Some(value)).is_some()
+        sensei_engine::review::RISK_MODELS_CONFIG_KEY => {
+            sensei_engine::review::RiskModels::parse(Some(value)).is_some()
         }
         _ => true,
     }
@@ -109,7 +109,8 @@ pub(crate) async fn marketplace_install(
         .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
         .unwrap_or_default();
     let result =
-        install_then_resync(&state, move || crate::installer::install(&acps, &scope)).await?;
+        install_then_resync(&state, move || sensei_engine::installer::install(&acps, &scope))
+            .await?;
     Ok(Json(serde_json::json!({
         "ok": true,
         "hooks_installed": result.hooks_installed,
@@ -136,26 +137,34 @@ async fn catalogue_names(
 /// GET /api/assistants/detect — the live probe, each tool named by the catalogue.
 pub(crate) async fn assistant_detect(
     State(state): State<AppState>,
-) -> Result<Json<Vec<crate::assistants::Named<crate::assistants::AssistantStatus>>>, StatusCode> {
+) -> Result<
+    Json<Vec<sensei_engine::assistants::Named<sensei_engine::assistants::AssistantStatus>>>,
+    StatusCode,
+> {
     let names = catalogue_names(&state).await?;
-    let statuses = tokio::task::spawn_blocking(crate::assistants::detect).await.map_err(|e| {
-        tracing::warn!(error = %e, "assistants: probe panicked");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    Ok(Json(crate::assistants::name_statuses(statuses, &names)))
+    let statuses =
+        tokio::task::spawn_blocking(sensei_engine::assistants::detect).await.map_err(|e| {
+            tracing::warn!(error = %e, "assistants: probe panicked");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    Ok(Json(sensei_engine::assistants::name_statuses(statuses, &names)))
 }
 
 /// GET /api/assistants/families — the live probe grouped by family, named by the catalogue.
 pub(crate) async fn assistant_detect_families(
     State(state): State<AppState>,
-) -> Result<Json<Vec<crate::assistants::Named<crate::assistants::NamedFamily>>>, StatusCode> {
+) -> Result<
+    Json<Vec<sensei_engine::assistants::Named<sensei_engine::assistants::NamedFamily>>>,
+    StatusCode,
+> {
     let names = catalogue_names(&state).await?;
-    let families =
-        tokio::task::spawn_blocking(crate::assistants::detect_families).await.map_err(|e| {
+    let families = tokio::task::spawn_blocking(sensei_engine::assistants::detect_families)
+        .await
+        .map_err(|e| {
             tracing::warn!(error = %e, "assistants: probe panicked");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    Ok(Json(crate::assistants::name_families(families, &names)))
+    Ok(Json(sensei_engine::assistants::name_families(families, &names)))
 }
 
 /// POST /api/assistants/detect — probe this machine, store what it found
@@ -163,7 +172,7 @@ pub(crate) async fn assistant_detect_families(
 pub(crate) async fn assistant_sync_installs(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
-    crate::assistants::sync_installs(&state.pg, &[]).await.map(Json).map_err(|e| {
+    sensei_engine::assistants::sync_installs(&state.pg, &[]).await.map(Json).map_err(|e| {
         tracing::warn!(error = %e, "assistants: install sync failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })
@@ -181,7 +190,7 @@ pub(crate) async fn assistant_installs(
 }
 
 async fn resync_installs(state: &AppState, just_configured: &[String]) -> Option<String> {
-    crate::assistants::resync_installs(&state.pg, just_configured).await
+    sensei_engine::assistants::resync_installs(&state.pg, just_configured).await
 }
 
 #[derive(Deserialize)]
@@ -193,13 +202,13 @@ pub(crate) struct AssistantConfigureBody {
 pub(crate) async fn assistant_configure(
     State(state): State<AppState>,
     Json(body): Json<AssistantConfigureBody>,
-) -> Json<crate::assistants::ConfigureResult> {
+) -> Json<sensei_engine::assistants::ConfigureResult> {
     // Hand the state event sender to configure() so it can broadcast
     // per-part configuring/done/error transitions to SSE subscribers
     // (the wizard's AssistantCard) as each variant lands.
     let acps = body.acps;
     let tx = state.event_tx.clone();
-    let mut result = crate::assistants::configure(&acps, Some(&tx));
+    let mut result = sensei_engine::assistants::configure(&acps, Some(&tx));
     if let Some(w) = resync_installs(&state, &result.configured).await {
         result.warnings.push(w);
     }
@@ -221,8 +230,8 @@ pub(crate) struct AssistantUpgradeBody {
 pub(crate) async fn assistant_upgrade(
     State(state): State<AppState>,
     Json(body): Json<AssistantUpgradeBody>,
-) -> Json<Vec<crate::assistants::health::AdapterResolveReport>> {
-    let (mut reports, refreshed) = crate::assistants::upgrade_refreshing(&body.acps);
+) -> Json<Vec<sensei_engine::assistants::health::AdapterResolveReport>> {
+    let (mut reports, refreshed) = sensei_engine::assistants::upgrade_refreshing(&body.acps);
     if let Some(w) = resync_installs(&state, &refreshed).await {
         note_resync_failure(&mut reports, &w);
     }
@@ -232,7 +241,7 @@ pub(crate) async fn assistant_upgrade(
 /// Record a failed post-upgrade re-detect on each report as a warning: the
 /// upgrade landed, so `ok` and `errors` stay as the upgrade left them.
 fn note_resync_failure(
-    reports: &mut [crate::assistants::health::AdapterResolveReport],
+    reports: &mut [sensei_engine::assistants::health::AdapterResolveReport],
     warning: &str,
 ) {
     for r in reports {
@@ -257,18 +266,18 @@ pub(crate) async fn assistant_remove(
     State(state): State<AppState>,
     Json(body): Json<AssistantRemoveBody>,
 ) -> Json<serde_json::Value> {
-    let removed = crate::assistants::remove_selected(&body.acps, Some(&state.event_tx));
+    let removed = sensei_engine::assistants::remove_selected(&body.acps, Some(&state.event_tx));
     remove_response(removed, resync_installs(&state, &[]).await).into()
 }
 
 /// GET /api/assistants/health — current per-adapter health (config + freshness).
 pub(crate) async fn assistants_health(State(state): State<AppState>) -> Json<serde_json::Value> {
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let report = crate::assistants::health_report(&state.pg, now_ms).await;
+    let report = sensei_engine::assistants::health_report(&state.pg, now_ms).await;
     let overall = report
         .iter()
         .map(|h| h.status)
-        .fold(crate::assistants::CheckStatus::Ok, |acc, s| acc.worse(s));
+        .fold(sensei_engine::assistants::CheckStatus::Ok, |acc, s| acc.worse(s));
     Json(serde_json::json!({ "status": overall, "adapters": report }))
 }
 
@@ -281,12 +290,12 @@ pub(crate) struct ResolveBody {
 pub(crate) async fn assistants_resolve(
     State(state): State<AppState>,
     Json(body): Json<ResolveBody>,
-) -> Json<crate::assistants::health::AdapterResolveReport> {
+) -> Json<sensei_engine::assistants::health::AdapterResolveReport> {
     let breaker = state.breaker.clone();
     let id = body.adapter_id.clone();
     Json(
         resolve_then_resync(&state, &body.adapter_id, move || {
-            crate::assistants::resolve_adapter(&id, &breaker)
+            sensei_engine::assistants::resolve_adapter(&id, &breaker)
         })
         .await,
     )
@@ -297,8 +306,8 @@ pub(crate) async fn assistants_resolve(
 async fn resolve_then_resync(
     state: &AppState,
     adapter_id: &str,
-    resolve: impl FnOnce() -> crate::assistants::health::AdapterResolveReport,
-) -> crate::assistants::health::AdapterResolveReport {
+    resolve: impl FnOnce() -> sensei_engine::assistants::health::AdapterResolveReport,
+) -> sensei_engine::assistants::health::AdapterResolveReport {
     let mut report = resolve();
     let configured = if report.ok { vec![adapter_id.to_string()] } else { vec![] };
     if let Some(w) = resync_installs(state, &configured).await {
@@ -324,8 +333,8 @@ fn default_scope() -> String {
 pub(crate) async fn install_all(
     State(state): State<AppState>,
     Json(body): Json<InstallBody>,
-) -> Result<Json<crate::installer::InstallResult>, StatusCode> {
-    install_then_resync(&state, move || crate::installer::install(&body.acps, &body.scope))
+) -> Result<Json<sensei_engine::installer::InstallResult>, StatusCode> {
+    install_then_resync(&state, move || sensei_engine::installer::install(&body.acps, &body.scope))
         .await
         .map(Json)
 }
@@ -336,8 +345,8 @@ pub(crate) async fn install_all(
 /// "0 installed, no errors" no-op and hides the failure.
 async fn install_then_resync(
     state: &AppState,
-    install: impl FnOnce() -> crate::installer::InstallResult + Send + 'static,
-) -> Result<crate::installer::InstallResult, StatusCode> {
+    install: impl FnOnce() -> sensei_engine::installer::InstallResult + Send + 'static,
+) -> Result<sensei_engine::installer::InstallResult, StatusCode> {
     let mut result = tokio::task::spawn_blocking(install).await.map_err(|e| {
         tracing::error!(error = %e, "install: installer thread panicked");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -349,7 +358,7 @@ async fn install_then_resync(
 }
 
 pub(crate) async fn install_hooks() -> Json<serde_json::Value> {
-    match tokio::task::spawn_blocking(crate::installer::install_hooks_only).await {
+    match tokio::task::spawn_blocking(sensei_engine::installer::install_hooks_only).await {
         Ok(Ok(n)) => serde_json::json!({"ok": true, "count": n}).into(),
         Ok(Err(e)) => serde_json::json!({"ok": false, "error": e}).into(),
         Err(e) => serde_json::json!({"ok": false, "error": e.to_string()}).into(),
@@ -367,7 +376,9 @@ pub(crate) async fn install_single_item(
 ) -> Json<serde_json::Value> {
     let name = body.name;
     let kind = body.kind;
-    match tokio::task::spawn_blocking(move || crate::installer::install_item(&name, &kind)).await {
+    match tokio::task::spawn_blocking(move || sensei_engine::installer::install_item(&name, &kind))
+        .await
+    {
         Ok(Ok(path)) => serde_json::json!({"ok": true, "path": path}).into(),
         Ok(Err(e)) => serde_json::json!({"ok": false, "error": e}).into(),
         Err(e) => serde_json::json!({"ok": false, "error": e.to_string()}).into(),
@@ -379,7 +390,9 @@ pub(crate) async fn remove_single_item(
 ) -> Json<serde_json::Value> {
     let name = body.name;
     let kind = body.kind;
-    match tokio::task::spawn_blocking(move || crate::installer::remove_item(&name, &kind)).await {
+    match tokio::task::spawn_blocking(move || sensei_engine::installer::remove_item(&name, &kind))
+        .await
+    {
         Ok(Ok(())) => serde_json::json!({"ok": true}).into(),
         Ok(Err(e)) => serde_json::json!({"ok": false, "error": e}).into(),
         Err(e) => serde_json::json!({"ok": false, "error": e.to_string()}).into(),
@@ -387,7 +400,7 @@ pub(crate) async fn remove_single_item(
 }
 
 pub(crate) async fn get_catalog() -> Json<serde_json::Value> {
-    match tokio::task::spawn_blocking(crate::installer::fetch_catalog).await {
+    match tokio::task::spawn_blocking(sensei_engine::installer::fetch_catalog).await {
         Ok(Ok(catalog)) => {
             let items: Vec<serde_json::Value> = catalog
                 .items
@@ -415,8 +428,8 @@ pub(crate) async fn get_catalog() -> Json<serde_json::Value> {
     }
 }
 
-pub(crate) async fn list_installed_items() -> Json<Vec<crate::installer::InstalledItem>> {
-    Json(crate::installer::list_installed())
+pub(crate) async fn list_installed_items() -> Json<Vec<sensei_engine::installer::InstalledItem>> {
+    Json(sensei_engine::installer::list_installed())
 }
 
 #[derive(serde::Deserialize)]
@@ -437,7 +450,7 @@ pub(crate) async fn set_installed_enabled(
     // Filesystem work — off the async runtime.
     let name_owned = name.clone();
     let result = tokio::task::spawn_blocking(move || {
-        crate::installer::set_item_enabled(&name_owned, &body.kind, body.enabled)
+        sensei_engine::installer::set_item_enabled(&name_owned, &body.kind, body.enabled)
     })
     .await
     .map_err(|e| {
@@ -464,11 +477,11 @@ pub(crate) async fn set_installed_enabled(
 
 pub(crate) async fn remove_all(
     State(state): State<AppState>,
-    body: Option<Json<crate::installer::RemoveRequest>>,
-) -> Result<Json<crate::installer::RemoveResult>, StatusCode> {
+    body: Option<Json<sensei_engine::installer::RemoveRequest>>,
+) -> Result<Json<sensei_engine::installer::RemoveResult>, StatusCode> {
     // An absent body → default request (purge:false) is a genuine default.
     let req = body.map(|b| b.0).unwrap_or_default();
-    remove_then_resync(&state, move || crate::installer::remove(&req)).await.map(Json)
+    remove_then_resync(&state, move || sensei_engine::installer::remove(&req)).await.map(Json)
 }
 
 /// Run an uninstall off the async runtime, then re-detect so the install rows
@@ -476,8 +489,8 @@ pub(crate) async fn remove_all(
 /// (empty) result that falsely reports "nothing removed, no errors".
 async fn remove_then_resync(
     state: &AppState,
-    remove: impl FnOnce() -> crate::installer::RemoveResult + Send + 'static,
-) -> Result<crate::installer::RemoveResult, StatusCode> {
+    remove: impl FnOnce() -> sensei_engine::installer::RemoveResult + Send + 'static,
+) -> Result<sensei_engine::installer::RemoveResult, StatusCode> {
     let mut result = tokio::task::spawn_blocking(remove).await.map_err(|e| {
         tracing::error!(error = %e, "remove_all: uninstall thread panicked");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -494,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_subscription_must_parse_or_be_blank() {
-        let key = crate::cost::SUBSCRIPTION_CONFIG_KEY;
+        let key = sensei_engine::cost::SUBSCRIPTION_CONFIG_KEY;
         assert!(config_value_is_valid(key, r#"{"amount":200,"period":"monthly"}"#));
         assert!(config_value_is_valid(key, ""), "blank clears the setting");
         assert!(!config_value_is_valid(key, "two hundred"));
@@ -502,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_risk_model_map_must_parse_or_be_blank() {
-        let key = crate::review::RISK_MODELS_CONFIG_KEY;
+        let key = sensei_engine::review::RISK_MODELS_CONFIG_KEY;
         assert!(config_value_is_valid(key, r#"{"approve":"opus"}"#));
         assert!(config_value_is_valid(key, " "), "blank clears the setting");
         assert!(!config_value_is_valid(key, r#"{"aprove":"opus"}"#));
@@ -539,7 +552,7 @@ mod tests {
     // failure in `errors`, a contradiction the CLI resolved by never printing it.
     #[test]
     fn a_failed_redetect_after_upgrade_is_a_warning_on_each_report() {
-        let mut reports = vec![crate::assistants::health::AdapterResolveReport {
+        let mut reports = vec![sensei_engine::assistants::health::AdapterResolveReport {
             adapter_id: "claude-code".into(),
             ok: true,
             actions: vec!["upgraded claude-code plugin".into()],
@@ -576,7 +589,7 @@ mod assistant_route_tests {
     }
 
     async fn app() -> (axum::Router, crate::api::state::AppState) {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         let state = crate::api::test_support::state_of(&ctx);
         (crate::api::routes::create_router(state.clone()), state)
     }
@@ -713,9 +726,10 @@ mod assistant_route_tests {
     async fn an_install_redetects_the_installs() {
         let (_, state) = app().await;
         seed_stale_cursor(&state).await;
-        let result = super::install_then_resync(&state, crate::installer::InstallResult::default)
-            .await
-            .unwrap();
+        let result =
+            super::install_then_resync(&state, sensei_engine::installer::InstallResult::default)
+                .await
+                .unwrap();
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
         assert!(redetected(&state).await, "the install rows were left stale");
     }
@@ -724,9 +738,10 @@ mod assistant_route_tests {
     async fn a_failed_redetect_after_an_install_is_a_warning() {
         let (_, state) = app().await;
         break_installs(&state).await;
-        let result = super::install_then_resync(&state, crate::installer::InstallResult::default)
-            .await
-            .unwrap();
+        let result =
+            super::install_then_resync(&state, sensei_engine::installer::InstallResult::default)
+                .await
+                .unwrap();
         assert!(result.errors.is_empty(), "the install landed: {:?}", result.errors);
         assert!(
             result.warnings.iter().any(|w| w.starts_with("re-detect installs:")),
@@ -739,9 +754,10 @@ mod assistant_route_tests {
     async fn a_remove_all_redetects_the_installs() {
         let (_, state) = app().await;
         seed_stale_cursor(&state).await;
-        let result = super::remove_then_resync(&state, crate::installer::RemoveResult::default)
-            .await
-            .unwrap();
+        let result =
+            super::remove_then_resync(&state, sensei_engine::installer::RemoveResult::default)
+                .await
+                .unwrap();
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
         assert!(redetected(&state).await, "the install rows were left stale");
     }
@@ -750,9 +766,10 @@ mod assistant_route_tests {
     async fn a_failed_redetect_after_a_remove_all_is_a_warning() {
         let (_, state) = app().await;
         break_installs(&state).await;
-        let result = super::remove_then_resync(&state, crate::installer::RemoveResult::default)
-            .await
-            .unwrap();
+        let result =
+            super::remove_then_resync(&state, sensei_engine::installer::RemoveResult::default)
+                .await
+                .unwrap();
         assert!(result.errors.is_empty(), "the removal landed: {:?}", result.errors);
         assert!(
             result.warnings.iter().any(|w| w.starts_with("re-detect installs:")),
@@ -761,8 +778,8 @@ mod assistant_route_tests {
         );
     }
 
-    fn resolved(ok: bool) -> crate::assistants::health::AdapterResolveReport {
-        crate::assistants::health::AdapterResolveReport {
+    fn resolved(ok: bool) -> sensei_engine::assistants::health::AdapterResolveReport {
+        sensei_engine::assistants::health::AdapterResolveReport {
             adapter_id: "cursor".into(),
             ok,
             actions: vec!["reinstalled".into()],

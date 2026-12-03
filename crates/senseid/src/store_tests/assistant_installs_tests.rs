@@ -3,8 +3,8 @@
 //! re-detects. These need Postgres, so they live here rather than in the pure
 //! `assistants` module (see `scripts/senseid-pure-coverage.sh`).
 
-use crate::assistants::watchdog::{TickOutcome, resync_after_tick};
-use crate::assistants::{AssistantStatus, sync_installs_with};
+use sensei_engine::assistants::watchdog::{TickOutcome, resync_after_tick};
+use sensei_engine::assistants::{AssistantStatus, sync_installs_with};
 use sensei_store::pg_store::PgStore;
 
 /// A probe result, as `detect()` gives it: ids and state, no names (the

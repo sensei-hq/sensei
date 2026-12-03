@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::dojo::memberships;
+use sensei_engine::dojo::memberships;
 
 /// `GET /api/dojo/sync-state` — when each entity last agreed with the dōjō, and
 /// what went wrong where it has not.
@@ -188,7 +188,9 @@ fn validated(b: &ActivationBody) -> Result<(&str, &str, &str), &'static str> {
 /// `Unreachable` is 503: the session is still good and a retry may work, so
 /// answering 401 would send the app to a sign-in screen it does not need and
 /// would discard a live credential over a network blip.
-pub(crate) fn credential_status(e: &crate::dojo_client::live_session::AuthError) -> StatusCode {
+pub(crate) fn credential_status(
+    e: &sensei_engine::dojo_client::live_session::AuthError,
+) -> StatusCode {
     // `needs_sign_in()` already owns this distinction — re-matching the variants
     // here would be a second copy to keep in step with the first.
     match e.needs_sign_in() {
@@ -208,17 +210,17 @@ pub(crate) async fn set_metric_activation(
     State(_state): State<AppState>,
     Json(b): Json<ActivationBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    use crate::dojo_client::user_plane::UserPlane;
+    use sensei_engine::dojo_client::user_plane::UserPlane;
 
     let (persona, repo_key, metric) = validated(&b).map_err(|m| err(StatusCode::BAD_REQUEST, m))?;
 
     let token =
-        crate::dojo_client::live_session::live_access_token(persona).await.map_err(|e| {
-            (credential_status(&e), Json(serde_json::json!({ "error": e.to_string() })))
-        })?;
+        sensei_engine::dojo_client::live_session::live_access_token(persona).await.map_err(
+            |e| (credential_status(&e), Json(serde_json::json!({ "error": e.to_string() }))),
+        )?;
 
-    let plane = crate::dojo_client::user_plane::HttpUserPlane {
-        dojo_url: crate::dojo_client::settings::dojo_url(),
+    let plane = sensei_engine::dojo_client::user_plane::HttpUserPlane {
+        dojo_url: sensei_engine::dojo_client::settings::dojo_url(),
     };
     let outcome = plane
         .set_metric_activation(&token, repo_key, metric, b.enabled)
@@ -240,7 +242,7 @@ pub(crate) async fn set_metric_activation(
 #[cfg(test)]
 mod activation_contract {
     use super::*;
-    use crate::dojo_client::live_session::AuthError;
+    use sensei_engine::dojo_client::live_session::AuthError;
 
     fn body(persona: &str, repo: &str, metric: &str) -> ActivationBody {
         ActivationBody {

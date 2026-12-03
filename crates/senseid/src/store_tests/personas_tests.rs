@@ -41,7 +41,7 @@ async fn all_task_kinds_match_the_database_enum() {
         "backfill_transcript_file",
     ];
 
-    for k in crate::tasks::TaskKind::ALL {
+    for k in sensei_engine::tasks::TaskKind::ALL {
         let name = k.info().name;
         assert!(
             db.iter().any(|d| d == name),
@@ -54,7 +54,7 @@ async fn all_task_kinds_match_the_database_enum() {
             continue;
         }
         assert!(
-            crate::tasks::TaskKind::ALL.iter().any(|k| k.info().name == value),
+            sensei_engine::tasks::TaskKind::ALL.iter().any(|k| k.info().name == value),
             "{value} exists in the DB enum but no TaskKind produces it — \
                  either add the kind or mark the value retired"
         );

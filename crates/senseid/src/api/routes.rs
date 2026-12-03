@@ -660,7 +660,7 @@ pub fn create_router(state: AppState) -> Router {
             let toggles = toggles.clone();
             move |req, next| {
                 let toggles = toggles.clone();
-                crate::toggles::run_guard(toggles, req, next)
+                sensei_engine::toggles::run_guard(toggles, req, next)
             }
         }))
 }
@@ -710,10 +710,10 @@ pub fn create_degraded_router(db_url: String, error: String) -> Router {
 mod tests {
     use super::*;
     use crate::api::state::SharedState;
-    use crate::tasks::queue::TaskQueue;
-    use crate::tasks::{Task, TaskKind};
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use sensei_engine::tasks::queue::TaskQueue;
+    use sensei_engine::tasks::{Task, TaskKind};
     use sensei_store::pg_store::MetricRow;
     use sensei_store::pg_store::graph_seed::SeedGraph;
     use sensei_store::pg_store::{HookEventRow, MemoryRow};
@@ -721,14 +721,16 @@ mod tests {
     use tower::ServiceExt;
 
     async fn test_app() -> (Router, AppState) {
-        test_app_with_toggles(std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()))
-            .await
+        test_app_with_toggles(std::sync::Arc::new(
+            sensei_engine::toggles::ToggleState::all_on_for_tests(),
+        ))
+        .await
     }
 
     async fn test_app_with_toggles(
-        toggles: std::sync::Arc<crate::toggles::ToggleState>,
+        toggles: std::sync::Arc<sensei_engine::toggles::ToggleState>,
     ) -> (Router, AppState) {
-        let gateway = crate::gateway_setup::init::init_gateway_test().await;
+        let gateway = sensei_engine::gateway_setup::init::init_gateway_test().await;
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         let state = Arc::new(SharedState {
             task_queue: Arc::new(TaskQueue::new()),
@@ -765,8 +767,10 @@ mod tests {
         };
         let signed = sign_manifest(&manifest, &sk, "k1");
         std::fs::write(&path, serde_json::to_string(&signed).unwrap()).unwrap();
-        let toggles =
-            std::sync::Arc::new(crate::toggles::ToggleState::load(&path, &sk.verifying_key()));
+        let toggles = std::sync::Arc::new(sensei_engine::toggles::ToggleState::load(
+            &path,
+            &sk.verifying_key(),
+        ));
         let (app, _) = test_app_with_toggles(toggles).await;
         let (status, body) = req(app.clone(), "GET", "/api/tickets/ABC-1/fetch", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
@@ -933,7 +937,10 @@ mod tests {
         assert_eq!(body["index"]["scope"]["match"], false, "{body}");
         assert_eq!(body["index"]["scope"]["reason"], "checkout_not_discovered");
         assert!(
-            state.task_queue.has_pending_kind_path(crate::tasks::TaskKind::ScanRoot, &fresh).await,
+            state
+                .task_queue
+                .has_pending_kind_path(sensei_engine::tasks::TaskKind::ScanRoot, &fresh)
+                .await,
             "a scan of the undiscovered checkout is queued"
         );
 
@@ -1022,8 +1029,9 @@ mod tests {
     #[tokio::test]
     async fn the_watchdog_abandonments_are_served_per_day_with_the_worst_named() {
         let (app, state) = test_app().await;
-        let kind = crate::tasks::TaskKind::ProcessFile;
-        let message = crate::tasks::executor::watchdog_message(&kind, 3, kind.watchdog_timeout());
+        let kind = sensei_engine::tasks::TaskKind::ProcessFile;
+        let message =
+            sensei_engine::tasks::executor::watchdog_message(&kind, 3, kind.watchdog_timeout());
         let id = state
             .pg
             .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
@@ -1107,7 +1115,7 @@ mod tests {
     #[tokio::test]
     async fn a_tool_runs_through_its_mcp_server() {
         let (app, state) = test_app().await;
-        let (command, args) = crate::tool_discovery::mcp_probe::fake::server();
+        let (command, args) = sensei_engine::tool_discovery::mcp_probe::fake::server();
         let key = format!("fake-{}", uuid::Uuid::new_v4().simple());
         let server = |command: &'static str| sensei_store::pg_store::McpServerRow {
             acp_family: "claude",
@@ -1481,7 +1489,7 @@ mod tests {
     #[tokio::test]
     async fn a_tool_runs_in_the_workspace_it_is_called_for() {
         let (app, state) = test_app().await;
-        let (command, args) = crate::tool_discovery::mcp_probe::fake::cwd_server();
+        let (command, args) = sensei_engine::tool_discovery::mcp_probe::fake::cwd_server();
         let key = format!("cwd-{}", uuid::Uuid::new_v4().simple());
         let args = serde_json::json!(args);
         let env = serde_json::json!({});
@@ -1533,7 +1541,7 @@ mod tests {
     #[tokio::test]
     async fn a_hand_registered_mcp_server_is_listed_run_and_kept() {
         let (app, state) = test_app().await;
-        let (command, args) = crate::tool_discovery::mcp_probe::fake::server();
+        let (command, args) = sensei_engine::tool_discovery::mcp_probe::fake::server();
         let name = format!("manual-{}", uuid::Uuid::new_v4().simple());
         let body = serde_json::json!({"name": name, "command": command, "args": args, "env": {}});
 
@@ -2050,7 +2058,7 @@ mod tests {
     /// the sync with the dōjō can tell the later choice.
     #[tokio::test]
     async fn choosing_a_glyph_mode_records_when() {
-        use crate::dojo_client::glyph_sync::{GLYPHS_KEY, GLYPHS_SET_AT_KEY};
+        use sensei_engine::dojo_client::glyph_sync::{GLYPHS_KEY, GLYPHS_SET_AT_KEY};
         let (app, state) = test_app().await;
         let before = (
             state.pg.get_config(GLYPHS_KEY).await.unwrap(),
@@ -2212,7 +2220,7 @@ mod tests {
             .snapshot()
             .await
             .into_iter()
-            .filter(|(k, _, p)| *k == crate::tasks::TaskKind::ScanRoot && p == &path)
+            .filter(|(k, _, p)| *k == sensei_engine::tasks::TaskKind::ScanRoot && p == &path)
             .collect();
         assert_eq!(mine.len(), 1, "exactly one ScanRoot for the new root; got {mine:?}");
 
@@ -2229,7 +2237,7 @@ mod tests {
             .snapshot()
             .await
             .into_iter()
-            .filter(|(k, _, p)| *k == crate::tasks::TaskKind::ScanRoot && p == &path)
+            .filter(|(k, _, p)| *k == sensei_engine::tasks::TaskKind::ScanRoot && p == &path)
             .collect();
         assert_eq!(again.len(), 1, "re-registering must not enqueue a second scan");
     }
@@ -2263,7 +2271,9 @@ mod tests {
         let id = body["id"].as_str().unwrap().to_string();
 
         let registered = {
-            let w = crate::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
+            let w = sensei_engine::watcher::root_watcher::RootWatcher::instance(
+                state.task_queue.clone(),
+            );
             let g = w.lock().unwrap();
             g.roots().contains_key(std::path::Path::new(&path))
         };
@@ -2275,7 +2285,9 @@ mod tests {
 
         // Scoped to THIS path — the watcher singleton is shared across tests (#183).
         let still_there = {
-            let w = crate::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
+            let w = sensei_engine::watcher::root_watcher::RootWatcher::instance(
+                state.task_queue.clone(),
+            );
             let g = w.lock().unwrap();
             g.roots().contains_key(std::path::Path::new(&path))
         };
@@ -2448,7 +2460,9 @@ mod tests {
             .collect();
         assert!(!synced.contains(&id.to_string()), "a kept root is paused, not synced");
         let registered = {
-            let w = crate::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
+            let w = sensei_engine::watcher::root_watcher::RootWatcher::instance(
+                state.task_queue.clone(),
+            );
             let g = w.lock().unwrap();
             g.roots().contains_key(std::path::Path::new(&root))
         };
@@ -2585,7 +2599,7 @@ mod tests {
         let (st, body) = req(app.clone(), "GET", "/api/reason-codes/sdlc_metrics", None).await;
         assert_eq!(st, StatusCode::OK, "{body}");
         let reasons = body["reasons"].as_object().expect("keyed by code");
-        let codes = crate::sdlc::registered_reasons();
+        let codes = sensei_engine::sdlc::registered_reasons();
         assert!(!codes.is_empty(), "the datafile registers sdlc_metrics codes");
         for code in codes {
             assert!(
@@ -3776,7 +3790,7 @@ mod tests {
     /// `facts_hash` and leaves a second session uncached to pin both paths.
     #[tokio::test]
     async fn get_workspace_metric_day_sessions_attaches_observation() {
-        use crate::analysis::session_metric_note::SessionMetricFacts;
+        use sensei_engine::analysis::session_metric_note::SessionMetricFacts;
         use sensei_model::model::analysis::narration::{InsightKind, facts_hash};
 
         let (app, state) = test_app().await;
@@ -4789,12 +4803,12 @@ mod tests {
     #[tokio::test]
     async fn transcript_consent_is_listed_per_source_and_set_one_at_a_time() {
         let (app, state) = test_app().await;
-        crate::transcript::consent::set(&state.pg, "zed", false).await.unwrap();
+        sensei_engine::transcript::consent::set(&state.pg, "zed", false).await.unwrap();
 
         let (status, body) = req(app.clone(), "GET", "/api/transcripts/consent", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let rows = body.as_array().expect("a list");
-        assert_eq!(rows.len(), crate::transcript::consent::SOURCES.len());
+        assert_eq!(rows.len(), sensei_engine::transcript::consent::SOURCES.len());
         let zed = rows.iter().find(|r| r["source"] == "zed").expect("zed is listed");
         assert_eq!(zed["label"], "Zed");
         assert_eq!(zed["consented"], false);
@@ -4820,7 +4834,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "an unknown source is not stored");
 
-        crate::transcript::consent::set(&state.pg, "zed", false).await.unwrap();
+        sensei_engine::transcript::consent::set(&state.pg, "zed", false).await.unwrap();
     }
 
     async fn seed_export_turn(state: &AppState, source: &str, sess: &str, user: &str, asst: &str) {
@@ -7229,15 +7243,15 @@ mod tests {
     ///   run_completion 0.8 · memory_promotion 0.5 · unused_tools 0 · time_to_useful_result.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn metrics_pipeline_end_to_end() {
-        use crate::tasks::executor::spawn_workers;
-        use crate::tasks::handlers::metrics::HEALTH_TASK_NAME;
-        use crate::tasks::test_support::{
+        use sensei_engine::tasks::executor::spawn_workers;
+        use sensei_engine::tasks::handlers::metrics::HEALTH_TASK_NAME;
+        use sensei_engine::tasks::test_support::{
             make_ctx, purge_assistant_events, purge_corrections, purge_runs, seed_assistant_event,
             seed_correction, seed_detected_pattern, seed_file_node, seed_git_workspace_folder,
             seed_memory, seed_metrics_client_session, seed_metrics_session, seed_metrics_turn,
             seed_pattern_with_instances, seed_run,
         };
-        use crate::tasks::{Task, TaskKind};
+        use sensei_engine::tasks::{Task, TaskKind};
         use sensei_model::git::test_support::git_commit_on_day;
         use sensei_store::pg_store::test_support::cleanup_metrics_fixture;
         use sqlx_core::query_as::query_as;

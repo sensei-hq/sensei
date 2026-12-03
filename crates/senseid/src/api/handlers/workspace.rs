@@ -197,7 +197,7 @@ pub(crate) async fn remap_folder_endpoint(
     // recover unattached. Cheap and bounded (two idempotent statements), so it
     // stays inline — the caller is asking "what did my remap recover?" and a task
     // id would not answer that.
-    let sessions_repaired = crate::transcript::repair_sessions(&state.pg).await;
+    let sessions_repaired = sensei_engine::transcript::repair_sessions(&state.pg).await;
     Ok(Json(serde_json::json!({
         "ok": true,
         "old": old,
@@ -476,7 +476,7 @@ pub(crate) async fn add_watch_root(
     })?;
     let watching = {
         let queue = state.task_queue.clone();
-        let w_mutex = crate::watcher::root_watcher::RootWatcher::instance(queue);
+        let w_mutex = sensei_engine::watcher::root_watcher::RootWatcher::instance(queue);
         match w_mutex.lock() {
             Ok(mut w) => {
                 // RESOLVED prefixes, not the raw entries. `scan.rs` registers
@@ -486,7 +486,7 @@ pub(crate) async fn add_watch_root(
                 // grown its own two-form matcher.
                 w.register(std::path::PathBuf::from(&expanded), prefixes);
                 w.start().is_ok()
-                    && *w.status() == crate::watcher::root_watcher::WatcherStatus::Watching
+                    && *w.status() == sensei_engine::watcher::root_watcher::WatcherStatus::Watching
             }
             Err(e) => {
                 tracing::warn!(error = %e, "add_watch_root: RootWatcher mutex poisoned; leaving status at default");
@@ -514,8 +514,8 @@ pub(crate) async fn add_watch_root(
     let scanning = if std::path::Path::new(&expanded).exists() {
         state
             .task_queue
-            .enqueue_unique(crate::tasks::Task::new(
-                crate::tasks::TaskKind::ScanRoot,
+            .enqueue_unique(sensei_engine::tasks::Task::new(
+                sensei_engine::tasks::TaskKind::ScanRoot,
                 "",
                 &expanded,
             ))
@@ -636,7 +636,11 @@ async fn set_root_exclusions(
     }
     // Removed entries → re-scan the root so the un-excluded subtree re-indexes.
     if old_excluded.iter().any(|e| !new_list.contains(e)) {
-        let task = crate::tasks::Task::new(crate::tasks::TaskKind::ScanRoot, "", root_path);
+        let task = sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::ScanRoot,
+            "",
+            root_path,
+        );
         state.task_queue.enqueue(task).await;
     }
 
@@ -649,7 +653,8 @@ async fn set_root_exclusions(
         .root_exclusion_prefixes(root_path)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let w_mutex = crate::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
+    let w_mutex =
+        sensei_engine::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
     match w_mutex.lock() {
         Ok(mut w) => {
             w.register(std::path::PathBuf::from(root_path), prefixes);
@@ -818,7 +823,7 @@ pub(crate) async fn delete_watch_root(
 /// Drop a root from the live watcher — on removal AND on pause. The routes
 /// that change a root's membership all do it this one way.
 fn unwatch_root(state: &AppState, path: &str) {
-    crate::watcher::root_watcher::unregister_root(&state.task_queue, path);
+    sensei_engine::watcher::root_watcher::unregister_root(&state.task_queue, path);
 }
 
 #[derive(Deserialize)]
@@ -873,19 +878,19 @@ pub(crate) async fn scan_folder(
     let (kind, task_path) = match &target {
         // A repository is the indexable unit: a manifest and its resolution are
         // repo-wide, so half a repo cannot be re-indexed coherently.
-        ScanTarget::Repo(repo) => (crate::tasks::TaskKind::ProcessGitFolder, repo.clone()),
+        ScanTarget::Repo(repo) => (sensei_engine::tasks::TaskKind::ProcessGitFolder, repo.clone()),
         ScanTarget::Root(p) | ScanTarget::Subtree { path: p, .. } | ScanTarget::NewRoot(p) => {
-            (crate::tasks::TaskKind::ScanRoot, p.clone())
+            (sensei_engine::tasks::TaskKind::ScanRoot, p.clone())
         }
         // Unreachable here — `requested` is non-empty, checked above.
-        ScanTarget::AllRoots => (crate::tasks::TaskKind::ScanRoot, root_path.clone()),
+        ScanTarget::AllRoots => (sensei_engine::tasks::TaskKind::ScanRoot, root_path.clone()),
     };
 
     let mut task = match kind {
-        crate::tasks::TaskKind::ProcessGitFolder => {
-            crate::tasks::Task::for_folder(kind, &task_path)
+        sensei_engine::tasks::TaskKind::ProcessGitFolder => {
+            sensei_engine::tasks::Task::for_folder(kind, &task_path)
         }
-        _ => crate::tasks::Task::new(kind, "", &task_path),
+        _ => sensei_engine::tasks::Task::new(kind, "", &task_path),
     };
     task.force = body.force;
     let task_id = state.task_queue.enqueue(task).await;
@@ -935,7 +940,11 @@ pub(crate) async fn backfill_embeddings(
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
     };
     for abs_path in &paths {
-        let task = crate::tasks::Task::new(crate::tasks::TaskKind::EmbedNodes, abs_path, "");
+        let task = sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::EmbedNodes,
+            abs_path,
+            "",
+        );
         state.task_queue.enqueue(task).await;
     }
     Ok(Json(serde_json::json!({"ok": true, "folders": paths.len()})))
@@ -1007,8 +1016,8 @@ pub(crate) async fn index_repo(
         tracing::warn!(error = %e, %folder_id, "index_repo: failed to clear index errors");
     }
 
-    let task = crate::tasks::Task::new(
-        crate::tasks::TaskKind::ProcessGitFolder,
+    let task = sensei_engine::tasks::Task::new(
+        sensei_engine::tasks::TaskKind::ProcessGitFolder,
         &body.repo_id,
         &body.repo_path,
     );
@@ -1033,7 +1042,7 @@ pub(crate) async fn task_status(State(state): State<AppState>) -> Json<serde_jso
 /// samples. Never mutates — the periodic repair pass owns fixing. Backs
 /// `sensei index doctor`.
 pub(crate) async fn index_doctor(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let report = crate::tasks::index_audit::run_doctor(&state.pg).await;
+    let report = sensei_engine::tasks::index_audit::run_doctor(&state.pg).await;
     Json(serde_json::to_value(&report).unwrap_or_else(|_| serde_json::json!({})))
 }
 

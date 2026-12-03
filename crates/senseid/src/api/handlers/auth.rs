@@ -20,9 +20,11 @@ use serde::Deserialize;
 use std::sync::Mutex;
 
 use crate::api::state::AppState;
-use crate::dojo_client::forge_token::{ForgeTokenAction, forge_token_action, token_state_of};
-use crate::dojo_client::live_session::{AuthError, live_session};
-use crate::dojo_client::{dojo_auth, pkce, session};
+use sensei_engine::dojo_client::forge_token::{
+    ForgeTokenAction, forge_token_action, token_state_of,
+};
+use sensei_engine::dojo_client::live_session::{AuthError, live_session};
+use sensei_engine::dojo_client::{dojo_auth, pkce, session};
 use sensei_store::pg_store::ForgeTokenRow;
 
 /// One sign-in in flight: the persona slot, the PKCE verifier, and the GitHub
@@ -102,7 +104,7 @@ pub(crate) struct PersonaQuery {
     github_login: Option<String>,
 }
 
-use crate::dojo_client::settings::dojo_url;
+use sensei_engine::dojo_client::settings::dojo_url;
 
 fn callback_url() -> String {
     format!(
@@ -155,7 +157,7 @@ pub(crate) fn resolve_default(
 
 /// Resolve the default identity against the live registry.
 pub(crate) async fn default_persona(state: &AppState) -> Result<DefaultPersona, String> {
-    let email = tokio::task::spawn_blocking(crate::git_identity::read_global_git_email)
+    let email = tokio::task::spawn_blocking(sensei_engine::git_identity::read_global_git_email)
         .await
         .map_err(|e| format!("reading the global git email panicked: {e}"))?;
     let owners = match email.as_deref() {
@@ -504,7 +506,7 @@ async fn callback_body(state: AppState, q: CallbackQuery) -> serde_json::Value {
             // The user just signed in, so a Keychain prompt has someone to
             // answer it (#283) — the only kind of call that may ask.
             let stored = tokio::task::spawn_blocking(move || {
-                crate::gateway_keys::allow_prompt(|| {
+                sensei_engine::gateway_keys::allow_prompt(|| {
                     if let Some(pt) = provider.as_deref() {
                         // Non-fatal: a failed provider-token write costs
                         // provisioning, not the sign-in itself.
@@ -683,7 +685,7 @@ fn forge_report(row: Result<Option<&ForgeTokenRow>, String>, now: i64) -> ForgeR
 /// which was never true — `status` backfills the verified identity, and that
 /// path has always read `/user/emails`. The honest statement is that the
 /// standing is kept current by the scheduled check and by
-/// [`crate::dojo_client::forge_token::observe`] riding on calls made for other
+/// [`sensei_engine::dojo_client::forge_token::observe`] riding on calls made for other
 /// reasons, and that reading the row costs nothing extra.
 async fn forge_row(state: &AppState, persona: &str) -> Result<Option<ForgeTokenRow>, String> {
     state
@@ -736,7 +738,7 @@ pub(crate) async fn signout(
     let who = persona.clone();
     // A sign-out the user asked for may prompt (#283).
     let keychain = match tokio::task::spawn_blocking(move || {
-        crate::gateway_keys::allow_prompt(|| session::clear_session(&who))
+        sensei_engine::gateway_keys::allow_prompt(|| session::clear_session(&who))
     })
     .await
     {
@@ -973,9 +975,9 @@ pub(crate) async fn personas(
 /// `needsApproval` is the user's to grant (#283) — the daemon never prompts.
 /// `None` when nothing was read (the persona is not connected).
 fn keychain_wire(
-    session: Option<&Result<(), crate::gateway_keys::KeychainError>>,
+    session: Option<&Result<(), sensei_engine::gateway_keys::KeychainError>>,
 ) -> Option<&'static str> {
-    use crate::gateway_keys::KeychainError;
+    use sensei_engine::gateway_keys::KeychainError;
     match session? {
         Ok(()) => Some("readable"),
         Err(KeychainError::NeedsApproval) => Some("needsApproval"),
@@ -986,7 +988,9 @@ fn keychain_wire(
 /// Whether a renewal is due, by the scheduler's own rule (`forge_token_action`),
 /// so the margin lives in one place.
 fn renewal_due(state: &str, expires_at: Option<i64>, now: i64) -> bool {
-    use crate::dojo_client::forge_token::{ForgeTokenAction, forge_token_action, token_state_of};
+    use sensei_engine::dojo_client::forge_token::{
+        ForgeTokenAction, forge_token_action, token_state_of,
+    };
     forge_token_action(expires_at, now, token_state_of(state)) == ForgeTokenAction::Refresh
 }
 
@@ -994,9 +998,9 @@ fn renewal_due(state: &str, expires_at: Option<i64>, now: i64) -> bool {
 /// is the session; the GitHub token is optional, since a sign-in may not have
 /// captured one. One read, so one prompt (#302).
 fn approval(
-    read: Result<session::Credentials, crate::gateway_keys::KeychainError>,
+    read: Result<session::Credentials, sensei_engine::gateway_keys::KeychainError>,
 ) -> Result<(), String> {
-    use crate::gateway_keys::KeychainError;
+    use sensei_engine::gateway_keys::KeychainError;
     match read {
         Ok(c) if c.refresh_token.is_some() => Ok(()),
         Ok(_) | Err(KeychainError::NotFound) => {
@@ -1020,7 +1024,7 @@ pub(crate) async fn approve_keychain(
     };
     let who = persona.clone();
     let read = tokio::task::spawn_blocking(move || {
-        crate::gateway_keys::allow_prompt(|| approval(session::load_credentials(&who)))
+        sensei_engine::gateway_keys::allow_prompt(|| approval(session::load_credentials(&who)))
     })
     .await
     .unwrap_or_else(|e| Err(format!("keychain read panicked: {e}")));
@@ -1063,7 +1067,7 @@ pub(crate) async fn orgs(
         }
     };
 
-    let resp = crate::http::http_client()
+    let resp = sensei_engine::http::http_client()
         .get("https://api.github.com/user/orgs")
         .header("Authorization", format!("Bearer {token}"))
         .header("Accept", "application/vnd.github+json")
@@ -1079,11 +1083,16 @@ pub(crate) async fn orgs(
         let status = r.status().as_u16();
         let exp = r
             .headers()
-            .get(crate::dojo_client::forge_token::EXPIRY_HEADER)
+            .get(sensei_engine::dojo_client::forge_token::EXPIRY_HEADER)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        crate::dojo_client::forge_token::observe(&state.pg, &persona, Some(status), exp.as_deref())
-            .await;
+        sensei_engine::dojo_client::forge_token::observe(
+            &state.pg,
+            &persona,
+            Some(status),
+            exp.as_deref(),
+        )
+        .await;
     }
 
     match resp {
@@ -1162,7 +1171,7 @@ async fn link_verified_identity(
         //
         // Best-effort by construction: `observe` writes nothing when the call
         // did not reach the forge, and never changes this function's outcome.
-        crate::dojo_client::forge_token::observe(
+        sensei_engine::dojo_client::forge_token::observe(
             &state.pg,
             persona,
             seen.status,
@@ -1240,7 +1249,7 @@ struct VerifiedEmails {
 
 async fn github_verified_emails(provider_token: &str) -> VerifiedEmails {
     let none = |status| VerifiedEmails { emails: Vec::new(), status, expiry_header: None };
-    let Ok(r) = crate::http::http_client()
+    let Ok(r) = sensei_engine::http::http_client()
         .get("https://api.github.com/user/emails")
         .header("Authorization", format!("Bearer {provider_token}"))
         .header("Accept", "application/vnd.github+json")
@@ -1253,7 +1262,7 @@ async fn github_verified_emails(provider_token: &str) -> VerifiedEmails {
     let status = r.status().as_u16();
     let expiry_header = r
         .headers()
-        .get(crate::dojo_client::forge_token::EXPIRY_HEADER)
+        .get(sensei_engine::dojo_client::forge_token::EXPIRY_HEADER)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     if !r.status().is_success() {
@@ -1391,7 +1400,7 @@ mod account_guard_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dojo_client::live_session::live_access_token;
+    use sensei_engine::dojo_client::live_session::live_access_token;
     use serial_test::serial;
 
     // #294: two sign-ins in flight (two personas, or a retry) each keep their own
@@ -1652,7 +1661,7 @@ mod tests {
     /// name per answer; `null` when nothing was read.
     #[test]
     fn the_keychain_answer_is_reported_as_a_fact() {
-        use crate::gateway_keys::KeychainError;
+        use sensei_engine::gateway_keys::KeychainError;
         assert_eq!(keychain_wire(Some(&Ok(()))), Some("readable"));
         assert_eq!(keychain_wire(Some(&Err(KeychainError::NeedsApproval))), Some("needsApproval"));
         assert_eq!(keychain_wire(Some(&Err(KeychainError::NotFound))), Some("missing"));
@@ -1662,7 +1671,7 @@ mod tests {
     /// Renewal is due by the scheduler's own rule — the margin is not copied.
     #[test]
     fn renewal_is_due_by_the_schedulers_rule() {
-        use crate::dojo_client::forge_token::REFRESH_MARGIN_SECS;
+        use sensei_engine::dojo_client::forge_token::REFRESH_MARGIN_SECS;
         let now = 1_788_120_000;
         assert!(renewal_due("active", Some(now + REFRESH_MARGIN_SECS - 1), now));
         assert!(!renewal_due("active", Some(now + REFRESH_MARGIN_SECS + 1), now));
@@ -1673,7 +1682,7 @@ mod tests {
 
     #[test]
     fn approving_needs_the_session_and_tolerates_no_github_token() {
-        use crate::gateway_keys::KeychainError;
+        use sensei_engine::gateway_keys::KeychainError;
         use session::Credentials;
         let creds = |rt: Option<&str>, gho: Option<&str>| {
             Ok(Credentials {
@@ -1809,7 +1818,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn a_refresh_token_is_never_sent_to_a_registry_that_did_not_mint_it() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         // 500: an unwell dōjō, never a dead credential — so today this reads
         // Unreachable (transient), which is exactly the misclassification.
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
@@ -1850,7 +1859,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn legacy_credentials_without_a_minter_ask_for_a_fresh_sign_in() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
         let _ambient = TestDojoUrl::set(&stub.url);
         let persona = uuid::Uuid::new_v4().to_string();
@@ -1877,12 +1886,12 @@ mod tests {
         use crate::api::state::SharedState;
         let (event_tx, _) = tokio::sync::broadcast::channel(16);
         std::sync::Arc::new(SharedState {
-            task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
+            task_queue: std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
             pg: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
-            gateway: crate::gateway_setup::init::init_gateway_test().await,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -1896,7 +1905,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn status_reports_a_minted_elsewhere_session_as_needs_sign_in() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
         let _ambient = TestDojoUrl::set(&stub.url);
         let persona = uuid::Uuid::new_v4().to_string();
@@ -1931,7 +1940,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn status_reports_legacy_credentials_as_needs_sign_in() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
         let _ambient = TestDojoUrl::set(&stub.url);
         let persona = uuid::Uuid::new_v4().to_string();
@@ -1968,7 +1977,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn a_sign_in_records_the_dojo_it_exchanged_with() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(
             200,
             r#"{"access_token":"at-T1","refresh_token":"rt-T1","expires_in":3600}"#,

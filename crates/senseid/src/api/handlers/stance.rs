@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::git_identity::read_git_user;
+use sensei_engine::git_identity::read_git_user;
 use sensei_model::stance::StanceInput;
 
 /// Resolve `dir` (explicit `under`, else the daemon cwd) and `user_key`

@@ -2,7 +2,7 @@
 //! database (blueprint 2026-11-10-ticket-sdd-framework B1, B11, B13–B19; #391).
 //! Each test has its own database.
 use super::*;
-use crate::tracker::test_support::repo_in;
+use sensei_engine::tracker::test_support::repo_in;
 use sensei_model::model::tracker::{Link, LinkSource, Snapshot, TaskRow};
 use sensei_store::pg_store::TrackerSnapshotApply;
 use sensei_store::pg_store::test_support::insert_tracker;
@@ -328,7 +328,7 @@ async fn the_signals_pass_pins_the_session_s_tickets() {
     let s = session_with_prompt(&w, "/opsx:apply add-auth").await;
     relink(&w, &[(s, "10001")]).await;
     assert_eq!(auth_1(&w).await, UNPINNED, "not detected yet");
-    let r = crate::tasks::session_signals::pass(&w.pg, now_ms(), 10_000).await.unwrap();
+    let r = sensei_engine::tasks::session_signals::pass(&w.pg, now_ms(), 10_000).await.unwrap();
     assert_eq!((r.derived, r.failed), (1, 0));
     assert_eq!(auth_1(&w).await, pinned("openspec", s));
 }
@@ -350,7 +350,7 @@ async fn a_blocked_pin_leaves_the_session_derived_and_a_sync_heals_it() {
     .unwrap();
     let r = tokio::time::timeout(
         Duration::from_secs(20),
-        crate::tasks::session_signals::pass(&w.pg, now_ms(), 10_000),
+        sensei_engine::tasks::session_signals::pass(&w.pg, now_ms(), 10_000),
     )
     .await
     .expect("the pin's lock wait is bounded")

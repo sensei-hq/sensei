@@ -27,7 +27,7 @@ async fn suggest_binding_infers_from_git_owner_then_stops_once_bound() {
     );
 
     // No membership connected yet → no suggestion.
-    assert!(crate::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().is_none());
+    assert!(sensei_engine::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().is_none());
 
     // Connect a client membership covering "acme".
     let mid = uuid::Uuid::new_v4();
@@ -47,8 +47,10 @@ async fn suggest_binding_infers_from_git_owner_then_stops_once_bound() {
     .unwrap();
 
     // Now it suggests that membership, explaining which owner matched.
-    let sug =
-        crate::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().expect("a suggestion");
+    let sug = sensei_engine::dojo::memberships::suggest_binding(&s, &pid)
+        .await
+        .unwrap()
+        .expect("a suggestion");
     assert_eq!(sug.membership_id, mid);
     assert_eq!(sug.kind, "client");
     assert_eq!(sug.matched_slug, owner);
@@ -56,7 +58,7 @@ async fn suggest_binding_infers_from_git_owner_then_stops_once_bound() {
 
     // Once the workspace is bound, the chip no longer applies.
     assert!(s.bind_workspace_to_dojo(&pid, Some(&mid)).await.unwrap());
-    assert!(crate::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().is_none());
+    assert!(sensei_engine::dojo::memberships::suggest_binding(&s, &pid).await.unwrap().is_none());
 
     s.bind_workspace_to_dojo(&pid, None).await.unwrap();
     s.delete_dojo_membership(&mid).await.unwrap();
@@ -65,7 +67,7 @@ async fn suggest_binding_infers_from_git_owner_then_stops_once_bound() {
 #[tokio::test]
 async fn collective_preferences_defaults_and_upsert_roundtrip() {
     let pg = PgStore::test_store().await;
-    use crate::collective::preferences::{self, CollectivePreferences};
+    use sensei_engine::collective::preferences::{self, CollectivePreferences};
 
     // Clean slate — the singleton row may linger from a prior run.
     sqlx_core::query::query("DELETE FROM sensei.collective_preferences")

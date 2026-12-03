@@ -115,7 +115,7 @@ fn render(s: &StoredSchedule) -> serde_json::Value {
         "last_skip_at": s.last_skip_at.map(|t| t.to_rfc3339()),
         // Seconds a pass may run before it reads as overrun — the same
         // clamp the ticker applies, so the UI can show elapsed-of-limit.
-        "overrun_limit_secs": crate::tasks::ticker::pass_limit(s.interval_secs).as_secs(),
+        "overrun_limit_secs": sensei_engine::tasks::ticker::pass_limit(s.interval_secs).as_secs(),
         // When it runs next, from the rules the ticker applies (#96). `null` when
         // disabled. Local time decides the window, as it does in the ticker.
         "next_run_at": sensei_model::model::task::schedule::next_run(
@@ -291,7 +291,7 @@ fn tail_file(file: &std::path::Path, worker: &str, n: usize) -> std::io::Result<
             None
         }
     });
-    let tail = crate::tasks::ticker::log_tail(lines, worker, n);
+    let tail = sensei_engine::tasks::ticker::log_tail(lines, worker, n);
     match failed {
         Some(e) => Err(e),
         None => Ok(tail),

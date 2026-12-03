@@ -484,13 +484,13 @@ async fn insert_with_status(
     }
     // Spine anchoring: an explicit slot must be a known `sensei.spine_slot`
     // value, and (slot, feature) must satisfy the workspace-vs-feature scope
-    // rule (crate::memory_slot::validate_scope) before it reaches the DB.
+    // rule (sensei_engine::memory_slot::validate_scope) before it reaches the DB.
     let spine_slot = body.spine_slot.as_deref().filter(|s| !s.is_empty());
     if let Some(slot_str) = spine_slot {
-        let slot = crate::memory_slot::SpineSlot::parse(slot_str).ok_or_else(|| {
+        let slot = sensei_engine::memory_slot::SpineSlot::parse(slot_str).ok_or_else(|| {
             err(StatusCode::BAD_REQUEST, format!("unknown spine_slot: {slot_str}"))
         })?;
-        crate::memory_slot::validate_scope(slot, body.feature.as_deref())
+        sensei_engine::memory_slot::validate_scope(slot, body.feature.as_deref())
             .map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
     }
     let pid = match &body.workspace_id {
@@ -948,7 +948,9 @@ pub(crate) async fn promotion_candidates(
 pub(crate) async fn consolidate_rules(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    use crate::analysis::rule_consolidation::{ConsolidationOutcome, consolidate_global_rules};
+    use sensei_engine::analysis::rule_consolidation::{
+        ConsolidationOutcome, consolidate_global_rules,
+    };
     // Shared with the scheduled `ConsolidateGovernance` task — identical pipeline.
     match consolidate_global_rules(&state.pg, &state.gateway).await {
         Ok(ConsolidationOutcome::Skipped(reason)) => {
@@ -1038,7 +1040,7 @@ pub(crate) async fn accept_proposal(
             // Fire-and-forget — federation must not block or fail the approval.
             let pg = state.pg.clone();
             tokio::spawn(async move {
-                crate::federation::push_promoted(&pg, mid).await;
+                sensei_engine::federation::push_promoted(&pg, mid).await;
             });
             Ok(Json(serde_json::json!({ "id": mid, "status": s })))
         }
@@ -1364,8 +1366,8 @@ pub(crate) async fn sync_source(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "no such source"))?;
-    let client = crate::http::http_client();
-    let stats = crate::federation::pull_source(&state.pg, &client, &src)
+    let client = sensei_engine::http::http_client();
+    let stats = sensei_engine::federation::pull_source(&state.pg, &client, &src)
         .await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
     Ok(Json(serde_json::to_value(stats).unwrap()))
@@ -1388,7 +1390,9 @@ pub(crate) async fn source_status(
 
 /// Map a Dōjō resolved pack rule to the daemon's `RawRule`: the pack's `area` is
 /// the display/grouping scope label and `source` the authority namespace. Pure.
-fn pack_rule_to_raw(w: crate::dojo::client::PackRuleWire) -> sensei_model::governance::RawRule {
+fn pack_rule_to_raw(
+    w: sensei_engine::dojo::client::PackRuleWire,
+) -> sensei_model::governance::RawRule {
     sensei_model::governance::RawRule {
         id: w.rule_id,
         title: w.statement,
@@ -1455,7 +1459,7 @@ async fn resolve_adopted_pack_raws(
         // and not "not bound".
         return Ok((Vec::new(), DojoRulesState::Ok { count: 0 }));
     }
-    let client = crate::dojo::client::DojoClient::for_membership(&membership);
+    let client = sensei_engine::dojo::client::DojoClient::for_membership(&membership);
     match client.resolved_pack_rules(&pairs).await {
         Ok(wires) => {
             let raws: Vec<sensei_model::governance::RawRule> =
@@ -1469,7 +1473,7 @@ async fn resolve_adopted_pack_raws(
             // mandatory rules too), but it must never read as "no remote rules".
             tracing::warn!(error = %e, "get_rules: adopted-pack resolve failed");
             let reason = match &e {
-                crate::dojo::client::DojoClientError::SignedOut => "signed_out".to_string(),
+                sensei_engine::dojo::client::DojoClientError::SignedOut => "signed_out".to_string(),
                 _ => format!("{e} [{}]", membership.registry_url),
             };
             Ok((Vec::new(), DojoRulesState::Unavailable { reason }))
@@ -1688,7 +1692,7 @@ mod tests {
 
     #[test]
     fn pack_rule_to_raw_maps_fields() {
-        let w = crate::dojo::client::PackRuleWire {
+        let w = sensei_engine::dojo::client::PackRuleWire {
             rule_id: "r1".into(),
             statement: "Never log tokens".into(),
             body: "Applies at any log level.".into(),
@@ -1709,7 +1713,7 @@ mod tests {
 
     #[test]
     fn pack_rule_to_raw_empty_source_is_no_namespace() {
-        let w = crate::dojo::client::PackRuleWire {
+        let w = sensei_engine::dojo::client::PackRuleWire {
             rule_id: "r2".into(),
             statement: "s".into(),
             body: String::new(),
@@ -2044,15 +2048,15 @@ mod tests {
     async fn pack_state() -> AppState {
         let pg = sensei_store::pg_store::PgStore::test_store().await;
         std::sync::Arc::new(crate::api::state::SharedState {
-            task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
+            task_queue: std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
             pg,
-            gateway: crate::gateway_setup::init::init_gateway_test().await,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -2123,7 +2127,7 @@ mod tests {
             .await
             .unwrap();
         if with_bearer {
-            crate::dojo::client::test_bearers::set(mid, "pack-test-bearer");
+            sensei_engine::dojo::client::test_bearers::set(mid, "pack-test-bearer");
         }
         mid
     }

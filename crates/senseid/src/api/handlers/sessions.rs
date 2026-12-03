@@ -182,7 +182,7 @@ pub(crate) async fn get_session_replay(
     // Optionally classify first so verdicts are populated before the read.
     // Idempotent — refresh is safe on every open.
     let classified = if classify_first {
-        crate::tasks::verdict_classifier::classify_session(&state.pg, &client_sid).await
+        sensei_engine::tasks::verdict_classifier::classify_session(&state.pg, &client_sid).await
             .map_err(|e| {
                 tracing::error!(error = %e, session = %client_sid, "replay: classify_session failed");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -256,7 +256,11 @@ pub(crate) async fn update_session_handler(
         Ok(false) => Json(serde_json::json!({"ok": false, "error": "no such session"})),
         Ok(true) => {
             // Fire-and-forget: enqueue verdict measurement after session ends
-            let task = crate::tasks::Task::new(crate::tasks::TaskKind::MeasureVerdicts, "", "");
+            let task = sensei_engine::tasks::Task::new(
+                sensei_engine::tasks::TaskKind::MeasureVerdicts,
+                "",
+                "",
+            );
             state.task_queue.enqueue(task).await;
             Json(serde_json::json!({"ok": true}))
         }
@@ -276,11 +280,11 @@ pub(crate) async fn ingest_hook_event(
     // Strip NULs Postgres jsonb can't store, so a stray NUL byte in captured
     // output doesn't make the insert fail and silently lose the event (the same
     // hazard the drain quarantines). Do this before mapping so the fields agree.
-    crate::tasks::capture_drain::sanitize_nul(&mut payload);
+    sensei_engine::tasks::capture_drain::sanitize_nul(&mut payload);
     // Same field mapping the capture drain uses when it imports dead-lettered
     // events from ~/.sensei/events.jsonl, so the live and recovery paths agree
-    // column-for-column (crate::tasks::capture_drain::hook_event_fields).
-    let f = crate::tasks::capture_drain::hook_event_fields(&payload);
+    // column-for-column (sensei_engine::tasks::capture_drain::hook_event_fields).
+    let f = sensei_engine::tasks::capture_drain::hook_event_fields(&payload);
     let ts = chrono::Utc::now().timestamp_millis();
 
     // Always return 200 so a DB hiccup never blocks the hook — but DON'T
@@ -306,14 +310,17 @@ pub(crate) async fn ingest_hook_event(
 
     // What the event says about its session beyond its own row (a usage-mod
     // measure's cost) — the same step the drain applies to a dead-lettered one.
-    crate::tasks::capture_drain::apply_to_session(&state.pg, &payload).await;
+    sensei_engine::tasks::capture_drain::apply_to_session(&state.pg, &payload).await;
 
     // Relay segment-publish (A2): a TodoWrite carries the run's todo outline —
     // project it into the relay and push to enrolled dojos. Fire-and-forget so
     // the publish (a DB read + bounded HTTP posts) never blocks the hook.
     if f.tool_name == Some("TodoWrite") && !f.session_id.is_empty() {
-        let task =
-            crate::tasks::Task::new(crate::tasks::TaskKind::PublishRelaySegments, "", f.session_id);
+        let task = sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::PublishRelaySegments,
+            "",
+            f.session_id,
+        );
         state.task_queue.enqueue(task).await;
     }
 
@@ -442,7 +449,7 @@ impl GateRecord<'_> {
     /// no answer ([`Self::unanswered`]).
     async fn put_to_phone(
         &self,
-        client: &crate::dojo::client::DojoClient,
+        client: &sensei_engine::dojo::client::DojoClient,
         cwd: Option<&str>,
         wait: std::time::Duration,
     ) -> Json<serde_json::Value> {
@@ -453,9 +460,9 @@ impl GateRecord<'_> {
 
         // Ensure the cloud session exists so the phone can render the gate in
         // context (Running status; no segments — the gate carries its own prompt).
-        let update = crate::dojo::relay_project::session_update(
+        let update = sensei_engine::dojo::relay_project::session_update(
             self.session_id,
-            &crate::dojo::relay_project::title_from_cwd(cwd),
+            &sensei_engine::dojo::relay_project::title_from_cwd(cwd),
             &[],
         );
         if let Err(e) = client.publish_session_update(&update).await {
@@ -730,7 +737,7 @@ pub(crate) async fn hook_gate(
     let Some(membership) = memberships.into_iter().next() else {
         return gate.unanswered("no dōjō enrolled").await;
     };
-    let client = crate::dojo::client::DojoClient::for_membership(&membership);
+    let client = sensei_engine::dojo::client::DojoClient::for_membership(&membership);
     gate.put_to_phone(&client, cwd, GATE_WAIT).await
 }
 
@@ -954,8 +961,8 @@ mod tests {
     use std::sync::Arc;
 
     async fn make_state() -> Option<super::AppState> {
-        let queue = Arc::new(crate::tasks::queue::TaskQueue::new());
-        let gateway = crate::gateway_setup::init::init_gateway_test().await;
+        let queue = Arc::new(sensei_engine::tasks::queue::TaskQueue::new());
+        let gateway = sensei_engine::gateway_setup::init::init_gateway_test().await;
         let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(SharedState {
             task_queue: queue,
@@ -966,7 +973,7 @@ mod tests {
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -1036,11 +1043,11 @@ mod hook_gate_tests {
     use tower::ServiceExt;
 
     async fn gate(body: Value) -> Value {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         gate_on(&ctx, body).await
     }
 
-    async fn gate_on(ctx: &crate::tasks::executor::TaskContext, body: Value) -> Value {
+    async fn gate_on(ctx: &sensei_engine::tasks::executor::TaskContext, body: Value) -> Value {
         let app = crate::api::routes::create_router(crate::api::test_support::state_of(ctx));
         let req = Request::builder()
             .method("POST")
@@ -1094,8 +1101,8 @@ mod hook_gate_tests {
     // ── #312: the gate's outcome in the run's activity ──────────────────────
 
     /// A fresh run on the test DB the router reads, and the state to post with.
-    async fn run() -> (std::sync::Arc<crate::tasks::executor::TaskContext>, uuid::Uuid) {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+    async fn run() -> (std::sync::Arc<sensei_engine::tasks::executor::TaskContext>, uuid::Uuid) {
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         let new = sensei_model::runs::NewRun {
             workspace_id: None,
             plan_ref: None,
@@ -1113,7 +1120,7 @@ mod hook_gate_tests {
 
     /// The run's events the gate wrote (`detail.via` = `hook_gate`).
     async fn gate_events(
-        ctx: &crate::tasks::executor::TaskContext,
+        ctx: &sensei_engine::tasks::executor::TaskContext,
         run_id: &uuid::Uuid,
     ) -> Vec<sensei_model::runs::RunEvent> {
         let events = ctx.pg().list_run_events(run_id, 100).await.expect("events");
@@ -1174,7 +1181,7 @@ mod hook_gate_tests {
 
     #[tokio::test]
     async fn a_bad_run_id_does_not_change_the_answer() {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         let plain = gate_on(&ctx, deploy(Some(true))).await;
         for bad in ["not-a-uuid", &uuid::Uuid::new_v4().to_string()] {
             let out = gate_on(&ctx, with_run(deploy(Some(true)), bad)).await;
@@ -1242,7 +1249,7 @@ mod hook_gate_tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let id = uuid::Uuid::new_v4();
-        crate::dojo::client::test_bearers::set(id, "device-token-gate");
+        sensei_engine::dojo::client::test_bearers::set(id, "device-token-gate");
         sensei_store::pg_store::DojoMembership {
             id,
             registry_url: format!("http://{addr}"),
@@ -1271,7 +1278,8 @@ mod hook_gate_tests {
         let (ctx, run_id) = run().await;
         let raised = std::sync::Arc::default();
         let phone = Phone { reply, raised: std::sync::Arc::clone(&raised) };
-        let client = crate::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
+        let client =
+            sensei_engine::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
         let hard_block = sensei_model::model::dojo::gate::classify_hard_block(
             "Bash",
             &json!({ "command": "make deploy TARGET=arg-marker-312" }),

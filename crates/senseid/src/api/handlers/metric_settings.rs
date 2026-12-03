@@ -63,7 +63,7 @@ mod tests {
     use tower::ServiceExt;
 
     async fn app() -> (axum::Router, crate::api::state::AppState) {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         let state = crate::api::test_support::state_of(&ctx);
         (crate::api::routes::create_router(state.clone()), state)
     }

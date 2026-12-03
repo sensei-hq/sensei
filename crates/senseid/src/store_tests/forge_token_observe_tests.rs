@@ -1,7 +1,7 @@
 //! Moved from `db/pg_store/personas.rs`: drives `dojo_client::forge_token`.
 
 use super::*;
-use crate::dojo_client::forge_token::observe;
+use sensei_engine::dojo_client::forge_token::observe;
 
 async fn seed(pg: &PgStore, slot: &str) {
     sqlx_core::query::query(

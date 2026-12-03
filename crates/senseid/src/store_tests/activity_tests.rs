@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test]
 async fn unclassified_verdict_sessions_returns_only_in_window_unclassified() {
-    use crate::tasks::handlers::tool_insights::HEALTH_VERDICT_WINDOW_DAYS;
+    use sensei_engine::tasks::handlers::tool_insights::HEALTH_VERDICT_WINDOW_DAYS;
     let s = PgStore::test_store().await;
     let now = chrono::Utc::now().timestamp_millis();
     let day_ms = 86_400_000i64;

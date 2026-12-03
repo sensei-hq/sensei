@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use crate::api::state::AppState;
-use crate::tracker::{adapter_for_kind, gitlab, jira, runtime};
+use sensei_engine::tracker::{adapter_for_kind, gitlab, jira, runtime};
 use sensei_model::model::tracker::TrackerKind;
 use sensei_model::model::tracker::ticket::{JiraTicketReader, TicketReader};
 use sensei_store::pg_store::targets::FetchStart;
@@ -100,7 +100,7 @@ pub(crate) async fn fetch_ticket(
             }
         };
         // GitHub boards already holding the key's repository are tried first.
-        let holding = match crate::tracker::forge::parse_key(&canonical) {
+        let holding = match sensei_engine::tracker::forge::parse_key(&canonical) {
             Some((path, _)) => {
                 match pg.trackers_holding_scope(workspace, &format!("github.com/{path}")).await {
                     Ok(ids) => ids,
@@ -112,7 +112,7 @@ pub(crate) async fn fetch_ticket(
             }
             None => Vec::new(),
         };
-        let candidates = crate::tracker::forge::candidates_for_key(
+        let candidates = sensei_engine::tracker::forge::candidates_for_key(
             &trackers,
             &canonical,
             host.as_deref(),
@@ -232,9 +232,12 @@ async fn read_ticket_on(
                 .await
         }
         TrackerKind::Github => {
-            crate::tracker::github::GithubTicketReader { transport: transport.as_ref(), board }
-                .read_ticket(key)
-                .await
+            sensei_engine::tracker::github::GithubTicketReader {
+                transport: transport.as_ref(),
+                board,
+            }
+            .read_ticket(key)
+            .await
         }
     };
     read.map_err(|e| {
@@ -308,7 +311,7 @@ async fn forge_key(
     folder_id: &uuid::Uuid,
     key: &str,
 ) -> Result<ForgeKey, String> {
-    use crate::tracker::forge::{is_key_path, parse_key};
+    use sensei_engine::tracker::forge::{is_key_path, parse_key};
     if let Some(n) = key.strip_prefix('#') {
         if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(ForgeKey::Invalid);
@@ -384,9 +387,9 @@ mod tests {
     use std::sync::Arc;
     use tower::ServiceExt;
 
-    use crate::tracker::runtime::test_support::{FakeFactory, fake_runtime};
-    use crate::tracker::secret::test_support::MemoryStore;
-    use crate::tracker::test_support::{FakeBoard, repo_in, session_with};
+    use sensei_engine::tracker::runtime::test_support::{FakeFactory, fake_runtime};
+    use sensei_engine::tracker::secret::test_support::MemoryStore;
+    use sensei_engine::tracker::test_support::{FakeBoard, repo_in, session_with};
     use sensei_model::model::tracker::TrackerError;
 
     struct Harness {
@@ -398,7 +401,7 @@ mod tests {
 
     async fn harness() -> Harness {
         let (rt, store, factory) = fake_runtime();
-        let ctx = crate::tasks::test_support::make_ctx_with_trackers(rt).await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx_with_trackers(rt).await;
         let state = crate::api::test_support::state_of(&ctx);
         Harness { app: crate::api::routes::create_router(state.clone()), state, factory, store }
     }
@@ -887,7 +890,7 @@ mod tests {
     /// Issue 44 is the recorded one; 99 is missing; 7 lives in a project outside the
     /// group; 8 answers 500.
     async fn gitlab_world(h: &Harness) -> World {
-        use crate::tracker::gitlab::test_support::{RecordedGitlab, body};
+        use sensei_engine::tracker::gitlab::test_support::{RecordedGitlab, body};
         let outside = {
             let mut i = body("ce-closed-milestone", "project_issue_one");
             i["project_id"] = json!(999);
@@ -1038,15 +1041,15 @@ mod tests {
     /// A workspace with a GitHub project (recorded) and a GitLab board whose path
     /// (`acme`) matches every `acme/…` key, and a folder of `github.com/acme/platform`.
     async fn github_world(h: &Harness) -> World {
-        use crate::tracker::github::test_support::RecordedGithub;
+        use sensei_engine::tracker::github::test_support::RecordedGithub;
         let sets = ["project", "issue-on", "issue-off", "pr", "missing-repo"];
         h.factory.serve_transport(
-            crate::tracker::github::API_BASE,
+            sensei_engine::tracker::github::API_BASE,
             Arc::new(RecordedGithub::load(&sets)),
         );
         h.factory.serve_transport(
             "https://gitlab.example.com",
-            Arc::new(crate::tracker::gitlab::test_support::RecordedGitlab::load(
+            Arc::new(sensei_engine::tracker::gitlab::test_support::RecordedGitlab::load(
                 "ce-closed-milestone",
             )),
         );
@@ -1121,7 +1124,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_board_that_fails_stops_the_read_with_its_code_and_no_ticket() {
-        use crate::tracker::github::test_support::RecordedGithub;
+        use sensei_engine::tracker::github::test_support::RecordedGithub;
         let h = harness().await;
         let w = github_world(&h).await;
         let forbidden = RecordedGithub::load(&["project"]).with(
@@ -1129,7 +1132,7 @@ mod tests {
             json!({"owner": "acme", "name": "platform", "number": 2, "field": "Sprint", "after": null}),
             json!({"data": {"repository": null}, "errors": [{"type": "FORBIDDEN", "path": ["repository"]}]}),
         );
-        h.factory.serve_transport(crate::tracker::github::API_BASE, Arc::new(forbidden));
+        h.factory.serve_transport(sensei_engine::tracker::github::API_BASE, Arc::new(forbidden));
         let (st, b) = post_fetch(&h, "%232", json!({"folder": w.folder})).await;
         assert_eq!((st, b["error"].clone()), (StatusCode::BAD_GATEWAY, json!("forbidden")));
         assert!(b.get("ticket").is_none() && !b.to_string().contains("Issue"), "{b}");

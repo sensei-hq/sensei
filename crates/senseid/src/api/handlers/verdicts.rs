@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::tasks::verdict_classifier;
+use sensei_engine::tasks::verdict_classifier;
 
 #[derive(Deserialize)]
 pub(crate) struct SessionQuery {

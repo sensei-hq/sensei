@@ -7,7 +7,9 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::api::state::AppState;
-use crate::review::{RISK_MODELS_CONFIG_KEY, RiskAssessment, RiskModels, resolve_risk_class};
+use sensei_engine::review::{
+    RISK_MODELS_CONFIG_KEY, RiskAssessment, RiskModels, resolve_risk_class,
+};
 
 #[derive(Deserialize)]
 pub(crate) struct RiskClassBody {

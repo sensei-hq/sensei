@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::collective::inbox::{self, ApplyOutcome};
+use sensei_engine::collective::inbox::{self, ApplyOutcome};
 
 type ApiResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
 

@@ -19,7 +19,7 @@ async fn pass_runs_the_handed_over_gate_and_announces_it() {
     fx_gate(&pg, c1, a2, t, g).await;
     let (tx, mut rx) = tokio::sync::broadcast::channel(32);
     let fake = FakeGateRunner::new(GateOutcome::Merged { sha: "abc".into() });
-    let rep = crate::tasks::relay_lease_sweep::pass(&pg, &tx, &fake, t0()).await.unwrap();
+    let rep = sensei_engine::tasks::relay_lease_sweep::pass(&pg, &tx, &fake, t0()).await.unwrap();
     assert_eq!(rep.gate_tasks, vec![g]);
     let seen = fake.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1);
@@ -38,7 +38,7 @@ async fn pass_runs_the_handed_over_gate_and_announces_it() {
         "{ops:?}"
     );
     // Nothing left to gate: the runner is not asked.
-    let rep = crate::tasks::relay_lease_sweep::pass(&pg, &tx, &fake, t0()).await.unwrap();
+    let rep = sensei_engine::tasks::relay_lease_sweep::pass(&pg, &tx, &fake, t0()).await.unwrap();
     assert!(rep.gate_tasks.is_empty());
     assert_eq!(fake.seen.lock().unwrap().len(), 1);
 }
@@ -54,7 +54,7 @@ async fn a_gate_that_cannot_run_puts_its_ask_on_the_stream() {
     fx_gate(&pg, c1, a2, t, g).await;
     let (tx, mut rx) = tokio::sync::broadcast::channel(32);
     let fake = FakeGateRunner::new(GateOutcome::Error("git not installed".into()));
-    crate::tasks::relay_lease_sweep::pass(&pg, &tx, &fake, t0()).await.unwrap();
+    sensei_engine::tasks::relay_lease_sweep::pass(&pg, &tx, &fake, t0()).await.unwrap();
     let asked: Uuid = sqlx_core::query_scalar::query_scalar(
         "select id from relay.actions where kind = 'asked' and task_id = $1",
     )

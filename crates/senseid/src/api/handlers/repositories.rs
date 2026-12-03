@@ -29,9 +29,11 @@ use crate::api::handlers::dojo::credential_status;
 use crate::api::handlers::err;
 use crate::api::origin_guard::origin_may_mutate;
 use crate::api::state::AppState;
-use crate::dojo_client::live_session::{LiveSessions, SessionTokens};
-use crate::dojo_client::repository_rulings::{ElectionOutcome, ListFailure, RepositoryPlane};
-use crate::dojo_client::user_plane::HttpUserPlane;
+use sensei_engine::dojo_client::live_session::{LiveSessions, SessionTokens};
+use sensei_engine::dojo_client::repository_rulings::{
+    ElectionOutcome, ListFailure, RepositoryPlane,
+};
+use sensei_engine::dojo_client::user_plane::HttpUserPlane;
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
 
@@ -39,7 +41,7 @@ const PERSONA_REQUIRED: &str = "persona is required (the Keychain session slot)"
 
 /// The dōjō this daemon is signed in to.
 fn plane() -> HttpUserPlane {
-    HttpUserPlane { dojo_url: crate::dojo_client::settings::dojo_url() }
+    HttpUserPlane { dojo_url: sensei_engine::dojo_client::settings::dojo_url() }
 }
 
 /// 403 before anything else: the 404-vs-200 distinction is itself the inventory
@@ -278,7 +280,7 @@ mod tests {
     // ── WP8 daemon side (spec: docs/plan/dojo-sync-handoff.md WP8; reviews
     // reviews/L3/wp8-tests-r1.md, reviews/L2/wp8-daemon-tests-r2.md + L0 rulings) ──
 
-    use crate::dojo_client::live_session::AuthError;
+    use sensei_engine::dojo_client::live_session::AuthError;
 
     /// A scripted dōjō: answers every election with `answer` and every list with
     /// `listed`, and records each call.

@@ -1,53 +1,8 @@
-mod analysis;
 mod api;
-mod architecture;
-pub mod assistants;
-pub mod checker;
-mod code_read;
-mod code_tree;
-mod collective;
-pub mod cost;
-mod dojo;
-mod dojo_client;
-mod engine_boot;
-mod federation;
-pub mod gateway_keys;
-pub mod gateway_routers;
-mod gateway_setup;
-pub mod git_identity;
-mod http;
-pub mod insights;
-pub mod installer;
-pub mod instruments;
-mod materialize;
-pub mod maturity;
-pub mod memory_slot;
-pub mod model_provision;
-mod net;
-pub mod notifications;
-pub mod observatory_home;
-pub mod plan_graph;
-pub mod planner;
-pub mod ranking;
-pub mod relay_drivers;
-mod relay_events;
-pub mod resolution;
-mod review;
-pub mod run_limits;
-pub mod run_watchdog;
-mod sdlc;
-pub mod shutdown;
 #[cfg(test)]
 mod shell_tests;
 #[cfg(test)]
 mod store_tests;
-mod tasks;
-pub mod toggles;
-pub mod tool_discovery;
-mod tracker;
-mod transcript;
-mod watcher;
-pub mod workspace_overview;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -293,7 +248,7 @@ async fn run_foreground(port: u16) {
 
     println!("[senseid] Listening on :{}", port);
 
-    engine_boot::spawn();
+    sensei_engine::engine_boot::spawn();
 
     if let Err(e) = api::start_server(port).await {
         // Recorded as well as printed: under launchd nobody reads stderr (#179).
