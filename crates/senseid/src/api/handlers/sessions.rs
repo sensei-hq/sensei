@@ -594,6 +594,23 @@ pub(crate) async fn hook_gate(
     // classifier treats as progress (no danger inferable ⇒ don't over-block).
     let tool_input = payload.get("tool_input").cloned().unwrap_or_else(|| serde_json::json!({}));
 
+    // Installed add-ons that decide before a tool runs (relay spec E6). A stricter
+    // answer than allow is the gate's answer; allow, or no answer, goes on to the
+    // host's own gate below. A decider that cannot answer is failed open on.
+    if let Some(answer) = super::addons::decide_by_addons(&state, &payload, GATE_WAIT).await
+        && answer.decision != super::addons::Decision::Allow
+    {
+        tracing::info!(
+            session_id,
+            tool_name,
+            service = %answer.service,
+            decision = answer.decision.as_str(),
+            "hook_gate: an add-on decided"
+        );
+        let reason = format!("{}: {}", answer.service, answer.reason);
+        return gate_decision(answer.decision.as_str(), &reason);
+    }
+
     // Two ways a call gates (relay-engine.md §5, P3.5):
     //  1. static allow-list — a tool named in SENSEI_RELAY_GATE_TOOLS, OR
     //  2. hard-block — a genuinely dangerous action (deploy / main-branch /

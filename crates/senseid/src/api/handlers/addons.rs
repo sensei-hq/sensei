@@ -32,15 +32,37 @@ pub fn nav_entries(registry: &ServiceRegistry, is_on: impl Fn(&str) -> bool) -> 
 pub async fn list(
     axum::extract::State(state): axum::extract::State<crate::api::state::AppState>,
 ) -> Result<axum::Json<Value>, StatusCode> {
+    let registry = load_registry().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(axum::Json(nav_entries(&registry, |m| state.toggles.is_on(m))))
+}
+
+/// The installed add-ons. A rejected manifest is logged; an unreadable
+/// services directory is logged and returned as the error it is.
+pub fn load_registry() -> std::io::Result<ServiceRegistry> {
     let dir = svc::services_dir(&sensei_foundation::config().sensei_dir());
-    let registry = svc::load(&dir).map_err(|e| {
+    let registry = svc::load(&dir).inspect_err(|e| {
         tracing::error!(dir = %dir.display(), error = %e, "add-on services unreadable");
-        StatusCode::INTERNAL_SERVER_ERROR
     })?;
     for rejected in &registry.rejected {
         tracing::warn!(path = %rejected.path.display(), reason = %rejected.reason, "add-on manifest rejected");
     }
-    Ok(axum::Json(nav_entries(&registry, |m| state.toggles.is_on(m))))
+    Ok(registry)
+}
+
+/// `/hook/gate`'s question to the add-ons: the strictest entitled decider's
+/// answer, or `None` when none is installed, none answers, or the registry
+/// cannot be read (the gate fails open; each case is logged).
+pub async fn decide_by_addons(
+    state: &crate::api::state::AppState,
+    payload: &Value,
+    timeout: std::time::Duration,
+) -> Option<ServiceDecision> {
+    let registry = load_registry().ok()?;
+    let services = deciders(&registry, |m| state.toggles.is_on(m));
+    if services.is_empty() {
+        return None;
+    }
+    ask_deciders(&reqwest::Client::new(), &services, payload, timeout).await
 }
 
 // ── Pre-tool decisions (relay spec E6) ──────────────────────────────────────
@@ -83,20 +105,33 @@ pub fn deciders(
     registry: &ServiceRegistry,
     is_on: impl Fn(&str) -> bool,
 ) -> Vec<&sensei_foundation::services::ServiceManifest> {
-    let _ = (registry, is_on);
-    vec![]
+    registry
+        .services
+        .iter()
+        .filter(|s| s.has(sensei_foundation::services::Capability::PreToolDecision))
+        .filter(|s| is_on(&s.module))
+        .collect()
 }
 
 /// Read one service's answer.
 pub fn parse_decision(service: &str, body: &Value) -> Result<ServiceDecision, String> {
-    let _ = (service, body);
-    Err(String::new())
+    let decision = match body.get("decision").and_then(Value::as_str) {
+        Some("allow") => Decision::Allow,
+        Some("ask") => Decision::Ask,
+        Some("deny") => Decision::Deny,
+        other => {
+            return Err(format!(
+                "service `{service}`: `decision` is {other:?}, not allow, ask or deny"
+            ));
+        }
+    };
+    let reason = body.get("reason").and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok(ServiceDecision { service: service.to_string(), decision, reason })
 }
 
 /// The strictest of the answers, or `None` when there are none.
 pub fn strictest(answers: Vec<ServiceDecision>) -> Option<ServiceDecision> {
-    let _ = answers;
-    None
+    answers.into_iter().max_by_key(|a| a.decision)
 }
 
 /// Ask every decider at once, each bounded by `timeout`; the strictest answer.
@@ -106,8 +141,52 @@ pub async fn ask_deciders(
     payload: &Value,
     timeout: std::time::Duration,
 ) -> Option<ServiceDecision> {
-    let _ = (client, services, payload, timeout);
-    None
+    let mut asks = tokio::task::JoinSet::new();
+    for service in services {
+        let (client, payload) = (client.clone(), payload.clone());
+        let (name, url) =
+            (service.name.clone(), svc::join_url(&service.base_url, "/hook/decision"));
+        asks.spawn(async move {
+            let answer = ask_one(&client, &name, &url, &payload, timeout).await;
+            (name, answer)
+        });
+    }
+    let mut answers = Vec::new();
+    while let Some(joined) = asks.join_next().await {
+        match joined {
+            Ok((_, Ok(answer))) => answers.push(answer),
+            Ok((name, Err(why))) => {
+                tracing::warn!(service = %name, %why, "hook_gate: add-on gave no decision — failing open on it")
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "hook_gate: an add-on decision task failed — failing open on it")
+            }
+        }
+    }
+    strictest(answers)
+}
+
+async fn ask_one(
+    client: &reqwest::Client,
+    service: &str,
+    url: &str,
+    payload: &Value,
+    timeout: std::time::Duration,
+) -> Result<ServiceDecision, String> {
+    let resp = client
+        .post(url)
+        .timeout(timeout)
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| format!("unreachable or slow at {url}: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("{url} answered {status}"));
+    }
+    let body: Value =
+        resp.json().await.map_err(|e| format!("{url} answered unreadable JSON: {e}"))?;
+    parse_decision(service, &body)
 }
 
 #[cfg(test)]
