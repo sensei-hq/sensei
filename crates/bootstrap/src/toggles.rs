@@ -171,11 +171,11 @@ mod tests {
         assert!(verify_manifest(&signed, &other).is_err());
     }
 
-    /// The checked-in v1 payload (`releases/v1.toggles.json`) is the source
+    /// The checked-in v1 payload (`crates/bootstrap/toggles/v1.toggles.json`) is the source
     /// the release pipeline signs. This pins its exact v1 states (spec
     /// §Module map): 12 on, 4 off. A release change edits the file AND this
     /// pin together — a silent default flip must fail loudly here.
-    const V1_SOURCE: &str = include_str!("../../../releases/v1.toggles.json");
+    const V1_SOURCE: &str = include_str!("../toggles/v1.toggles.json");
 
     #[test]
     fn v1_source_carries_the_v1_module_states() {
