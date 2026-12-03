@@ -7,7 +7,7 @@
 //! default attribution mode applied when an insight leaves the machine.
 //!
 //! One logical setting for the one local user, persisted as a single row in
-//! `sensei.collective_preferences` (raw SQL in [`crate::db::pg_store`]). This
+//! `sensei.collective_preferences` (raw SQL in [`sensei_store::pg_store`]). This
 //! module owns the domain type, request parsing + enum validation, and the
 //! conservative defaults returned when nothing is stored yet — mirroring the
 //! discipline in [`crate::dojo::memberships`].
@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use dojo_protocol::AttributionMode;
 
-use crate::db::pg_store::{CollectivePrefsRow, PgStore};
 use sensei_model::util::parse_enum_field;
+use sensei_store::pg_store::{CollectivePrefsRow, PgStore};
 
 /// Allowed `destination` values — where insights go (spec Signals: 4 states).
 pub const DESTINATIONS: [&str; 4] = ["none", "global", "dojo", "both"];

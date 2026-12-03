@@ -20,10 +20,10 @@ use serde::Deserialize;
 use std::sync::Mutex;
 
 use crate::api::state::AppState;
-use crate::db::pg_store::ForgeTokenRow;
 use crate::dojo_client::forge_token::{ForgeTokenAction, forge_token_action, token_state_of};
 use crate::dojo_client::live_session::{AuthError, live_session};
 use crate::dojo_client::{dojo_auth, pkce, session};
+use sensei_store::pg_store::ForgeTokenRow;
 
 /// One sign-in in flight: the persona slot, the PKCE verifier, and the GitHub
 /// login it is expected to come back as (`None` for a first connect; the
@@ -718,7 +718,7 @@ fn sign_in_will_sync(linked: &serde_json::Value) -> bool {
 ///    verified live still able to read a private repository — at rest with no
 ///    code path anywhere that could remove it.
 /// 2. **The registry.** `personas.session_slot` is what
-///    [`crate::db::pg_store::PgStore::signed_in_personas`] enumerates. Leaving it
+///    [`sensei_store::pg_store::PgStore::signed_in_personas`] enumerates. Leaving it
 ///    set meant the sync cycle kept selecting a persona with no credential:
 ///    every 60s it resolved `SignedOut`, and on a single-persona install that
 ///    made `tick` fail and pinned `schedules.dojo_sync.last_ok = false` forever.
@@ -1176,7 +1176,7 @@ async fn link_verified_identity(
 
     match state
         .pg
-        .link_persona_identity(&crate::db::pg_store::PersonaIdentityRow {
+        .link_persona_identity(&sensei_store::pg_store::PersonaIdentityRow {
             persona_hint: persona,
             github_login: login,
             github_user_id: gh_id,
@@ -1878,7 +1878,7 @@ mod tests {
         let (event_tx, _) = tokio::sync::broadcast::channel(16);
         std::sync::Arc::new(SharedState {
             task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
-            pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            pg: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
             gateway: crate::api::gateway_init::init_gateway_test().await,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),

@@ -103,17 +103,18 @@ pub(super) async fn enrich_day(
 mod tests {
     use super::*;
     use crate::analysis::metric_day_explainer::MetricDayFacts;
-    use crate::db::pg_store::MetricRow;
-    use crate::tasks::test_support::{make_ctx, seed_metrics_workspace_folder};
+    use crate::tasks::test_support::make_ctx;
     use crate::tasks::{Task, TaskKind};
     use sensei_model::model::analysis::narration::{InsightKind, facts_hash};
+    use sensei_store::pg_store::MetricRow;
+    use sensei_store::pg_store::test_support::seed_metrics_workspace_folder;
     use serde_json::json;
     use sqlx_core::query_as::query_as;
 
     /// The `props->>'explainer'` (and a preserved `numerator`) for the workspace's
     /// single seeded daily row.
     async fn read_props(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         pid: &uuid::Uuid,
     ) -> (Option<String>, Option<String>) {
         query_as(
@@ -131,7 +132,7 @@ mod tests {
     /// helpers), so a seeded `narration_cache` row lands on the identical `facts_hash`
     /// — a deterministic cache HIT independent of any live model.
     async fn seed_cached_explainer(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         pid: &uuid::Uuid,
         key: &str,
         value: f64,
@@ -155,7 +156,7 @@ mod tests {
             first_try,
         };
         let fh = facts_hash(InsightKind::MetricDayExplainer, &facts.to_facts_json());
-        pg.upsert_narration_cache(&crate::db::pg_store::NarrationRow {
+        pg.upsert_narration_cache(&sensei_store::pg_store::NarrationRow {
             kind: "metric_day_explainer",
             facts_hash: &fh,
             title: "a quiet climb",
@@ -181,7 +182,7 @@ mod tests {
             .unwrap()
             .get("ftr")
             .expect("ftr metric");
-        let rid = crate::tasks::test_support::repository_for_folder(pg, &fid).await;
+        let rid = sensei_store::pg_store::test_support::repository_for_folder(pg, &fid).await;
         pg.upsert_workspace_metric_repo(&MetricRow {
             metric_id: &mid,
             repository_id: &rid,
@@ -209,7 +210,8 @@ mod tests {
         );
         assert_eq!(numerator.as_deref(), Some("3"), "the value's other props survive the merge");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
+        sensei_store::pg_store::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[])
+            .await;
     }
 
     #[tokio::test]
@@ -230,7 +232,7 @@ mod tests {
             .unwrap()
             .get("ftr")
             .expect("ftr metric");
-        let rid = crate::tasks::test_support::repository_for_folder(pg, &fid).await;
+        let rid = sensei_store::pg_store::test_support::repository_for_folder(pg, &fid).await;
         pg.upsert_workspace_metric_repo(&MetricRow {
             metric_id: &mid,
             repository_id: &rid,
@@ -258,7 +260,8 @@ mod tests {
             "compute_group() ran the explainer enrichment on the group's daily datapoint"
         );
 
-        crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
+        sensei_store::pg_store::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[])
+            .await;
     }
 
     #[tokio::test]
@@ -274,6 +277,7 @@ mod tests {
         let n = enrich_day(&ctx, &pid, "session_outcomes", day).await;
         assert_eq!(n, 0, "no daily datapoint → no enrichment");
 
-        crate::tasks::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[]).await;
+        sensei_store::pg_store::test_support::cleanup_metrics_fixture(pg, &pid, Some(&fid), &[])
+            .await;
     }
 }

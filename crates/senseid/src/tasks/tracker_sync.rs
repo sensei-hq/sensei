@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tracker::runtime::TrackerRuntime;
 use crate::tracker::sync::SyncError;
+use sensei_store::pg_store::PgStore;
 
 /// One scheduled pass.
 pub async fn tick(pg: Arc<PgStore>, rt: Arc<TrackerRuntime>) -> Result<(), String> {

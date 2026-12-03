@@ -28,13 +28,13 @@
 
 use super::super::Task;
 use super::super::executor::TaskContext;
-use crate::db::pg_store::DojoMembership;
 use crate::dojo::client::DojoClient;
 use crate::dojo::relay_nudge::pickup_nudges;
 use crate::dojo::relay_run_project::{
     plan_events_to_segments, run_to_session_update, segment_progress,
 };
 use sensei_model::runs::Run;
+use sensei_store::pg_store::DojoMembership;
 
 /// How many of a run's newest cadence events to read for the plan→segments
 /// projection. The outline is a handful of phases; this bound keeps the read
@@ -234,7 +234,7 @@ async fn surface_run_nudges(run_id: &uuid::Uuid, memberships: &[DojoMembership])
 /// membership. Only enabled memberships are ever returned. DB errors bubble up;
 /// an unbound / unknown workspace cleanly falls back.
 pub(crate) async fn resolve_run_memberships(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     run: &Run,
 ) -> Result<Vec<DojoMembership>, String> {
     let all_enabled = || async {
@@ -283,7 +283,7 @@ mod tests {
     async fn make_ctx() -> Option<Arc<TaskContext>> {
         let queue = Arc::new(TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(TaskContext {
             queue,
             store: pg,
@@ -299,7 +299,7 @@ mod tests {
         }))
     }
 
-    async fn del_run(pg: &crate::db::pg_store::PgStore, id: &uuid::Uuid) {
+    async fn del_run(pg: &sensei_store::pg_store::PgStore, id: &uuid::Uuid) {
         sqlx_core::query::query("DELETE FROM activity.runs WHERE id = $1")
             .bind(id)
             .execute(pg.pool())
@@ -360,10 +360,10 @@ mod tests {
     // stub tests. Needs the test database.
     #[tokio::test]
     async fn full_bridge_publishes_status_segments_and_persists_session_id() {
-        use crate::db::pg_store::NewDojoMembership;
         use axum::{Json, Router, extract::Query, routing::get, routing::post};
         use dojo_protocol::relay::{RelayInboxPull, RelaySegmentsPublish, RelaySessionUpdate};
         use sensei_model::runs::RunEventKind;
+        use sensei_store::pg_store::NewDojoMembership;
         use std::collections::HashMap;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -439,7 +439,7 @@ mod tests {
         // Plan phases via cadence events: P1 started+done, P2 started.
         pg.append_run_event(
             &id,
-            &crate::db::pg_store::RunEventRow {
+            &sensei_store::pg_store::RunEventRow {
                 kind: RunEventKind::PhaseStarted,
                 phase: Some("P1"),
                 feature: None,
@@ -450,7 +450,7 @@ mod tests {
         .unwrap();
         pg.append_run_event(
             &id,
-            &crate::db::pg_store::RunEventRow {
+            &sensei_store::pg_store::RunEventRow {
                 kind: RunEventKind::PhaseDone,
                 phase: Some("P1"),
                 feature: None,
@@ -461,7 +461,7 @@ mod tests {
         .unwrap();
         pg.append_run_event(
             &id,
-            &crate::db::pg_store::RunEventRow {
+            &sensei_store::pg_store::RunEventRow {
                 kind: RunEventKind::PhaseStarted,
                 phase: Some("P2"),
                 feature: None,
@@ -499,11 +499,11 @@ mod tests {
     // an assert inside the stub handler would be swallowed by axum's panic catch).
     #[tokio::test]
     async fn full_bridge_authors_plan_graph_segments() {
-        use crate::db::pg_store::NewDojoMembership;
         use axum::{Json, Router, extract::Query, routing::get, routing::post};
         use dojo_protocol::relay::{
             RelayInboxPull, RelaySegment, RelaySegmentsPublish, RelaySessionUpdate,
         };
+        use sensei_store::pg_store::NewDojoMembership;
         use std::collections::HashMap;
         use std::sync::{Arc, Mutex};
 

@@ -132,7 +132,7 @@ fn gate_claims_inner(
 
 /// One pass: probe, warn or clean, escalate when cleaning is not enough.
 pub async fn tick(
-    pg: std::sync::Arc<crate::db::pg_store::PgStore>,
+    pg: std::sync::Arc<sensei_store::pg_store::PgStore>,
     event_tx: &tokio::sync::broadcast::Sender<sensei_model::model::events::StateEvent>,
     notifier: std::sync::Arc<dyn crate::notifications::Notifier>,
 ) {
@@ -171,7 +171,7 @@ pub async fn tick(
 /// Spawn the sentinel for the daemon's lifetime (the `relay_health`
 /// schedule owns the 15 s cadence).
 pub fn spawn(
-    pg: std::sync::Arc<crate::db::pg_store::PgStore>,
+    pg: std::sync::Arc<sensei_store::pg_store::PgStore>,
     event_tx: tokio::sync::broadcast::Sender<sensei_model::model::events::StateEvent>,
     notifier: std::sync::Arc<dyn crate::notifications::Notifier>,
 ) {

@@ -193,7 +193,7 @@ fn scan_folder_from(t: &FolderTracker, status: FolderStatus) -> ScanFolder {
 pub fn spawn(
     task_events: broadcast::Receiver<TaskEvent>,
     state_events: broadcast::Sender<StateEvent>,
-    pg: Arc<crate::db::pg_store::PgStore>,
+    pg: Arc<sensei_store::pg_store::PgStore>,
 ) {
     tokio::spawn(run(task_events, state_events, pg));
 }
@@ -201,7 +201,7 @@ pub fn spawn(
 async fn run(
     mut task_events: broadcast::Receiver<TaskEvent>,
     state_events: broadcast::Sender<StateEvent>,
-    pg: Arc<crate::db::pg_store::PgStore>,
+    pg: Arc<sensei_store::pg_store::PgStore>,
 ) {
     let mut trackers: HashMap<String, FolderTracker> = HashMap::new();
     // Wall-clock start of the current scan batch — set when the first folder is
@@ -337,7 +337,7 @@ fn kind_from_str(s: &str) -> FolderKind {
 }
 
 async fn build_tracker(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_path: &str,
     files_total: u32,
 ) -> Option<FolderTracker> {

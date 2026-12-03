@@ -40,7 +40,7 @@ pub async fn publish_relay_segments(ctx: &TaskContext, task: &Task) -> Result<u3
 
     // Enrolled dojos — the "is a dojo enrolled" check (same source as the
     // contribute path). Only enabled memberships receive the outline.
-    let memberships: Vec<crate::db::pg_store::DojoMembership> = ctx
+    let memberships: Vec<sensei_store::pg_store::DojoMembership> = ctx
         .pg()
         .list_dojo_memberships()
         .await

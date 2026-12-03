@@ -9,7 +9,7 @@
 //! `IngestCapture` task per changed transcript, so ingestion interleaves
 //! with other work (scans, etc.) and one huge/bad file can't block the rest.
 
-use crate::db::pg_store::HookEventRow;
+use sensei_store::pg_store::HookEventRow;
 use std::path::PathBuf;
 
 pub mod consent;
@@ -119,7 +119,7 @@ pub(crate) fn adapter_for_source(source: &str) -> Option<Box<dyn TranscriptAdapt
 /// unchanged since last ingest (cursor) or gone/oversized, else parse + upsert
 /// turns + advance the cursor. Idempotent.
 pub(crate) async fn ingest_one(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     adapter: &dyn TranscriptAdapter,
     key: &str,
 ) -> Result<IngestOutcome, String> {
@@ -192,7 +192,7 @@ pub(crate) async fn ingest_one(
         };
         turns = pg
             .upsert_transcript_turns(
-                &crate::db::pg_store::TranscriptSource {
+                &sensei_store::pg_store::TranscriptSource {
                     source: adapter.source(),
                     session_id: &session_id,
                     family: adapter.family(),
@@ -212,7 +212,7 @@ pub(crate) async fn ingest_one(
         // with reality, so a watermark claiming turns that no longer exist was
         // undetectable — 1,986 Zed turns were claimed against an empty table for
         // two days (#125). With the real count, that mismatch is queryable.
-        pg.set_capture_watermark(&crate::db::pg_store::CaptureWatermarkRow {
+        pg.set_capture_watermark(&sensei_store::pg_store::CaptureWatermarkRow {
             source: adapter.source(),
             file_path: key,
             session_id: Some(&session_id),
@@ -255,7 +255,7 @@ pub(crate) async fn ingest_one(
 /// model/usage leaves the column as-is (never a fabricated default) — and always
 /// stamps `meta_synced_at` so the attempt is made at most once per session.
 async fn set_session_metadata(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     session_id: &str,
     parsed: &ParsedTranscript,
     host: Option<&str>,
@@ -278,7 +278,7 @@ async fn set_session_metadata(
     if let Err(e) = pg
         .set_session_metadata(
             session_id,
-            &crate::db::pg_store::SessionMetadataPatch {
+            &sensei_store::pg_store::SessionMetadataPatch {
                 provider,
                 model: model_name,
                 tokens_in,
@@ -304,7 +304,7 @@ async fn set_session_metadata(
 /// subdirectory cwd, or one under a renamed path (both lookups are
 /// alias-aware), still resolves. `None` when no cwd is under a tracked folder.
 async fn tracked_folder(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     cwds: &[String],
 ) -> Result<Option<(String, uuid::Uuid, Option<uuid::Uuid>)>, String> {
     for cwd in cwds {
@@ -325,7 +325,7 @@ async fn tracked_folder(
 /// resolve the workspace from a cwd, create the session, and synthesize its event
 /// stream so `analyze_workspace` can enrich it. Returns the workspace to analyze.
 async fn synthesize_session(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     parsed: &ParsedTranscript,
     session_id: &str,
     family: &str,
@@ -361,7 +361,7 @@ async fn synthesize_session(
         return None;
     };
     if let Err(e) = pg
-        .record_session_event(&crate::db::pg_store::SessionEventRow {
+        .record_session_event(&sensei_store::pg_store::SessionEventRow {
             client_session_id: session_id,
             folder_id: &folder_id,
             workspace_id: workspace_id.as_ref(),
@@ -421,7 +421,7 @@ async fn synthesize_session(
 /// chunked dispatcher (`run_backfill` -> per-file `run_ingest_capture`).
 #[cfg(test)]
 pub async fn backfill_all(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     adapters: &[Box<dyn TranscriptAdapter>],
 ) -> BackfillReport {
     let mut report = BackfillReport::default();
@@ -459,7 +459,7 @@ pub async fn backfill_all(
 /// Both are idempotent and cheap: each only looks at sessions that do not exist,
 /// so re-running converges rather than duplicating. Neither is fatal — a repair
 /// failure logs and lets the ingest stand.
-pub async fn repair_sessions(pg: &crate::db::pg_store::PgStore) -> u32 {
+pub async fn repair_sessions(pg: &sensei_store::pg_store::PgStore) -> u32 {
     let mut repaired = 0u32;
     match pg.repair_orphaned_sessions().await {
         Ok(n) => {
@@ -574,7 +574,7 @@ mod tests {
     /// MUTATION: drop the token step from `repair_sessions` — tokens stay NULL.
     #[tokio::test]
     async fn the_repair_pass_sets_session_tokens_from_their_turns() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let sid = format!("_test-repair-tokens-{}", uuid::Uuid::new_v4());
         sqlx_core::query::query("INSERT INTO activity.sessions (client_session_id) VALUES ($1)")
             .bind(&sid)
@@ -646,7 +646,7 @@ mod tests {
     /// A failed read must fail the task, which retries.
     #[tokio::test]
     async fn a_failed_read_fails_the_ingest_instead_of_skipping_it() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         pg.close().await;
         let got = ingest_one(&pg, &GoneTranscript, "/gone.jsonl").await;
         assert!(got.is_err(), "a read that failed was reported as {:?}", got.map(|o| o.skipped));
@@ -660,7 +660,7 @@ mod tests {
     /// Mutation that must break this: drop the touch on the fresh-skip path.
     #[tokio::test]
     async fn a_fresh_skip_advances_the_raw_backup_sighting() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let dir = std::env::temp_dir().join(format!("sensei-rawtouch-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let sid = format!("_test-rawtouch-{}", uuid::Uuid::new_v4());
@@ -830,7 +830,7 @@ mod tests {
     /// which is how 53 of the 54 traceable orphan turn sets came to exist.
     #[tokio::test]
     async fn a_transcript_from_an_untracked_folder_is_ignored_and_not_reparsed() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let sid = format!("_test-untracked-{}", uuid::Uuid::new_v4());
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("proj")).unwrap();
@@ -911,7 +911,7 @@ mod tests {
     /// no session: such a transcript is read once more and ignored.
     #[tokio::test]
     async fn an_already_ingested_orphan_is_ignored_though_its_file_is_unchanged() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let sid = format!("_test-fresh-orphan-{}", uuid::Uuid::new_v4());
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("proj")).unwrap();
@@ -945,7 +945,7 @@ mod tests {
         .await
         .unwrap();
         let stamp = ad.stamp_for(&key).unwrap();
-        pg.set_capture_watermark(&crate::db::pg_store::CaptureWatermarkRow {
+        pg.set_capture_watermark(&sensei_store::pg_store::CaptureWatermarkRow {
             source: "claude_code",
             file_path: &key,
             session_id: Some(&sid),
@@ -979,7 +979,7 @@ mod tests {
 
     #[tokio::test]
     async fn backfill_ingests_then_skips_unchanged() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let sid = format!("_test-tx-{}", uuid::Uuid::new_v4());
         // temp transcript: <root>/proj/<sid>.jsonl (mirrors ~/.claude layout)
         let root = std::env::temp_dir().join(format!("sensei-tx-{}", uuid::Uuid::new_v4()));
@@ -1055,7 +1055,7 @@ mod tests {
 
     #[tokio::test]
     async fn synthesize_imports_historical_session() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let pid = pg
             .create_workspace(&format!("_test:imp-{}", uuid::Uuid::new_v4()), None, None)
             .await
@@ -1069,9 +1069,11 @@ mod tests {
             .await
             .unwrap();
         let repo_path = format!("/_test/imp-repo-{}", uuid::Uuid::new_v4());
-        let fid = crate::tasks::test_support::seed_repo_folder(&pg, &root, "imp-repo", &repo_path)
-            .await
-            .unwrap();
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
+            &pg, &root, "imp-repo", &repo_path,
+        )
+        .await
+        .unwrap();
         // link folder → workspace (scan/reconcile does this in production; the
         // importer resolves workspace_id from the folder via cwd).
         pg.set_folder_workspace(&fid, &pid, "root", None).await.unwrap();
@@ -1470,7 +1472,7 @@ mod tests {
 
     /// A Cursor transcript under a tracked repository, written to a temp root.
     async fn cursor_transcript(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
     ) -> (tempfile::TempDir, String, String) {
         let stem = format!("_test-host-{}", uuid::Uuid::new_v4());
         let root = tempfile::tempdir().unwrap();
@@ -1490,7 +1492,7 @@ mod tests {
     }
 
     async fn host_and_model(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         sid: &str,
     ) -> (Option<String>, Option<String>) {
         sqlx_core::query_as::query_as(
@@ -1504,7 +1506,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_new_cursor_session_gets_its_host_and_model() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (root, key, sid) = cursor_transcript(&pg).await;
         let ad = ModelCursor(cursor::CursorAdapter::new(root.path().to_path_buf()));
         ingest_one(&pg, &ad, &key).await.unwrap();
@@ -1516,7 +1518,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_existing_cursor_session_awaiting_its_metadata_gets_its_host() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let (root, key, sid) = cursor_transcript(&pg).await;
         let ad = ModelCursor(cursor::CursorAdapter::new(root.path().to_path_buf()));
         ingest_one(&pg, &ad, &key).await.unwrap();
@@ -1538,7 +1540,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_claude_code_session_has_no_host() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let sid = format!("_test-nohost-{}", uuid::Uuid::new_v4());
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("proj")).unwrap();

@@ -8,14 +8,14 @@ use sensei_model::model::tracker::Report;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::trackers::{WriteTarget, WritebackTask};
 use crate::tracker::runtime::{SYNC_RETRIES, TransportFactory};
 use crate::tracker::secret::{KEYRING_TIMEOUT, SecretStore, bounded};
 use sensei_model::model::tracker::usage::Usage;
 use sensei_model::model::tracker::{
     AccountRef, GetTransport, TaskRef, TrackerAdapter, TrackerError, WriteTransport,
 };
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::trackers::{WriteTarget, WritebackTask};
 
 /// The whole pass, 429 sleeps included (W2).
 pub const WRITEBACK_DEADLINE: Duration = Duration::from_secs(5 * 60);
@@ -644,7 +644,7 @@ impl Pass<'_> {
         &self,
         secrets: Arc<dyn SecretStore>,
         transports: &dyn TransportFactory,
-        row: &crate::db::pg_store::trackers::TrackerRow,
+        row: &sensei_store::pg_store::trackers::TrackerRow,
         owner: &AccountRef,
         in_flight: &std::sync::Mutex<Option<uuid::Uuid>>,
     ) -> PassOutcome {

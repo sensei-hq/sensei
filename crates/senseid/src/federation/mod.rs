@@ -11,11 +11,11 @@
 //! shapes are unchanged; only the URL + credential kind moved off the retired
 //! dojo-mind's global `/v1/rules` + API-key plane.
 
-use crate::db::pg_store::{
-    DojoMembership, InsertMemory, KnowledgeSource, MemoryPushPayload, PgStore,
-};
 use crate::dojo::client::{TenantCredential, tenant_base_url};
 use dojo_protocol::{PublishedRule, PullResponse, content_hash};
+use sensei_store::pg_store::{
+    DojoMembership, InsertMemory, KnowledgeSource, MemoryPushPayload, PgStore,
+};
 
 /// Build the wire payload for a memory being published. `published_by`/`published_at`
 /// are stamped server-side by the dojo (the dojo overrides them from the API key's
@@ -150,7 +150,7 @@ async fn push_one(
     }
     let pubresp: dojo_protocol::PublishResponse = resp.json().await.map_err(|e| e.to_string())?;
     let remote_id = uuid::Uuid::parse_str(&pubresp.id).map_err(|e| e.to_string())?;
-    pg.upsert_federated_memory(&crate::db::pg_store::FederatedMemoryRow {
+    pg.upsert_federated_memory(&sensei_store::pg_store::FederatedMemoryRow {
         source_id: &src.id,
         remote_rule_id: &remote_id,
         content_hash: &pr.content_hash,
@@ -245,7 +245,7 @@ async fn apply_pulled_rule(
             } else {
                 RuleOutcome::Linked // content re-sync of already-known rules = follow-up (#55-adjacent)
             };
-            pg.upsert_federated_memory(&crate::db::pg_store::FederatedMemoryRow {
+            pg.upsert_federated_memory(&sensei_store::pg_store::FederatedMemoryRow {
                 source_id: &src.id,
                 remote_rule_id: &remote_id,
                 content_hash: &pulled.rule.content_hash,
@@ -256,7 +256,7 @@ async fn apply_pulled_rule(
             Ok(outcome)
         }
         None if tombstoned => {
-            pg.upsert_federated_memory(&crate::db::pg_store::FederatedMemoryRow {
+            pg.upsert_federated_memory(&sensei_store::pg_store::FederatedMemoryRow {
                 source_id: &src.id,
                 remote_rule_id: &remote_id,
                 content_hash: &pulled.rule.content_hash,
@@ -294,7 +294,7 @@ async fn apply_pulled_rule(
                     feature: None,
                 })
                 .await?;
-            pg.upsert_federated_memory(&crate::db::pg_store::FederatedMemoryRow {
+            pg.upsert_federated_memory(&sensei_store::pg_store::FederatedMemoryRow {
                 source_id: &src.id,
                 remote_rule_id: &remote_id,
                 content_hash: &pulled.rule.content_hash,
@@ -340,7 +340,7 @@ mod tests {
             last_seq: 0,
             last_heartbeat_at: None,
             enabled: true,
-            persona: slot.map(|s| crate::db::pg_store::MembershipPersona {
+            persona: slot.map(|s| sensei_store::pg_store::MembershipPersona {
                 persona_id: uuid::Uuid::new_v4(),
                 session_slot: s.map(str::to_string),
             }),
@@ -402,7 +402,7 @@ mod tests {
         );
     }
 
-    use crate::db::pg_store::MemoryPushPayload;
+    use sensei_store::pg_store::MemoryPushPayload;
 
     #[test]
     fn builds_published_rule_with_content_hash_and_namespace_identity() {
@@ -430,13 +430,13 @@ mod tests {
 
     #[tokio::test]
     async fn e2e_daemon_pulls_a_rule_published_on_the_dojo() {
-        use crate::db::pg_store::{NewKnowledgeSource, PgStore};
         use axum::{
             Json, Router,
             extract::{Query, State},
             routing::get,
         };
         use dojo_protocol::{PublishedRule, PullResponse, PulledRule, content_hash};
+        use sensei_store::pg_store::{NewKnowledgeSource, PgStore};
         use std::collections::HashMap;
         use std::sync::Arc;
         let pg = PgStore::test_store().await; // skip if no test DB
@@ -517,7 +517,7 @@ mod tests {
         // test registers one.
         let client = crate::http::http_client();
         let membership = uuid::Uuid::new_v4();
-        pg.create_dojo_membership(&crate::db::pg_store::NewDojoMembership {
+        pg.create_dojo_membership(&sensei_store::pg_store::NewDojoMembership {
             id: membership,
             registry_url: format!("http://{addr}"),
             tenant_key: "github/acme".into(),

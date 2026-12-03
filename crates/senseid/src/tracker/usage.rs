@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::tracker_usage::{SessionBrief, StoredSprint};
 use sensei_model::model::tracker::sprint::{SprintState, sprint_window};
 use sensei_model::model::tracker::usage::Usage;
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::tracker_usage::{SessionBrief, StoredSprint};
 
 /// A ticket's usage within one repository of the workspace.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -48,7 +48,7 @@ pub async fn ticket_usages(
 pub async fn ticket_usages_of(
     pg: &PgStore,
     tracker_id: uuid::Uuid,
-    pairs: &[crate::db::pg_store::tracker_usage::TicketSession],
+    pairs: &[sensei_store::pg_store::tracker_usage::TicketSession],
 ) -> Result<HashMap<uuid::Uuid, Usage>, String> {
     let members: Vec<(String, uuid::Uuid)> =
         pairs.iter().map(|p| (p.task_id.to_string(), p.session_id)).collect();
@@ -105,7 +105,7 @@ pub async fn sprint_usages_among(
     now: chrono::DateTime<chrono::Utc>,
     only: Option<&std::collections::HashSet<uuid::Uuid>>,
 ) -> Result<Vec<SprintUsage>, String> {
-    use crate::db::pg_store::tracker_usage::Part;
+    use sensei_store::pg_store::tracker_usage::Part;
     let sprints = pg.tracker_sprints(tracker_id).await?;
     let windows: Vec<(uuid::Uuid, Result<_, &'static str>)> = sprints
         .iter()
@@ -178,7 +178,7 @@ pub struct BacklogUsage {
 /// The backlog: the tracker's live tickets no live sprint lists, and the usage of
 /// the distinct candidate sessions linked to any of them.
 pub async fn backlog_usage(pg: &PgStore, tracker_id: uuid::Uuid) -> Result<BacklogUsage, String> {
-    use crate::db::pg_store::tracker_usage::TaskScope;
+    use sensei_store::pg_store::tracker_usage::TaskScope;
     let tickets: Vec<uuid::Uuid> = pg
         .tracker_task_rows(tracker_id, TaskScope::Backlog, false)
         .await?
@@ -210,7 +210,7 @@ pub async fn unlinked_in_sprint(
     sprint_id: uuid::Uuid,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<Vec<SessionBrief>>, String> {
-    use crate::db::pg_store::tracker_usage::Part;
+    use sensei_store::pg_store::tracker_usage::Part;
     let Some(sprint) =
         pg.tracker_sprints(tracker_id).await?.into_iter().find(|s| s.id == sprint_id)
     else {
@@ -266,11 +266,11 @@ mod tests {
 
     // ── Against the database (fake board, seeded sessions) ──────────────────
 
-    use crate::db::pg_store::tracker_usage::TaskScope;
     use crate::tracker::connect::tests::{connected_tracker, workspace};
     use crate::tracker::jira::JiraAdapter;
     use crate::tracker::sync::{SYNC_DEADLINE, TrackerLocks, sync_tracker};
     use crate::tracker::test_support::{FakeBoard, repo_in, session_with};
+    use sensei_store::pg_store::tracker_usage::TaskScope;
     use serde_json::json;
 
     async fn sync(pg: &PgStore, t: uuid::Uuid, board: &FakeBoard) {
@@ -715,7 +715,7 @@ mod tests {
         sync(&pg, t, &carried).await;
         let s100 = sprint_id(&pg, t, "100").await;
         let s101 = sprint_id(&pg, t, "101").await;
-        let keys = |rows: Vec<crate::db::pg_store::tracker_usage::TaskListRow>| {
+        let keys = |rows: Vec<sensei_store::pg_store::tracker_usage::TaskListRow>| {
             rows.into_iter().map(|r| r.key).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -787,7 +787,7 @@ mod tests {
     async fn the_backlog_is_the_tickets_no_live_sprint_lists() {
         let pg = PgStore::test_store().await;
         let (t, _p) = connected_tracker(&pg).await;
-        let keys = |rows: Vec<crate::db::pg_store::tracker_usage::TaskListRow>| {
+        let keys = |rows: Vec<sensei_store::pg_store::tracker_usage::TaskListRow>| {
             rows.into_iter().map(|r| r.key).collect::<Vec<_>>()
         };
         sync(&pg, t, &with_backlog(true, true)).await;

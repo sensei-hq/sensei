@@ -20,6 +20,7 @@ sensei-transcript-formats = { path = "../transcript-formats" }
 sensei-indexer = { path = "../indexer" }
 sensei-model = { path = "../model" }
 sensei-relay = { path = "../relay" }
+sensei-store = { path = "../store" }
 sensei-transcript = { path = "../transcript" }
 # HTTP server
 axum = { version = "0.8", features = ["json"] }
@@ -161,6 +162,7 @@ ed25519-dalek = "3"
 sensei-indexer = { path = "../indexer", features = ["test-support"] }
 sensei-model = { path = "../model", features = ["test-support"] }
 sensei-relay = { path = "../relay", features = ["test-support"] }
+sensei-store = { path = "../store", features = ["test-support"] }
 sensei-transcript = { path = "../transcript", features = ["test-support"] }
 serial_test = "3"
 tempfile = { workspace = true }

@@ -13,12 +13,12 @@ use std::sync::Arc;
 
 use super::queue::TaskQueue;
 use super::{Task, TaskKind};
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::RecommendationRow;
 use crate::tasks::ticker;
 use sensei_indexer::libraries::advisory::{Advisory, OsvVulnSource, VulnSource, security_verdict};
 use sensei_indexer::libraries::registry::{HttpVersionSource, VersionSource};
 use sensei_model::model::libraries::version::{Bump, UpdateAction, classify_bump, update_action};
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::RecommendationRow;
 
 /// True iff the docs still need a re-index for `latest` — the applied marker is
 /// absent or stale. Equal marker ⇒ `index_library` already stamped a confirmed,
@@ -298,7 +298,7 @@ pub(crate) async fn tick(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::PgStore;
+    use sensei_store::pg_store::PgStore;
 
     struct Stub(Option<String>);
     #[async_trait::async_trait]
@@ -341,7 +341,7 @@ mod tests {
         let pid = s.create_workspace(&format!("_fsched_{u}"), None, None).await.unwrap();
         let lib = format!("_flib_{u}");
         let lid = s
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &lib,
                 ecosystem: "npm",
                 version: Some("1.0.0"),
@@ -409,7 +409,7 @@ mod tests {
         let s = PgStore::test_store().await;
         let lib = format!("_fmark_{}", uuid::Uuid::new_v4());
         let lid = s
-            .upsert_library(&crate::db::pg_store::LibraryRow {
+            .upsert_library(&sensei_store::pg_store::LibraryRow {
                 name: &lib,
                 ecosystem: "cargo",
                 version: Some("1.0.0"),

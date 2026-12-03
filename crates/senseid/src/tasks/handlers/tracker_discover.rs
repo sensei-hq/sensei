@@ -2,12 +2,12 @@
 //! one `TrackerDiscover` per tracker a new session names, and the handler that
 //! runs it. What discovery does lives in `crate::tracker::discover`.
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::executor::TaskContext;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
 use crate::tracker::discover::{DiscoverError, Scope};
 use crate::tracker::runtime::discover_stored;
+use sensei_store::pg_store::PgStore;
 
 /// Ingest hook: queue one discovery per tracker whose candidates include this
 /// client session, unless one is already pending. Returns how many were queued.

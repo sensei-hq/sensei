@@ -10,9 +10,9 @@
 //! `scan_root` does on the initial scan. The single-writer guard
 //! (`enqueue_unique`) makes a re-enqueue of an already-running folder a no-op.
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
+use sensei_store::pg_store::PgStore;
 
 /// Re-enqueue `ProcessGitFolder` for every folder row in a non-terminal
 /// index state. Returns the number of tasks enqueued. Safe to call when
@@ -153,7 +153,7 @@ mod tests {
         }
         let abs_path = dir.to_string_lossy().to_string();
         let fid = pg
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id,
                 kind: "git",
                 name,
@@ -341,7 +341,7 @@ mod tests {
         error: &str,
     ) -> uuid::Uuid {
         let id = pg
-            .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+            .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: 320000 + rand_suffix(),
                 parent_task_id: parent,
                 task_kind: kind,

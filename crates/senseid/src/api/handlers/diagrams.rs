@@ -341,7 +341,7 @@ async fn walk(
 /// One card as `@rokkit/graph` reads it. `group` is the PACKAGE, through the
 /// one fqn decoder, so a card's tint says which crate or package it lives in —
 /// the first thing a reader wants to know about a call crossing a boundary.
-fn card(n: &crate::db::pg_store::NeighbourNode) -> serde_json::Value {
+fn card(n: &sensei_store::pg_store::NeighbourNode) -> serde_json::Value {
     let parsed = n.fqn.as_deref().and_then(|f| sensei_model::model::code_graph::fqn::parse(f).ok());
     serde_json::json!({
         "id": n.id,

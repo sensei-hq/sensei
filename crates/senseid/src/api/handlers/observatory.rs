@@ -204,7 +204,7 @@ pub(crate) async fn update_solution(
     Path(id): Path<String>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::db::pg_store::{WORKSPACE_MATURITIES, WorkspacePatch};
+    use sensei_store::pg_store::{WORKSPACE_MATURITIES, WorkspacePatch};
 
     // Name-or-uuid: resolve so `PUT /api/workspaces/sensei` works, not only a uuid
     // (#100). 404 when no such workspace.
@@ -595,15 +595,15 @@ pub(crate) async fn transcript_export(
         tracing::error!(error = %e, session, "transcript_export: file check failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })? {
-        crate::db::pg_store::transcript::TranscriptFileState::Missing { .. } => Ok((
+        sensei_store::pg_store::transcript::TranscriptFileState::Missing { .. } => Ok((
             [(axum::http::header::CONTENT_TYPE, "application/x-ndjson")],
             lines.join("\n") + "\n",
         )),
-        crate::db::pg_store::transcript::TranscriptFileState::Present { file_path } => {
+        sensei_store::pg_store::transcript::TranscriptFileState::Present { file_path } => {
             tracing::error!(session, file_path, "transcript_export: file exists, refusing");
             Err(StatusCode::CONFLICT)
         }
-        crate::db::pg_store::transcript::TranscriptFileState::Unknown => {
+        sensei_store::pg_store::transcript::TranscriptFileState::Unknown => {
             tracing::error!(session, "transcript_export: no watermark, refusing");
             Err(StatusCode::CONFLICT)
         }
@@ -614,7 +614,7 @@ pub(crate) async fn transcript_export(
 /// that still have kept turns: the sessions a lossy export can rebuild.
 pub(crate) async fn transcripts_missing(
     State(state): State<AppState>,
-) -> Result<Json<Vec<crate::db::pg_store::transcript::MissingTranscriptFile>>, StatusCode> {
+) -> Result<Json<Vec<sensei_store::pg_store::transcript::MissingTranscriptFile>>, StatusCode> {
     state.pg.missing_transcript_files().await.map(Json).map_err(|e| {
         tracing::error!(error = %e, "transcripts_missing: read failed");
         StatusCode::INTERNAL_SERVER_ERROR

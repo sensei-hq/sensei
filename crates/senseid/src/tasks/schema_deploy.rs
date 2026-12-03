@@ -10,7 +10,7 @@
 
 use std::future::Future;
 
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// `sensei.config` key holding the version whose schema this database has.
 pub const DEPLOYED_VERSION_KEY: &str = "schema_deployed_version";

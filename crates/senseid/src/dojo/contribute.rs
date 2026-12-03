@@ -35,7 +35,6 @@ use std::future::Future;
 
 use uuid::Uuid;
 
-use crate::db::pg_store::{DojoMembership, PgStore, ShareBatchItem};
 use crate::dojo::client::{DojoClient, DojoClientError};
 use crate::dojo::memberships::MembershipKind;
 use crate::dojo::routing::{Contribution, MembershipRef, RoutingDecision, client_precedence_route};
@@ -49,6 +48,7 @@ use sensei_model::model::collective::anonymize::{
     current_rotation_bucket,
 };
 use sensei_model::model::dojo::attribution::{Dereferenced, WorkspaceIdentifiers};
+use sensei_store::pg_store::{DojoMembership, PgStore, ShareBatchItem};
 
 /// The global-collective tenant key — the special-case public Dōjō everyone may
 /// join (seeded from `database/import/staging/tenants.jsonl` with a FIXED uuid, so the
@@ -177,7 +177,7 @@ impl Outbox for PgOutbox<'_> {
         let remote_id = remote_id.to_string();
         async move {
             store
-                .outbox_mark_sent(&crate::db::pg_store::OutboxSentRow {
+                .outbox_mark_sent(&sensei_store::pg_store::OutboxSentRow {
                     membership_id: &membership_id,
                     batch_id: Some(&batch_id),
                     memory_id: Some(&memory_id),
@@ -199,7 +199,7 @@ impl Outbox for PgOutbox<'_> {
         let signature = key.signature.to_string();
         async move {
             store
-                .outbox_mark_state(&crate::db::pg_store::OutboxStateRow {
+                .outbox_mark_state(&sensei_store::pg_store::OutboxStateRow {
                     membership_id: &membership_id,
                     batch_id: Some(&batch_id),
                     memory_id: Some(&memory_id),
@@ -1764,7 +1764,7 @@ mod nothing_generalised_is_nothing_shareable {
     /// synthetic example, never with the raw `content`.
     #[tokio::test]
     async fn the_preview_shows_the_example_and_holds_what_the_publish_would_hold() {
-        use crate::db::pg_store::{InsertMemory, NewDojoMembership};
+        use sensei_store::pg_store::{InsertMemory, NewDojoMembership};
 
         let pg = PgStore::test_store().await;
         let (workspace, tenant) = ("_test:dojo:preview_example", "github/acme-preview");

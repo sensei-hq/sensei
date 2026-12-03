@@ -441,7 +441,7 @@ fn remote_urls_of(v: &serde_json::Value) -> Vec<String> {
 }
 
 async fn reconcile_roots(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     root_id: &uuid::Uuid,
     live: &std::collections::HashSet<std::path::PathBuf>,
 ) -> ReconcileRootsOutcome {
@@ -552,7 +552,7 @@ async fn reconcile_roots(
 /// *within* one indexed folder, and [`reconcile_roots`] only prunes workspace
 /// ROOTS — so nothing else ever removes such a row, and it lingers dragging its
 /// whole subtree of nodes/edges/files (137 orphan nodes in the live sensei
-/// index). Each ghost folder row is deleted via [`crate::db::pg_store::PgStore::delete_folder_tree`],
+/// index). Each ghost folder row is deleted via [`sensei_store::pg_store::PgStore::delete_folder_tree`],
 /// cascading its nodes, edges, files and descendant folder rows.
 ///
 /// SAFETY: a subfolder is pruned only when its enclosing workspace ROOT (kind
@@ -567,7 +567,7 @@ async fn reconcile_roots(
 /// Orchestration only: it delegates detection to [`detect_vanished_folders`] and
 /// deletion to [`apply_folder_prune`], so the read-only index integrity audit can
 /// reuse the exact same ghost-folder detection without mutating anything.
-async fn prune_vanished_folders(pg: &crate::db::pg_store::PgStore, root_id: &uuid::Uuid) -> u64 {
+async fn prune_vanished_folders(pg: &sensei_store::pg_store::PgStore, root_id: &uuid::Uuid) -> u64 {
     apply_folder_prune(pg, &detect_vanished_folders(pg, root_id).await).await
 }
 
@@ -581,7 +581,7 @@ async fn prune_vanished_folders(pg: &crate::db::pg_store::PgStore, root_id: &uui
 /// in `sensei index doctor`, and repairs via [`apply_folder_prune`]). Keeping one
 /// detector means both paths agree on exactly what a "ghost folder" is.
 pub(crate) async fn detect_vanished_folders(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     root_id: &uuid::Uuid,
 ) -> Vec<(uuid::Uuid, String)> {
     let recorded = pg.list_folders_by_root(root_id).await.unwrap_or_else(|e| { tracing::warn!(error = %e, root_id = %root_id, "detect_vanished_folders: list_folders_by_root failed, skipping"); Vec::new() });
@@ -622,12 +622,12 @@ pub(crate) async fn detect_vanished_folders(
 }
 
 /// Delete each detected ghost folder subtree via
-/// [`crate::db::pg_store::PgStore::delete_folder_tree`], cascading its nodes,
+/// [`sensei_store::pg_store::PgStore::delete_folder_tree`], cascading its nodes,
 /// edges, files and descendant folder rows. Non-fatal — a failed delete is
 /// logged and skipped. Idempotent. Returns the number pruned. The apply half of
 /// [`detect_vanished_folders`], shared by the scan reconcile and the audit.
 pub(crate) async fn apply_folder_prune(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     ghosts: &[(uuid::Uuid, String)],
 ) -> u64 {
     let mut pruned = 0u64;
@@ -685,7 +685,7 @@ pub(crate) fn repos_in_scope(
 /// scan-state row. Non-fatal — every DB error is logged and skipped. Returns the
 /// number of files pruned.
 pub async fn prune_vanished(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_id: &uuid::Uuid,
     live_paths: &std::collections::HashSet<String>,
 ) -> u64 {
@@ -768,9 +768,9 @@ fn _detect_current_branch(repo_path: &str) -> Option<String> {
 mod tests {
     use super::super::super::executor::TaskContext;
     use super::*;
-    use crate::db::pg_store::graph_seed::SeedGraph;
     use crate::tasks::Task;
     use crate::tasks::queue::TaskQueue;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
     use std::sync::Arc;
 
     async fn make_ctx() -> Arc<TaskContext> {
@@ -779,7 +779,7 @@ mod tests {
         let (event_tx, _) = tokio::sync::broadcast::channel(256);
         Arc::new(TaskContext {
             queue,
-            store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            store: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx,
             trackers: Default::default(),
@@ -796,7 +796,7 @@ mod tests {
         let (event_tx, event_rx) = tokio::sync::broadcast::channel(256);
         let ctx = Arc::new(TaskContext {
             queue,
-            store: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
+            store: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
             gateway,
             event_tx,
             trackers: Default::default(),
@@ -912,9 +912,13 @@ mod tests {
         // The repo needs its `repositories` row before the workspace: membership
         // is the repository's, so without one `set_folder_workspace` records
         // nothing and the twin-guard's workspace intersection finds no overlap.
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &repo_fid, "dedup-repo")
-            .await
-            .unwrap();
+        sensei_store::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &repo_fid,
+            "dedup-repo",
+        )
+        .await
+        .unwrap();
         ctx.pg().set_folder_workspace(&repo_fid, &pid, "root", None).await.unwrap();
 
         // The canonical git-root copies, stored repo-relative: a code symbol AND
@@ -953,7 +957,7 @@ mod tests {
         std::fs::create_dir_all(&member).unwrap();
         let member_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "member",
@@ -1066,13 +1070,17 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "repo", &repo.to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &repo_fid, "gcorder-repo")
-            .await
-            .unwrap();
+        sensei_store::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &repo_fid,
+            "gcorder-repo",
+        )
+        .await
+        .unwrap();
         ctx.pg().set_folder_workspace(&repo_fid, &pid, "root", None).await.unwrap();
         let member_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "member",
@@ -1119,7 +1127,12 @@ mod tests {
             .await
             .unwrap();
         ctx.pg()
-            .insert_edge(&member_fid, &dup, crate::db::pg_store::EdgeTarget::Node(&stub), "calls")
+            .insert_edge(
+                &member_fid,
+                &dup,
+                sensei_store::pg_store::EdgeTarget::Node(&stub),
+                "calls",
+            )
             .await
             .unwrap();
 
@@ -1186,7 +1199,7 @@ mod tests {
             .unwrap();
         let sub_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "sub",
@@ -1234,9 +1247,13 @@ mod tests {
             .upsert_repo_kind(&root_id, "git", "live", &tmp.path().join("live").to_string_lossy())
             .await
             .unwrap();
-        crate::tasks::test_support::give_folder_a_repository(ctx.pg(), &repo_fid, "live-repo")
-            .await
-            .unwrap();
+        sensei_store::pg_store::test_support::give_folder_a_repository(
+            ctx.pg(),
+            &repo_fid,
+            "live-repo",
+        )
+        .await
+        .unwrap();
         ctx.pg().set_folder_workspace(&repo_fid, &live, "root", None).await.unwrap();
         ctx.pg()
             .seed_node(&repo_fid, "function", "f", "live/lib.rs", None, None, None, None)
@@ -1519,7 +1536,7 @@ mod tests {
         // A subtree must NOT be clobbered by a root re-registration.
         let p2 = tmp.path().join("b").to_string_lossy().to_string();
         ctx.pg()
-            .upsert_folder(&crate::db::pg_store::FolderRow {
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
                 root_id: &root_id,
                 kind: "subtree",
                 name: "b",
@@ -1541,10 +1558,14 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "pv", &serde_json::json!([])).await.unwrap();
-        let fid =
-            crate::tasks::test_support::seed_repo_folder(ctx.pg(), &root_id, "pv-repo", &repo_path)
-                .await
-                .unwrap();
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
+            ctx.pg(),
+            &root_id,
+            "pv-repo",
+            &repo_path,
+        )
+        .await
+        .unwrap();
 
         // Two indexed files: a.rs (still on disk) and a moved-away b.rs (orphan),
         // plus a module node (abs dir path) that must never be pruned.
@@ -1564,7 +1585,7 @@ mod tests {
             .unwrap();
         ctx.pg().upsert_dir_node(&fid, "module", "src", &format!("{repo_path}/src")).await.unwrap();
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &fid,
                 file_path: "crates/hive-mind/src/config.rs",
                 mtime: 1,
@@ -1601,7 +1622,7 @@ mod tests {
         let repo_path = tmp.path().to_string_lossy().to_string();
         let root_id =
             ctx.pg().add_watch_root(&repo_path, "pv0", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "pv0-repo",
@@ -1610,7 +1631,7 @@ mod tests {
         .await
         .unwrap();
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &fid,
                 file_path: "src/kept.ts",
                 mtime: 1,
@@ -1619,7 +1640,7 @@ mod tests {
             .await
             .unwrap();
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &fid,
                 file_path: "docs/gone.md",
                 mtime: 1,
@@ -1690,7 +1711,7 @@ mod tests {
         std::fs::create_dir_all(&live_dir).unwrap();
         let live_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "live",
@@ -1712,7 +1733,7 @@ mod tests {
         let gone_sub = gone_dir.join("sub"); // NOT created on disk
         let gone_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "gone",
@@ -1724,7 +1745,7 @@ mod tests {
             .unwrap();
         let sub_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "sub",
@@ -1749,13 +1770,13 @@ mod tests {
             .insert_edge(
                 &gone_fid,
                 &ghost_a,
-                crate::db::pg_store::EdgeTarget::Node(&ghost_b),
+                sensei_store::pg_store::EdgeTarget::Node(&ghost_b),
                 "references",
             )
             .await
             .unwrap();
         ctx.pg()
-            .upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+            .upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
                 folder_id: &gone_fid,
                 file_path: "gone/config.rs",
                 mtime: 1,
@@ -1852,7 +1873,7 @@ mod tests {
         let live = repo.join("packages/live");
         std::fs::create_dir_all(&live).unwrap();
         ctx.pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "module",
                 name: "live",
@@ -1864,7 +1885,7 @@ mod tests {
             .unwrap();
         let gone = repo.join("packages/gone"); // NOT created on disk
         ctx.pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "module",
                 name: "gone",
@@ -1914,7 +1935,7 @@ mod tests {
         let sub = absent_repo.join("src"); // also absent
         let sub_fid = ctx
             .pg()
-            .upsert_subfolder(&crate::db::pg_store::SubfolderRow {
+            .upsert_subfolder(&sensei_store::pg_store::SubfolderRow {
                 root_id: &root_id,
                 kind: "folder",
                 name: "src",

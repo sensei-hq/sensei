@@ -16,8 +16,8 @@
 //! for the current finding-set is skipped, so the (expensive) LLM call only
 //! fires when the strongest signals actually change.
 
-use crate::db::pg_store::RecommendationRow;
 use crate::tasks::executor::TaskContext;
+use sensei_store::pg_store::RecommendationRow;
 use sha2::{Digest, Sha256};
 
 /// Minimum number of findings before consolidation is worth an LLM call.
@@ -220,7 +220,7 @@ pub async fn consolidate_for_workspace(
     let trigger_detail = serde_json::json!({ "signature": signature, "patterns": pattern_ids });
     let trace_id = ctx
         .pg()
-        .insert_reasoning_trace(&crate::db::pg_store::ReasoningTraceRow {
+        .insert_reasoning_trace(&sensei_store::pg_store::ReasoningTraceRow {
             workspace_id: Some(workspace_id),
             trigger_event: "consolidation",
             trigger_detail: &trigger_detail,

@@ -139,7 +139,7 @@ pub(crate) async fn set_stance(
 
     let updated_at = state
         .pg
-        .upsert_stance(&crate::db::pg_store::StanceRow {
+        .upsert_stance(&sensei_store::pg_store::StanceRow {
             user_key: &user_key,
             namespace_id: namespace_id.as_ref(),
             autonomy: &input.autonomy,

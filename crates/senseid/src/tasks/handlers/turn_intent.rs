@@ -13,7 +13,7 @@ use super::super::Task;
 use super::super::executor::TaskContext;
 use super::analyze::{correction_signal, principle_signal};
 use super::prompt_classify::{IntentCandidate, IntentModel, classify_intent};
-use crate::db::pg_store::{IntentCandidateRow, PgStore};
+use sensei_store::pg_store::{IntentCandidateRow, PgStore};
 use sensei_transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
 /// Candidates per batch: one stage-1 call.
@@ -248,7 +248,7 @@ mod tests {
             })
             .collect();
         pg.upsert_transcript_turns(
-            &crate::db::pg_store::TranscriptSource {
+            &sensei_store::pg_store::TranscriptSource {
                 source: "claude_code",
                 session_id: &sid,
                 family: "claude",
@@ -335,7 +335,7 @@ mod measure {
             .with_max_level(tracing::Level::WARN)
             .try_init();
         let url = std::env::var("GATEWAY_LOADER_TEST_URL").expect("GATEWAY_LOADER_TEST_URL");
-        let pg = crate::db::pg_store::PgStore::connect(&url).await.expect("connect");
+        let pg = sensei_store::pg_store::PgStore::connect(&url).await.expect("connect");
         let cfg = crate::api::gateway_config_loader::load_gateway_config(&pg)
             .await
             .expect("load")
@@ -367,7 +367,7 @@ mod measure {
         )
         .unwrap();
         let url = std::env::var("GATEWAY_LOADER_TEST_URL").expect("GATEWAY_LOADER_TEST_URL");
-        let pg = crate::db::pg_store::PgStore::connect(&url).await.expect("connect");
+        let pg = sensei_store::pg_store::PgStore::connect(&url).await.expect("connect");
         let cfg = crate::api::gateway_config_loader::load_gateway_config(&pg)
             .await
             .expect("load")

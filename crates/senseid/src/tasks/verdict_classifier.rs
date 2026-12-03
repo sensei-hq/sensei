@@ -312,7 +312,7 @@ fn classify_by_target(pair: &Pair<'_>, no_cite_reason: &str) -> Classification {
 /// verdict (the assistant might still consume the response later — we don't
 /// want to prematurely classify).
 pub async fn classify_session(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     client_session_id: &str,
 ) -> Result<usize, String> {
     let events = pg.get_hook_events_for_session_with_id(client_session_id).await?;

@@ -27,7 +27,7 @@ use serde_json::json;
 use sensei_model::model::analysis::narration::{FallbackCopy, InsightCopy, InsightKind};
 
 use super::narration_cache::{self, CopyLimits};
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// The deterministic per-(session, metric) facts one observation is built from.
 /// Every field comes from the drill-down session row plus the metric's registry
@@ -61,7 +61,7 @@ pub struct SessionMetricFacts {
 
 impl SessionMetricFacts {
     /// Build the facts from ONE drill-down session row (the JSON
-    /// [`get_workspace_sessions_for_day`](crate::db::pg_store::PgStore::get_workspace_sessions_for_day)
+    /// [`get_workspace_sessions_for_day`](sensei_store::pg_store::PgStore::get_workspace_sessions_for_day)
     /// emits) plus the metric's registry meaning (looked up once per request).
     /// Reads only fields already present on the row — never fabricates a value.
     /// The JSON accessors default defensively (a structurally-guaranteed column

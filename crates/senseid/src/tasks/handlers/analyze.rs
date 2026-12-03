@@ -19,7 +19,7 @@
 
 use super::super::executor::TaskContext;
 use super::super::{Task, TaskKind};
-use crate::db::pg_store::SessionMetricsRow;
+use sensei_store::pg_store::SessionMetricsRow;
 use sensei_transcript::TranscriptTurn;
 use sensei_transcript::intent::{IntentSource, PromptClass, TurnIntent};
 
@@ -983,7 +983,7 @@ pub async fn derive_signals(
         }]);
         match ctx
             .pg()
-            .upsert_pattern(&crate::db::pg_store::PatternRow {
+            .upsert_pattern(&sensei_store::pg_store::PatternRow {
                 workspace_id,
                 folder_id: Some(&folder_id),
                 name: &churn_pattern_name(&file),
@@ -1009,7 +1009,7 @@ pub async fn derive_signals(
     // each instance blob for later drill-down, but the row itself rolls up.
     let mut corrections: Vec<serde_json::Value> = Vec::new();
     let mut principles: Vec<serde_json::Value> = Vec::new();
-    for crate::db::pg_store::WorkspacePromptRow { folder_id, session_id, prompt } in
+    for sensei_store::pg_store::WorkspacePromptRow { folder_id, session_id, prompt } in
         ctx.pg().get_workspace_prompts(workspace_id, affected).await?
     {
         let class =
@@ -1029,7 +1029,7 @@ pub async fn derive_signals(
         let instances = serde_json::Value::Array(corrections);
         match ctx
             .pg()
-            .upsert_pattern(&crate::db::pg_store::PatternRow {
+            .upsert_pattern(&sensei_store::pg_store::PatternRow {
                 workspace_id,
                 folder_id: None,
                 name: "correction-prone",
@@ -1049,7 +1049,7 @@ pub async fn derive_signals(
         let instances = serde_json::Value::Array(principles);
         match ctx
             .pg()
-            .upsert_pattern(&crate::db::pg_store::PatternRow {
+            .upsert_pattern(&sensei_store::pg_store::PatternRow {
                 workspace_id,
                 folder_id: None,
                 name: "rule-candidates",
@@ -1075,7 +1075,7 @@ pub async fn derive_signals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::HookEventRow;
+    use sensei_store::pg_store::HookEventRow;
 
     fn ev(event_type: &str, ts: i64) -> HookEvent {
         HookEvent {
@@ -1753,7 +1753,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "ana-repo",
@@ -1763,7 +1763,7 @@ mod tests {
         .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -1960,10 +1960,12 @@ mod tests {
             .unwrap();
         let abs = format!("/_test/rw-{}", uuid::Uuid::new_v4());
         let fid =
-            crate::tasks::test_support::seed_repo_folder(pg, &root, "rw-repo", &abs).await.unwrap();
+            sensei_store::pg_store::test_support::seed_repo_folder(pg, &root, "rw-repo", &abs)
+                .await
+                .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -1982,7 +1984,7 @@ mod tests {
             .unwrap();
         // A repository nested inside the first, in the same workspace.
         let nested = format!("{abs}/vendor/lib");
-        let lib = crate::tasks::test_support::seed_repo_folder(
+        let lib = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             &format!("rw-lib-{}", uuid::Uuid::new_v4()),
@@ -1994,7 +1996,7 @@ mod tests {
         // A session that does have its folder, editing by relative path.
         let csid2 = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid2 = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid2,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -2004,7 +2006,7 @@ mod tests {
             .await
             .unwrap();
 
-        async fn edit(pg: &crate::db::pg_store::PgStore, csid: &str, fp: &str, ts: i64) {
+        async fn edit(pg: &sensei_store::pg_store::PgStore, csid: &str, fp: &str, ts: i64) {
             let payload = serde_json::json!({ "tool_input": {"file_path": fp} });
             pg.insert_hook_event(&HookEventRow {
                 session_id: csid,
@@ -2029,7 +2031,7 @@ mod tests {
             edit(pg, &csid2, "src/b.rs", ts).await;
         }
         // An unreviewed rework row from an earlier, wrong derive.
-        pg.upsert_pattern(&crate::db::pg_store::PatternRow {
+        pg.upsert_pattern(&sensei_store::pg_store::PatternRow {
             workspace_id: &pid,
             folder_id: Some(&fid),
             name: "rework: /old/out.rs",
@@ -2101,10 +2103,12 @@ mod tests {
             .unwrap();
         let abs = format!("/_test/bf-{}", uuid::Uuid::new_v4());
         let fid =
-            crate::tasks::test_support::seed_repo_folder(pg, &root, "bf-repo", &abs).await.unwrap();
+            sensei_store::pg_store::test_support::seed_repo_folder(pg, &root, "bf-repo", &abs)
+                .await
+                .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -2156,7 +2160,7 @@ mod tests {
             .create_workspace(&format!("_test:tx-{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(
+        let fid = sensei_store::pg_store::test_support::create_test_folder(
             pg,
             &format!("tx-{}", uuid::Uuid::new_v4()),
         )
@@ -2166,7 +2170,7 @@ mod tests {
         for landed in ["now()", "now() - interval '2 hours'"] {
             let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
             let sid = pg
-                .record_session_event(&crate::db::pg_store::SessionEventRow {
+                .record_session_event(&sensei_store::pg_store::SessionEventRow {
                     client_session_id: &csid,
                     folder_id: &fid,
                     workspace_id: Some(&pid),
@@ -2231,7 +2235,7 @@ mod tests {
             .create_workspace(&format!("_test:intent-{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(
+        let fid = sensei_store::pg_store::test_support::create_test_folder(
             pg,
             &format!("intent-{}", uuid::Uuid::new_v4()),
         )
@@ -2240,7 +2244,7 @@ mod tests {
         for labelled in ["now()", "now() - interval '3 hours'"] {
             let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
             let sid = pg
-                .record_session_event(&crate::db::pg_store::SessionEventRow {
+                .record_session_event(&sensei_store::pg_store::SessionEventRow {
                     client_session_id: &csid,
                     folder_id: &fid,
                     workspace_id: Some(&pid),
@@ -2306,7 +2310,7 @@ mod tests {
             .create_workspace(&format!("_test:split-{}", uuid::Uuid::new_v4()), None, None)
             .await
             .unwrap();
-        let fid = crate::db::pg_store::tests::create_test_folder(
+        let fid = sensei_store::pg_store::test_support::create_test_folder(
             pg,
             &format!("split-{}", uuid::Uuid::new_v4()),
         )
@@ -2321,7 +2325,7 @@ mod tests {
         ] {
             let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
             let sid = pg
-                .record_session_event(&crate::db::pg_store::SessionEventRow {
+                .record_session_event(&sensei_store::pg_store::SessionEventRow {
                     client_session_id: &csid,
                     folder_id: &fid,
                     workspace_id: Some(&pid),
@@ -2381,7 +2385,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "sig-repo",
@@ -2391,7 +2395,7 @@ mod tests {
         .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -2595,7 +2599,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "ana-plan-repo",
@@ -2605,7 +2609,7 @@ mod tests {
         .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::new_v4());
         let sid = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -2715,7 +2719,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &root,
             "sig-repo",
@@ -2725,7 +2729,7 @@ mod tests {
         .unwrap();
         let csid = format!("_test-sid-{}", uuid::Uuid::now_v7());
         let sid = pg
-            .record_session_event(&crate::db::pg_store::SessionEventRow {
+            .record_session_event(&sensei_store::pg_store::SessionEventRow {
                 client_session_id: &csid,
                 folder_id: &fid,
                 workspace_id: Some(&pid),
@@ -2736,13 +2740,13 @@ mod tests {
             .unwrap();
 
         async fn tool(
-            pg: &crate::db::pg_store::PgStore,
+            pg: &sensei_store::pg_store::PgStore,
             csid: &str,
             name: &str,
             ts: i64,
             fp: &str,
         ) {
-            pg.insert_hook_event(&crate::db::pg_store::HookEventRow {
+            pg.insert_hook_event(&sensei_store::pg_store::HookEventRow {
                 session_id: csid,
                 assistant_family: "claude",
                 event_type: "PostToolUse",

@@ -88,7 +88,7 @@ pub fn role_counts(paths: &[(String, String)]) -> HashMap<String, RoleCounts> {
 
 /// The workspace's referenced libraries as L0 draws them — one block, never
 /// members (M17): how many, and the `top` most used by repositories. `rows` are
-/// [`crate::db::pg_store::PgStore::list_libraries_with_usage`]'s.
+/// [`sensei_store::pg_store::PgStore::list_libraries_with_usage`]'s.
 pub fn libraries_summary(rows: &[serde_json::Value], top: usize) -> serde_json::Value {
     let mut ranked: Vec<(&str, i64)> = rows
         .iter()
@@ -719,7 +719,7 @@ pub const COCHANGE_MAX_MODULES: i64 = 20;
 
 /// The module dependencies the code map analyses — the lens's and the metric's one read.
 pub async fn module_dependencies(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     workspace_id: &uuid::Uuid,
 ) -> Result<Vec<sensei_model::model::analysis::layering::Dep>, String> {
     let kinds: Vec<String> = CODEMAP_KINDS.iter().map(|k| k.to_string()).collect();
@@ -730,7 +730,7 @@ pub async fn module_dependencies(
 /// no limit: the lens draws the strongest 40, the metric counts them all (review
 /// G7, L-3).
 pub async fn hidden_pairs_for_metric(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     workspace_id: &uuid::Uuid,
 ) -> Result<(Vec<Coupling>, usize, i64), String> {
     hidden_pairs(pg, workspace_id, usize::MAX).await
@@ -739,7 +739,7 @@ pub async fn hidden_pairs_for_metric(
 /// Hidden coupling at the code map's threshold, the strongest `limit` of it:
 /// the pairs, how many pairs changed together at all, and the commits read.
 pub async fn hidden_pairs(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     workspace_id: &uuid::Uuid,
     limit: usize,
 ) -> Result<(Vec<Coupling>, usize, i64), String> {

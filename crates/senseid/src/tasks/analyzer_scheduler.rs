@@ -21,11 +21,11 @@
 //!   is expensive, so a daily cadence keeps `inference.communities` current
 //!   without dominating the queue on hot ticks.
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::ticker;
 use crate::tasks::{Task, TaskKind};
 use chrono::{DateTime, Utc};
+use sensei_store::pg_store::PgStore;
 use std::collections::HashMap;
 use std::sync::Arc;
 

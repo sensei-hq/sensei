@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::trackers::TrackerRow;
 use crate::tracker::secret::{KEYRING_TIMEOUT, KeyringSecretStore, SecretStore, bounded};
 use crate::tracker::sync::TrackerLocks;
 use crate::tracker::transport::{PolicyTransport, ReqwestRaw};
 use sensei_model::model::tracker::{
     AuthScheme, GetTransport, TrackerAdapter, TrackerError, WriteTransport,
 };
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::trackers::TrackerRow;
 
 /// 429 retries per request during sync; connect's `validate` uses none.
 pub const SYNC_RETRIES: u8 = 3;
@@ -106,7 +106,7 @@ pub async fn sync_stored(
     pg: &PgStore,
     rt: &TrackerRuntime,
     row: &TrackerRow,
-) -> Result<crate::db::pg_store::trackers::ApplyCounts, crate::tracker::sync::SyncError> {
+) -> Result<sensei_store::pg_store::trackers::ApplyCounts, crate::tracker::sync::SyncError> {
     use crate::tracker::sync::{SYNC_DEADLINE, SyncError, sync_with_credential};
     let adapter = sensei_model::model::tracker::TrackerKind::parse(&row.kind)
         .and_then(crate::tracker::adapter_for_kind)

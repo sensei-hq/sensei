@@ -27,10 +27,10 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::ticker;
 use crate::tasks::{Task, TaskKind};
+use sensei_store::pg_store::PgStore;
 
 /// Enqueue one `IngestCaptures` dispatcher, unless one is already in flight.
 ///

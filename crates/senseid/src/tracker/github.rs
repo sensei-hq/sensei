@@ -283,7 +283,7 @@ fn task_row(issue: &serde_json::Value) -> Result<TaskRow, TrackerError> {
     let repo = issue.get("repository").filter(|r| !r.is_null()).ok_or(TrackerError::Decode)?;
     let name = text(repo, "nameWithOwner").ok_or(TrackerError::Decode)?.to_ascii_lowercase();
     let number = issue.get("number").and_then(|n| n.as_u64()).ok_or(TrackerError::Decode)?;
-    let scope = crate::db::pg_store::repo_key::normalize_repo_key(
+    let scope = sensei_store::pg_store::repo_key::normalize_repo_key(
         text(repo, "url").ok_or(TrackerError::Decode)?,
     )
     .ok_or(TrackerError::Decode)?;

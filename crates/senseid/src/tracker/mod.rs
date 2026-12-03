@@ -1047,7 +1047,7 @@ pub mod test_support {
 
     /// `(owner_ref, owner_state, owner_error)` of a tracker row.
     pub async fn owner_of(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         t: uuid::Uuid,
     ) -> (Option<String>, Option<String>, Option<String>) {
         sqlx_core::query_as::query_as(
@@ -1060,7 +1060,7 @@ pub mod test_support {
     }
 
     /// Forget a tracker's owner, as a tracker connected before owners has none.
-    pub async fn forget_owner(pg: &crate::db::pg_store::PgStore, t: uuid::Uuid) {
+    pub async fn forget_owner(pg: &sensei_store::pg_store::PgStore, t: uuid::Uuid) {
         sqlx_core::query::query(
             "UPDATE sensei.trackers SET owner_ref = NULL, owner_state = NULL, owner_error = NULL WHERE id = $1",
         )
@@ -1072,7 +1072,7 @@ pub mod test_support {
 
     /// `(external_id, assigned_to_me)` of every ticket of a tracker, by external id.
     pub async fn assigned(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         t: uuid::Uuid,
     ) -> Vec<(String, Option<bool>)> {
         sqlx_core::query_as::query_as(
@@ -1086,7 +1086,10 @@ pub mod test_support {
 
     /// Rows of any `sensei` table whose text contains `needle` — proves a value
     /// was never persisted anywhere.
-    pub async fn rows_containing(pg: &crate::db::pg_store::PgStore, needle: &str) -> Vec<String> {
+    pub async fn rows_containing(
+        pg: &sensei_store::pg_store::PgStore,
+        needle: &str,
+    ) -> Vec<String> {
         let tables: Vec<(String,)> = sqlx_core::query_as::query_as(
             "SELECT table_name::text FROM information_schema.tables
               WHERE table_schema = 'sensei' AND table_type = 'BASE TABLE' ORDER BY 1",
@@ -1111,9 +1114,9 @@ pub mod test_support {
     }
 
     /// A repository folder that belongs to workspace `p` (a fresh repository each call).
-    pub async fn repo_in(pg: &crate::db::pg_store::PgStore, p: uuid::Uuid) -> uuid::Uuid {
+    pub async fn repo_in(pg: &sensei_store::pg_store::PgStore, p: uuid::Uuid) -> uuid::Uuid {
         let suffix = format!("trk-{}", uuid::Uuid::new_v4().simple());
-        let folder = crate::db::pg_store::tests::create_test_folder(pg, &suffix).await;
+        let folder = sensei_store::pg_store::test_support::create_test_folder(pg, &suffix).await;
         pg.set_folder_workspace(&folder, &p, "root", None).await.unwrap();
         folder
     }
@@ -1121,7 +1124,7 @@ pub mod test_support {
     /// A session anchored at `repo_folder` with one transcript turn per branch and
     /// per prompt (the shape the ingest writes: turns keyed by `client_session_id`).
     pub async fn session_with(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         repo_folder: Option<uuid::Uuid>,
         branches: &[&str],
         prompts: &[&str],
@@ -1213,7 +1216,7 @@ mod seam_tests {
     /// no-op. Run against a type in a scratch schema, so the shared template is untouched.
     #[tokio::test]
     async fn the_upgrade_hooks_add_the_forge_kinds_to_an_existing_enum() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let schema = format!("zt_kind_{}", uuid::Uuid::new_v4().simple());
         let exec = |sql: String| {
             let pool = pg.pool().clone();
@@ -1251,7 +1254,7 @@ mod seam_tests {
     /// after `error`, and a second run is a no-op.
     #[tokio::test]
     async fn the_upgrade_hook_appends_not_private_to_an_existing_status_enum() {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         let schema = format!("zt_wbs_{}", uuid::Uuid::new_v4().simple());
         let exec = |sql: String| {
             let pool = pg.pool().clone();

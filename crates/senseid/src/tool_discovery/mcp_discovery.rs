@@ -21,7 +21,7 @@
 //! only ingests configured presence. Connection-state probing lands in a
 //! follow-up when the Playground tab needs it.
 
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -204,7 +204,7 @@ pub async fn run_once(
 
     let discovered = entries.len();
     for e in &entries {
-        pg.upsert_mcp_server(&crate::db::pg_store::McpServerRow {
+        pg.upsert_mcp_server(&sensei_store::pg_store::McpServerRow {
             acp_family: e.acp_family.as_str(),
             mcp_key: &e.mcp_key,
             workspace_id: e.workspace_id,

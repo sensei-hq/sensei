@@ -90,7 +90,7 @@ const PROVIDERS: &[(&str, Provider)] = &[
 
 /// Read the derivation's input for one repository out of the store.
 pub async fn load(
-    store: &crate::db::pg_store::PgStore,
+    store: &sensei_store::pg_store::PgStore,
     folder_id: &uuid::Uuid,
     repo_abs: &str,
 ) -> Result<Input, String> {

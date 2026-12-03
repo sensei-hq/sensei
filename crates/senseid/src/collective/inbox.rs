@@ -10,7 +10,7 @@
 //!    can never duplicate. The cursor is the membership's `last_seq` (the C4-
 //!    provisioned "downstream-artifact pull cursor").
 //! 2. **Apply** — landing depends on the artifact kind:
-//!    - `principle | pattern` → a [`crate::db::pg_store::InsertMemory`] row with
+//!    - `principle | pattern` → a [`sensei_store::pg_store::InsertMemory`] row with
 //!      `origin='dojo'` (the artifact → memory mapping is [`build_memory`]); the
 //!      inbox row flips to `applied` with `applied_memory_id` set. Scope is
 //!      honoured — a workspace-scoped artifact whose workspace is not present here is
@@ -32,10 +32,10 @@ use std::future::Future;
 
 use uuid::Uuid;
 
-use crate::db::pg_store::{DojoMembership, InsertMemory, PgStore};
 use crate::dojo::client::{DojoClient, DojoClientError};
 use dojo_protocol::{ArtifactKind, ArtifactPullResponse, ArtifactScope, ArtifactStatus};
 use sensei_model::model::collective::inbox::{InboxItem, InboxRow};
+use sensei_store::pg_store::{DojoMembership, InsertMemory, PgStore};
 
 // ── Seams (mockable for unit tests) ──────────────────────────────────────────
 

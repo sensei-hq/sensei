@@ -151,7 +151,7 @@ mod tests {
     /// Build a minimal [`AppState`](crate::api::state::AppState) for the DB-backed
     /// helper tests; `None` when `sensei_test` is unreachable (test skips).
     async fn make_state() -> Option<crate::api::state::AppState> {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(std::sync::Arc::new(crate::api::state::SharedState {
             task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
             pg,

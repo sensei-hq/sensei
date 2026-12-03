@@ -32,7 +32,7 @@ pub async fn measure_complexity(ctx: &TaskContext, task: &Task) -> Result<u32, S
 }
 
 pub(crate) async fn measure_with<H, M, Fut>(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     repo: &uuid::Uuid,
     root: &str,
     head: H,
@@ -66,7 +66,7 @@ mod tests {
 
     #[tokio::test]
     async fn complexity_is_measured_again_only_when_head_moved() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let repo = pg
             .upsert_repository(&format!("cx-{}", uuid::Uuid::new_v4().simple()), None)
             .await

@@ -5,13 +5,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::trackers::{ApplyCounts, ApplyError};
 use sensei_model::model::tracker::link::known_tasks;
 use sensei_model::model::tracker::{
     GetTransport, KnownTask, Link, SessionText, Snapshot, TrackerAdapter, TrackerError,
     needs_owner_backfill,
 };
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::trackers::{ApplyCounts, ApplyError};
 
 /// Candidate sessions read per chunk when computing links.
 pub const LINK_CHUNK: i64 = 200;
@@ -152,7 +152,7 @@ async fn run(
     match pg
         .apply_tracker_snapshot(
             tracker_id,
-            &crate::db::pg_store::TrackerSnapshotApply {
+            &sensei_store::pg_store::TrackerSnapshotApply {
                 secret_service: &secret_service,
                 snapshot: &snapshot,
                 params_patch: &patch,
@@ -1171,7 +1171,7 @@ mod tests {
         let counts = pg
             .apply_tracker_snapshot(
                 t,
-                &crate::db::pg_store::TrackerSnapshotApply {
+                &sensei_store::pg_store::TrackerSnapshotApply {
                     secret_service: &row.secret_service,
                     snapshot: &snapshot,
                     params_patch: &json!({}),
@@ -1213,7 +1213,7 @@ mod tests {
         // repo_key goes through the production normaliser, from an SSH remote; the
         // adapter's scope comes from the HTTPS form of the same project.
         let key =
-            |remote: String| crate::db::pg_store::repo_key::normalize_repo_key(&remote).unwrap();
+            |remote: String| sensei_store::pg_store::repo_key::normalize_repo_key(&remote).unwrap();
         let scope_a = key(format!("https://gitlab.com/Group/Sub/A{n}"));
         let scope_b = key(format!("https://gitlab.com/Group/Sub/B{n}"));
         let with_remote = |remote: Option<String>| {

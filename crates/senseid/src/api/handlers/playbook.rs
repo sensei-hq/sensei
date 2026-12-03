@@ -3,8 +3,8 @@
 use axum::{Json, extract::State, http::StatusCode};
 
 use crate::api::state::AppState;
-use crate::db::pg_store::PlaybookRunRow;
 use sensei_model::playbook::{Axes, Intent, Lifecycle, Risk, recommend};
+use sensei_store::pg_store::PlaybookRunRow;
 
 /// GET /api/playbook/guide -> { frame, axes: [{axis, prompt, help}], playbooks: [...] }
 ///
@@ -155,7 +155,7 @@ pub(crate) async fn recommend_playbook(
     ) {
         match state
             .pg
-            .playbook_combo_trust(&crate::db::pg_store::ComboTrustQuery {
+            .playbook_combo_trust(&sensei_store::pg_store::ComboTrustQuery {
                 lifecycle: axes.lifecycle.as_str(),
                 intent: axes.intent.as_str(),
                 risk: axes.risk.as_str(),

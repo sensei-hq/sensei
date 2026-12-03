@@ -71,12 +71,12 @@
 //! fabricated zero); a real denominator with 0 numerator writes a real `0.0`. A
 //! repository that cannot be resolved skips the row (never a made-up repository).
 //!
-//! [`PgStore::upsert_workspace_metric_repo`]: crate::db::pg_store::PgStore::upsert_workspace_metric_repo
-//! [`PgStore::autonomy_interruption_counts_by_day`]: crate::db::pg_store::PgStore::autonomy_interruption_counts_by_day
-//! [`PgStore::autonomy_run_completion_by_day`]: crate::db::pg_store::PgStore::autonomy_run_completion_by_day
-//! [`PgStore::primary_repository_for_workspace`]: crate::db::pg_store::PgStore::primary_repository_for_workspace
+//! [`PgStore::upsert_workspace_metric_repo`]: sensei_store::pg_store::PgStore::upsert_workspace_metric_repo
+//! [`PgStore::autonomy_interruption_counts_by_day`]: sensei_store::pg_store::PgStore::autonomy_interruption_counts_by_day
+//! [`PgStore::autonomy_run_completion_by_day`]: sensei_store::pg_store::PgStore::autonomy_run_completion_by_day
+//! [`PgStore::primary_repository_for_workspace`]: sensei_store::pg_store::PgStore::primary_repository_for_workspace
 
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 use crate::tasks::executor::TaskContext;
 
@@ -231,12 +231,13 @@ pub(super) async fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::PgStore;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        purge_assistant_events, purge_runs, repository_for_folder, seed_assistant_event,
-        seed_assistant_event_ex, seed_metrics_client_session, seed_metrics_workspace_folder,
-        seed_run,
+        daily_workspace_metric_rows as daily_rows, make_ctx, purge_assistant_events, purge_runs,
+        seed_assistant_event, seed_assistant_event_ex, seed_metrics_client_session, seed_run,
+    };
+    use sensei_store::pg_store::PgStore;
+    use sensei_store::pg_store::test_support::{
+        cleanup_metrics_fixture, repository_for_folder, seed_metrics_workspace_folder,
     };
     use sqlx_core::query_as::query_as;
 

@@ -42,11 +42,11 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::dojo_client::forge_token::{
     EXPIRY_HEADER, ForgeTokenAction, ProbeOutcome, classify_probe, forge_token_action,
     token_state_of,
 };
+use sensei_store::pg_store::PgStore;
 
 /// GitHub's own account probe. Cheap, and the response carries the expiry header.
 const PROBE_URL: &str = "https://api.github.com/user";
