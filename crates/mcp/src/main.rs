@@ -1140,15 +1140,21 @@ mod binary_tool_tests {
                 .map(|t| t["name"].as_str().unwrap().to_string())
                 .collect()
         };
-        let (listed, tools) =
-            sensei_mcp::handle_list_tools_with_services(&manifest("on"), &registry, &client());
+        let (listed, tools) = sensei_mcp::handle_list_tools_with_services(
+            Some(&manifest("on")),
+            &registry,
+            &client(),
+        );
         let listed_names = names(&listed);
         assert_eq!(listed_names.last().map(String::as_str), Some("fake_ping"));
         assert!(listed_names.iter().any(|n| n == "search"), "the host's tools are still listed");
         assert_eq!(tools.len(), 1);
         // Module off: the service is not asked and nothing of it is listed.
-        let (listed, tools) =
-            sensei_mcp::handle_list_tools_with_services(&manifest("off"), &registry, &client());
+        let (listed, tools) = sensei_mcp::handle_list_tools_with_services(
+            Some(&manifest("off")),
+            &registry,
+            &client(),
+        );
         assert!(!names(&listed).iter().any(|n| n == "fake_ping"));
         assert!(tools.is_empty());
     }

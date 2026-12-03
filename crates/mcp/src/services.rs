@@ -259,8 +259,24 @@ mod tests {
         };
         let t = toggles(&[("paid", "on"), ("paid-off", "off"), ("odd", "maybe")]);
         let names: Vec<_> =
-            listed_services(&registry, &t).iter().map(|s| s.name.as_str()).collect();
+            listed_services(&registry, Some(&t)).iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["on"]);
+    }
+
+    #[test]
+    fn without_a_manifest_every_service_offering_tools_is_listed() {
+        // The daemon's rule for a fresh install (no manifest = all on), so the
+        // nav and the tools agree; the add-on verifies its entitlement itself (E8).
+        let registry = ServiceRegistry {
+            services: vec![
+                service("a", "paid", &[Capability::McpTools]),
+                service("notools", "paid", &[Capability::RunNudges]),
+            ],
+            rejected: vec![],
+        };
+        let names: Vec<_> =
+            listed_services(&registry, None).iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a"]);
     }
 
     #[test]
