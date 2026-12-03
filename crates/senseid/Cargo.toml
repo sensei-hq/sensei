@@ -17,6 +17,7 @@ sensei-engine = { path = "../engine" }
 sensei-indexer = { path = "../indexer" }
 sensei-model = { path = "../model" }
 sensei-relay = { path = "../relay" }
+sensei-relay-engine = { path = "../relay-engine" }
 sensei-relay-store = { path = "../relay-store" }
 sensei-store = { path = "../store" }
 sensei-transcript = { path = "../transcript" }
@@ -123,6 +124,7 @@ sensei-logger = { path = "../logger" }
 ed25519-dalek = "3"
 
 [dev-dependencies]
+sensei-relay-engine = { path = "../relay-engine", features = ["test-support"] }
 sensei-relay-store = { path = "../relay-store", features = ["test-support"] }
 sensei-engine = { path = "../engine", features = ["test-support"] }
 sensei-indexer = { path = "../indexer", features = ["test-support"] }
