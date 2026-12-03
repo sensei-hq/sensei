@@ -1081,4 +1081,58 @@ mod binary_tool_tests {
         let r = sensei_mcp::services::call(&client(), &tool(&base), &json!({}), "/r", None);
         assert!(is_error(&r) && text(&r).contains("fake"), "{r}");
     }
+
+    #[test]
+    fn tools_list_carries_an_entitled_service_s_tools_after_the_host_s() {
+        use sensei_foundation::toggles::{ModuleState, ToggleManifest};
+        let (base, _) = fake_daemon(vec![(
+            200,
+            r#"{"tools":[{"name":"fake_ping","description":"Ping.","inputSchema":{"type":"object"}}]}"#,
+        )]);
+        let registry = sensei_foundation::services::ServiceRegistry {
+            services: vec![fake_service(&base)],
+            rejected: vec![],
+        };
+        let manifest = |state: &str| ToggleManifest {
+            release: "test".into(),
+            modules: [("fake".to_string(), ModuleState { state: state.into() })].into(),
+        };
+        let names = |v: &Value| -> Vec<String> {
+            v["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let (listed, tools) =
+            sensei_mcp::handle_list_tools_with_services(&manifest("on"), &registry, &client());
+        let listed_names = names(&listed);
+        assert_eq!(listed_names.last().map(String::as_str), Some("fake_ping"));
+        assert!(listed_names.iter().any(|n| n == "search"), "the host's tools are still listed");
+        assert_eq!(tools.len(), 1);
+        // Module off: the service is not asked and nothing of it is listed.
+        let (listed, tools) =
+            sensei_mcp::handle_list_tools_with_services(&manifest("off"), &registry, &client());
+        assert!(!names(&listed).iter().any(|n| n == "fake_ping"));
+        assert!(tools.is_empty());
+    }
+
+    #[test]
+    fn a_service_tool_routes_only_when_the_host_has_no_such_tool() {
+        let tool = sensei_mcp::services::ServiceTool {
+            service: "fake".into(),
+            base_url: "http://127.0.0.1:1".into(),
+            name: "fake_ping".into(),
+            definition: json!({"name": "fake_ping"}),
+            timeout: std::time::Duration::from_secs(5),
+        };
+        let routes = vec![tool];
+        assert_eq!(
+            sensei_mcp::services::route("fake_ping", &routes).map(|t| t.service.as_str()),
+            Some("fake")
+        );
+        assert!(sensei_mcp::services::route("search", &routes).is_none());
+        assert!(sensei_mcp::services::route("nobody_has_this", &routes).is_none());
+    }
 }
