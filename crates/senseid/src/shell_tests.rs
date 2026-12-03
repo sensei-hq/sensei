@@ -3,7 +3,8 @@
 //! `sensei-engine` crate, so a module added here instead of there is caught.
 
 /// `senseid/src` holds the API, the entry point, and the daemon-level tests
-/// that drive the engine through them; the engine is its own crate.
+/// that drive the engine through them. The engine is a core crate, a git
+/// dependency of the public repo, so what it holds is its own guards' to check.
 ///
 /// Breaking mutation: move `tasks` back under `senseid/src`.
 #[test]
@@ -16,7 +17,4 @@ fn the_shell_is_the_api_and_the_entry_point() {
         .filter(|name| !allowed.contains(&name.as_str()))
         .collect();
     assert!(extra.is_empty(), "belongs in sensei-engine, not the shell: {extra:?}");
-    for path in ["engine/src/lib.rs", "engine/src/tasks", "engine/src/architecture.rs"] {
-        assert!(crates.join(path).exists(), "`{path}` is not in sensei-engine");
-    }
 }
