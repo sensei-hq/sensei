@@ -49,9 +49,15 @@ jobs:
       # modules are measured separately by the `senseid` job below.
       # llvm-cov emits absolute paths, so strip the workspace prefix to repo-root.
       - name: Rust coverage (no-DB crates)
-        run: cargo llvm-cov -p sensei-bootstrap -p sensei-cli -p sensei-mcp -p sensei-logger -p dojo-protocol --lcov --output-path target/lcov.info
+        run: cargo llvm-cov -p sensei-bootstrap -p sensei-cli -p sensei-mcp -p sensei-logger -p dojo-protocol -p sensei-model -p sensei-transcript -p sensei-relay --lcov --output-path target/lcov.info
       - name: Normalize Rust paths to repo root
         run: sed -i "s|^SF:${GITHUB_WORKSPACE}/|SF:|" target/lcov.info
+      # The indexer's manifest adapters and library readers: no DB, no compiler.
+      # The rest of its suite needs rust-analyzer and the TypeScript engine.
+      - name: Rust coverage (the indexer's adapters and library readers)
+        run: cargo llvm-cov -p sensei-indexer --lcov --output-path target/indexer.lcov -- adapters:: libraries::
+      - name: Normalize indexer paths to repo root
+        run: sed -i "s|^SF:${GITHUB_WORKSPACE}/|SF:|" target/indexer.lcov
       # DeepSource, over OIDC (.github/actions/deepsource-report: a pinned,
       # checksummed CLI; --use-oidc, so there is no DSN). The paths are repo-root
       # relative after the sed above. Several reports under one key merge
@@ -61,6 +67,11 @@ jobs:
         with:
           key: rust
           file: target/lcov.info
+      - name: Report indexer coverage to DeepSource
+        uses: ./.github/actions/deepsource-report
+        with:
+          key: rust
+          file: target/indexer.lcov
 
   # senseid's pure (DB-free) modules — language parsers, config adapters, assistant
   # transcript parsing, ranking/classifiers/plan-graph/etc. Their tests run with NO

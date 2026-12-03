@@ -2,13 +2,13 @@
 //! Inference stage and any future router introspection UI.
 
 use crate::api::state::AppState;
-use crate::gateway_keys;
-use crate::gateway_routers::{REGISTRY, find};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::Json,
 };
+use sensei_engine::gateway_keys;
+use sensei_engine::gateway_routers::{REGISTRY, find};
 use serde::Deserialize;
 
 /// `configured` and `key_error` for one router (#285): `configured` is `null`
@@ -34,7 +34,7 @@ async fn router_key_snapshot()
     tokio::task::spawn_blocking(|| {
         REGISTRY
             .iter()
-            .map(|r| (r.id.to_string(), crate::api::gateway_init::keychain_api_key(r.id)))
+            .map(|r| (r.id.to_string(), sensei_engine::gateway_setup::init::keychain_api_key(r.id)))
             .collect()
     })
     .await
@@ -213,7 +213,7 @@ pub(crate) async fn clear_router_key(
 #[cfg(test)]
 mod tests {
     use super::configured_fields;
-    use crate::gateway_keys::KeyStanding;
+    use sensei_engine::gateway_keys::KeyStanding;
     use serde_json::{Value, json};
 
     /// #285: the listing tells "not set" from "could not read".

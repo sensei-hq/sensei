@@ -2,7 +2,8 @@
   // The Code map's side panel (M17): what `inspect` says about the selection —
   // eyebrow, title, a line on what it is, its numbers as stat cards, its
   // actions, and what to look at. Under a focus it is the focus's own panel.
-  import { Button, StatCard, type StatCardTone } from '@rokkit/ui';
+  import { Button, type StatCardTone } from '@rokkit/ui';
+  import { StatCard } from '@sensei/ui';
   import type { Inspection, Tone } from './inspector';
 
   let {
@@ -38,7 +39,13 @@
   {#if data.stats.length}
     <div class="grid grid-cols-2 gap-2">
       {#each data.stats as st (st.label)}
-        <StatCard label={st.label} value={st.value} tone={CARD[st.tone]} data-testid={`inspector-stat-${st.label}`} />
+        <StatCard
+          label={st.label}
+          value={st.value}
+          tone={CARD[st.tone]}
+          class={String(st.value).length > 9 ? 'col-span-2' : undefined}
+          data-testid={`inspector-stat-${st.label}`}
+        />
       {/each}
     </div>
   {/if}

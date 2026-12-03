@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use crate::api::handlers::err;
 use crate::api::handlers::trackers::known_workspace;
 use crate::api::state::AppState;
-use crate::model::sdlc::settings::parse_patch;
+use sensei_model::model::sdlc::settings::parse_patch;
 
 /// `GET /api/workspaces/{id}/metric-settings`
 pub async fn get_metric_settings(
@@ -63,8 +63,8 @@ mod tests {
     use tower::ServiceExt;
 
     async fn app() -> (axum::Router, crate::api::state::AppState) {
-        let ctx = crate::tasks::test_support::make_ctx().await;
-        let state = ctx.app_state.clone();
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
+        let state = crate::api::test_support::state_of(&ctx);
         (crate::api::routes::create_router(state.clone()), state)
     }
 

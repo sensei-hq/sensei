@@ -2,12 +2,15 @@
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::db::pg_store::{InsertMemory, OutcomeRow};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
+use sensei_model::model::collective::generalise::{
+    Generalisation, build_generalise_request, parse_generalise_response,
+};
+use sensei_store::pg_store::{InsertMemory, OutcomeRow};
 use serde::Deserialize;
 
 /// Resolve a governance namespace from either an explicit `namespace_id` or a
@@ -182,7 +185,7 @@ pub(crate) async fn get_context(
         .map(|s| (s, q.feature.as_deref().filter(|f| !f.is_empty())));
     let blob = state
         .pg
-        .assemble_context(&crate::db::pg_store::ContextQuery {
+        .assemble_context(&sensei_store::pg_store::ContextQuery {
             workspace_id: pid,
             stack_ids: &stack_ids,
             tags: tags.as_deref(),
@@ -242,11 +245,11 @@ pub(crate) async fn get_rules(
             Some(list) => list
                 .split(',')
                 .map(str::trim)
-                .filter(|t| crate::governance::ALL_TIERS.contains(t))
+                .filter(|t| sensei_model::governance::ALL_TIERS.contains(t))
                 .collect(),
-            None => crate::governance::ALL_TIERS.to_vec(),
+            None => sensei_model::governance::ALL_TIERS.to_vec(),
         };
-        let markdown = crate::governance::render_rules_tiers(&ruleset, &tiers);
+        let markdown = sensei_model::governance::render_rules_tiers(&ruleset, &tiers);
         // The hooks skip a `{` body, so the unavailable state rides a leading
         // banner whatever `tiers` says — without it an outage silently drops
         // every adopted rule from the injection.
@@ -278,7 +281,7 @@ pub(crate) async fn get_rules(
 /// `<dir>/rules.md`, returning the path and rule count. `dir` is injected so the
 /// daemon passes `~/.sensei` and tests can pass a temp dir.
 pub(crate) async fn materialize_global_rules(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     dir: &std::path::Path,
 ) -> Result<(std::path::PathBuf, usize), String> {
     // The always-on global set = general/user memories + the packs adopted at those
@@ -290,11 +293,13 @@ pub(crate) async fn materialize_global_rules(
     // Fail closed: a pack-resolution DB error must NOT silently drop adopted
     // (possibly mandatory) pack rules from the governing set — propagate it.
     raw.extend(pg.resolve_local_pack_raws(None).await?);
-    let ruleset = crate::governance::structure_ruleset(raw);
+    let ruleset = sensei_model::governance::structure_ruleset(raw);
     // Prefer an approved Tier-2 (LLM-merged) ruleset; fall back to the Tier-1 render.
     let md = match pg.get_consolidated_ruleset("global", Some("approved")).await? {
-        Some(row) => crate::governance::wrap_managed(row["content"].as_str().unwrap_or_default()),
-        None => crate::governance::render_rules_md(&ruleset),
+        Some(row) => {
+            sensei_model::governance::wrap_managed(row["content"].as_str().unwrap_or_default())
+        }
+        None => sensei_model::governance::render_rules_md(&ruleset),
     };
     std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let path = dir.join("rules.md");
@@ -306,7 +311,7 @@ pub(crate) async fn materialize_global_rules(
 pub(crate) async fn materialize_rules(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let dir = crate::paths::sensei_dir();
+    let dir = sensei_model::paths::sensei_dir();
     let (path, count) = materialize_global_rules(&state.pg, &dir)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
@@ -459,7 +464,7 @@ async fn insert_with_status(
     }
     // C4: never persist a secret into the shared memory / governance store. Fail
     // closed — reject the write, surfacing only the secret KIND, never the value.
-    let hits = crate::secret_scan::scan(&format!("{}\n{}", body.title, body.content));
+    let hits = sensei_model::secret_scan::scan(&format!("{}\n{}", body.title, body.content));
     if !hits.is_empty() {
         let kinds: Vec<&str> = hits.iter().map(|h| h.kind).collect();
         tracing::warn!(kinds = ?kinds, "rejected a memory write carrying a secret");
@@ -479,13 +484,13 @@ async fn insert_with_status(
     }
     // Spine anchoring: an explicit slot must be a known `sensei.spine_slot`
     // value, and (slot, feature) must satisfy the workspace-vs-feature scope
-    // rule (crate::memory_slot::validate_scope) before it reaches the DB.
+    // rule (sensei_engine::memory_slot::validate_scope) before it reaches the DB.
     let spine_slot = body.spine_slot.as_deref().filter(|s| !s.is_empty());
     if let Some(slot_str) = spine_slot {
-        let slot = crate::memory_slot::SpineSlot::parse(slot_str).ok_or_else(|| {
+        let slot = sensei_engine::memory_slot::SpineSlot::parse(slot_str).ok_or_else(|| {
             err(StatusCode::BAD_REQUEST, format!("unknown spine_slot: {slot_str}"))
         })?;
-        crate::memory_slot::validate_scope(slot, body.feature.as_deref())
+        sensei_engine::memory_slot::validate_scope(slot, body.feature.as_deref())
             .map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
     }
     let pid = match &body.workspace_id {
@@ -722,7 +727,7 @@ const CURATABLE_STATES: &[&str] =
 /// Strength increment applied by one reinforce action — the standard per-event
 /// bump (`reinforce_memory` caps the running total). Lives one layer down;
 /// the verdict-driven reinforce shares it.
-use crate::db::pg_store::REINFORCE_AMOUNT;
+use sensei_store::pg_store::REINFORCE_AMOUNT;
 
 /// Parse an `{id}` path segment into a memory `Uuid`, or 400.
 fn parse_memory_id(id: &str) -> Result<uuid::Uuid, (StatusCode, Json<serde_json::Value>)> {
@@ -842,151 +847,9 @@ pub(crate) async fn merge_memory(
 // POST /api/knowledge/memories/{id}/generalise  — rewrite workspace-agnostic
 // ============================================================================
 
-/// Stage-1 preamble for the generalise rewrite: turn a workspace-specific memory
-/// into a portable rule. Mirrors `corrections_llm::SYSTEM` — a strict
-/// JSON-only instruction the `reasoning` chain can honour deterministically.
-/// Composed with [`GENERALISE_REPLY_CONTRACT`] via [`generalise_system_prompt`];
-/// it deliberately stops before the reply format.
-pub(crate) const GENERALISE_PREAMBLE: &str = "You rewrite a developer's workspace-specific memory into a portable, workspace-agnostic rule. \
-Strip every workspace-specific identifier — workspace names, repository names, file paths, service names, person names, ticket ids — \
-and restate the learning as a general principle that would apply across workspaces. \
-Stay faithful: do not invent scope, do not add advice the original did not contain, do not reproduce the identifiers you removed.";
-
-/// The reply contract shared by BOTH generalisation stages: the stage-1 rewrite
-/// of a raw memory ([`GENERALISE_PREAMBLE`]) and the pre-publish polish of
-/// already-dereferenced text (`collective::anonymize::GLOBAL_ANONYMISE_PREAMBLE`).
-///
-/// Shared rather than copy-pasted, and the two are NOT interchangeable elsewhere:
-/// the stages differ in what they are GIVEN (a raw workspace memory vs. text whose
-/// identifiers are already placeholders), which is why each keeps its own
-/// preamble. But both replies are read by one function
-/// ([`parse_generalise_response`]), so the JSON shape and the definition of a
-/// safe example must be identical — stating them once is what makes that true.
-/// A second copy could drift and silently teach one stage to leak.
-pub(crate) const GENERALISE_REPLY_CONTRACT: &str = "Also invent ONE short illustrative example of the rule in action. \
-The example must be SYNTHETIC: similar in SHAPE to the situation the rule came from, but made up — \
-never a real name, path, identifier, ticket, or fragment of the input's code, and never a verbatim quote of the input. \
-Use obviously generic stand-ins instead. If you cannot invent one faithfully, omit the field rather than copying from the input. \
-Reply with ONLY a JSON object: {\"generalised\": <the rule as one or two plain sentences>, \"example\": <the synthetic example as one or two plain sentences, omitted if you have none>}. \
-No prose, no code fences.";
-
-/// Compose a stage preamble with the shared reply contract into the system
-/// prompt actually sent.
-pub(crate) fn generalise_system_prompt(stage_preamble: &str) -> String {
-    format!("{stage_preamble} {GENERALISE_REPLY_CONTRACT}")
-}
-
-/// Build the whole stage-1 inference request. Extracted from the handler and
-/// pure so a test can assert on the prompt that is genuinely SENT — asserting on
-/// a prompt the test composed itself would pass even if the call site stopped
-/// using the shared contract.
-pub(crate) fn build_generalise_request(
-    title: &str,
-    content: &str,
-) -> gateway::types::request::InferenceRequest {
-    use gateway::types::capability::Capability;
-    use gateway::types::request::{InferenceRequest, Message, MessageRole, Payload};
-    InferenceRequest {
-        capability: Capability::TextChat,
-        model: None,
-        router: None,
-        // Faithful rewrite is synthesis — pin the seed `reasoning` chain
-        // (embedded → ollama → cloud), same as the corrections summariser.
-        chain: Some("reasoning".into()),
-        payload: Payload::Chat {
-            messages: vec![Message::text(
-                MessageRole::User,
-                build_generalise_message(title, content),
-            )],
-            system: Some(generalise_system_prompt(GENERALISE_PREAMBLE)),
-            max_tokens: Some(GENERALISE_MAX_TOKENS),
-            temperature: None,
-            tools: Vec::new(),
-        },
-        budget: None,
-        auth: None,
-        panel: None,
-        consensus: None,
-        allow_fallback: true,
-        credentials: std::collections::HashMap::new(),
-        routing: None,
-    }
-}
-
-/// The system prompt an [`gateway::types::request::InferenceRequest`] will send,
-/// for tests that need to inspect it.
-#[cfg(test)]
-pub(crate) fn system_prompt_of(req: &gateway::types::request::InferenceRequest) -> String {
-    match &req.payload {
-        gateway::types::request::Payload::Chat { system, .. } => {
-            system.clone().expect("a system prompt is always sent")
-        }
-        _ => panic!("the generalise stages send a chat payload"),
-    }
-}
-
-/// Token budget for the rewrite (one short JSON object; reasoning headroom).
-const GENERALISE_MAX_TOKENS: u32 = 512;
-/// Cap the memory body shown to the model so a runaway `content` can't blow the
-/// request budget.
-const GENERALISE_MAX_CONTENT: usize = 4000;
 /// Wall-clock cap on the user-triggered rewrite so a hung model can't wedge the
 /// request forever (the UI waits on this with a loading state).
 const GENERALISE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Build the user message: the memory's title + (bounded) content, asking the
-/// model to restate it workspace-agnostic. Pure — mirrors
-/// `corrections_llm::build_user_message`.
-pub(crate) fn build_generalise_message(title: &str, content: &str) -> String {
-    let body: String = content.chars().take(GENERALISE_MAX_CONTENT).collect();
-    format!(
-        "Memory title: {}\n\nMemory content:\n{}\n\nRewrite this as a workspace-agnostic rule.",
-        title.replace('\n', " "),
-        body,
-    )
-}
-
-/// What a generalisation stage produces: the portable rule, plus an optional
-/// SYNTHETIC illustration of it.
-///
-/// The example is deliberately `Option`: it is an illustration, not the payload.
-/// A row generalised before examples existed, or a model that ignored the field,
-/// yields `None` — never a minted stand-in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Generalisation {
-    /// The workspace-agnostic rule. Always non-empty (a reply without it is not a
-    /// generalisation at all).
-    pub generalised: String,
-    /// An invented example illustrating the rule — shaped like the original
-    /// situation but containing none of it. `None` when the model gave none.
-    pub example: Option<String>,
-}
-
-/// Parse the model's `{ "generalised": "...", "example": "..." }` object.
-/// Tolerates surrounding prose / code fences by extracting the first `{ … }`.
-/// Returns `None` when there is no usable RULE — the caller then degrades (503)
-/// rather than fabricating a generalisation. Mirrors
-/// `corrections_llm::parse_response`.
-///
-/// A missing, blank, or wrongly-typed `example` is NOT an error: the rule is the
-/// payload and stands on its own, so an unusable illustration is dropped to
-/// `None` rather than sinking a good rewrite — and nothing is substituted for it.
-pub(crate) fn parse_generalise_response(content: &str) -> Option<Generalisation> {
-    let start = content.find('{')?;
-    let end = content.rfind('}')?;
-    if end <= start {
-        return None;
-    }
-    let v: serde_json::Value = serde_json::from_str(&content[start..=end]).ok()?;
-    let usable = |key: &str| -> Option<String> {
-        v.get(key)
-            .and_then(|t| t.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-    };
-    Some(Generalisation { generalised: usable("generalised")?, example: usable("example") })
-}
 
 /// Rewrite a workspace-scoped memory into a workspace-agnostic rule that is ready to
 /// widen up the scope ladder (see [[pipeline/memory]]). User-triggered (the UI
@@ -1085,7 +948,9 @@ pub(crate) async fn promotion_candidates(
 pub(crate) async fn consolidate_rules(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    use crate::analysis::rule_consolidation::{ConsolidationOutcome, consolidate_global_rules};
+    use sensei_engine::analysis::rule_consolidation::{
+        ConsolidationOutcome, consolidate_global_rules,
+    };
     // Shared with the scheduled `ConsolidateGovernance` task — identical pipeline.
     match consolidate_global_rules(&state.pg, &state.gateway).await {
         Ok(ConsolidationOutcome::Skipped(reason)) => {
@@ -1146,7 +1011,7 @@ pub(crate) async fn approve_consolidated(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "ruleset not found"))?;
     // The approved global merge now feeds ~/.sensei/rules.md.
     if scope == "global" {
-        materialize_global_rules(&state.pg, &crate::paths::sensei_dir())
+        materialize_global_rules(&state.pg, &sensei_model::paths::sensei_dir())
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
     }
@@ -1175,7 +1040,7 @@ pub(crate) async fn accept_proposal(
             // Fire-and-forget — federation must not block or fail the approval.
             let pg = state.pg.clone();
             tokio::spawn(async move {
-                crate::federation::push_promoted(&pg, mid).await;
+                sensei_engine::federation::push_promoted(&pg, mid).await;
             });
             Ok(Json(serde_json::json!({ "id": mid, "status": s })))
         }
@@ -1430,7 +1295,7 @@ pub(crate) async fn create_source(
     let url = b.url.trim().to_string();
     // Require https unless the host is exactly a loopback — see
     // `util::require_secure_url` (shared with the Dōjō registration path).
-    crate::util::require_secure_url(&url, "source url")
+    sensei_model::util::require_secure_url(&url, "source url")
         .map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
     let namespace_id = match b.namespace_id.as_deref() {
         Some(s) => Some(
@@ -1441,7 +1306,7 @@ pub(crate) async fn create_source(
     };
     let id = state
         .pg
-        .create_knowledge_source(&crate::db::pg_store::NewKnowledgeSource {
+        .create_knowledge_source(&sensei_store::pg_store::NewKnowledgeSource {
             kind: b.kind.unwrap_or_else(|| "hive_mind".into()),
             name,
             url,
@@ -1501,8 +1366,8 @@ pub(crate) async fn sync_source(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "no such source"))?;
-    let client = crate::federation::http_client();
-    let stats = crate::federation::pull_source(&state.pg, &client, &src)
+    let client = sensei_engine::http::http_client();
+    let stats = sensei_engine::federation::pull_source(&state.pg, &client, &src)
         .await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
     Ok(Json(serde_json::to_value(stats).unwrap()))
@@ -1525,8 +1390,10 @@ pub(crate) async fn source_status(
 
 /// Map a Dōjō resolved pack rule to the daemon's `RawRule`: the pack's `area` is
 /// the display/grouping scope label and `source` the authority namespace. Pure.
-fn pack_rule_to_raw(w: crate::dojo::client::PackRuleWire) -> crate::governance::RawRule {
-    crate::governance::RawRule {
+fn pack_rule_to_raw(
+    w: sensei_engine::dojo::client::PackRuleWire,
+) -> sensei_model::governance::RawRule {
+    sensei_model::governance::RawRule {
         id: w.rule_id,
         title: w.statement,
         content: w.body,
@@ -1572,7 +1439,7 @@ impl DojoRulesState {
 async fn resolve_adopted_pack_raws(
     state: &AppState,
     folder_id: &uuid::Uuid,
-) -> Result<(Vec<crate::governance::RawRule>, DojoRulesState), String> {
+) -> Result<(Vec<sensei_model::governance::RawRule>, DojoRulesState), String> {
     let not_bound = || Ok((Vec::new(), DojoRulesState::NotBound));
     let workspace_id = match state.pg.folder_workspace_id(folder_id).await? {
         Some(id) => id,
@@ -1592,10 +1459,10 @@ async fn resolve_adopted_pack_raws(
         // and not "not bound".
         return Ok((Vec::new(), DojoRulesState::Ok { count: 0 }));
     }
-    let client = crate::dojo::client::DojoClient::for_membership(&membership);
+    let client = sensei_engine::dojo::client::DojoClient::for_membership(&membership);
     match client.resolved_pack_rules(&pairs).await {
         Ok(wires) => {
-            let raws: Vec<crate::governance::RawRule> =
+            let raws: Vec<sensei_model::governance::RawRule> =
                 wires.into_iter().map(pack_rule_to_raw).collect();
             let count = raws.len();
             Ok((raws, DojoRulesState::Ok { count }))
@@ -1606,7 +1473,7 @@ async fn resolve_adopted_pack_raws(
             // mandatory rules too), but it must never read as "no remote rules".
             tracing::warn!(error = %e, "get_rules: adopted-pack resolve failed");
             let reason = match &e {
-                crate::dojo::client::DojoClientError::SignedOut => "signed_out".to_string(),
+                sensei_engine::dojo::client::DojoClientError::SignedOut => "signed_out".to_string(),
                 _ => format!("{e} [{}]", membership.registry_url),
             };
             Ok((Vec::new(), DojoRulesState::Unavailable { reason }))
@@ -1676,7 +1543,7 @@ pub(crate) async fn resolve_folder(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "folder not indexed"))?;
-    let folder_id = crate::util::json_uuid(&folder["id"])
+    let folder_id = sensei_model::util::json_uuid(&folder["id"])
         .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "folder has no id"))?;
     Ok((folder_path, folder_id))
 }
@@ -1687,7 +1554,7 @@ pub(crate) async fn resolve_folder(
 pub(crate) async fn resolve_repo_ruleset(
     state: &AppState,
     folder_id: &uuid::Uuid,
-) -> Result<(crate::governance::ResolvedRuleset, DojoRulesState), String> {
+) -> Result<(sensei_model::governance::ResolvedRuleset, DojoRulesState), String> {
     let mut raw = state.pg.resolve_rules_raw(folder_id).await?;
     // Rule packs resolve from TWO planes, in tandem (D-LOCAL-PACKS): the LOCAL
     // sensei.rule_packs replica (offline — bundled/adopted/synced packs) and the
@@ -1700,7 +1567,7 @@ pub(crate) async fn resolve_repo_ruleset(
     raw.extend(state.pg.resolve_local_pack_raws(Some(folder_id)).await?);
     let (remote, dojo_state) = resolve_adopted_pack_raws(state, folder_id).await?;
     raw.extend(remote);
-    Ok((crate::governance::structure_ruleset(raw), dojo_state))
+    Ok((sensei_model::governance::structure_ruleset(raw), dojo_state))
 }
 
 /// Group a resolved ruleset into the CONSTITUTION LADDER: one rung per scope,
@@ -1708,13 +1575,13 @@ pub(crate) async fn resolve_repo_ruleset(
 /// ladder's reading order), each rung's rules kept strongest-first. `general` /
 /// unknown scopes sort first (level -1). Pure.
 fn group_into_ladder(
-    set: &crate::governance::ResolvedRuleset,
+    set: &sensei_model::governance::ResolvedRuleset,
     scopes: &[(String, String, i32)],
 ) -> Vec<serde_json::Value> {
     use std::collections::BTreeMap;
     let meta = |key: &str| scopes.iter().find(|(k, _, _)| k == key).cloned();
     // (level, scope_key) → rules in resolved (strongest-first) order.
-    let mut by_scope: BTreeMap<(i32, String), Vec<&crate::governance::ResolvedRule>> =
+    let mut by_scope: BTreeMap<(i32, String), Vec<&sensei_model::governance::ResolvedRule>> =
         BTreeMap::new();
     for r in &set.rules {
         let key = if r.scope.is_empty() { "general".to_string() } else { r.scope.clone() };
@@ -1765,12 +1632,16 @@ pub(crate) async fn get_constitution(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sensei_model::model::collective::generalise::{
+        GENERALISE_MAX_CONTENT, GENERALISE_REPLY_CONTRACT, build_generalise_message,
+        system_prompt_of,
+    };
 
     /// The `?status=` allowlist is the `sensei.memory_status` enum, exactly —
     /// adding a status without updating the filter (or vice versa) fails here.
     #[tokio::test]
     async fn memory_status_filter_matches_enum() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
             "SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
               WHERE t.typname = 'memory_status' ORDER BY e.enumsortorder",
@@ -1784,7 +1655,7 @@ mod tests {
 
     #[test]
     fn group_into_ladder_orders_rungs_by_scope_level() {
-        use crate::governance::{ResolvedRule, ResolvedRuleset};
+        use sensei_model::governance::{ResolvedRule, ResolvedRuleset};
         let mk = |title: &str, scope: &str, enf: &str| ResolvedRule {
             id: title.into(),
             title: title.into(),
@@ -1821,7 +1692,7 @@ mod tests {
 
     #[test]
     fn pack_rule_to_raw_maps_fields() {
-        let w = crate::dojo::client::PackRuleWire {
+        let w = sensei_engine::dojo::client::PackRuleWire {
             rule_id: "r1".into(),
             statement: "Never log tokens".into(),
             body: "Applies at any log level.".into(),
@@ -1842,7 +1713,7 @@ mod tests {
 
     #[test]
     fn pack_rule_to_raw_empty_source_is_no_namespace() {
-        let w = crate::dojo::client::PackRuleWire {
+        let w = sensei_engine::dojo::client::PackRuleWire {
             rule_id: "r2".into(),
             statement: "s".into(),
             body: String::new(),
@@ -1971,7 +1842,9 @@ mod tests {
         // this test composed for itself — otherwise a call site could quietly
         // stop using the shared contract and nothing would notice.
         let initial = system_prompt_of(&build_generalise_request("a title", "a body"));
-        let polish = system_prompt_of(&crate::collective::anonymize::build_polish_request("text"));
+        let polish = system_prompt_of(
+            &sensei_model::model::collective::anonymize::build_polish_request("text"),
+        );
         assert!(initial.contains(GENERALISE_REPLY_CONTRACT), "stage 1 sends the contract");
         assert!(polish.contains(GENERALISE_REPLY_CONTRACT), "stage 2 sends the same contract");
         // ...while each keeps the framing its own stage needs.
@@ -1995,7 +1868,7 @@ mod tests {
 
     #[tokio::test]
     async fn materialize_writes_managed_global_rules_file() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let tmp = tempfile::tempdir().unwrap();
         // Writes to the injected temp dir, never the real ~/.sensei.
         let (path, _count) = materialize_global_rules(&pg, tmp.path()).await.unwrap();
@@ -2011,7 +1884,7 @@ mod tests {
         // global ~/.sensei/rules.md (via resolve_local_pack_raws(None)), not just
         // in the per-repo get_rules path. Unique slug/namespace so this never
         // races the constitution seed test on the shared sensei_test DB.
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let pool = pg.pool();
         sqlx_core::query::query(
             "DELETE FROM sensei.rule_packs WHERE slug = 'global-materialize-test'",
@@ -2169,21 +2042,21 @@ mod tests {
     // ── adopted-pack remote fold-in (D83: a failed pull is an error) ────────
 
     /// Minimal [`AppState`] for the DB-backed ruleset tests (the util.rs
-    /// `make_state` shape). Built on [`PgStore::test_store`](crate::db::pg_store::PgStore::test_store),
+    /// `make_state` shape). Built on [`PgStore::test_store`](sensei_store::pg_store::PgStore::test_store),
     /// which panics when the test database is unreachable — a connect fault
     /// is a fault to report, never a reason to pass having run nothing (#204).
     async fn pack_state() -> AppState {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         std::sync::Arc::new(crate::api::state::SharedState {
-            task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
+            task_queue: std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
             pg,
-            gateway: crate::api::gateway_init::init_gateway_test().await,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -2205,9 +2078,13 @@ mod tests {
     /// `workspace`-scope namespace OF THE WORKSPACE'S NAME (the
     /// `namespaces_for_folder` workspace axis). The name is read back, never
     /// re-derived from the helper's format (F11).
-    async fn seed_pack_folder(pg: &crate::db::pg_store::PgStore, uniq: &uuid::Uuid) -> PackFolder {
+    async fn seed_pack_folder(
+        pg: &sensei_store::pg_store::PgStore,
+        uniq: &uuid::Uuid,
+    ) -> PackFolder {
         let abs = format!("/_test/pack-{uniq}");
-        let (pid, fid) = crate::tasks::test_support::seed_workspace_folder_at(pg, uniq, &abs).await;
+        let (pid, fid) =
+            sensei_store::pg_store::test_support::seed_workspace_folder_at(pg, uniq, &abs).await;
         let (name,): (String,) =
             sqlx_core::query_as::query_as("SELECT name FROM sensei.workspaces WHERE id = $1")
                 .bind(pid)
@@ -2222,12 +2099,12 @@ mod tests {
     /// `registry_url`, and register this test's fixed bearer for it (no
     /// Keychain). Returns the membership id.
     async fn bind_pack_membership(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         workspace_id: &uuid::Uuid,
         registry_url: &str,
         with_bearer: bool,
     ) -> uuid::Uuid {
-        use crate::db::pg_store::NewDojoMembership;
+        use sensei_store::pg_store::NewDojoMembership;
         let mid = uuid::Uuid::new_v4();
         pg.create_dojo_membership(&NewDojoMembership {
             id: mid,
@@ -2250,7 +2127,7 @@ mod tests {
             .await
             .unwrap();
         if with_bearer {
-            crate::dojo::client::test_bearers::set(mid, "pack-test-bearer");
+            sensei_engine::dojo::client::test_bearers::set(mid, "pack-test-bearer");
         }
         mid
     }
@@ -2567,13 +2444,13 @@ mod tests {
     /// (folder_id, abs_path). Same-name/different-path and shared-repository
     /// shapes are both expressible (the pack fixture is not).
     async fn seed_merged_folder(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         ws: &uuid::Uuid,
         name: &str,
         abs_path: &str,
         repo_key: &str,
     ) -> (uuid::Uuid, String) {
-        let (fid, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fid, _) = sensei_store::pg_store::test_support::create_test_repo_folder(
             pg, name, abs_path, repo_key, "git",
         )
         .await;
@@ -2581,7 +2458,7 @@ mod tests {
         (fid, abs_path.to_string())
     }
 
-    async fn drop_merged_folder(pg: &crate::db::pg_store::PgStore, fid: &uuid::Uuid) {
+    async fn drop_merged_folder(pg: &sensei_store::pg_store::PgStore, fid: &uuid::Uuid) {
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
             .bind(fid)
             .execute(pg.pool())

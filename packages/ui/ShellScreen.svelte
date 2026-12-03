@@ -15,6 +15,9 @@
   import Notice from './Notice.svelte';
   import { useGlyphMode } from './glyph-mode.js';
   import { useViewStates } from './view-states.js';
+  // The shell renders rokkit's cards from data, so it loads sensei's card
+  // sizing itself (the shared StatCard loads it for direct usages).
+  import './stat-card-sizing.css';
 
   // Everything rokkit takes, but the mode (from the glyph context), the panels
   // (from the store), and the view id (required here).

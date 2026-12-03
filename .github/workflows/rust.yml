@@ -124,7 +124,13 @@ jobs:
       # stays on Linux. senseid runs its pure modules through the same selection
       # and guards as its coverage job; bootstrap's DB tests are #[ignore]d.
       - name: Test the no-DB crates (Windows)
-        run: cargo test --workspace --exclude senseid --no-fail-fast
+        run: cargo test --workspace --exclude senseid --exclude sensei-indexer --exclude sensei-store --exclude sensei-engine --no-fail-fast
+      # The indexer's manifest adapters and library readers. The rest of its
+      # suite drives rust-analyzer and the TypeScript engine, which the `test`
+      # job installs.
+      - name: Test the indexer's adapters and library readers (Windows)
+        if: ${{ !cancelled() }}
+        run: cargo test -p sensei-indexer --no-fail-fast -- adapters:: libraries::
       - name: Test senseid's pure modules (Windows)
         # Runs even when the step above failed, so one round reports both.
         if: ${{ !cancelled() }}
@@ -256,17 +262,19 @@ jobs:
       - name: Install the TypeScript engine's packages
         run: |
           mkdir -p ~/.sensei/engines
-          cp crates/senseid/ts-driver/package.json ~/.sensei/engines/package.json
+          cp crates/indexer/ts-driver/package.json ~/.sensei/engines/package.json
           npm install --prefix ~/.sensei/engines --no-audit --no-fund
       # The driver the daemon embeds is checked as the TypeScript it is
       # (`checkJs` against its declared dependencies) — a broken compiler-API
       # call fails here, not in a user's scan.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Type-check the TypeScript driver
-        run: cd crates/senseid/ts-driver && bun install --frozen-lockfile && bun run check
+        run: cd crates/indexer/ts-driver && bun install --frozen-lockfile && bun run check
       - name: Test senseid
         run: cargo test -p senseid --bin senseid
 
+      # Includes sensei-indexer, whose suite needs the TypeScript engine and
+      # rust-analyzer installed above.
       - name: Test the rest of the workspace
         run: cargo test --workspace --exclude senseid
       # The install's schema deploy against real databases: an older release's

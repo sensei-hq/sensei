@@ -6,8 +6,8 @@
 //! recommendation rule lands without a frontend release.
 
 use crate::api::state::AppState;
-use crate::instruments::{McpEntry, REGISTRY};
 use axum::{extract::State, http::StatusCode, response::Json};
+use sensei_engine::instruments::{McpEntry, REGISTRY};
 
 /// Per-workspace stack — `workspace_count` for each MCP is the number of these
 /// workspaces whose stack matches any of the MCP's keywords.
@@ -64,11 +64,11 @@ pub(crate) async fn list_instruments(
     // Probing config files is cheap (~handful of small JSON reads) but it's
     // pure synchronous IO — move it off the runtime so a slow disk doesn't
     // stall axum's executor.
-    let installed = tokio::task::spawn_blocking(crate::assistants::installed_mcp_keys)
+    let installed = tokio::task::spawn_blocking(sensei_engine::assistants::installed_mcp_keys)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut mcps = crate::instruments::list_for_stack(&flat_stack, &installed);
+    let mut mcps = sensei_engine::instruments::list_for_stack(&flat_stack, &installed);
 
     // Overlay per-entry workspace_count using the per-workspace stacks.
     for value in mcps.iter_mut() {

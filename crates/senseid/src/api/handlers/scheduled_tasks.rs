@@ -19,14 +19,14 @@
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::db::pg_store::{SchedulePatch, StoredSchedule};
-use crate::model::task::schedule::{SCHEDULABLE, window_label};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
 use chrono::NaiveTime;
+use sensei_model::model::task::schedule::{SCHEDULABLE, window_label};
+use sensei_store::pg_store::{SchedulePatch, StoredSchedule};
 
 /// What each schedulable worker does, keyed by its [`SCHEDULABLE`] name. Prose,
 /// not configuration — the table owns WHEN a worker runs, this owns what it is.
@@ -115,10 +115,10 @@ fn render(s: &StoredSchedule) -> serde_json::Value {
         "last_skip_at": s.last_skip_at.map(|t| t.to_rfc3339()),
         // Seconds a pass may run before it reads as overrun — the same
         // clamp the ticker applies, so the UI can show elapsed-of-limit.
-        "overrun_limit_secs": crate::tasks::ticker::pass_limit(s.interval_secs).as_secs(),
+        "overrun_limit_secs": sensei_engine::tasks::ticker::pass_limit(s.interval_secs).as_secs(),
         // When it runs next, from the rules the ticker applies (#96). `null` when
         // disabled. Local time decides the window, as it does in the ticker.
-        "next_run_at": crate::model::task::schedule::next_run(
+        "next_run_at": sensei_model::model::task::schedule::next_run(
             &s.rules(),
             chrono::Utc::now(),
             s.last_run_at,
@@ -291,7 +291,7 @@ fn tail_file(file: &std::path::Path, worker: &str, n: usize) -> std::io::Result<
             None
         }
     });
-    let tail = crate::tasks::ticker::log_tail(lines, worker, n);
+    let tail = sensei_engine::tasks::ticker::log_tail(lines, worker, n);
     match failed {
         Some(e) => Err(e),
         None => Ok(tail),
@@ -333,7 +333,7 @@ pub(crate) async fn scheduled_log(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::task::schedule::SCHEDULABLE;
+    use sensei_model::model::task::schedule::SCHEDULABLE;
 
     fn patch(body: serde_json::Value) -> Result<SchedulePatch, String> {
         parse_patch(&body)
@@ -444,7 +444,7 @@ mod tests {
     /// `sensei_test` and panics if it cannot, so every test below needs the
     /// daemon database running — there is no graceful skip.
     async fn state() -> crate::api::state::AppState {
-        crate::tasks::test_support::make_ctx().await.app_state.clone()
+        crate::api::test_support::make_state().await
     }
 
     #[tokio::test]
@@ -632,7 +632,7 @@ mod tests {
         // otherwise leave the seeded row on a 4242s cadence with a fresh
         // `modified_at`, which `staging.import_schedules` then refuses to
         // overwrite — one red test would edit this machine's schedule for good.
-        crate::tasks::test_support::restore_seeded_schedule(&state.pg, "log_prune").await;
+        sensei_store::pg_store::test_support::restore_seeded_schedule(&state.pg, "log_prune").await;
 
         assert_eq!(body["enabled"], serde_json::json!(false));
         assert_eq!(body["interval_secs"], serde_json::json!(4242));

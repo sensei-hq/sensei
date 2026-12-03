@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::collective::inbox::{self, ApplyOutcome};
+use sensei_engine::collective::inbox::{self, ApplyOutcome};
 
 type ApiResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
 
@@ -41,7 +41,7 @@ pub(crate) async fn list(
     let include_muted =
         q.include_muted.as_deref().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let items = state.pg.list_dojo_inbox(include_muted).await.map_err(internal)?;
-    let unread_count = crate::model::collective::inbox::unread_count(&items);
+    let unread_count = sensei_model::model::collective::inbox::unread_count(&items);
     Ok(Json(serde_json::json!({ "artifacts": items, "unread_count": unread_count })))
 }
 

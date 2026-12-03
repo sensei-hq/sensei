@@ -55,9 +55,19 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::api::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use crate::api::state::AppState;
-use crate::db::pg_store::relay::{
+use sensei_engine::relay_events::{
+    decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
+    with_task_row,
+};
+use sensei_model::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
+use sensei_relay::envelope::{LaneEnvelope, empty_envelope};
+use sensei_relay::{
+    DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
+    RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
+    clamp_wait_timeout,
+};
+use sensei_store::pg_store::relay::{
     RelayAnswerInput, RelayAnswerOutput, RelayAskInput, RelayAskedOf, RelayAssignInput,
     RelayCaller, RelayCheckpointInput, RelayClaim, RelayClaimedReview, RelayClaimedTask,
     RelayCreateRunInput, RelayDecisionOption, RelayFileInput, RelayFindingInput, RelayGateInput,
@@ -66,16 +76,6 @@ use crate::db::pg_store::relay::{
     RelayReadFilter, RelayRegisterInput, RelayReleaseInput, RelayReportInput, RelayResourceRequest,
     RelayReviewInput, RelayStartedRun, RelayStepInput, RelayStepOutput, RelayTicketInput,
     RelayTriageInput,
-};
-use crate::relay::envelope::{LaneEnvelope, empty_envelope};
-use crate::relay::rows::{
-    decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
-    with_task_row,
-};
-use crate::relay::{
-    DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
-    RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
-    clamp_wait_timeout,
 };
 
 type RelayResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
@@ -431,7 +431,7 @@ pub(crate) async fn claim_next(
     Json(body): Json<LaneBody>,
 ) -> RelayResult {
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
-    crate::tasks::relay_health::gate_claims().map_err(err)?;
+    sensei_engine::tasks::relay_health::gate_claims().map_err(err)?;
     let lane_id = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let claim = state
         .pg
@@ -459,7 +459,7 @@ pub(crate) async fn claim_task(
     Json(body): Json<LaneBody>,
 ) -> RelayResult {
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
-    crate::tasks::relay_health::gate_claims().map_err(err)?;
+    sensei_engine::tasks::relay_health::gate_claims().map_err(err)?;
     let lane_id = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
     let task = state
@@ -1168,7 +1168,7 @@ pub(crate) async fn execute_resource(
     }
     // One compile at a time across lanes AND the broker's own verify
     // builds: the lease serializes lanes, this guard the daemon.
-    let _serial = crate::relay::gate::SharedBuildSerial::acquire().await;
+    let _serial = sensei_relay::gate::SharedBuildSerial::acquire().await;
     let started = std::time::Instant::now();
     let mut child = tokio::process::Command::new("make")
         .arg("-C")
@@ -2229,8 +2229,8 @@ mod tests {
     }
 
     async fn harness() -> Harness {
-        let ctx = crate::tasks::test_support::make_ctx().await;
-        let state = ctx.app_state.clone();
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
+        let state = crate::api::test_support::state_of(&ctx);
         // A linked default persona is present — and must not matter: the
         // daemon user is machine-local (local identity, user ruling
         // 2026-11-09; Q19 superseded). The whole suite running green on
@@ -2249,8 +2249,8 @@ mod tests {
     /// The same daemon on an unlinked machine: zero personas rows. Local
     /// identity resolves the machine-local user anyway — no 401.
     async fn harness_bare() -> Harness {
-        let ctx = crate::tasks::test_support::make_ctx().await;
-        let state = ctx.app_state.clone();
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
+        let state = crate::api::test_support::state_of(&ctx);
         Harness { app: crate::api::routes::create_router(state.clone()), state }
     }
 
@@ -2532,15 +2532,15 @@ mod tests {
             .relay_request_resource(
                 user,
                 lane_id.parse::<uuid::Uuid>().unwrap(),
-                crate::db::pg_store::relay::RelayResourceRequest {
+                sensei_store::pg_store::relay::RelayResourceRequest {
                     resource: "shared-build".into(),
-                    floors: Some(crate::relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
+                    floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
                 },
                 chrono::Utc::now(),
             )
             .await
             .unwrap();
-        assert_eq!(lease.state, crate::relay::RelayLeaseState::Granted);
+        assert_eq!(lease.state, sensei_relay::RelayLeaseState::Granted);
         let (status, ran) =
             call(&h, "POST", "/api/relay/resources/execute", Some(body()), Some(&token)).await;
         assert_eq!(status, StatusCode::OK, "{ran}");
@@ -2562,9 +2562,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Makefile"), "hello:\n\t@echo built-ok\n").unwrap();
         let user = h.state.pg.relay_current_user().await.unwrap();
-        let req = || crate::db::pg_store::relay::RelayResourceRequest {
+        let req = || sensei_store::pg_store::relay::RelayResourceRequest {
             resource: "shared-build".into(),
-            floors: Some(crate::relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
+            floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
         };
         let now = chrono::Utc::now();
         let _a = h
@@ -2608,7 +2608,7 @@ mod tests {
             .relay_request_resource(user, coord_id.parse::<uuid::Uuid>().unwrap(), req(), now)
             .await
             .unwrap();
-        assert_eq!(again.state, crate::relay::RelayLeaseState::Granted, "{again:?}");
+        assert_eq!(again.state, sensei_relay::RelayLeaseState::Granted, "{again:?}");
     }
 
     #[tokio::test]
@@ -3425,7 +3425,7 @@ mod tests {
         assert_eq!(planned, item_event("remove", "planned", "backlog", &item, None));
     }
 
-    fn task_op(event: &crate::api::events::StateEvent) -> (String, String, String) {
+    fn task_op(event: &sensei_model::model::events::StateEvent) -> (String, String, String) {
         (
             event.entity.clone(),
             event.data["op"].as_str().unwrap_or("").to_string(),
@@ -3440,7 +3440,7 @@ mod tests {
         let h = harness().await;
         let coord = register_coordinator(&h).await;
         let (a, token_a) = register_contributor(&h, &coord.2).await;
-        let _full = crate::tasks::relay_health::test_probe::set((Some(1), None));
+        let _full = sensei_engine::tasks::relay_health::test_probe::set((Some(1), None));
         let (status, body) = claim_next(&h, &a, &token_a).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
         assert_eq!(body["error"], "relay_host_disk_exhausted");
@@ -4288,8 +4288,8 @@ mod tests {
     fn assert_codename(name: &Value) {
         let name = name.as_str().unwrap_or_else(|| panic!("a codename: {name}"));
         let (colour, star) = name.split_once('-').unwrap_or_else(|| panic!("colour-star: {name}"));
-        assert!(crate::relay::CODENAME_COLOURS.contains(&colour), "{name}");
-        assert!(crate::relay::CODENAME_STARS.contains(&star), "{name}");
+        assert!(sensei_relay::CODENAME_COLOURS.contains(&colour), "{name}");
+        assert!(sensei_relay::CODENAME_STARS.contains(&star), "{name}");
     }
 
     #[tokio::test]
@@ -4769,8 +4769,8 @@ mod tests {
     // ── F8-C: relay SSE ──
 
     async fn next_event(
-        rx: &mut tokio::sync::broadcast::Receiver<crate::api::events::StateEvent>,
-    ) -> crate::api::events::StateEvent {
+        rx: &mut tokio::sync::broadcast::Receiver<sensei_model::model::events::StateEvent>,
+    ) -> sensei_model::model::events::StateEvent {
         tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("event arrives")
@@ -4832,9 +4832,13 @@ mod tests {
         // The sweep's events carry it too: a lapsed lease interrupts the task.
         let (task_id, _, _) = working_task(&h, &coord).await;
         let past_lease = chrono::Utc::now() + chrono::Duration::seconds(301);
-        crate::tasks::relay_lease_sweep::sweep_at(&h.state.pg, &h.state.event_tx, past_lease)
-            .await
-            .unwrap();
+        sensei_engine::tasks::relay_lease_sweep::sweep_at(
+            &h.state.pg,
+            &h.state.event_tx,
+            past_lease,
+        )
+        .await
+        .unwrap();
         let interrupted = loop {
             let e = event_for(&mut rx, "task", "interrupt").await;
             if e["data"]["task_id"] == task_id {
@@ -4863,7 +4867,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let event = next_event(&mut rx).await;
         assert_eq!(event.entity, "step");
-        assert!(matches!(event.action, crate::api::events::Action::Add));
+        assert!(matches!(event.action, sensei_model::model::events::Action::Add));
         assert_eq!(event.data["task_id"], task_id);
         assert_eq!(event.data["step"]["key"], "scaffold");
         let (status, _) = post_step(
@@ -4876,7 +4880,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let event = next_event(&mut rx).await;
-        assert!(matches!(event.action, crate::api::events::Action::Update));
+        assert!(matches!(event.action, sensei_model::model::events::Action::Update));
         assert_eq!(event.data["step"]["state"], "done");
     }
 
@@ -5164,9 +5168,9 @@ mod tests {
 
     /// The next event naming `entity`, skipping others (5 s).
     async fn event_for_entity(
-        rx: &mut tokio::sync::broadcast::Receiver<crate::api::events::StateEvent>,
+        rx: &mut tokio::sync::broadcast::Receiver<sensei_model::model::events::StateEvent>,
         entity: &str,
-    ) -> crate::api::events::StateEvent {
+    ) -> sensei_model::model::events::StateEvent {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut seen = Vec::new();
         loop {
@@ -5235,7 +5239,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let lane = uuid::Uuid::now_v7();
         let tx = &h.state.event_tx;
-        use crate::api::events::{LaneChange, StateEvent};
+        use sensei_model::model::events::{LaneChange, StateEvent};
         tx.send(StateEvent::relay_lane(LaneChange::Registered, &lane, &crew_b)).unwrap();
         tx.send(StateEvent::relay_lane(LaneChange::Registered, &lane, &crew_a)).unwrap();
         tx.send(StateEvent::relay_task("report", &lane)).unwrap();
@@ -5257,7 +5261,7 @@ mod tests {
             .unwrap();
         let resp = h.app.clone().oneshot(req).await.unwrap();
         let lane = uuid::Uuid::now_v7();
-        use crate::api::events::{LaneChange, StateEvent};
+        use sensei_model::model::events::{LaneChange, StateEvent};
         h.state
             .event_tx
             .send(StateEvent::relay_lane(LaneChange::Registered, &lane, &crew_b))
@@ -7132,7 +7136,7 @@ mod tests {
     /// mutation can emit several: a lane event plus its tasks'). Fails
     /// naming everything seen when none arrives.
     async fn event_for(
-        rx: &mut tokio::sync::broadcast::Receiver<crate::api::events::StateEvent>,
+        rx: &mut tokio::sync::broadcast::Receiver<sensei_model::model::events::StateEvent>,
         entity: &str,
         op: &str,
     ) -> Value {
@@ -7374,9 +7378,13 @@ mod tests {
         let (lane_id, token) = register_contributor(&h, &coord.2).await;
         let mut rx = h.state.event_tx.subscribe();
         let past_lease = chrono::Utc::now() + chrono::Duration::seconds(301);
-        crate::tasks::relay_lease_sweep::sweep_at(&h.state.pg, &h.state.event_tx, past_lease)
-            .await
-            .unwrap();
+        sensei_engine::tasks::relay_lease_sweep::sweep_at(
+            &h.state.pg,
+            &h.state.event_tx,
+            past_lease,
+        )
+        .await
+        .unwrap();
         // Every lane's lease lapsed: one suspend per lane, the
         // coordinator's and this one's.
         let mut suspended = vec![
@@ -7415,9 +7423,13 @@ mod tests {
         let task_id = assigned_task(&h, &coord, &lane_id).await;
         let mut rx = h.state.event_tx.subscribe();
         let past_lease = chrono::Utc::now() + chrono::Duration::seconds(301);
-        crate::tasks::relay_lease_sweep::sweep_at(&h.state.pg, &h.state.event_tx, past_lease)
-            .await
-            .unwrap();
+        sensei_engine::tasks::relay_lease_sweep::sweep_at(
+            &h.state.pg,
+            &h.state.event_tx,
+            past_lease,
+        )
+        .await
+        .unwrap();
         let event = event_for(&mut rx, "task", "interrupt").await;
         assert_eq!(event["action"], "update");
         assert_eq!(event["data"]["task_id"], task_id);
@@ -7429,7 +7441,7 @@ mod tests {
         let coord = register_coordinator(&h).await;
         let _ = register_contributor(&h, &coord.2).await;
         let mut rx = h.state.event_tx.subscribe();
-        crate::tasks::relay_lease_sweep::sweep_at(
+        sensei_engine::tasks::relay_lease_sweep::sweep_at(
             &h.state.pg,
             &h.state.event_tx,
             chrono::Utc::now(),

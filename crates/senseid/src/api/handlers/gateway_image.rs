@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::gateway_routers::find as find_router;
 use gateway::types::capability::Capability;
 use gateway::types::request::{InferenceRequest, Payload};
+use sensei_engine::gateway_routers::find as find_router;
 
 #[derive(Deserialize)]
 pub(crate) struct ImageGenerateBody {
@@ -117,14 +117,15 @@ pub(crate) async fn image_generate(
             return Err(err(StatusCode::NOT_FOUND, "unknown router"));
         };
         if entry.needs_key {
-            use crate::gateway_keys::KeyStanding;
+            use sensei_engine::gateway_keys::KeyStanding;
             let rid_owned = rid.to_string();
-            let standing =
-                tokio::task::spawn_blocking(move || crate::gateway_keys::key_standing(&rid_owned))
-                    .await
-                    .map_err(|e| {
-                        err(StatusCode::INTERNAL_SERVER_ERROR, format!("key read panicked: {e}"))
-                    })?;
+            let standing = tokio::task::spawn_blocking(move || {
+                sensei_engine::gateway_keys::key_standing(&rid_owned)
+            })
+            .await
+            .map_err(|e| {
+                err(StatusCode::INTERNAL_SERVER_ERROR, format!("key read panicked: {e}"))
+            })?;
             match standing {
                 KeyStanding::Set(_) => {}
                 KeyStanding::NotSet => {

@@ -10,17 +10,17 @@ use axum::response::{IntoResponse, Response};
 use crate::api::state::AppState;
 
 use crate::api::handlers::err;
-use crate::db::pg_store::trackers::TrackerRow;
-use crate::model::tracker::status::{WritebackFacts, status, writeback_state};
-use crate::model::tracker::{TrackerError, TrackerKind, TrackerLevel, ValidateError};
-use crate::sdlc::ticket::ticket_figures;
-use crate::tracker::adapter_for_kind;
-use crate::tracker::connect::{ConnectError, connect, disconnect};
-use crate::tracker::runtime::sync_stored;
-use crate::tracker::sync::SyncError;
-use crate::tracker::usage::{
+use sensei_engine::sdlc::ticket::ticket_figures;
+use sensei_engine::tracker::adapter_for_kind;
+use sensei_engine::tracker::connect::{ConnectError, connect, disconnect};
+use sensei_engine::tracker::runtime::sync_stored;
+use sensei_engine::tracker::sync::SyncError;
+use sensei_engine::tracker::usage::{
     sprint_usages, ticket_usage_by_repo, ticket_usages, unlinked_in_sprint,
 };
+use sensei_model::model::tracker::status::{WritebackFacts, status, writeback_state};
+use sensei_model::model::tracker::{TrackerError, TrackerKind, TrackerLevel, ValidateError};
+use sensei_store::pg_store::trackers::TrackerRow;
 
 /// One-second waits a first sync spends on a running sync before leaving it to the tick.
 const FIRST_SYNC_BUSY_RETRIES: u32 = 15 * 60;
@@ -61,7 +61,7 @@ async fn view(state: &AppState, row: &TrackerRow) -> Result<serde_json::Value, A
     let mapped = fields.iter().filter(|f| f.metric.is_some()).count();
     // What the adapter can write (tracker-forge-comment-writeback F10). A row of an
     // unregistered kind is a defect, never a guessed capability.
-    let caps = crate::tracker::capabilities_of_kind(&row.kind).map_err(|_| internal())?;
+    let caps = sensei_engine::tracker::capabilities_of_kind(&row.kind).map_err(|_| internal())?;
     let (wb_state, wb_error) = writeback_state(&WritebackFacts {
         enabled: row.writeback_enabled,
         writeback_error: row.writeback_error.as_deref(),
@@ -82,9 +82,10 @@ async fn view(state: &AppState, row: &TrackerRow) -> Result<serde_json::Value, A
         status(row.last_success_at, row.last_error.is_some(), interval as i64, chrono::Utc::now());
     let (history_error, history_at) =
         pg.tracker_history_state(row.id).await.map_err(|_| internal())?;
-    let sdlc_project = crate::sdlc::sprint_replay::project_sdlc(pg, row.id, chrono::Utc::now())
-        .await
-        .map_err(|_| internal())?;
+    let sdlc_project =
+        sensei_engine::sdlc::sprint_replay::project_sdlc(pg, row.id, chrono::Utc::now())
+            .await
+            .map_err(|_| internal())?;
     Ok(serde_json::json!({
         "id": row.id,
         "kind": row.kind,
@@ -226,8 +227,8 @@ pub(crate) async fn connect_tracker(
 /// already running (e.g. on the old credential) is waited out, bounded, rather
 /// than dropping the first sync.
 fn spawn_first_sync(
-    pg: crate::db::pg_store::PgStore,
-    rt: std::sync::Arc<crate::tracker::runtime::TrackerRuntime>,
+    pg: sensei_store::pg_store::PgStore,
+    rt: std::sync::Arc<sensei_engine::tracker::runtime::TrackerRuntime>,
     id: uuid::Uuid,
 ) {
     tokio::spawn(async move {
@@ -251,10 +252,10 @@ const SUPERSEDED_RETRIES: u32 = 3;
 /// Sync the tracker on the credential its row names now: a sync superseded by a
 /// re-key re-reads the row and runs again, a bounded number of times.
 async fn sync_current(
-    pg: &crate::db::pg_store::PgStore,
-    rt: &crate::tracker::runtime::TrackerRuntime,
+    pg: &sensei_store::pg_store::PgStore,
+    rt: &sensei_engine::tracker::runtime::TrackerRuntime,
     id: uuid::Uuid,
-) -> Result<crate::db::pg_store::trackers::ApplyCounts, SyncError> {
+) -> Result<sensei_store::pg_store::trackers::ApplyCounts, SyncError> {
     let mut outcome = Err(SyncError::Superseded);
     for _ in 0..SUPERSEDED_RETRIES {
         let row = pg.tracker_by_id(id).await.map_err(SyncError::Db)?.ok_or(SyncError::Gone)?;
@@ -301,8 +302,8 @@ fn connect_failure(e: ConnectError, base_url: &str, board_ref: &str) -> ApiErr {
 /// The status a tracker route answers a `TrackerError` with (W7): the credential was
 /// refused (401/403), sensei could not read its own keyring (500), or the tracker
 /// failed (502).
-fn tracker_error_status(e: crate::model::tracker::TrackerError) -> StatusCode {
-    use crate::model::tracker::TrackerError as E;
+fn tracker_error_status(e: sensei_model::model::tracker::TrackerError) -> StatusCode {
+    use sensei_model::model::tracker::TrackerError as E;
     match e {
         E::Unauthorized => StatusCode::UNAUTHORIZED,
         E::Forbidden => StatusCode::FORBIDDEN,
@@ -312,7 +313,7 @@ fn tracker_error_status(e: crate::model::tracker::TrackerError) -> StatusCode {
 }
 
 /// The mapped fields as the routes return them, in metric order (W7).
-fn fields_body(rows: &[crate::db::pg_store::trackers::FieldRow]) -> serde_json::Value {
+fn fields_body(rows: &[sensei_store::pg_store::trackers::FieldRow]) -> serde_json::Value {
     let mapped: Vec<_> = rows
         .iter()
         .filter_map(|r| {
@@ -344,7 +345,7 @@ pub(crate) async fn put_tracker_fields(
     Path((id, tracker)): Path<(String, String)>,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
-    use crate::tracker::writeback::TrackerMetric;
+    use sensei_engine::tracker::writeback::TrackerMetric;
     let refuse = |code: &str, key: &str, value: &str| {
         let mut b = serde_json::json!({"error": code});
         b[key] = serde_json::json!(value);
@@ -385,8 +386,8 @@ pub(crate) async fn put_tracker_fields(
         Ok(row) => row,
         Err(r) => return r.into_response(),
     };
-    let Some(adapter) = crate::model::tracker::TrackerKind::parse(&row.kind)
-        .and_then(crate::tracker::adapter_for_kind)
+    let Some(adapter) = sensei_model::model::tracker::TrackerKind::parse(&row.kind)
+        .and_then(sensei_engine::tracker::adapter_for_kind)
     else {
         return fail(StatusCode::UNPROCESSABLE_ENTITY, "unsupported_tracker").into_response();
     };
@@ -412,15 +413,17 @@ pub(crate) async fn put_tracker_fields(
     let ours = |field_ref: &str| {
         known.iter().filter(|k| k.field_ref == field_ref).any(|k| match k.retired_at {
             Some(at) if k.metric.is_none() => {
-                tasks.iter().any(|t| crate::tracker::writeback::clear_pending(t, at))
+                tasks.iter().any(|t| sensei_engine::tracker::writeback::clear_pending(t, at))
             }
             _ => true,
         })
     };
-    let tracker_failed = |e: crate::model::tracker::TrackerError| {
+    let tracker_failed = |e: sensei_model::model::tracker::TrackerError| {
         fail(tracker_error_status(e), e.code()).into_response()
     };
-    let t = match crate::tracker::runtime::transport_for(&state.trackers, adapter, &row, 0).await {
+    let t = match sensei_engine::tracker::runtime::transport_for(&state.trackers, adapter, &row, 0)
+        .await
+    {
         Ok(t) => t,
         Err(e) => return tracker_failed(e),
     };
@@ -473,17 +476,20 @@ pub(crate) async fn disconnect_tracker(
 /// §G8: turning write-back on for a tracker whose adapter cannot write the comment is a
 /// 409. Turning it off is always allowed.
 fn writeback_refusal(kind: &str, enabling: bool) -> Result<Option<ApiErr>, String> {
-    Ok(toggle_refusal(crate::tracker::capabilities_of_kind(kind)?, enabling))
+    Ok(toggle_refusal(sensei_engine::tracker::capabilities_of_kind(kind)?, enabling))
 }
 
 /// Pure: the 409 for turning write-back on with an adapter that cannot write the comment
 /// (tracker-forge-comment-writeback F1).
-fn toggle_refusal(caps: crate::model::tracker::Capabilities, enabling: bool) -> Option<ApiErr> {
+fn toggle_refusal(
+    caps: sensei_model::model::tracker::Capabilities,
+    enabling: bool,
+) -> Option<ApiErr> {
     (enabling && !caps.comment).then(|| fail(StatusCode::CONFLICT, "writeback_unsupported"))
 }
 
 /// Pure: the 409 for mapping fields on an adapter that cannot write them (F1).
-fn fields_refusal(caps: crate::model::tracker::Capabilities) -> Option<ApiErr> {
+fn fields_refusal(caps: sensei_model::model::tracker::Capabilities) -> Option<ApiErr> {
     (!caps.fields).then(|| fail(StatusCode::CONFLICT, "fields_unsupported"))
 }
 
@@ -622,7 +628,7 @@ pub(crate) async fn discover_on_miss(
     state: &AppState,
     workspace: uuid::Uuid,
     key: &str,
-) -> Result<crate::db::pg_store::trackers::TaskDetail, ApiErr> {
+) -> Result<sensei_store::pg_store::trackers::TaskDetail, ApiErr> {
     let trackers = state.pg.trackers_for_workspace(workspace).await.map_err(|_| internal())?;
     let until = tokio::time::Instant::now() + LOOKUP_DISCOVERY;
     let (mut not_on_board, mut failure) = (None, None);
@@ -643,7 +649,7 @@ pub(crate) async fn discover_on_miss(
 
 /// What asking one board for a missing key found.
 enum Discovered {
-    Task(crate::db::pg_store::trackers::TaskDetail),
+    Task(sensei_store::pg_store::trackers::TaskDetail),
     /// The key has this board's shape, and the board answered it has no such ticket.
     NotOnBoard(ApiErr),
     /// The key is not in this board's shape, or the board was not asked.
@@ -657,9 +663,9 @@ async fn discover_on(
     key: &str,
     until: tokio::time::Instant,
 ) -> Result<Discovered, ApiErr> {
-    use crate::tracker::discover::{DiscoverError, Scope};
+    use sensei_engine::tracker::discover::{DiscoverError, Scope};
     let keys = [key.to_string()];
-    let run = crate::tracker::runtime::discover_stored(
+    let run = sensei_engine::tracker::runtime::discover_stored(
         &state.pg,
         &state.trackers,
         tracker,
@@ -736,7 +742,7 @@ pub(crate) async fn get_backlog(
         Ok(t) => t,
         Err(r) => return r.into_response(),
     };
-    match crate::tracker::usage::backlog_usage(&state.pg, tracker.id).await {
+    match sensei_engine::tracker::usage::backlog_usage(&state.pg, tracker.id).await {
         Ok(b) => Json(b).into_response(),
         Err(_) => internal().into_response(),
     }
@@ -757,7 +763,8 @@ pub(crate) async fn list_sprints(
         Ok(s) => s,
         Err(_) => return internal().into_response(),
     };
-    let mut sdlc = match crate::sdlc::sprint_replay::sprint_sdlc(pg, tracker.id, now).await {
+    let mut sdlc = match sensei_engine::sdlc::sprint_replay::sprint_sdlc(pg, tracker.id, now).await
+    {
         Ok(f) => f,
         Err(_) => return internal().into_response(),
     };
@@ -807,7 +814,7 @@ pub(crate) async fn list_tracker_tasks(
         },
         None => None,
     };
-    use crate::db::pg_store::tracker_usage::TaskScope;
+    use sensei_store::pg_store::tracker_usage::TaskScope;
     let scope = match (sprint, q.backlog) {
         (Some(_), true) => {
             return fail(StatusCode::UNPROCESSABLE_ENTITY, "sprint_or_backlog").into_response();
@@ -887,8 +894,8 @@ mod tests {
     #[test]
     fn an_ambiguous_iteration_field_is_422_with_the_names_to_choose_from() {
         let (status, axum::Json(body)) = super::connect_failure(
-            crate::tracker::connect::ConnectError::Validate(
-                crate::model::tracker::ValidateError::IterationFieldAmbiguous(vec![
+            sensei_engine::tracker::connect::ConnectError::Validate(
+                sensei_model::model::tracker::ValidateError::IterationFieldAmbiguous(vec![
                     "Sprint".into(),
                     "Release".into(),
                 ]),
@@ -912,7 +919,7 @@ mod tests {
     /// fields needs the fields surface. Turning write-back off is always allowed.
     #[test]
     fn write_back_is_refused_only_when_enabling_it_on_an_adapter_that_cannot() {
-        use crate::model::tracker::Capabilities;
+        use sensei_model::model::tracker::Capabilities;
         let none = Capabilities { history: false, comment: false, fields: false };
         let comment_only = Capabilities { history: false, comment: true, fields: false };
         let fields_only = Capabilities { history: false, comment: false, fields: true };
@@ -941,10 +948,10 @@ mod tests {
         assert!(super::writeback_refusal("not-a-kind", true).is_err());
     }
 
-    use crate::model::tracker::TrackerError;
-    use crate::tracker::runtime::test_support::{FakeFactory, fake_runtime};
-    use crate::tracker::secret::test_support::MemoryStore;
-    use crate::tracker::test_support::FakeBoard;
+    use sensei_engine::tracker::runtime::test_support::{FakeFactory, fake_runtime};
+    use sensei_engine::tracker::secret::test_support::MemoryStore;
+    use sensei_engine::tracker::test_support::FakeBoard;
+    use sensei_model::model::tracker::TrackerError;
 
     const SENTINEL: &str = "SENTINEL-TOKEN-XYZ";
 
@@ -953,13 +960,13 @@ mod tests {
         state: crate::api::state::AppState,
         store: Arc<MemoryStore>,
         factory: Arc<FakeFactory>,
-        rt: Arc<crate::tracker::runtime::TrackerRuntime>,
+        rt: Arc<sensei_engine::tracker::runtime::TrackerRuntime>,
     }
 
     async fn harness() -> Harness {
         let (rt, store, factory) = fake_runtime();
-        let ctx = crate::tasks::test_support::make_ctx_with_trackers(rt.clone()).await;
-        let state = ctx.app_state.clone();
+        let ctx = sensei_engine::tasks::test_support::make_ctx_with_trackers(rt.clone()).await;
+        let state = crate::api::test_support::state_of(&ctx);
         Harness { app: crate::api::routes::create_router(state.clone()), state, store, factory, rt }
     }
 
@@ -1096,8 +1103,10 @@ mod tests {
         let h = harness().await;
         let (p, other) = (workspace(&h).await, workspace(&h).await);
         h.factory.serve_transport(
-            crate::tracker::github::API_BASE,
-            Arc::new(crate::tracker::github::test_support::RecordedGithub::load(&["project"])),
+            sensei_engine::tracker::github::API_BASE,
+            Arc::new(sensei_engine::tracker::github::test_support::RecordedGithub::load(&[
+                "project",
+            ])),
         );
         let body = json!({
             "kind": "github", "level": "sprint",
@@ -1148,7 +1157,7 @@ mod tests {
     /// a renamed owner path is still the same board.
     #[tokio::test]
     async fn a_github_project_under_a_renamed_path_is_still_one_board() {
-        use crate::tracker::github::test_support::{RecordedGithub, fixture_body};
+        use sensei_engine::tracker::github::test_support::{RecordedGithub, fixture_body};
         let h = harness().await;
         let (p, other) = (workspace(&h).await, workspace(&h).await);
         let renamed = RecordedGithub::load(&["project"]).with(
@@ -1156,7 +1165,7 @@ mod tests {
             json!({"owner": "acme2", "number": 2}),
             fixture_body("project", "validate_org"),
         );
-        h.factory.serve_transport(crate::tracker::github::API_BASE, Arc::new(renamed));
+        h.factory.serve_transport(sensei_engine::tracker::github::API_BASE, Arc::new(renamed));
         let connect = |board_url: &str| json!({"kind": "github", "level": "sprint", "board_url": board_url, "api_token": SENTINEL});
         let (st, b) = call(
             &h,
@@ -1188,11 +1197,11 @@ mod tests {
     /// `unsupported_by_tracker`; the board holds its repository's scope.
     #[tokio::test]
     async fn a_github_sync_records_its_failure_and_changes_nothing() {
-        use crate::tracker::github::test_support::RecordedGithub;
+        use sensei_engine::tracker::github::test_support::RecordedGithub;
         let h = harness().await;
         let p = workspace(&h).await;
         h.factory.serve_transport(
-            crate::tracker::github::API_BASE,
+            sensei_engine::tracker::github::API_BASE,
             Arc::new(RecordedGithub::load(&["project", "no-field"])),
         );
         let (st, b) = call(
@@ -1228,7 +1237,7 @@ mod tests {
             json!({"id": "PVT_3", "field": "", "after": null}),
             json!({"errors": [{"type": "SOMETHING_ELSE", "path": ["node"]}]}),
         );
-        h.factory.serve_transport(crate::tracker::github::API_BASE, Arc::new(failing));
+        h.factory.serve_transport(sensei_engine::tracker::github::API_BASE, Arc::new(failing));
         let (st, _) =
             call(&h, "POST", &format!("/api/workspaces/{p}/trackers/{t}/sync"), None, None).await;
         assert_eq!(st, StatusCode::BAD_GATEWAY);
@@ -1239,7 +1248,7 @@ mod tests {
         // A project with sprints: their history-based figures are unsupported, not pending.
         let q = workspace(&h).await;
         h.factory.serve_transport(
-            crate::tracker::github::API_BASE,
+            sensei_engine::tracker::github::API_BASE,
             Arc::new(RecordedGithub::load(&["project"])),
         );
         let (st, b) = call(
@@ -1275,7 +1284,7 @@ mod tests {
     /// moves it to the newest token, as one site does for Jira and GitLab.
     #[tokio::test]
     async fn github_tokens_are_shared_per_owner_not_per_site() {
-        use crate::tracker::github::test_support::{RecordedGithub, fixture_body};
+        use sensei_engine::tracker::github::test_support::{RecordedGithub, fixture_body};
         let h = harness().await;
         let p = workspace(&h).await;
         let project = |kind: &str, owner: &str, number: u64, id: &str| {
@@ -1307,7 +1316,7 @@ mod tests {
                 no_items.clone(),
             )
             .with("Items", json!({"id": "PVT_8", "field": "Sprint", "after": null}), no_items);
-        h.factory.serve_transport(crate::tracker::github::API_BASE, Arc::new(gh));
+        h.factory.serve_transport(sensei_engine::tracker::github::API_BASE, Arc::new(gh));
         let connect = |board_url: &str| json!({"kind": "github", "level": "sprint", "board_url": board_url, "api_token": SENTINEL});
         let uri = format!("/api/workspaces/{p}/trackers");
         let secret_of = |board_ref: &'static str| {
@@ -1362,7 +1371,7 @@ mod tests {
     async fn a_gitlab_board_connects_syncs_takes_the_comment_and_refuses_fields() {
         let h = harness().await;
         let p = workspace(&h).await;
-        let gitlab = Arc::new(crate::tracker::gitlab::test_support::RecordedGitlab::load(
+        let gitlab = Arc::new(sensei_engine::tracker::gitlab::test_support::RecordedGitlab::load(
             "ce-closed-milestone",
         ));
         h.factory.serve_transport("https://gitlab.example.com", gitlab.clone());
@@ -1400,7 +1409,7 @@ mod tests {
         // Mapped fields stay Jira-only (tracker-forge-comment-writeback F1): one entry
         // and the empty list are both refused before any request or write. A row seeded
         // under the store's feet proves `[]` did not reach `replace_tracker_fields`.
-        let metric = crate::tracker::writeback::TrackerMetric::ALL[0].as_str();
+        let metric = sensei_engine::tracker::writeback::TrackerMetric::ALL[0].as_str();
         let tid: uuid::Uuid = t.parse().unwrap();
         h.state
             .pg
@@ -1777,7 +1786,7 @@ mod tests {
             );
             h.factory.serve_writes(
                 &format!("https://{s}"),
-                crate::tracker::test_support::RecordingWrites::default(),
+                sensei_engine::tracker::test_support::RecordingWrites::default(),
             );
             connect(&h, p, &s).await;
             let card = settled(&h, p).await;
@@ -1809,7 +1818,7 @@ mod tests {
         h.factory.serve(&format!("https://{s}"), FakeBoard::standard());
         h.factory.serve_writes(
             &format!("https://{s}"),
-            crate::tracker::test_support::RecordingWrites::default(),
+            sensei_engine::tracker::test_support::RecordingWrites::default(),
         );
         connect(&h, p, &s).await;
         settled(&h, p).await;
@@ -1853,12 +1862,17 @@ mod tests {
         );
         let writes = h.factory.serve_writes(
             &format!("https://{s}"),
-            crate::tracker::test_support::RecordingWrites::default(),
+            sensei_engine::tracker::test_support::RecordingWrites::default(),
         );
         // A linked session, so a sync with write-back on writes AUTH-1.
-        let repo = crate::tracker::test_support::repo_in(&h.state.pg, p).await;
-        crate::tracker::test_support::session_with(&h.state.pg, Some(repo), &["fix/AUTH-1"], &[])
-            .await;
+        let repo = sensei_engine::tracker::test_support::repo_in(&h.state.pg, p).await;
+        sensei_engine::tracker::test_support::session_with(
+            &h.state.pg,
+            Some(repo),
+            &["fix/AUTH-1"],
+            &[],
+        )
+        .await;
         connect(&h, p, &s).await;
         settled(&h, p).await;
         let t = tracker(&h, p).await;
@@ -1908,8 +1922,13 @@ mod tests {
             (json!(false), json!("disabled"))
         );
         // A sync with a new linked session, while off, writes nothing.
-        crate::tracker::test_support::session_with(&h.state.pg, Some(repo), &["fix/AUTH-1"], &[])
-            .await;
+        sensei_engine::tracker::test_support::session_with(
+            &h.state.pg,
+            Some(repo),
+            &["fix/AUTH-1"],
+            &[],
+        )
+        .await;
         let (st, _) = call(&h, "POST", &format!("{uri}/sync"), None, None).await;
         assert_eq!(st, StatusCode::OK);
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -2256,7 +2275,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_ticket_lists_its_linked_sessions_by_current_or_former_key() {
-        use crate::tracker::test_support::{repo_in, session_with};
+        use sensei_engine::tracker::test_support::{repo_in, session_with};
         let h = harness().await;
         let p = workspace(&h).await;
         let s = site();
@@ -2362,7 +2381,7 @@ mod tests {
     /// ticket's figures; before the pass they read `not_derived`.
     #[tokio::test]
     async fn a_linked_sessions_signals_become_the_tickets_figures() {
-        use crate::tracker::test_support::{repo_in, session_with};
+        use sensei_engine::tracker::test_support::{repo_in, session_with};
         let h = harness().await;
         let p = workspace(&h).await;
         let s = site();
@@ -2408,7 +2427,7 @@ mod tests {
         let before = auth2(&call(&h, "GET", &uri, None, None).await.1);
         assert_eq!(before["reasons"]["compile_defects"], json!("not_derived"), "{before}");
 
-        crate::tasks::session_signals::pass(
+        sensei_engine::tasks::session_signals::pass(
             &h.state.pg,
             chrono::Utc::now().timestamp_millis(),
             10_000,
@@ -2452,7 +2471,7 @@ mod tests {
         let new_event = auth2(&call(&h, "GET", &uri, None, None).await.1);
         assert_eq!(new_event["reasons"]["compile_defects"], json!("not_derived"), "a new event");
 
-        crate::tasks::session_signals::pass(
+        sensei_engine::tasks::session_signals::pass(
             &h.state.pg,
             chrono::Utc::now().timestamp_millis(),
             10_000,
@@ -2483,7 +2502,7 @@ mod tests {
 
     #[tokio::test]
     async fn usage_routes_return_their_shapes_and_fixed_codes() {
-        use crate::tracker::test_support::{repo_in, session_with};
+        use sensei_engine::tracker::test_support::{repo_in, session_with};
         let h = harness().await;
         let p = workspace(&h).await;
         let get = |uri: String| {
@@ -2568,7 +2587,7 @@ mod tests {
 
     #[tokio::test]
     async fn sprints_and_the_tracker_carry_their_sdlc_figures() {
-        use crate::tracker::test_support::{repo_in, session_with};
+        use sensei_engine::tracker::test_support::{repo_in, session_with};
         let h = harness().await;
         let p = workspace(&h).await;
         let s = site();
@@ -2617,10 +2636,13 @@ mod tests {
         assert_eq!(project["reasons"]["predictability"], json!("too_few_sprints"));
 
         exec("UPDATE activity.sessions SET cache_write = 100 WHERE id = $1", other).await;
-        let rep =
-            crate::tasks::session_signals::pass(pg, chrono::Utc::now().timestamp_millis(), 10_000)
-                .await
-                .unwrap();
+        let rep = sensei_engine::tasks::session_signals::pass(
+            pg,
+            chrono::Utc::now().timestamp_millis(),
+            10_000,
+        )
+        .await
+        .unwrap();
         assert_eq!(rep.failed, 0, "{rep:?}");
         let (_, listing) =
             call(&h, "GET", &format!("/api/workspaces/{p}/trackers"), None, None).await;
@@ -2635,7 +2657,7 @@ mod tests {
         let (st, b) = call(&h, "GET", &format!("{t}/sprints"), None, None).await;
         assert_eq!(st, StatusCode::OK, "{b}");
         let sprints = json(&b);
-        let registered = crate::sdlc::registered_reasons();
+        let registered = sensei_engine::sdlc::registered_reasons();
         for sprint in sprints.as_array().unwrap() {
             let sdlc = &sprint["sdlc"];
             assert!(sdlc.is_object(), "every sprint carries its figures: {b}");
@@ -2708,7 +2730,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_backlog_routes() {
-        use crate::tracker::test_support::{repo_in, session_with};
+        use sensei_engine::tracker::test_support::{repo_in, session_with};
         let h = harness().await;
         let p = workspace(&h).await;
         let get = |uri: String| {

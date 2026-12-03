@@ -6,7 +6,7 @@
 //!
 //! ## Why the durable log and not only the live stream
 //!
-//! The queue broadcasts [`TaskEvent`](crate::tasks::progress::TaskEvent)s, and
+//! The queue broadcasts [`TaskEvent`](sensei_model::model::task::progress::TaskEvent)s, and
 //! `/api/tasks/progress` streams them. That is genuinely live, but it is also
 //! ephemeral and unaddressed: a subscriber who connects one second after its
 //! task finished sees nothing at all, forever, because the events already fired.
@@ -60,7 +60,7 @@ const ABANDONED_TASK_LIMIT: i64 = 50;
 pub async fn abandoned(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<AbandonedQuery>,
-) -> Result<Json<crate::db::pg_store::Abandonments>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Json<sensei_store::pg_store::Abandonments>, (StatusCode, Json<serde_json::Value>)> {
     let days = q.days.unwrap_or(ABANDONED_DEFAULT_DAYS);
     let limit = q.limit.unwrap_or(ABANDONED_TASK_LIMIT);
     if days < 1 {
@@ -126,8 +126,9 @@ pub struct QueueQuery {
 pub async fn queue_listing(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<QueueQuery>,
-) -> Result<Json<crate::tasks::queue::QueueListing>, (StatusCode, Json<serde_json::Value>)> {
-    let limit = q.limit.unwrap_or(crate::tasks::queue::QUEUE_LIST_LIMIT);
+) -> Result<Json<sensei_engine::tasks::queue::QueueListing>, (StatusCode, Json<serde_json::Value>)>
+{
+    let limit = q.limit.unwrap_or(sensei_engine::tasks::queue::QUEUE_LIST_LIMIT);
     if limit < 1 {
         return Err(super::err(StatusCode::BAD_REQUEST, "limit must be a positive number"));
     }
@@ -256,8 +257,8 @@ pub(crate) async fn task_events(
 
     let (snapshot, children) = match snapshot_read {
         Ok((attempts, children)) => (
-            crate::api::events::StateEvent::new(
-                crate::api::events::Action::Set,
+            sensei_model::model::events::StateEvent::new(
+                sensei_model::model::events::Action::Set,
                 "job",
                 id.to_string(),
                 serde_json::json!({
@@ -275,8 +276,8 @@ pub(crate) async fn task_events(
             // read failure and "nothing has happened yet" must not look alike.
             tracing::warn!(error = %e, task_id = id, "task_events: snapshot read failed");
             (
-                crate::api::events::StateEvent::new(
-                    crate::api::events::Action::Set,
+                sensei_model::model::events::StateEvent::new(
+                    sensei_model::model::events::Action::Set,
                     "job",
                     id.to_string(),
                     serde_json::json!({ "taskId": id }),
@@ -314,12 +315,12 @@ pub(crate) async fn task_events(
 ///
 /// Reads the latest attempt from the durable log and enqueues a fresh task
 /// with its kind, paths, and parent (so the retry rejoins its wave's
-/// barrier). Plain [`enqueue`](crate::tasks::queue::TaskQueue::enqueue), never
+/// barrier). Plain [`enqueue`](sensei_engine::tasks::queue::TaskQueue::enqueue), never
 /// `enqueue_unique` — a manual retry is explicit and must not be deduped away.
 ///
 /// 404 when the id never ran in this session; 409 when the latest attempt did
 /// not fail, or the kind is not retryable (the same
-/// [`is_retryable`](crate::tasks::TaskKind::is_retryable) rule the workers
+/// [`is_retryable`](sensei_engine::tasks::TaskKind::is_retryable) rule the workers
 /// apply, so the button and the log agree). Fail-closed 500 on a read error.
 ///
 /// Fidelity: the log carries kind, paths, and parent only, so the retry runs
@@ -342,14 +343,14 @@ pub(crate) async fn retry_task(
         return Err(super::err(StatusCode::CONFLICT, "only a failed task can be retried"));
     }
     let kind_name = latest["kind"].as_str().unwrap_or_default();
-    let kind = crate::tasks::TaskKind::from_name(kind_name).ok_or_else(|| {
+    let kind = sensei_engine::tasks::TaskKind::from_name(kind_name).ok_or_else(|| {
         tracing::warn!(task_id = id, kind = kind_name, "retry_task: log names an unknown kind");
         super::err(StatusCode::INTERNAL_SERVER_ERROR, "unknown task kind")
     })?;
     if !kind.is_retryable() {
         return Err(super::err(StatusCode::CONFLICT, format!("{kind_name} must not be re-run")));
     }
-    let mut task = crate::tasks::Task::new(
+    let mut task = sensei_engine::tasks::Task::new(
         kind,
         latest["folderPath"].as_str().unwrap_or_default(),
         latest["path"].as_str().unwrap_or_default(),
@@ -398,14 +399,14 @@ pub(crate) async fn waves_listing(
 pub(crate) async fn list_kinds() -> Json<serde_json::Value> {
     use std::collections::BTreeMap;
     let mut by_pipeline: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for k in crate::tasks::TaskKind::ALL {
+    for k in sensei_engine::tasks::TaskKind::ALL {
         let i = k.info();
         by_pipeline.entry(format!("{:?}", i.pipeline).to_lowercase()).or_default().push(
             serde_json::json!({
                 "kind": i.name,
                 "stage": format!("{:?}", i.stage).to_lowercase(),
                 "budgetSecs": i.budget_secs,
-                "indexing": crate::tasks::queue::is_index_kind(k),
+                "indexing": sensei_engine::tasks::queue::is_index_kind(k),
                 "retryable": i.retryable,
             }),
         );
@@ -416,7 +417,7 @@ pub(crate) async fn list_kinds() -> Json<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tasks::progress::TaskEvent;
+    use sensei_model::model::task::progress::TaskEvent;
 
     fn child(status: &str) -> serde_json::Value {
         serde_json::json!({ "taskId": 1, "status": status })
@@ -458,7 +459,7 @@ mod tests {
     /// `sensei_test` and panics if it cannot, so every async test below
     /// needs the daemon database running — there is no graceful skip.
     async fn state() -> crate::api::state::AppState {
-        crate::tasks::test_support::make_ctx().await.app_state.clone()
+        crate::api::test_support::make_state().await
     }
 
     /// Throwaway execution-row ids. Queue ids restart at 1 per context, so
@@ -536,7 +537,7 @@ mod tests {
         let state = state().await;
         let key = format!("waves-test-{}", uuid::Uuid::new_v4());
         state.pg.open_wave_run("transcript", &key, None, 3).await.unwrap();
-        let close = crate::db::pg_store::WaveRunClose {
+        let close = sensei_store::pg_store::WaveRunClose {
             wave: "transcript",
             key: &key,
             settled: 3,

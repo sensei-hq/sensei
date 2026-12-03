@@ -42,7 +42,7 @@ pub(crate) async fn get_folder_commands(
     let uuid = if let Some(row) =
         state.pg.get_workspace_by_name(&id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
-        crate::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        sensei_model::util::json_uuid(&row["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
     } else if let Ok(uid) = uuid::Uuid::parse_str(&id) {
         state
             .pg
@@ -148,7 +148,7 @@ pub(crate) async fn get_workspace_icon(
 /// `value` belongs to one of the workspace's repos, so each repo root is tried in
 /// turn; the disk work runs in `spawn_blocking`.
 async fn serve_workspace_icon(state: &AppState, id: &str) -> Option<(&'static str, Vec<u8>)> {
-    use crate::analysis::workspace_icon::{icon_content_type, serve_icon_from_roots};
+    use sensei_engine::analysis::workspace_icon::{icon_content_type, serve_icon_from_roots};
 
     // This icon helper maps every failure (incl. a resolver DB error) to None →
     // 404, which is acceptable for a static asset; hence `.ok().flatten()`.
@@ -185,9 +185,9 @@ pub(crate) async fn get_workspace_overview(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
-    use crate::workspace_overview as po;
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::workspace_overview as po;
+    use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let uuid = crate::api::util::resolve_workspace_uuid(&state, &id)
         .await?
@@ -414,8 +414,8 @@ pub(crate) async fn get_workspace_recommendations(
     Path(id): Path<String>,
     Query(q): Query<RecoQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::insights;
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::insights;
 
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
     let mut recs = state
@@ -573,7 +573,11 @@ pub(crate) async fn accept_workspace_recommendation(
     // the task carries no target args (matches the scheduler's enqueue).
     state
         .task_queue
-        .enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::MeasureVerdicts, "", ""))
+        .enqueue(sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::MeasureVerdicts,
+            "",
+            "",
+        ))
         .await;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -663,7 +667,7 @@ pub(crate) async fn preview_recommendation_materialization(
     State(state): State<AppState>,
     Path((workspace_id, rec_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::materialize::{
+    use sensei_engine::materialize::{
         ArtifactKind, artifact_path, render_agent_md, render_skill_md, slugify,
     };
     let (_, rec_uuid) = own_recommendation(&state, &workspace_id, &rec_id).await?;
@@ -677,7 +681,7 @@ pub(crate) async fn preview_recommendation_materialization(
     };
 
     // Rule-class (P-A): a governance rule preview.
-    if crate::db::pg_store::PgStore::is_rule_class_action(&action_type) {
+    if sensei_store::pg_store::PgStore::is_rule_class_action(&action_type) {
         return Ok(Json(serde_json::json!({
             "materializable": true, "kind": "rule", "action_type": action_type,
             "title": title, "body": why, "gov_scope": "workspace", "enforcement": "recommended",
@@ -721,7 +725,7 @@ pub(crate) async fn materialize_recommendation(
     Path((workspace_id, rec_id)): Path<(String, String)>,
     body: Option<Json<MaterializeBody>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    use crate::materialize::{
+    use sensei_engine::materialize::{
         ArtifactKind, artifact_path, render_agent_md, render_skill_md, slugify, write_artifact,
     };
     let merr = |c: StatusCode, m: &str| (c, Json(serde_json::json!({ "error": m })));
@@ -742,7 +746,7 @@ pub(crate) async fn materialize_recommendation(
     };
 
     // ── Rule-class (P-A) ──────────────────────────────────────────────────
-    if crate::db::pg_store::PgStore::is_rule_class_action(&action_type) {
+    if sensei_store::pg_store::PgStore::is_rule_class_action(&action_type) {
         let gov_scope =
             b.gov_scope.as_deref().filter(|s| !s.is_empty()).unwrap_or("workspace").to_string();
         let enforcement = b.enforcement.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -761,7 +765,7 @@ pub(crate) async fn materialize_recommendation(
             .pg
             .accept_recommendation_as_rule(
                 &rec_uuid,
-                &crate::db::pg_store::RuleAcceptance {
+                &sensei_store::pg_store::RuleAcceptance {
                     namespace_id: namespace_id.as_ref(),
                     enforcement,
                     gov_scope: &gov_scope,
@@ -780,7 +784,11 @@ pub(crate) async fn materialize_recommendation(
             })?;
         state
             .task_queue
-            .enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::MeasureVerdicts, "", ""))
+            .enqueue(sensei_engine::tasks::Task::new(
+                sensei_engine::tasks::TaskKind::MeasureVerdicts,
+                "",
+                "",
+            ))
             .await;
         return Ok(Json(serde_json::json!({ "ok": true, "materialized": materialized })));
     }
@@ -862,7 +870,11 @@ pub(crate) async fn materialize_recommendation(
     }
     state
         .task_queue
-        .enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::MeasureVerdicts, "", ""))
+        .enqueue(sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::MeasureVerdicts,
+            "",
+            "",
+        ))
         .await;
     Ok(Json(serde_json::json!({ "ok": true, "materialized": materialized })))
 }
@@ -1012,7 +1024,7 @@ pub(crate) async fn coverage_backfill(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
     let workspace = uuid.to_string();
-    let kind = crate::tasks::TaskKind::BackfillCoverage;
+    let kind = sensei_engine::tasks::TaskKind::BackfillCoverage;
     if state.task_queue.has_pending_kind_path(kind.clone(), &workspace).await {
         return Ok(Json(
             serde_json::json!({ "queued": false, "running": true, "workspace": uuid }),
@@ -1021,8 +1033,10 @@ pub(crate) async fn coverage_backfill(
     // Typed constructor: the week bound used to be stringified into
     // `folder_path` here, which is precisely the ad-hoc encoding the payload
     // contract exists to remove.
-    let task_id =
-        state.task_queue.enqueue(crate::tasks::Task::for_coverage_backfill(&uuid, q.weeks)).await;
+    let task_id = state
+        .task_queue
+        .enqueue(sensei_engine::tasks::Task::for_coverage_backfill(&uuid, q.weeks))
+        .await;
     // The id is the whole point of returning early: the caller follows the work on
     // GET /api/tasks/progress (SSE) or polls GET /api/tasks/status. A request that
     // instead held the connection open for a test-suite-per-commit run would be
@@ -1180,7 +1194,7 @@ pub(crate) async fn create_impact_verdict(
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
     let verdict_id = state
         .pg
-        .create_impact_verdict(&crate::db::pg_store::NewImpactVerdict {
+        .create_impact_verdict(&sensei_store::pg_store::NewImpactVerdict {
             workspace_id: &uuid,
             title: &body.title,
             note: body.note.as_deref(),

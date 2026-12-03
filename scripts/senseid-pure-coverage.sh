@@ -47,9 +47,11 @@ RAW="$(mktemp)"
 # Pure, DB-free senseid modules (verified: their tests run with no Postgres).
 # Directory modules and single-file modules are treated the same for selection;
 # the SF allowlist below distinguishes `mod/` from `mod.rs`.
+# `adapters`, `libraries` (sensei-indexer) and `languages`, `classifiers`, `ir`
+# (sensei-model) left senseid in architecture step 8; their crates measure them.
 PURE_MODULES=(
-  adapters languages assistants installer libraries config
-  agent_spawn classifiers git_identity ir maturity memory_slot model_insight
+  assistants installer config
+  agent_spawn git_identity maturity memory_slot model_insight
   model_provision observatory_home pattern_effectiveness plan_graph planner
   playbook project_overview ranking resolution review run_limits secret_scan
   stance verdicts
@@ -72,9 +74,9 @@ for r in "${SKIP_ROOTS[@]}"; do FILTERS+=(--skip "${r}::"); done
 # post-run guard below only checks a test's ROOT module, so a Postgres test
 # written inside a pure module (e.g. `assistants::tests::…`) passes it and then
 # fails the run with "Connection refused". Such tests belong in
-# `src/db/pg_store/tests/`. An `#[ignore]`d test is exempt: the filters never
+# `crates/store/src/pg_store/tests/`. An `#[ignore]`d test is exempt: the filters never
 # run it.
-"$PY" - "crates/senseid/src" "${PURE_MODULES[@]}" <<'PY'
+"$PY" - "crates/engine/src" "${PURE_MODULES[@]}" <<'PY'
 import os, re, sys
 src, mods = sys.argv[1], sys.argv[2:]
 opens_db = re.compile(r'\b(?:test_store|connect_test)\s*\(')
@@ -104,7 +106,7 @@ for path in sorted(files):
         bad.append(f"{path}:{i + 1} ({name})")
 if bad:
     print(f"\nsenseid-pure-coverage: {len(bad)} test(s) in a PURE module open a "
-          f"database — move them to src/db/pg_store/tests/:", file=sys.stderr)
+          f"database — move them to crates/store/src/pg_store/tests/:", file=sys.stderr)
     for b in bad:
         print(f"    {b}", file=sys.stderr)
     sys.exit(1)
@@ -113,9 +115,9 @@ PY
 echo "senseid-pure-coverage: running DB-free module tests (${#PURE_MODULES[@]} modules)…"
 RUN_LOG="$(mktemp)"
 if [ "$TEST_ONLY" = 1 ]; then
-  cargo test -p senseid --bin senseid --no-fail-fast -- "${FILTERS[@]}" 2>&1 | tee "$RUN_LOG"
+  cargo test -p sensei-engine --lib --no-fail-fast -- "${FILTERS[@]}" 2>&1 | tee "$RUN_LOG"
 else
-  cargo llvm-cov -p senseid --no-fail-fast --lcov --output-path "$RAW" \
+  cargo llvm-cov -p sensei-engine --lib --no-fail-fast --lcov --output-path "$RAW" \
     -- "${FILTERS[@]}" 2>&1 | tee "$RUN_LOG"
 fi
 

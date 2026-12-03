@@ -20,9 +20,12 @@ use serde::Deserialize;
 use std::sync::Mutex;
 
 use crate::api::state::AppState;
-use crate::db::pg_store::ForgeTokenRow;
-use crate::dojo_client::forge_token::{ForgeTokenAction, forge_token_action, token_state_of};
-use crate::dojo_client::{dojo_auth, pkce, session};
+use sensei_engine::dojo_client::forge_token::{
+    ForgeTokenAction, forge_token_action, token_state_of,
+};
+use sensei_engine::dojo_client::live_session::{AuthError, live_session};
+use sensei_engine::dojo_client::{dojo_auth, pkce, session};
+use sensei_store::pg_store::ForgeTokenRow;
 
 /// One sign-in in flight: the persona slot, the PKCE verifier, and the GitHub
 /// login it is expected to come back as (`None` for a first connect; the
@@ -101,7 +104,7 @@ pub(crate) struct PersonaQuery {
     github_login: Option<String>,
 }
 
-use crate::dojo_client::settings::dojo_url;
+use sensei_engine::dojo_client::settings::dojo_url;
 
 fn callback_url() -> String {
     format!(
@@ -154,7 +157,7 @@ pub(crate) fn resolve_default(
 
 /// Resolve the default identity against the live registry.
 pub(crate) async fn default_persona(state: &AppState) -> Result<DefaultPersona, String> {
-    let email = tokio::task::spawn_blocking(crate::git_identity::read_global_git_email)
+    let email = tokio::task::spawn_blocking(sensei_engine::git_identity::read_global_git_email)
         .await
         .map_err(|e| format!("reading the global git email panicked: {e}"))?;
     let owners = match email.as_deref() {
@@ -503,7 +506,7 @@ async fn callback_body(state: AppState, q: CallbackQuery) -> serde_json::Value {
             // The user just signed in, so a Keychain prompt has someone to
             // answer it (#283) — the only kind of call that may ask.
             let stored = tokio::task::spawn_blocking(move || {
-                crate::gateway_keys::allow_prompt(|| {
+                sensei_engine::gateway_keys::allow_prompt(|| {
                     if let Some(pt) = provider.as_deref() {
                         // Non-fatal: a failed provider-token write costs
                         // provisioning, not the sign-in itself.
@@ -682,7 +685,7 @@ fn forge_report(row: Result<Option<&ForgeTokenRow>, String>, now: i64) -> ForgeR
 /// which was never true — `status` backfills the verified identity, and that
 /// path has always read `/user/emails`. The honest statement is that the
 /// standing is kept current by the scheduled check and by
-/// [`crate::dojo_client::forge_token::observe`] riding on calls made for other
+/// [`sensei_engine::dojo_client::forge_token::observe`] riding on calls made for other
 /// reasons, and that reading the row costs nothing extra.
 async fn forge_row(state: &AppState, persona: &str) -> Result<Option<ForgeTokenRow>, String> {
     state
@@ -717,7 +720,7 @@ fn sign_in_will_sync(linked: &serde_json::Value) -> bool {
 ///    verified live still able to read a private repository — at rest with no
 ///    code path anywhere that could remove it.
 /// 2. **The registry.** `personas.session_slot` is what
-///    [`crate::db::pg_store::PgStore::signed_in_personas`] enumerates. Leaving it
+///    [`sensei_store::pg_store::PgStore::signed_in_personas`] enumerates. Leaving it
 ///    set meant the sync cycle kept selecting a persona with no credential:
 ///    every 60s it resolved `SignedOut`, and on a single-persona install that
 ///    made `tick` fail and pinned `schedules.dojo_sync.last_ok = false` forever.
@@ -735,7 +738,7 @@ pub(crate) async fn signout(
     let who = persona.clone();
     // A sign-out the user asked for may prompt (#283).
     let keychain = match tokio::task::spawn_blocking(move || {
-        crate::gateway_keys::allow_prompt(|| session::clear_session(&who))
+        sensei_engine::gateway_keys::allow_prompt(|| session::clear_session(&who))
     })
     .await
     {
@@ -771,74 +774,6 @@ pub(crate) async fn signout(
     }))
 }
 
-/// `GET /api/auth/status` — is there a USABLE session?
-///
-/// Why a persona has no usable access token right now.
-///
-/// Six variants rather than one error string because they call for three
-/// different responses: re-authenticate, wait, or nothing at all. An unattended
-/// sync that cannot tell them apart either nags about a network blip or stays
-/// quiet about a session that will never work again.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum AuthError {
-    /// No stored session — never signed in, or signed out.
-    SignedOut,
-    /// The dōjō REJECTED the refresh token (401/403). Terminal, and the stored
-    /// session has already been cleared.
-    Rejected(String),
-    /// The dōjō could not be reached, or failed — or the stored session could
-    /// not be read (#283). Transient: the stored session was left alone.
-    Unreachable(String),
-    /// The stored session could not be read — the Keychain declined without
-    /// asking (#283). The session is still there; nothing was cleared, and
-    /// signing in again is not what it needs.
-    CredentialUnreadable(String),
-    /// The stored session was minted by ANOTHER dōjō — the token is never
-    /// sent to this one. The stored session is left alone (it is valid,
-    /// just elsewhere): the remedy is one fresh sign-in (sync-hardening M1).
-    MintedElsewhere { minted: String, current: String },
-    /// The stored session predates minter records, so it cannot be
-    /// attributed to any dōjō and fails closed. The item is kept (there is
-    /// no reason to clear it): the remedy is one fresh sign-in.
-    Unattributed { current: String },
-}
-
-/// The detail, so callers can report the cause without destructuring.
-///
-/// Added because three call sites had each written the same match to pull the
-/// String out — `dojo_sync`, the CLI, and the activation proxy.
-impl std::fmt::Display for AuthError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::SignedOut => write!(f, "no stored session"),
-            Self::Rejected(d) | Self::Unreachable(d) | Self::CredentialUnreadable(d) => {
-                write!(f, "{d}")
-            }
-            Self::MintedElsewhere { minted, current } => write!(
-                f,
-                "session was minted at {minted} but the dōjō is now {current} — sign in again"
-            ),
-            Self::Unattributed { current } => write!(
-                f,
-                "stored session predates minter records and cannot be attributed to {current} — sign in again"
-            ),
-        }
-    }
-}
-
-impl AuthError {
-    /// Whether the user has to sign in again, as opposed to just waiting.
-    pub(crate) fn needs_sign_in(&self) -> bool {
-        matches!(
-            self,
-            Self::SignedOut
-                | Self::Rejected(_)
-                | Self::MintedElsewhere { .. }
-                | Self::Unattributed { .. }
-        )
-    }
-}
-
 /// What `GET /api/auth/status` says went wrong, one line per kind of failure.
 fn status_error(e: &AuthError) -> &'static str {
     match e {
@@ -852,167 +787,6 @@ fn status_error(e: &AuthError) -> &'static str {
             "stored session was minted at another dōjō — sign in again"
         }
         AuthError::Unattributed { .. } => "stored session predates minter records — sign in again",
-    }
-}
-
-/// Classify a failed refresh: does it destroy the stored session or not?
-///
-/// Split out from the I/O so the decision can be tested without a dōjō. Only a
-/// dead token is terminal — a 401/403, or Supabase's 400 for a refresh token it
-/// has no record of ([`dojo_auth::is_dead_session`]); everything else — a 5xx,
-/// any other 400, a DNS failure, a timeout — leaves the credential in place,
-/// because clearing on those signs the user out for an outage they did not cause.
-fn refresh_failure(e: &str) -> AuthError {
-    match dojo_auth::is_dead_session(e) {
-        true => AuthError::Rejected(e.to_string()),
-        false => AuthError::Unreachable(e.to_string()),
-    }
-}
-
-/// A persona's session, refreshed and re-stored.
-pub(crate) struct LiveSession {
-    pub tokens: session::TokenResponse,
-    pub session: session::Session,
-}
-
-/// The stored credential, or why there is none. Only a miss is `SignedOut`:
-/// a Keychain that would not answer (#283) says nothing about the session, and
-/// reporting "signed out" for it sends the user to sign in over a session that
-/// is still there.
-fn stored_session<T>(read: Result<T, crate::gateway_keys::KeychainError>) -> Result<T, AuthError> {
-    read.map_err(|e| match e {
-        crate::gateway_keys::KeychainError::NotFound => AuthError::SignedOut,
-        other => AuthError::CredentialUnreadable(other.to_string()),
-    })
-}
-
-/// Refresh one persona's stored session and hand back a usable one.
-///
-/// The single implementation of "get me a working credential for this persona".
-/// [`status`] renders it for a human and the dōjō sync cycle uses it unattended;
-/// before this existed only `status` had it, so the sync path would have grown a
-/// second copy that drifted — starting with the rotation below, which is easy to
-/// leave out and fails a whole session later.
-///
-/// Four obligations, all of which have bitten:
-/// - **Rotate.** The dōjō issues a new refresh token on every use. Keeping the
-///   old one invalidates the session on the NEXT call, which reads as a random
-///   sign-out.
-/// - **Clear only on rejection.** See [`refresh_failure`].
-/// - **Never fabricate.** A persona that cannot be refreshed returns `Err`; it
-///   never yields an empty or stale token that a caller would send as a bearer.
-/// - **Refuse foreign.** A token minted by another dōjō — or by none on
-///   record — is refused before any refresh, with the stored session left
-///   alone. A refusal is not a rejection.
-pub(crate) async fn live_session(persona: &str) -> Result<LiveSession, AuthError> {
-    let who = persona.to_string();
-    let creds = match tokio::task::spawn_blocking(move || session::load_credentials(&who)).await {
-        Ok(read) => stored_session(read)?,
-        Err(e) => return Err(AuthError::Unreachable(format!("session read panicked: {e}"))),
-    };
-    // One read serves both: the refresh token and the registry that minted
-    // it. A missing refresh is a sign-out exactly as before — the minted
-    // check below only ever sees a session that has a token.
-    let refresh = match creds.refresh_token {
-        Some(r) => r,
-        None => return Err(AuthError::SignedOut),
-    };
-    // M1: a refresh token is never sent to a registry that did not mint it.
-    // Refuse BEFORE any refresh, with the stored session left alone — a
-    // refusal is not a rejection, and the session may be perfectly valid
-    // at the dōjō that minted it.
-    let current = dojo_url();
-    match creds.minted_registry {
-        None => return Err(AuthError::Unattributed { current }),
-        Some(minter) => {
-            if !crate::dojo_client::settings::same_registry(&minter, &current) {
-                return Err(AuthError::MintedElsewhere { minted: minter, current });
-            }
-        }
-    }
-
-    // The refusal above and this request agree on the dōjō by construction:
-    // both use the value that was checked, not a second read.
-    let tokens = match dojo_auth::refresh(&current, &refresh).await {
-        Ok(t) => t,
-        Err(e) => {
-            let verdict = refresh_failure(&e);
-            if matches!(verdict, AuthError::Rejected(_)) {
-                let who = persona.to_string();
-                let cleared =
-                    tokio::task::spawn_blocking(move || session::clear_refresh_token(&who)).await;
-                // `Rejected`'s own contract says "the stored session has already
-                // been cleared". If the clear FAILED that is untrue: the dead token
-                // stays in the Keychain, every cadence hits the same 401 forever, and
-                // `signout`'s stated purpose is silently defeated. Report what
-                // actually happened rather than asserting a cleanup that did not.
-                let clear_err = match cleared {
-                    Err(join) => Some(join.to_string()),
-                    Ok(Err(e)) => Some(e.to_string()),
-                    Ok(Ok(())) => None,
-                };
-                if let Some(why) = clear_err {
-                    tracing::error!(persona, error = %why,
-                                    "a REJECTED session could not be cleared — it will keep failing");
-                    return Err(AuthError::Unreachable(format!(
-                        "session was rejected but could not be cleared: {why}"
-                    )));
-                }
-            }
-            return Err(verdict);
-        }
-    };
-
-    let now = chrono::Utc::now().timestamp();
-    let sess = session::Session::from_response(&tokens, now);
-    let rotated = tokens.refresh_token.clone();
-    let who = persona.to_string();
-    let stored =
-        tokio::task::spawn_blocking(move || session::store_refresh_token(&who, &rotated)).await;
-    // NOT discarded. The dōjō has ALREADY rotated, so the token still sitting in the
-    // Keychain is dead: if this write failed, the next cadence gets a 401, clears the
-    // session, and the user is signed out — with nothing anywhere explaining that a
-    // healthy session was destroyed by a silent write failure. A session whose
-    // rotation was not persisted must not be handed out as live.
-    match stored {
-        Err(e) => {
-            tracing::error!(persona, error = %e, "rotated refresh token could not be stored — this session is now dead");
-            return Err(AuthError::Unreachable(format!("could not store the rotated token: {e}")));
-        }
-        Ok(Err(e)) => {
-            tracing::error!(persona, error = %e, "rotated refresh token could not be stored — this session is now dead");
-            return Err(AuthError::Unreachable(format!("could not store the rotated token: {e}")));
-        }
-        Ok(Ok(())) => {}
-    }
-
-    Ok(LiveSession { tokens, session: sess })
-}
-
-/// A bearer token for `persona`, for callers that need only that.
-///
-/// Thin wrapper over [`live_session`], so the refresh, the rotation and the
-/// clear-on-rejection rule cannot drift from what [`status`] reports.
-pub(crate) async fn live_access_token(persona: &str) -> Result<String, AuthError> {
-    live_session(persona).await.map(|s| s.tokens.access_token)
-}
-
-/// Where a handler gets a persona's bearer — a seam, so a test can sign out
-/// without a Keychain. The real one is [`LiveSessions`].
-#[allow(clippy::double_must_use)] // see `user_plane::UserPlane`: the attribute is async_trait's
-#[async_trait::async_trait]
-pub(crate) trait SessionTokens: Send + Sync {
-    async fn token(&self, persona: &str) -> Result<String, AuthError>;
-}
-
-/// The Keychain's sessions, refreshed: [`live_access_token`].
-pub(crate) struct LiveSessions;
-
-#[allow(clippy::double_must_use)] // see `user_plane::UserPlane`: the attribute is async_trait's
-#[async_trait::async_trait]
-impl SessionTokens for LiveSessions {
-    async fn token(&self, persona: &str) -> Result<String, AuthError> {
-        live_access_token(persona).await
     }
 }
 
@@ -1201,9 +975,9 @@ pub(crate) async fn personas(
 /// `needsApproval` is the user's to grant (#283) — the daemon never prompts.
 /// `None` when nothing was read (the persona is not connected).
 fn keychain_wire(
-    session: Option<&Result<(), crate::gateway_keys::KeychainError>>,
+    session: Option<&Result<(), sensei_engine::gateway_keys::KeychainError>>,
 ) -> Option<&'static str> {
-    use crate::gateway_keys::KeychainError;
+    use sensei_engine::gateway_keys::KeychainError;
     match session? {
         Ok(()) => Some("readable"),
         Err(KeychainError::NeedsApproval) => Some("needsApproval"),
@@ -1214,7 +988,9 @@ fn keychain_wire(
 /// Whether a renewal is due, by the scheduler's own rule (`forge_token_action`),
 /// so the margin lives in one place.
 fn renewal_due(state: &str, expires_at: Option<i64>, now: i64) -> bool {
-    use crate::dojo_client::forge_token::{ForgeTokenAction, forge_token_action, token_state_of};
+    use sensei_engine::dojo_client::forge_token::{
+        ForgeTokenAction, forge_token_action, token_state_of,
+    };
     forge_token_action(expires_at, now, token_state_of(state)) == ForgeTokenAction::Refresh
 }
 
@@ -1222,9 +998,9 @@ fn renewal_due(state: &str, expires_at: Option<i64>, now: i64) -> bool {
 /// is the session; the GitHub token is optional, since a sign-in may not have
 /// captured one. One read, so one prompt (#302).
 fn approval(
-    read: Result<session::Credentials, crate::gateway_keys::KeychainError>,
+    read: Result<session::Credentials, sensei_engine::gateway_keys::KeychainError>,
 ) -> Result<(), String> {
-    use crate::gateway_keys::KeychainError;
+    use sensei_engine::gateway_keys::KeychainError;
     match read {
         Ok(c) if c.refresh_token.is_some() => Ok(()),
         Ok(_) | Err(KeychainError::NotFound) => {
@@ -1248,7 +1024,7 @@ pub(crate) async fn approve_keychain(
     };
     let who = persona.clone();
     let read = tokio::task::spawn_blocking(move || {
-        crate::gateway_keys::allow_prompt(|| approval(session::load_credentials(&who)))
+        sensei_engine::gateway_keys::allow_prompt(|| approval(session::load_credentials(&who)))
     })
     .await
     .unwrap_or_else(|e| Err(format!("keychain read panicked: {e}")));
@@ -1291,7 +1067,7 @@ pub(crate) async fn orgs(
         }
     };
 
-    let resp = crate::federation::http_client()
+    let resp = sensei_engine::http::http_client()
         .get("https://api.github.com/user/orgs")
         .header("Authorization", format!("Bearer {token}"))
         .header("Accept", "application/vnd.github+json")
@@ -1307,11 +1083,16 @@ pub(crate) async fn orgs(
         let status = r.status().as_u16();
         let exp = r
             .headers()
-            .get(crate::dojo_client::forge_token::EXPIRY_HEADER)
+            .get(sensei_engine::dojo_client::forge_token::EXPIRY_HEADER)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        crate::dojo_client::forge_token::observe(&state.pg, &persona, Some(status), exp.as_deref())
-            .await;
+        sensei_engine::dojo_client::forge_token::observe(
+            &state.pg,
+            &persona,
+            Some(status),
+            exp.as_deref(),
+        )
+        .await;
     }
 
     match resp {
@@ -1390,7 +1171,7 @@ async fn link_verified_identity(
         //
         // Best-effort by construction: `observe` writes nothing when the call
         // did not reach the forge, and never changes this function's outcome.
-        crate::dojo_client::forge_token::observe(
+        sensei_engine::dojo_client::forge_token::observe(
             &state.pg,
             persona,
             seen.status,
@@ -1404,7 +1185,7 @@ async fn link_verified_identity(
 
     match state
         .pg
-        .link_persona_identity(&crate::db::pg_store::PersonaIdentityRow {
+        .link_persona_identity(&sensei_store::pg_store::PersonaIdentityRow {
             persona_hint: persona,
             github_login: login,
             github_user_id: gh_id,
@@ -1468,7 +1249,7 @@ struct VerifiedEmails {
 
 async fn github_verified_emails(provider_token: &str) -> VerifiedEmails {
     let none = |status| VerifiedEmails { emails: Vec::new(), status, expiry_header: None };
-    let Ok(r) = crate::federation::http_client()
+    let Ok(r) = sensei_engine::http::http_client()
         .get("https://api.github.com/user/emails")
         .header("Authorization", format!("Bearer {provider_token}"))
         .header("Accept", "application/vnd.github+json")
@@ -1481,7 +1262,7 @@ async fn github_verified_emails(provider_token: &str) -> VerifiedEmails {
     let status = r.status().as_u16();
     let expiry_header = r
         .headers()
-        .get(crate::dojo_client::forge_token::EXPIRY_HEADER)
+        .get(sensei_engine::dojo_client::forge_token::EXPIRY_HEADER)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     if !r.status().is_success() {
@@ -1619,6 +1400,7 @@ mod account_guard_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sensei_engine::dojo_client::live_session::live_access_token;
     use serial_test::serial;
 
     // #294: two sign-ins in flight (two personas, or a retry) each keep their own
@@ -1674,7 +1456,7 @@ mod tests {
     async fn a_callback_without_a_flow_id_is_refused_with_why() {
         // An older dōjō does not forward the flow id. Guessing which pending flow
         // a code belongs to is what made two sign-ins clobber each other.
-        let state = crate::tasks::test_support::make_ctx().await.app_state.clone();
+        let state = crate::api::test_support::make_state().await;
         let body = callback_body(
             state,
             CallbackQuery {
@@ -1879,7 +1661,7 @@ mod tests {
     /// name per answer; `null` when nothing was read.
     #[test]
     fn the_keychain_answer_is_reported_as_a_fact() {
-        use crate::gateway_keys::KeychainError;
+        use sensei_engine::gateway_keys::KeychainError;
         assert_eq!(keychain_wire(Some(&Ok(()))), Some("readable"));
         assert_eq!(keychain_wire(Some(&Err(KeychainError::NeedsApproval))), Some("needsApproval"));
         assert_eq!(keychain_wire(Some(&Err(KeychainError::NotFound))), Some("missing"));
@@ -1889,7 +1671,7 @@ mod tests {
     /// Renewal is due by the scheduler's own rule — the margin is not copied.
     #[test]
     fn renewal_is_due_by_the_schedulers_rule() {
-        use crate::dojo_client::forge_token::REFRESH_MARGIN_SECS;
+        use sensei_engine::dojo_client::forge_token::REFRESH_MARGIN_SECS;
         let now = 1_788_120_000;
         assert!(renewal_due("active", Some(now + REFRESH_MARGIN_SECS - 1), now));
         assert!(!renewal_due("active", Some(now + REFRESH_MARGIN_SECS + 1), now));
@@ -1900,7 +1682,7 @@ mod tests {
 
     #[test]
     fn approving_needs_the_session_and_tolerates_no_github_token() {
-        use crate::gateway_keys::KeychainError;
+        use sensei_engine::gateway_keys::KeychainError;
         use session::Credentials;
         let creds = |rt: Option<&str>, gho: Option<&str>| {
             Ok(Credentials {
@@ -1918,36 +1700,6 @@ mod tests {
             Err("keychain access needs approval".into()),
             "declined at the dialog is still a refusal"
         );
-    }
-
-    /// #283: a Keychain refusal is not a sign-out.
-    #[test]
-    fn only_a_missing_session_reads_as_signed_out() {
-        use crate::gateway_keys::KeychainError;
-        assert!(matches!(
-            stored_session::<String>(Err(KeychainError::NotFound)),
-            Err(AuthError::SignedOut)
-        ));
-        match stored_session::<String>(Err(KeychainError::NeedsApproval)) {
-            Err(e @ AuthError::CredentialUnreadable(_)) => {
-                assert!(e.to_string().contains("needs approval"), "{e}");
-                assert!(!e.needs_sign_in());
-            }
-            other => panic!("{other:?}"),
-        }
-        assert_eq!(stored_session::<String>(Ok("rt".into())).ok().as_deref(), Some("rt"));
-    }
-
-    #[test]
-    fn the_two_signed_out_reasons_carry_different_remedies() {
-        // `AuthError` has always known the difference; `status` did not report
-        // it, so every caller saw one undifferentiated `signedIn: false`.
-        // Rejected means the credential is GONE (already cleared) and a sign-in
-        // fixes it. Unreachable means it was deliberately left alone and a
-        // sign-in fixes nothing — it just destroys a working session.
-        assert!(AuthError::SignedOut.needs_sign_in());
-        assert!(AuthError::Rejected("401".into()).needs_sign_in());
-        assert!(!AuthError::Unreachable("504 request_timeout".into()).needs_sign_in());
     }
 
     #[test]
@@ -2008,60 +1760,6 @@ mod tests {
         assert!(!needs_sign_in);
     }
 
-    #[test]
-    fn only_a_401_or_403_is_terminal_enough_to_destroy_the_stored_session() {
-        // This classification decides whether a refresh token is DELETED. Get it
-        // backwards and a dōjō that is briefly unreachable signs the user out of
-        // every persona — recoverable only by a fresh browser sign-in.
-        //
-        // A 5xx is the case that matters: it comes back from the same code path
-        // as a 401, looks equally like "the server said no", and is precisely the
-        // failure a retry fixes.
-        // A refresh token the dōjō has no record of is as dead as a 401 — the
-        // session belongs to another dōjō, or was revoked. Supabase says so with
-        // a 400 and an error_code (2026-11-03: a session from the local dev dōjō,
-        // offered to production, was kept as "unreachable" every minute and the
-        // app never offered Sign in).
-        for terminal in [
-            "dōjō returned 401: bad refresh",
-            "dōjō returned 403",
-            r#"dōjō returned 400: {"code":400,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token: Refresh Token Not Found"}"#,
-            r#"dōjō returned 400: {"code":400,"error_code":"refresh_token_already_used","msg":"Invalid Refresh Token: Already Used"}"#,
-        ] {
-            assert!(
-                matches!(refresh_failure(terminal), AuthError::Rejected(_)),
-                "{terminal} must clear the session"
-            );
-        }
-        for transient in [
-            "dōjō returned 500: boom",
-            "dōjō returned 502",
-            // Any other 400 is a request the dōjō did not like, not a dead token.
-            r#"dōjō returned 400: {"code":400,"error_code":"validation_failed"}"#,
-            "dōjō returned 400: bad request",
-            "error sending request: connection refused",
-            "operation timed out",
-        ] {
-            assert!(
-                matches!(refresh_failure(transient), AuthError::Unreachable(_)),
-                "{transient} must LEAVE the session alone"
-            );
-        }
-    }
-
-    #[test]
-    fn every_auth_error_says_whether_signing_in_again_is_required() {
-        // The cycle skips a persona on any of these; only one of them is worth
-        // telling the user about, so the variants must stay distinguishable
-        // rather than collapsing into one "auth failed".
-        assert!(AuthError::SignedOut.needs_sign_in());
-        assert!(AuthError::Rejected("401".into()).needs_sign_in());
-        assert!(
-            !AuthError::Unreachable("timeout".into()).needs_sign_in(),
-            "a network blip is not a sign-out"
-        );
-    }
-
     /// The shape GoTrue actually returned for the two live sign-ins.
     fn user_with(identities: serde_json::Value) -> serde_json::Value {
         serde_json::json!({ "id": "abc", "email": "dev@sensei-hq.com", "identities": identities })
@@ -2120,7 +1818,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn a_refresh_token_is_never_sent_to_a_registry_that_did_not_mint_it() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         // 500: an unwell dōjō, never a dead credential — so today this reads
         // Unreachable (transient), which is exactly the misclassification.
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
@@ -2161,7 +1859,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn legacy_credentials_without_a_minter_ask_for_a_fresh_sign_in() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
         let _ambient = TestDojoUrl::set(&stub.url);
         let persona = uuid::Uuid::new_v4().to_string();
@@ -2188,12 +1886,12 @@ mod tests {
         use crate::api::state::SharedState;
         let (event_tx, _) = tokio::sync::broadcast::channel(16);
         std::sync::Arc::new(SharedState {
-            task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
-            pg: crate::db::pg_store::PgStore::connect_test().await.unwrap(),
-            gateway: crate::api::gateway_init::init_gateway_test().await,
+            task_queue: std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
+            pg: sensei_store::pg_store::PgStore::connect_test().await.unwrap(),
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
             event_tx,
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -2207,7 +1905,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn status_reports_a_minted_elsewhere_session_as_needs_sign_in() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
         let _ambient = TestDojoUrl::set(&stub.url);
         let persona = uuid::Uuid::new_v4().to_string();
@@ -2242,7 +1940,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn status_reports_legacy_credentials_as_needs_sign_in() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(500, r#"{"error":"stub"}"#);
         let _ambient = TestDojoUrl::set(&stub.url);
         let persona = uuid::Uuid::new_v4().to_string();
@@ -2279,7 +1977,7 @@ mod tests {
     #[cfg_attr(not(target_os = "macos"), ignore)]
     #[serial(dojo_url_env)]
     async fn a_sign_in_records_the_dojo_it_exchanged_with() {
-        use crate::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
+        use sensei_engine::dojo_client::dojo_auth::stub::{StubDojo, TestDojoUrl};
         let stub = StubDojo::start(
             200,
             r#"{"access_token":"at-T1","refresh_token":"rt-T1","expires_in":3600}"#,

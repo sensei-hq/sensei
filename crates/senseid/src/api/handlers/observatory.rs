@@ -135,8 +135,9 @@ fn mark_icon_available(mut workspace: serde_json::Value) -> serde_json::Value {
                 fs.iter().filter_map(|f| f["abs_path"].as_str().map(str::to_string)).collect()
             })
             .unwrap_or_default();
-        workspace["icon"]["available"] =
-            serde_json::json!(crate::analysis::workspace_icon::icon_available(&roots, &rel));
+        workspace["icon"]["available"] = serde_json::json!(
+            sensei_engine::analysis::workspace_icon::icon_available(&roots, &rel)
+        );
     }
     workspace
 }
@@ -204,7 +205,7 @@ pub(crate) async fn update_solution(
     Path(id): Path<String>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::db::pg_store::{WORKSPACE_MATURITIES, WorkspacePatch};
+    use sensei_store::pg_store::{WORKSPACE_MATURITIES, WorkspacePatch};
 
     // Name-or-uuid: resolve so `PUT /api/workspaces/sensei` works, not only a uuid
     // (#100). 404 when no such workspace.
@@ -338,7 +339,7 @@ pub(crate) async fn add_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     state
         .pg
@@ -360,7 +361,7 @@ pub(crate) async fn remove_solution_repo(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Clear the workspace association by setting workspace_id to null via props
     state
@@ -417,7 +418,11 @@ pub(crate) async fn analyze_solution(
     // folder_path, path) — the handler reads the workspace id from `path`.
     state
         .task_queue
-        .enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::AnalyzeWorkspace, "", &id))
+        .enqueue(sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::AnalyzeWorkspace,
+            "",
+            &id,
+        ))
         .await;
 
     // TODO: implement full cross-repo analysis
@@ -441,8 +446,8 @@ pub(crate) async fn analyze_process(
     let workspace_id = resolve_workspace_uuid(&state, &id).await?.ok_or(StatusCode::NOT_FOUND)?;
     state
         .task_queue
-        .enqueue(crate::tasks::Task::new(
-            crate::tasks::TaskKind::AnalyzeSessionProcess,
+        .enqueue(sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::AnalyzeSessionProcess,
             "",
             &workspace_id.to_string(),
         ))
@@ -476,7 +481,10 @@ pub(crate) async fn backfill_workspace_sessions(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     state
         .task_queue
-        .enqueue(crate::tasks::Task::for_workspace(crate::tasks::TaskKind::AnalyzeWorkspace, &uuid))
+        .enqueue(sensei_engine::tasks::Task::for_workspace(
+            sensei_engine::tasks::TaskKind::AnalyzeWorkspace,
+            &uuid,
+        ))
         .await;
     Ok(Json(serde_json::json!({ "reset": reset, "queued": true })))
 }
@@ -504,14 +512,14 @@ pub(crate) async fn ingest_captures(
     State(state): State<AppState>,
     Query(q): Query<CaptureIngestQuery>,
 ) -> Json<serde_json::Value> {
-    let kind = crate::tasks::TaskKind::IngestCaptures;
+    let kind = sensei_engine::tasks::TaskKind::IngestCaptures;
     if state.task_queue.has_pending_kind(kind.clone()).await {
         return Json(serde_json::json!({ "ok": true, "queued": false, "running": true }));
     }
     // `?from=YYYY-MM-DD` bounds the walk; omitted ingests everything. Same kind,
     // same handler — the range is a parameter, which is why there is no separate
     // "backfill" task to keep in sync with the normal one.
-    let mut task = crate::tasks::Task::new(kind, "", "");
+    let mut task = sensei_engine::tasks::Task::new(kind, "", "");
     task.as_of = q.from;
     let task_id = state.task_queue.enqueue(task).await;
     Json(serde_json::json!({ "ok": true, "queued": true, "taskId": task_id, "from": q.from }))
@@ -525,7 +533,7 @@ pub(crate) async fn ingest_captures(
 pub(crate) async fn transcript_consent(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::transcript::consent;
+    use sensei_engine::transcript::consent;
     let yes = consent::consented(&state.pg).await.map_err(|e| {
         tracing::error!(error = %e, "transcript_consent: read failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -554,7 +562,7 @@ pub(crate) async fn set_transcript_consent(
     Path(source): Path<String>,
     Json(body): Json<ConsentBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::transcript::consent;
+    use sensei_engine::transcript::consent;
     if !consent::is_known(&source) {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -564,7 +572,11 @@ pub(crate) async fn set_transcript_consent(
     })?;
     // Consent changed the watch set: re-register transcript watches now, so
     // granting starts ingesting on change and withdrawing stops watching.
-    crate::transcript::sync_transcript_watches(&state.pg, &state.task_queue).await;
+    sensei_engine::tasks::handlers::transcript::sync_transcript_watches(
+        &state.pg,
+        &state.task_queue,
+    )
+    .await;
     Ok(Json(serde_json::json!({ "ok": true, "source": source, "consented": body.consented })))
 }
 
@@ -585,29 +597,25 @@ pub(crate) async fn transcript_export(
     let Some(b) = bundle else {
         return Err(StatusCode::NOT_FOUND);
     };
-    let lines = crate::model::transcript::export::export_turns(
-        &b.source,
-        &session,
-        &b.turns,
-        b.model.as_deref(),
-    )
-    .map_err(|e| {
-        tracing::error!(error = %e, session, "transcript_export: unsupported source");
-        StatusCode::UNPROCESSABLE_ENTITY
-    })?;
+    let lines =
+        sensei_transcript::export::export_turns(&b.source, &session, &b.turns, b.model.as_deref())
+            .map_err(|e| {
+                tracing::error!(error = %e, session, "transcript_export: unsupported source");
+                StatusCode::UNPROCESSABLE_ENTITY
+            })?;
     match state.pg.transcript_file_state(&session).await.map_err(|e| {
         tracing::error!(error = %e, session, "transcript_export: file check failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })? {
-        crate::db::pg_store::transcript::TranscriptFileState::Missing { .. } => Ok((
+        sensei_store::pg_store::transcript::TranscriptFileState::Missing { .. } => Ok((
             [(axum::http::header::CONTENT_TYPE, "application/x-ndjson")],
             lines.join("\n") + "\n",
         )),
-        crate::db::pg_store::transcript::TranscriptFileState::Present { file_path } => {
+        sensei_store::pg_store::transcript::TranscriptFileState::Present { file_path } => {
             tracing::error!(session, file_path, "transcript_export: file exists, refusing");
             Err(StatusCode::CONFLICT)
         }
-        crate::db::pg_store::transcript::TranscriptFileState::Unknown => {
+        sensei_store::pg_store::transcript::TranscriptFileState::Unknown => {
             tracing::error!(session, "transcript_export: no watermark, refusing");
             Err(StatusCode::CONFLICT)
         }
@@ -618,7 +626,7 @@ pub(crate) async fn transcript_export(
 /// that still have kept turns: the sessions a lossy export can rebuild.
 pub(crate) async fn transcripts_missing(
     State(state): State<AppState>,
-) -> Result<Json<Vec<crate::db::pg_store::transcript::MissingTranscriptFile>>, StatusCode> {
+) -> Result<Json<Vec<sensei_store::pg_store::transcript::MissingTranscriptFile>>, StatusCode> {
     state.pg.missing_transcript_files().await.map(Json).map_err(|e| {
         tracing::error!(error = %e, "transcripts_missing: read failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -635,7 +643,7 @@ pub(crate) async fn backfill_metrics(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let enqueued =
-        crate::tasks::metrics_scheduler::enqueue_backfill_all(&state.task_queue, &state.pg)
+        sensei_engine::tasks::metrics_scheduler::enqueue_backfill_all(&state.task_queue, &state.pg)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({ "ok": true, "enqueued": enqueued })))
@@ -792,7 +800,7 @@ pub(crate) async fn get_metrics(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let folder_id =
-        crate::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let sessions = state.pg.list_sessions_by_folder(&folder_id, 100).await
         .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: list_sessions_by_folder failed"); StatusCode::INTERNAL_SERVER_ERROR })?;
     let session_count = sessions.len();
@@ -801,7 +809,7 @@ pub(crate) async fn get_metrics(
     // Phase-7 endpoints serve. Honest-absent (null) when the folder isn't
     // attached to a workspace or the workspace has no ftr rows in the window; NEVER a
     // fabricated 0. A read error is a 500, never masked.
-    let ftr: Option<f64> = match crate::util::json_uuid(&folder["workspace_id"]) {
+    let ftr: Option<f64> = match sensei_model::util::json_uuid(&folder["workspace_id"]) {
         Some(pid) => state.pg.get_workspace_ftr_rate(&pid).await
             .map_err(|e| { tracing::warn!(error = %e, workspace = %workspace, "get_metrics: get_workspace_ftr_rate failed"); StatusCode::INTERNAL_SERVER_ERROR })?,
         None => None,
@@ -903,8 +911,11 @@ pub(crate) async fn workspace_maturity(
         .get_workspace_maturity_inputs(&workspace_id)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let sig =
-        crate::maturity::maturity_signal(watched, has_insights, crate::maturity::MATURITY_TARGET);
+    let sig = sensei_engine::maturity::maturity_signal(
+        watched,
+        has_insights,
+        sensei_engine::maturity::MATURITY_TARGET,
+    );
     Ok(Json(serde_json::json!({
         "stage": sig.stage,
         "watched": sig.watched,
@@ -935,8 +946,8 @@ pub(crate) async fn tool_usage(
 pub(crate) async fn tool_signals(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::model::tool_signals as ts;
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_model::model::tool_signals as ts;
 
     let rows = state.pg.get_tool_usage_stats().await.map_err(|e| {
         tracing::error!(error = %e, "tool_signals: get_tool_usage_stats failed");
@@ -1043,14 +1054,14 @@ fn relative_when(
 
 /// GET /api/observatory/today — the assembled Today payload. The daemon owns
 /// every decision this screen renders (maturity, hero koan, insights, adopted
-/// lane); the pure assembly lives in [`crate::observatory_home`]. The UI is a
+/// lane); the pure assembly lives in [`sensei_engine::observatory_home`]. The UI is a
 /// dumb renderer of this payload plus `/api/observatory/ftr`.
 pub(crate) async fn observatory_today(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
-    use crate::observatory_home as home;
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::observatory_home as home;
+    use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let now_local = chrono::Local::now();
     let greeting = home::greeting(now_local.hour());
@@ -1062,8 +1073,11 @@ pub(crate) async fn observatory_today(
         tracing::error!(error = %e, "observatory_today: maturity inputs failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    let sig =
-        crate::maturity::maturity_signal(watched, has_insights, crate::maturity::MATURITY_TARGET);
+    let sig = sensei_engine::maturity::maturity_signal(
+        watched,
+        has_insights,
+        sensei_engine::maturity::MATURITY_TARGET,
+    );
 
     // Recent sessions — reuse the raw shape `/api/sessions` returns so the app's
     // existing RecentSessions component + toRecentSessions() render them without
@@ -1192,7 +1206,7 @@ pub(crate) async fn observatory_today(
         // text; routing it through the model risks inventing a teaching where
         // there is no signal (spec wrong-gate: "Koan is generic → early state").
         (
-            home::early_hero(watched, crate::maturity::MATURITY_TARGET, &recent_ids),
+            home::early_hero(watched, sensei_engine::maturity::MATURITY_TARGET, &recent_ids),
             home::early_insights(),
             Vec::new(),
         )
@@ -1237,9 +1251,9 @@ pub(crate) async fn get_insights(
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<InsightsQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use crate::analysis::narration_cache::{CopyLimits, copy_or_warm};
-    use crate::insights as ins;
-    use crate::model::analysis::narration::{FallbackCopy, InsightKind};
+    use sensei_engine::analysis::narration_cache::{CopyLimits, copy_or_warm};
+    use sensei_engine::insights as ins;
+    use sensei_model::model::analysis::narration::{FallbackCopy, InsightKind};
 
     let workspace: Option<uuid::Uuid> = match q.workspace.as_deref() {
         Some(p) if !p.trim().is_empty() => {

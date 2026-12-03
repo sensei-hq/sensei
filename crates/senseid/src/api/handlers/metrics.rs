@@ -14,10 +14,10 @@
 //! silent default that would mismeasure); genuinely-absent data is an honest-empty
 //! list, never a fabricated row/value.
 //!
-//! [`PgStore::active_metrics`]: crate::db::pg_store::PgStore::active_metrics
-//! [`PgStore::get_workspace_metrics`]: crate::db::pg_store::PgStore::get_workspace_metrics
-//! [`PgStore::get_workspace_metric_trend`]: crate::db::pg_store::PgStore::get_workspace_metric_trend
-//! [`PgStore::get_workspace_metric_series`]: crate::db::pg_store::PgStore::get_workspace_metric_series
+//! [`PgStore::active_metrics`]: sensei_store::pg_store::PgStore::active_metrics
+//! [`PgStore::get_workspace_metrics`]: sensei_store::pg_store::PgStore::get_workspace_metrics
+//! [`PgStore::get_workspace_metric_trend`]: sensei_store::pg_store::PgStore::get_workspace_metric_trend
+//! [`PgStore::get_workspace_metric_series`]: sensei_store::pg_store::PgStore::get_workspace_metric_series
 
 use axum::{
     extract::{Path, Query, State},
@@ -33,7 +33,7 @@ use crate::api::state::AppState;
 /// (`purpose`, `direction`, `how_to_read`, `formula`, …) so a client renders the
 /// catalog from the daemon-owned registry rather than a hardcoded list.
 ///
-/// [`active_metrics`]: crate::db::pg_store::PgStore::active_metrics
+/// [`active_metrics`]: sensei_store::pg_store::PgStore::active_metrics
 pub(crate) async fn get_metrics_registry(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
@@ -281,7 +281,7 @@ pub(crate) async fn get_workspace_metrics(
     // noticed" prose, read from cache (a cold miss is warmed in the background
     // and omitted — the app renders its own deterministic sentence in the gap).
     // Inference never runs on this request path (see metric_narrative).
-    let narrative = crate::analysis::metric_narrative::build_narrative(
+    let narrative = sensei_engine::analysis::metric_narrative::build_narrative(
         &state.pg,
         &state.gateway,
         &metrics,
@@ -389,7 +389,7 @@ pub(crate) struct DaySessionsQuery {
 /// metrics.
 ///
 /// The observation is a wire-path read via
-/// [`session_metric_observation`](crate::analysis::session_metric_note::session_metric_observation):
+/// [`session_metric_observation`](sensei_engine::analysis::session_metric_note::session_metric_observation):
 /// INTENDED (not a bug) — the FIRST drill-down for a (session, metric) returns the
 /// deterministic, row-derived fallback line and warms the model copy off-wire; the
 /// NEXT load returns the model copy. Inference never blocks this request path.
@@ -469,13 +469,14 @@ pub(crate) async fn get_workspace_metric_day_sessions(
     // model copy on a hit or the deterministic fallback on a miss (see the doc
     // comment above — the warm is off-wire, never on this request path).
     for session in &mut sessions {
-        let facts = crate::analysis::session_metric_note::SessionMetricFacts::from_session_row(
-            session,
-            &key,
-            &label,
-            &how_to_read,
-        );
-        let obs = crate::analysis::session_metric_note::session_metric_observation(
+        let facts =
+            sensei_engine::analysis::session_metric_note::SessionMetricFacts::from_session_row(
+                session,
+                &key,
+                &label,
+                &how_to_read,
+            );
+        let obs = sensei_engine::analysis::session_metric_note::session_metric_observation(
             &state.pg,
             &state.gateway,
             &facts,

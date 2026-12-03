@@ -895,7 +895,7 @@ async fn fuse_semantic(
     let lexical = score_and_filter_lexical(term, lexical, &distances, SEM_MAX_DISTANCE);
     let sem_rows = match state
         .pg
-        .semantic_search_nodes(&crate::db::pg_store::NodeSearch {
+        .semantic_search_nodes(&sensei_store::pg_store::NodeSearch {
             folder_ids: ids,
             query_embedding: query_vec,
             kinds,

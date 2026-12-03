@@ -25,13 +25,15 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 
-use crate::api::handlers::auth::{LiveSessions, SessionTokens};
 use crate::api::handlers::dojo::credential_status;
 use crate::api::handlers::err;
 use crate::api::origin_guard::origin_may_mutate;
 use crate::api::state::AppState;
-use crate::dojo_client::repository_rulings::{ElectionOutcome, ListFailure, RepositoryPlane};
-use crate::dojo_client::user_plane::HttpUserPlane;
+use sensei_engine::dojo_client::live_session::{LiveSessions, SessionTokens};
+use sensei_engine::dojo_client::repository_rulings::{
+    ElectionOutcome, ListFailure, RepositoryPlane,
+};
+use sensei_engine::dojo_client::user_plane::HttpUserPlane;
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
 
@@ -39,7 +41,7 @@ const PERSONA_REQUIRED: &str = "persona is required (the Keychain session slot)"
 
 /// The dōjō this daemon is signed in to.
 fn plane() -> HttpUserPlane {
-    HttpUserPlane { dojo_url: crate::dojo_client::settings::dojo_url() }
+    HttpUserPlane { dojo_url: sensei_engine::dojo_client::settings::dojo_url() }
 }
 
 /// 403 before anything else: the 404-vs-200 distinction is itself the inventory
@@ -107,7 +109,7 @@ pub(crate) async fn patch_repository_with(
 /// A repository this database has never scanned is a 404, and the dōjō is not
 /// asked.
 pub(crate) async fn elect(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     plane: &dyn RepositoryPlane,
     token: &str,
     repo_key: &str,
@@ -213,7 +215,7 @@ mod tests {
     /// `sensei_test` and panics if it cannot, so these tests need the daemon
     /// database running — there is no graceful skip.
     async fn state() -> AppState {
-        crate::tasks::test_support::make_ctx().await.app_state.clone()
+        crate::api::test_support::make_state().await
     }
 
     fn origin(v: &str) -> HeaderMap {
@@ -278,7 +280,7 @@ mod tests {
     // ── WP8 daemon side (spec: docs/plan/dojo-sync-handoff.md WP8; reviews
     // reviews/L3/wp8-tests-r1.md, reviews/L2/wp8-daemon-tests-r2.md + L0 rulings) ──
 
-    use crate::api::handlers::auth::AuthError;
+    use sensei_engine::dojo_client::live_session::AuthError;
 
     /// A scripted dōjō: answers every election with `answer` and every list with
     /// `listed`, and records each call.
@@ -337,7 +339,7 @@ mod tests {
     }
 
     /// A local repository row with `visibility` seeded; returns its key.
-    async fn local_repo_with(pg: &crate::db::pg_store::PgStore, visibility: &str) -> String {
+    async fn local_repo_with(pg: &sensei_store::pg_store::PgStore, visibility: &str) -> String {
         let key = format!("ztest-host/acme/{}", uuid::Uuid::new_v4());
         sqlx_core::query::query(
             "INSERT INTO sensei.repositories(repo_key, name, visibility)
@@ -351,11 +353,11 @@ mod tests {
         key
     }
 
-    async fn local_repo(pg: &crate::db::pg_store::PgStore) -> String {
+    async fn local_repo(pg: &sensei_store::pg_store::PgStore) -> String {
         local_repo_with(pg, "private").await
     }
 
-    async fn local_visibility(pg: &crate::db::pg_store::PgStore, key: &str) -> String {
+    async fn local_visibility(pg: &sensei_store::pg_store::PgStore, key: &str) -> String {
         let (v,): (String,) = sqlx_core::query_as::query_as(
             "SELECT visibility::text FROM sensei.repositories WHERE repo_key = $1",
         )

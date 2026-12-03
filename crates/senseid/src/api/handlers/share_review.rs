@@ -9,7 +9,7 @@
 //!   with its per-item dereference PREVIEW (no publish).
 //! - `POST /api/share-review/{batch}/publish` — run the confidentiality-gated
 //!   contribute path for that batch (client-work dereference is mandatory and
-//!   cannot be overridden — the strip is enforced in [`crate::dojo::contribute`]).
+//!   cannot be overridden — the strip is enforced in [`sensei_engine::dojo::contribute`]).
 
 use axum::{
     extract::{Path, State},
@@ -19,8 +19,8 @@ use axum::{
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::collective::anonymize::ContributorIdentity;
-use crate::dojo::contribute;
+use sensei_engine::dojo::contribute;
+use sensei_model::model::collective::anonymize::ContributorIdentity;
 
 /// GET /api/share-review/next-batch — the next approved-but-unsent batch preview,
 /// or `{ "batch": null }` when nothing is pending.

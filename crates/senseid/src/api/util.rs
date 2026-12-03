@@ -1,5 +1,5 @@
 //! Workspace resolution for API handlers (name-or-uuid). The pure helpers
-//! these build on live in [`crate::util`].
+//! these build on live in [`sensei_model::util`].
 
 /// Resolve `id` (from a path segment) as either a workspace UUID or a
 /// workspace *name* → workspace UUID. Every `GET /api/workspaces/{id}/...`
@@ -29,7 +29,7 @@ pub(crate) async fn resolve_workspace_uuid(
         .get_workspace_by_name(id)
         .await
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(row.and_then(|r| crate::util::json_uuid(&r["id"])))
+    Ok(row.and_then(|r| sensei_model::util::json_uuid(&r["id"])))
 }
 
 /// Resolve `{id}` to its workspace uuid AND confirm the workspace row exists — the
@@ -151,17 +151,17 @@ mod tests {
     /// Build a minimal [`AppState`](crate::api::state::AppState) for the DB-backed
     /// helper tests; `None` when `sensei_test` is unreachable (test skips).
     async fn make_state() -> Option<crate::api::state::AppState> {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(std::sync::Arc::new(crate::api::state::SharedState {
-            task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
+            task_queue: std::sync::Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
             pg,
-            gateway: crate::api::gateway_init::init_gateway_test().await,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
             event_tx: {
                 let (tx, _) = tokio::sync::broadcast::channel(16);
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,

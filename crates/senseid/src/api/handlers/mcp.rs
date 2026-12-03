@@ -3,10 +3,10 @@ use super::query::{resolve_folder_id, resolve_scope_ids};
 /// How many communities `get_communities` returns unless asked for more.
 const COMMUNITIES_LIMIT: usize = 50;
 use crate::api::state::AppState;
-use crate::db::pg_store::CallDirection;
-use crate::db::pg_store::SessionOutcomeRow;
-use crate::util::json_uuid;
 use axum::{extract::State, http::StatusCode, response::Json};
+use sensei_model::util::json_uuid;
+use sensei_store::pg_store::CallDirection;
+use sensei_store::pg_store::SessionOutcomeRow;
 
 // ── MCP Tool Proxy ──────────────────────────────────────────────────────────
 
@@ -112,7 +112,7 @@ pub(crate) async fn code_scope(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let workspace = params["repoId"].as_str().unwrap_or("");
     let scope = code_scope_for_call(&state, "use_checkout", workspace, &params).await?;
-    Ok(Json(serde_json::json!({ "scope": crate::code_read::envelope::scope_json(&scope) })))
+    Ok(Json(serde_json::json!({ "scope": sensei_engine::code_read::envelope::scope_json(&scope) })))
 }
 
 pub(crate) async fn mcp_call_tool(
@@ -132,7 +132,7 @@ pub(crate) async fn mcp_call_tool(
             tracing::warn!(error = %e, tool, "mcp: checkout_roots failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-        let waited = crate::code_read::report::await_pending(
+        let waited = sensei_engine::tasks::index_report::await_pending(
             &state.task_queue,
             &roots,
             params["wait_ms"].as_u64(),
@@ -382,7 +382,7 @@ pub(crate) async fn mcp_call_tool(
                 // classify it and store the matching source_type. If no url is
                 // given, fall back to the auto-discovery probes.
                 let (target, source_type): (Option<String>, &str) = if !explicit_url.is_empty() {
-                    use crate::indexer::lib_indexer::{LibSource, detect_lib_source};
+                    use sensei_indexer::lib_indexer::{LibSource, detect_lib_source};
                     let st = match detect_lib_source(explicit_url) {
                         LibSource::LocalDir(_) => "local",
                         LibSource::GitHubTree { .. } => "http",
@@ -398,7 +398,7 @@ pub(crate) async fn mcp_call_tool(
                         // Upsert the library record with the resolved source_type.
                         match state
                             .pg
-                            .upsert_library(&crate::db::pg_store::LibraryRow {
+                            .upsert_library(&sensei_store::pg_store::LibraryRow {
                                 name,
                                 ecosystem: "npm",
                                 version,
@@ -410,8 +410,8 @@ pub(crate) async fn mcp_call_tool(
                         {
                             Ok(lib_id) => {
                                 // Enqueue IndexLibrary task for async ingestion.
-                                let task = crate::tasks::Task::new(
-                                    crate::tasks::TaskKind::IndexLibrary,
+                                let task = sensei_engine::tasks::Task::new(
+                                    sensei_engine::tasks::TaskKind::IndexLibrary,
                                     &lib_id.to_string(),
                                     name,
                                 )
@@ -504,7 +504,7 @@ pub(crate) async fn mcp_call_tool(
                 // says which languages are even capable of resolving. A repo that
                 // is mostly Kotlin and a Kotlin adapter with no FQN support explain
                 // a disappointing number far better than the number alone.
-                "languageCapabilities": crate::indexer::lang::capability_matrix(),
+                "languageCapabilities": sensei_indexer::lang::capability_matrix(),
             })
         }
         "get_metrics" => {
@@ -571,7 +571,7 @@ pub(crate) async fn mcp_call_tool(
         if matches!(tool, "search" | "context_pack" | "get_symbol") {
             result["found"] = serde_json::json!(found);
         }
-        let index = crate::code_read::report::index_report(
+        let index = sensei_engine::tasks::index_report::index_report(
             &state.pg,
             &state.task_queue,
             scope,
@@ -598,8 +598,8 @@ async fn code_scope_for_call(
     tool: &str,
     workspace: &str,
     params: &serde_json::Value,
-) -> Result<crate::code_read::scope::CodeScope, StatusCode> {
-    use crate::code_read::scope::{
+) -> Result<sensei_engine::code_read::scope::CodeScope, StatusCode> {
+    use sensei_engine::code_read::scope::{
         BranchPick, ScopeReason, checkout_for_branch, resolve_code_scope,
     };
     let cwd = params["cwd"].as_str().unwrap_or("");
@@ -608,7 +608,7 @@ async fn code_scope_for_call(
     let (checkout, unreadable, in_no_checkout) = if cwd.is_empty() {
         (std::path::PathBuf::from(params["checkout"].as_str().unwrap_or("")), false, false)
     } else {
-        match crate::indexer::scan_logic::checkout_root(std::path::Path::new(cwd)) {
+        match sensei_indexer::scan_logic::checkout_root(std::path::Path::new(cwd)) {
             Ok(Some(root)) => (root, false, false),
             Ok(None) => (std::path::PathBuf::new(), false, true),
             Err(e) => {
@@ -669,9 +669,13 @@ async fn code_scope_for_call(
     }
     if scope.reason == Some(ScopeReason::CheckoutNotDiscovered) {
         let q = &state.task_queue;
-        if !q.has_pending_kind_path(crate::tasks::TaskKind::ScanRoot, &scope.asked).await {
-            q.enqueue(crate::tasks::Task::new(crate::tasks::TaskKind::ScanRoot, "", &scope.asked))
-                .await;
+        if !q.has_pending_kind_path(sensei_engine::tasks::TaskKind::ScanRoot, &scope.asked).await {
+            q.enqueue(sensei_engine::tasks::Task::new(
+                sensei_engine::tasks::TaskKind::ScanRoot,
+                "",
+                &scope.asked,
+            ))
+            .await;
         }
     }
     Ok(scope)
@@ -711,7 +715,7 @@ async fn discover_lib_url(name: &str, explicit_url: &str) -> Option<String> {
 
     for url in &urls {
         if let Ok(content) =
-            crate::indexer::lib_indexer::fetch_lib_url_with_timeout(url, timeout).await
+            sensei_indexer::lib_indexer::fetch_lib_url_with_timeout(url, timeout).await
             && content.len() > 50
         {
             return Some(url.clone());

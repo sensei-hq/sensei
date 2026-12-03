@@ -18,8 +18,8 @@ use serde::Deserialize;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::git_identity::read_git_user;
-use crate::stance::StanceInput;
+use sensei_engine::git_identity::read_git_user;
+use sensei_model::stance::StanceInput;
 
 /// Resolve `dir` (explicit `under`, else the daemon cwd) and `user_key`
 /// (explicit `user`, else the git author at `dir`) from a request field-getter —
@@ -63,13 +63,13 @@ pub(crate) async fn get_stance(
         .await
         .ok()
         .flatten()
-        .and_then(|f| crate::util::json_uuid(&f["id"]));
+        .and_then(|f| sensei_model::util::json_uuid(&f["id"]));
 
     let stance = state
         .pg
         .resolve_stance(&user_key, folder_id.as_ref())
         .await
-        .unwrap_or_else(|_| crate::stance::ResolvedStance::fallback());
+        .unwrap_or_else(|_| sensei_model::stance::ResolvedStance::fallback());
 
     Json(serde_json::json!({
         "dir": dir,
@@ -114,7 +114,7 @@ pub(crate) async fn set_stance(
                 .await
                 .ok()
                 .flatten()
-                .and_then(|f| crate::util::json_uuid(&f["id"]))
+                .and_then(|f| sensei_model::util::json_uuid(&f["id"]))
                 .ok_or_else(|| {
                     err(
                         StatusCode::BAD_REQUEST,
@@ -139,7 +139,7 @@ pub(crate) async fn set_stance(
 
     let updated_at = state
         .pg
-        .upsert_stance(&crate::db::pg_store::StanceRow {
+        .upsert_stance(&sensei_store::pg_store::StanceRow {
             user_key: &user_key,
             namespace_id: namespace_id.as_ref(),
             autonomy: &input.autonomy,

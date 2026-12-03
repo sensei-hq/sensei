@@ -239,7 +239,7 @@ test.describe('Operations center matrix', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const repoRoot = join(here, '..', '..', '..');
     copyFileSync(
-      join(repoRoot, 'crates/senseid/tests/fixtures/transcripts/claude/session-with-tools.jsonl'),
+      join(repoRoot, 'crates/transcript/tests/fixtures/transcripts/claude/session-with-tools.jsonl'),
       join(projects, 'e2e-session.jsonl'),
     );
     const capture = captureSse(`${DAEMON_URL}/api/tasks/progress`);

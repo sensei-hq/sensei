@@ -1,8 +1,0 @@
-{
-  "body": {
-    "message": "404 Not found"
-  },
-  "headers": {},
-  "request": "projects/424/issues/999999",
-  "status": 404
-}

@@ -1,77 +1,8 @@
-mod adapters;
-pub mod agent_spawn;
-mod analysis;
 mod api;
-mod architecture;
-pub mod assistants;
-mod canonical_json;
-pub mod checker;
-mod classifiers;
-mod code_read;
-mod collective;
-mod config;
-pub mod corrections;
-pub mod correlate;
-pub mod cost;
-mod db;
-mod dojo;
-mod dojo_client;
-mod engine_boot;
-mod federation;
-mod fsutil;
-pub mod gateway_keys;
-pub mod gateway_routers;
-pub mod git;
-pub mod git_identity;
-mod governance;
-mod graph_facts;
-mod http;
-mod indexer;
-pub mod insights;
-pub mod installer;
-pub mod instruments;
-pub mod ir;
-mod languages;
-mod libraries;
-mod materialize;
-pub mod maturity;
-pub mod memory_slot;
-mod model;
-pub mod model_insight;
-pub mod model_provision;
-mod net;
-pub mod notifications;
-pub mod observatory_home;
-pub mod paths;
-pub mod pattern_effectiveness;
-pub mod plan_graph;
-pub mod planner;
-pub mod playbook;
-mod qlty;
-pub mod ranking;
-mod relay;
-pub mod relay_drivers;
-pub mod resolution;
-mod review;
-mod rework_hotspots;
-pub mod run_limits;
-pub mod run_watchdog;
-pub mod runs;
-mod sdlc;
-mod secret_scan;
-pub mod shutdown;
-pub mod stance;
-mod targets;
-mod tasks;
-pub mod toggles;
-pub mod tool_discovery;
-mod tracker;
-mod transcript;
-mod types;
-mod util;
-pub mod verdicts;
-mod watcher;
-pub mod workspace_overview;
+#[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
+mod store_tests;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -120,7 +51,7 @@ enum Commands {
 }
 
 fn sensei_dir() -> PathBuf {
-    paths::sensei_dir()
+    sensei_model::paths::sensei_dir()
 }
 
 /// What the daemon logs when `RUST_LOG` says nothing.
@@ -317,7 +248,7 @@ async fn run_foreground(port: u16) {
 
     println!("[senseid] Listening on :{}", port);
 
-    engine_boot::spawn();
+    sensei_engine::engine_boot::spawn();
 
     if let Err(e) = api::start_server(port).await {
         // Recorded as well as printed: under launchd nobody reads stderr (#179).

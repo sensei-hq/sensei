@@ -1,10 +1,10 @@
 use crate::api::state::AppState;
-use crate::db::pg_store::LogRow;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
     response::Json,
 };
+use sensei_store::pg_store::LogRow;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -91,7 +91,7 @@ pub(crate) async fn get_logs(
 
     let rows = state
         .pg
-        .query_logs(&crate::db::pg_store::LogQuery {
+        .query_logs(&sensei_store::pg_store::LogQuery {
             level: q.level.as_deref(),
             source: q.source.as_deref(),
             module: q.module.as_deref(),

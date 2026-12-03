@@ -3,14 +3,14 @@
 //! GET returns the current collective sharing preferences (or conservative
 //! defaults when nothing is stored yet, so the screen always has a shape); PUT
 //! validates + upserts them. Domain types, enum validation, and defaults live in
-//! [`crate::collective::preferences`]; the single-row storage is in
+//! [`sensei_engine::collective::preferences`]; the single-row storage is in
 //! `sensei.collective_preferences`.
 
 use axum::{extract::State, http::StatusCode, response::Json};
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::collective::preferences::{self, CollectivePreferences};
+use sensei_engine::collective::preferences::{self, CollectivePreferences};
 
 /// GET /api/preferences/collective — current preferences, or defaults when unset.
 pub(crate) async fn get_collective(

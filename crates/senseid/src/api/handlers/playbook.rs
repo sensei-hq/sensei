@@ -3,8 +3,8 @@
 use axum::{Json, extract::State, http::StatusCode};
 
 use crate::api::state::AppState;
-use crate::db::pg_store::PlaybookRunRow;
-use crate::playbook::{Axes, Intent, Lifecycle, Risk, recommend};
+use sensei_model::playbook::{Axes, Intent, Lifecycle, Risk, recommend};
+use sensei_store::pg_store::PlaybookRunRow;
 
 /// GET /api/playbook/guide -> { frame, axes: [{axis, prompt, help}], playbooks: [...] }
 ///
@@ -149,10 +149,13 @@ pub(crate) async fn recommend_playbook(
     let when_to_use = pb.as_ref().and_then(|p| p["when_to_use"].as_str()).unwrap_or("").to_string();
 
     // Auto-select-on-trust: only low-risk chunks, only with proven FTR history.
-    let (auto_select, trust_n, trust_ftr) = if matches!(axes.risk, crate::playbook::Risk::Low) {
+    let (auto_select, trust_n, trust_ftr) = if matches!(
+        axes.risk,
+        sensei_model::playbook::Risk::Low
+    ) {
         match state
             .pg
-            .playbook_combo_trust(&crate::db::pg_store::ComboTrustQuery {
+            .playbook_combo_trust(&sensei_store::pg_store::ComboTrustQuery {
                 lifecycle: axes.lifecycle.as_str(),
                 intent: axes.intent.as_str(),
                 risk: axes.risk.as_str(),
@@ -161,7 +164,7 @@ pub(crate) async fn recommend_playbook(
             })
             .await
         {
-            Ok((n, ftr)) => (crate::playbook::is_trusted(axes.risk, n, ftr), n, ftr),
+            Ok((n, ftr)) => (sensei_model::playbook::is_trusted(axes.risk, n, ftr), n, ftr),
             Err(e) => {
                 tracing::warn!(error=%e, "recommend_playbook: trust query failed — no auto-select");
                 (false, 0, 0.0)

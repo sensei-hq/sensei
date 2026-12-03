@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::tasks::mcp_discovery;
+use sensei_engine::tool_discovery::mcp_discovery;
 
 #[derive(Deserialize)]
 pub(crate) struct ListQuery {
@@ -67,7 +67,7 @@ pub(crate) async fn set_enabled(
     Ok(Json(serde_json::json!({"id": uuid, "enabled": new_state})))
 }
 
-/// Trigger a discovery pass. Reads `$HOME` (via `crate::paths::home()`) and
+/// Trigger a discovery pass. Reads `$HOME` (via `sensei_model::paths::home()`) and
 /// every registered workspace's absolute path; scans each for known ACP
 /// configs; upserts + prunes stale.
 /// GET /api/instruments/mcp-servers/{id}/tools — Slice B. Return the cached
@@ -111,14 +111,15 @@ pub(crate) async fn get_tools(
 
     // Probe path: fetch the server config and spawn the tool manifest probe.
     let (command, args, env) = server_launch(&state, &uuid).await?;
-    let outcome = crate::tasks::mcp_probe::probe_tools(&command, &args, &env, None).await;
+    let outcome =
+        sensei_engine::tool_discovery::mcp_probe::probe_tools(&command, &args, &env, None).await;
 
     match outcome {
-        crate::tasks::mcp_probe::ProbeOutcome::Ok(manifest) => {
+        sensei_engine::tool_discovery::mcp_probe::ProbeOutcome::Ok(manifest) => {
             let tools = serde_json::Value::Array(manifest.tools.clone());
             state
                 .pg
-                .upsert_mcp_tool_manifest(&crate::db::pg_store::McpManifestRow {
+                .upsert_mcp_tool_manifest(&sensei_store::pg_store::McpManifestRow {
                     server_id: &uuid,
                     tools: &tools,
                     tool_count: manifest.tools.len() as i32,
@@ -130,13 +131,13 @@ pub(crate) async fn get_tools(
                 .await
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
         }
-        crate::tasks::mcp_probe::ProbeOutcome::Error(msg) => {
+        sensei_engine::tool_discovery::mcp_probe::ProbeOutcome::Error(msg) => {
             // Cache the error so callers see WHY the probe failed and don't
             // spam retries; TTL still applies so it retries eventually.
             let empty = serde_json::Value::Array(vec![]);
             state
                 .pg
-                .upsert_mcp_tool_manifest(&crate::db::pg_store::McpManifestRow::failed(
+                .upsert_mcp_tool_manifest(&sensei_store::pg_store::McpManifestRow::failed(
                     &uuid, &empty, &msg,
                 ))
                 .await
@@ -224,7 +225,7 @@ pub(crate) async fn call(
         None => None,
     };
     let started = std::time::Instant::now();
-    let outcome = crate::tasks::mcp_probe::call_tool(
+    let outcome = sensei_engine::tool_discovery::mcp_probe::call_tool(
         &command,
         &args,
         &env,
@@ -235,10 +236,12 @@ pub(crate) async fn call(
     .await;
     let duration_ms = started.elapsed().as_millis() as u64;
     match outcome {
-        crate::tasks::mcp_probe::CallOutcome::Ok { result, is_error } => Ok(Json(
+        sensei_engine::tool_discovery::mcp_probe::CallOutcome::Ok { result, is_error } => Ok(Json(
             serde_json::json!({"result": result, "isError": is_error, "duration_ms": duration_ms}),
         )),
-        crate::tasks::mcp_probe::CallOutcome::Error(e) => Err(err(StatusCode::BAD_GATEWAY, &e)),
+        sensei_engine::tool_discovery::mcp_probe::CallOutcome::Error(e) => {
+            Err(err(StatusCode::BAD_GATEWAY, &e))
+        }
     }
 }
 
@@ -304,7 +307,7 @@ pub(crate) async fn remove(
 pub(crate) async fn refresh(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let home = crate::paths::home();
+    let home = sensei_model::paths::home();
 
     // Registered workspaces — need (id, abs_path). Some workspaces are
     // multi-folder; use the first git-kind folder as the "workspace root"

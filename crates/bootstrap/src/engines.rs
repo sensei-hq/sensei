@@ -25,7 +25,7 @@ use crate::health::process_util::{TimedOutcome, output_with_timeout};
 /// `package.json` into [`engines_dir`] and installed there.
 /// The TypeScript driver's own manifest: the packages it loads are the ones
 /// installed, so the driver and its engines cannot disagree on a version.
-pub const ENGINES_MANIFEST: &str = include_str!("../../senseid/ts-driver/package.json");
+pub const ENGINES_MANIFEST: &str = include_str!("../../indexer/ts-driver/package.json");
 
 /// Budget for a probe (`rustup which`, `node -p`).
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);

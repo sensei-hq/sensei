@@ -1,10 +1,10 @@
 use crate::api::state::AppState;
-use crate::db::pg_store::{HookEventRow, SessionOutcomeRow};
 use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Json, Response},
 };
+use sensei_store::pg_store::{HookEventRow, SessionOutcomeRow};
 
 // ── Sessions ────────────────────────────────────────────────────────────────
 
@@ -182,7 +182,7 @@ pub(crate) async fn get_session_replay(
     // Optionally classify first so verdicts are populated before the read.
     // Idempotent — refresh is safe on every open.
     let classified = if classify_first {
-        crate::tasks::verdict_classifier::classify_session(&state.pg, &client_sid).await
+        sensei_engine::tasks::verdict_classifier::classify_session(&state.pg, &client_sid).await
             .map_err(|e| {
                 tracing::error!(error = %e, session = %client_sid, "replay: classify_session failed");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -256,7 +256,11 @@ pub(crate) async fn update_session_handler(
         Ok(false) => Json(serde_json::json!({"ok": false, "error": "no such session"})),
         Ok(true) => {
             // Fire-and-forget: enqueue verdict measurement after session ends
-            let task = crate::tasks::Task::new(crate::tasks::TaskKind::MeasureVerdicts, "", "");
+            let task = sensei_engine::tasks::Task::new(
+                sensei_engine::tasks::TaskKind::MeasureVerdicts,
+                "",
+                "",
+            );
             state.task_queue.enqueue(task).await;
             Json(serde_json::json!({"ok": true}))
         }
@@ -276,11 +280,11 @@ pub(crate) async fn ingest_hook_event(
     // Strip NULs Postgres jsonb can't store, so a stray NUL byte in captured
     // output doesn't make the insert fail and silently lose the event (the same
     // hazard the drain quarantines). Do this before mapping so the fields agree.
-    crate::tasks::capture_drain::sanitize_nul(&mut payload);
+    sensei_engine::tasks::capture_drain::sanitize_nul(&mut payload);
     // Same field mapping the capture drain uses when it imports dead-lettered
     // events from ~/.sensei/events.jsonl, so the live and recovery paths agree
-    // column-for-column (crate::tasks::capture_drain::hook_event_fields).
-    let f = crate::tasks::capture_drain::hook_event_fields(&payload);
+    // column-for-column (sensei_engine::tasks::capture_drain::hook_event_fields).
+    let f = sensei_engine::tasks::capture_drain::hook_event_fields(&payload);
     let ts = chrono::Utc::now().timestamp_millis();
 
     // Always return 200 so a DB hiccup never blocks the hook — but DON'T
@@ -306,14 +310,17 @@ pub(crate) async fn ingest_hook_event(
 
     // What the event says about its session beyond its own row (a usage-mod
     // measure's cost) — the same step the drain applies to a dead-lettered one.
-    crate::tasks::capture_drain::apply_to_session(&state.pg, &payload).await;
+    sensei_engine::tasks::capture_drain::apply_to_session(&state.pg, &payload).await;
 
     // Relay segment-publish (A2): a TodoWrite carries the run's todo outline —
     // project it into the relay and push to enrolled dojos. Fire-and-forget so
     // the publish (a DB read + bounded HTTP posts) never blocks the hook.
     if f.tool_name == Some("TodoWrite") && !f.session_id.is_empty() {
-        let task =
-            crate::tasks::Task::new(crate::tasks::TaskKind::PublishRelaySegments, "", f.session_id);
+        let task = sensei_engine::tasks::Task::new(
+            sensei_engine::tasks::TaskKind::PublishRelaySegments,
+            "",
+            f.session_id,
+        );
         state.task_queue.enqueue(task).await;
     }
 
@@ -329,7 +336,7 @@ pub(crate) async fn ingest_hook_event(
                 let is_end = matches!(f.event_type, "Stop" | "SessionEnd");
                 if let Err(e) = state
                     .pg
-                    .record_session_event(&crate::db::pg_store::SessionEventRow {
+                    .record_session_event(&sensei_store::pg_store::SessionEventRow {
                         client_session_id: f.session_id,
                         folder_id: &folder_id,
                         workspace_id: workspace_id.as_ref(),
@@ -366,7 +373,7 @@ struct GateRecord<'a> {
     run_id: Option<&'a str>,
     session_id: &'a str,
     tool: &'a str,
-    hard_block: Option<&'a crate::model::dojo::gate::HardBlock>,
+    hard_block: Option<&'a sensei_model::model::dojo::gate::HardBlock>,
     unattended: bool,
 }
 
@@ -376,15 +383,24 @@ impl GateRecord<'_> {
     /// never changes the gate's answer.
     async fn record(
         &self,
-        outcome: crate::model::dojo::gate::GateOutcome,
+        outcome: sensei_model::model::dojo::gate::GateOutcome,
         why: Option<&str>,
         reason: &str,
     ) {
         let Some(run_id) = self.run_id else { return };
-        let (kind, detail) =
-            crate::model::dojo::gate::gate_event(outcome, self.tool, self.hard_block, why, reason);
-        let row =
-            crate::db::pg_store::RunEventRow { kind, phase: None, feature: None, detail: &detail };
+        let (kind, detail) = sensei_model::model::dojo::gate::gate_event(
+            outcome,
+            self.tool,
+            self.hard_block,
+            why,
+            reason,
+        );
+        let row = sensei_store::pg_store::RunEventRow {
+            kind,
+            phase: None,
+            feature: None,
+            detail: &detail,
+        };
         let appended = match uuid::Uuid::parse_str(run_id) {
             Ok(id) => self.state.pg.append_run_event(&id, &row).await.map(|_| ()),
             Err(e) => Err(format!("run_id is not a uuid: {e}")),
@@ -404,8 +420,11 @@ impl GateRecord<'_> {
     /// reply (`why` names which). Fails open, except a hard-block in an
     /// unattended run, which is denied with its reason (#312, D28). Recorded.
     async fn unanswered(&self, why: &str) -> Json<serde_json::Value> {
-        let (decision, reason) =
-            crate::model::dojo::gate::unanswered_decision(self.unattended, self.hard_block, why);
+        let (decision, reason) = sensei_model::model::dojo::gate::unanswered_decision(
+            self.unattended,
+            self.hard_block,
+            why,
+        );
         if decision == "deny" {
             tracing::warn!(
                 session_id = self.session_id,
@@ -415,7 +434,7 @@ impl GateRecord<'_> {
             );
         }
         self.record(
-            crate::model::dojo::gate::GateOutcome::unanswered(decision),
+            sensei_model::model::dojo::gate::GateOutcome::unanswered(decision),
             Some(why),
             &reason,
         )
@@ -430,20 +449,20 @@ impl GateRecord<'_> {
     /// no answer ([`Self::unanswered`]).
     async fn put_to_phone(
         &self,
-        client: &crate::dojo::client::DojoClient,
+        client: &sensei_engine::dojo::client::DojoClient,
         cwd: Option<&str>,
         wait: std::time::Duration,
     ) -> Json<serde_json::Value> {
-        use crate::model::dojo::gate::{
+        use sensei_model::model::dojo::gate::{
             GateOutcome, Reply, UNCLEAR_REPLY, answered_decision, read_reply,
         };
         let tool = self.tool;
 
         // Ensure the cloud session exists so the phone can render the gate in
         // context (Running status; no segments — the gate carries its own prompt).
-        let update = crate::dojo::relay_project::session_update(
+        let update = sensei_engine::dojo::relay_project::session_update(
             self.session_id,
-            &crate::dojo::relay_project::title_from_cwd(cwd),
+            &sensei_engine::dojo::relay_project::title_from_cwd(cwd),
             &[],
         );
         if let Err(e) = client.publish_session_update(&update).await {
@@ -556,7 +575,7 @@ pub(crate) async fn hook_gate(
     State(state): State<AppState>,
     Json(payload): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
-    use crate::model::dojo::gate::{
+    use sensei_model::model::dojo::gate::{
         classify_hard_block, gated_tools_from_env, needs_semantic_review, parse_semantic_verdict,
         semantic_system_prompt, semantic_user_message, should_gate,
     };
@@ -718,7 +737,7 @@ pub(crate) async fn hook_gate(
     let Some(membership) = memberships.into_iter().next() else {
         return gate.unanswered("no dōjō enrolled").await;
     };
-    let client = crate::dojo::client::DojoClient::for_membership(&membership);
+    let client = sensei_engine::dojo::client::DojoClient::for_membership(&membership);
     gate.put_to_phone(&client, cwd, GATE_WAIT).await
 }
 
@@ -852,7 +871,7 @@ pub(crate) async fn update_workflow_state(
         .pg
         .upsert_workflow_state(
             &workspace,
-            &crate::db::pg_store::WorkflowStatePatch {
+            &sensei_store::pg_store::WorkflowStatePatch {
                 phase: body["active_phase"].as_str(),
                 plan: body["active_plan"].as_str(),
                 task: body["active_task"].as_str(),
@@ -942,9 +961,9 @@ mod tests {
     use std::sync::Arc;
 
     async fn make_state() -> Option<super::AppState> {
-        let queue = Arc::new(crate::tasks::queue::TaskQueue::new());
-        let gateway = crate::api::gateway_init::init_gateway_test().await;
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let queue = Arc::new(sensei_engine::tasks::queue::TaskQueue::new());
+        let gateway = sensei_engine::gateway_setup::init::init_gateway_test().await;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(SharedState {
             task_queue: queue,
             pg,
@@ -954,7 +973,7 @@ mod tests {
                 tx
             },
             breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
             provisioning: None,
             diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
                 crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
@@ -1024,12 +1043,12 @@ mod hook_gate_tests {
     use tower::ServiceExt;
 
     async fn gate(body: Value) -> Value {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         gate_on(&ctx, body).await
     }
 
-    async fn gate_on(ctx: &crate::tasks::executor::TaskContext, body: Value) -> Value {
-        let app = crate::api::routes::create_router(ctx.app_state.clone());
+    async fn gate_on(ctx: &sensei_engine::tasks::executor::TaskContext, body: Value) -> Value {
+        let app = crate::api::routes::create_router(crate::api::test_support::state_of(ctx));
         let req = Request::builder()
             .method("POST")
             .uri("/hook/gate")
@@ -1082,9 +1101,9 @@ mod hook_gate_tests {
     // ── #312: the gate's outcome in the run's activity ──────────────────────
 
     /// A fresh run on the test DB the router reads, and the state to post with.
-    async fn run() -> (std::sync::Arc<crate::tasks::executor::TaskContext>, uuid::Uuid) {
-        let ctx = crate::tasks::test_support::make_ctx().await;
-        let new = crate::runs::NewRun {
+    async fn run() -> (std::sync::Arc<sensei_engine::tasks::executor::TaskContext>, uuid::Uuid) {
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
+        let new = sensei_model::runs::NewRun {
             workspace_id: None,
             plan_ref: None,
             goal: Some("hook gate record (#312)".into()),
@@ -1095,16 +1114,16 @@ mod hook_gate_tests {
             plan_graph: None,
             assistant: None,
         };
-        let id = ctx.app_state.pg.create_run(&new).await.expect("a run");
+        let id = ctx.pg().create_run(&new).await.expect("a run");
         (ctx, id)
     }
 
     /// The run's events the gate wrote (`detail.via` = `hook_gate`).
     async fn gate_events(
-        ctx: &crate::tasks::executor::TaskContext,
+        ctx: &sensei_engine::tasks::executor::TaskContext,
         run_id: &uuid::Uuid,
-    ) -> Vec<crate::runs::RunEvent> {
-        let events = ctx.app_state.pg.list_run_events(run_id, 100).await.expect("events");
+    ) -> Vec<sensei_model::runs::RunEvent> {
+        let events = ctx.pg().list_run_events(run_id, 100).await.expect("events");
         events.into_iter().filter(|e| e.detail["via"] == "hook_gate").collect()
     }
 
@@ -1124,7 +1143,7 @@ mod hook_gate_tests {
         let events = gate_events(&ctx, &run_id).await;
         assert_eq!(events.len(), 1, "{events:?}");
         let e = &events[0];
-        assert_eq!(e.kind, crate::runs::RunEventKind::Flagged);
+        assert_eq!(e.kind, sensei_model::runs::RunEventKind::Flagged);
         assert_eq!(e.detail["outcome"], "denied", "{}", e.detail);
         assert_eq!(e.detail["category"], "deploy", "{}", e.detail);
         assert_eq!(e.detail["tool"], "Bash", "{}", e.detail);
@@ -1141,7 +1160,7 @@ mod hook_gate_tests {
 
         let events = gate_events(&ctx, &run_id).await;
         assert_eq!(events.len(), 1, "{events:?}");
-        assert_eq!(events[0].kind, crate::runs::RunEventKind::Flagged);
+        assert_eq!(events[0].kind, sensei_model::runs::RunEventKind::Flagged);
         assert_eq!(events[0].detail["outcome"], "allowed", "{}", events[0].detail);
     }
 
@@ -1162,7 +1181,7 @@ mod hook_gate_tests {
 
     #[tokio::test]
     async fn a_bad_run_id_does_not_change_the_answer() {
-        let ctx = crate::tasks::test_support::make_ctx().await;
+        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
         let plain = gate_on(&ctx, deploy(Some(true))).await;
         for bad in ["not-a-uuid", &uuid::Uuid::new_v4().to_string()] {
             let out = gate_on(&ctx, with_run(deploy(Some(true)), bad)).await;
@@ -1183,7 +1202,7 @@ mod hook_gate_tests {
 
     /// A mock dōjō: accepts the session publish, acks the raised gate as
     /// `gate-1`, and answers lookups of it with the phone's reply.
-    async fn mock_dojo(phone: Phone) -> crate::db::pg_store::DojoMembership {
+    async fn mock_dojo(phone: Phone) -> sensei_store::pg_store::DojoMembership {
         use axum::extract::State;
         use axum::{Json, Router, routing::post};
         use dojo_protocol::relay::{
@@ -1230,8 +1249,8 @@ mod hook_gate_tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let id = uuid::Uuid::new_v4();
-        crate::dojo::client::test_bearers::set(id, "device-token-gate");
-        crate::db::pg_store::DojoMembership {
+        sensei_engine::dojo::client::test_bearers::set(id, "device-token-gate");
+        sensei_store::pg_store::DojoMembership {
             id,
             registry_url: format!("http://{addr}"),
             tenant_key: "github/acme".into(),
@@ -1255,12 +1274,13 @@ mod hook_gate_tests {
     async fn put_deploy(
         reply: Option<Value>,
         unattended: bool,
-    ) -> (Value, Vec<crate::runs::RunEvent>, Vec<Value>) {
+    ) -> (Value, Vec<sensei_model::runs::RunEvent>, Vec<Value>) {
         let (ctx, run_id) = run().await;
         let raised = std::sync::Arc::default();
         let phone = Phone { reply, raised: std::sync::Arc::clone(&raised) };
-        let client = crate::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
-        let hard_block = crate::model::dojo::gate::classify_hard_block(
+        let client =
+            sensei_engine::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
+        let hard_block = sensei_model::model::dojo::gate::classify_hard_block(
             "Bash",
             &json!({ "command": "make deploy TARGET=arg-marker-312" }),
         );
@@ -1268,7 +1288,7 @@ mod hook_gate_tests {
         let run = run_id.to_string();
         let session = uuid::Uuid::new_v4().to_string();
         let gate = super::GateRecord {
-            state: &ctx.app_state,
+            state: &crate::api::test_support::state_of(&ctx),
             run_id: Some(&run),
             session_id: &session,
             tool: "Bash",
@@ -1282,13 +1302,13 @@ mod hook_gate_tests {
         (out.0["hookSpecificOutput"].clone(), events, raised)
     }
 
-    fn kinds(events: &[crate::runs::RunEvent]) -> Vec<crate::runs::RunEventKind> {
+    fn kinds(events: &[sensei_model::runs::RunEvent]) -> Vec<sensei_model::runs::RunEventKind> {
         events.iter().map(|e| e.kind).collect()
     }
 
     #[tokio::test]
     async fn an_approved_gate_allows_and_records_raised_then_passed() {
-        use crate::runs::RunEventKind::{GatePassed, GateRaised};
+        use sensei_model::runs::RunEventKind::{GatePassed, GateRaised};
         let (out, events, raised) = put_deploy(Some(json!({ "verdict": "approve" })), true).await;
         assert_eq!(out["permissionDecision"], "allow", "{out}");
         assert_eq!(kinds(&events), [GateRaised, GatePassed], "{events:?}");
@@ -1305,7 +1325,7 @@ mod hook_gate_tests {
 
     #[tokio::test]
     async fn a_declined_gate_denies_and_records_flagged_declined() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(Some(json!({ "verdict": "deny" })), false).await;
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
@@ -1316,29 +1336,29 @@ mod hook_gate_tests {
     /// Spec: "Unattended deploy with a garbled reply" — `/hook/gate` denies.
     #[tokio::test]
     async fn an_unattended_deploy_with_a_garbled_reply_is_denied() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(Some(json!({ "text": "sure" })), true).await;
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
         assert_eq!(events[1].detail["outcome"], "denied", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], crate::model::dojo::gate::UNCLEAR_REPLY);
+        assert_eq!(events[1].detail["why"], sensei_model::model::dojo::gate::UNCLEAR_REPLY);
         assert_eq!(events[1].detail["reason"], out["permissionDecisionReason"]);
     }
 
     /// Spec: "Interactive deploy with a garbled reply" — `/hook/gate` allows.
     #[tokio::test]
     async fn an_interactive_deploy_with_a_garbled_reply_is_allowed() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(Some(json!({ "text": "sure" })), false).await;
         assert_eq!(out["permissionDecision"], "allow", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
         assert_eq!(events[1].detail["outcome"], "allowed", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], crate::model::dojo::gate::UNCLEAR_REPLY);
+        assert_eq!(events[1].detail["why"], sensei_model::model::dojo::gate::UNCLEAR_REPLY);
     }
 
     #[tokio::test]
     async fn an_unattended_deploy_with_no_reply_in_time_is_denied() {
-        use crate::runs::RunEventKind::{Flagged, GateRaised};
+        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
         let (out, events, _) = put_deploy(None, true).await;
         assert_eq!(out["permissionDecision"], "deny", "{out}");
         assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");

@@ -1,6 +1,6 @@
 //! `/api/instruments/tools-health` — the Instruments · Health L1 grid + its
 //! on-demand capture trigger. The capture itself lives in
-//! [`crate::tool_discovery::run_capture`] (also run once at daemon startup);
+//! [`sensei_engine::tool_discovery::run_capture`] (also run once at daemon startup);
 //! this module is just the HTTP surface. The grid is one card per tool source
 //! with `share_invoked = tools_invoked_14d / tools_registered`; sources that
 //! can't be probed degrade to `tools_registered: null` (no fabricated bar).
@@ -12,7 +12,7 @@ use axum::{extract::State, http::StatusCode, response::Json};
 pub(crate) async fn refresh(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let c = crate::tool_discovery::run_capture(&state.pg).await.map_err(|e| {
+    let c = sensei_engine::tool_discovery::run_capture(&state.pg).await.map_err(|e| {
         tracing::error!(error = %e, "tools refresh capture failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
