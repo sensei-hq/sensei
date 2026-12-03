@@ -101,7 +101,7 @@ const WORKER_DB_RESERVE: usize = 8;
 /// which is likewise clamped to `[WORKER_FLOOR, cap]`.
 fn resolve_worker_count(cores: usize, env: Option<String>) -> usize {
     let cap =
-        (sensei_bootstrap::DB_POOL_MAX_CONNECTIONS as usize).saturating_sub(WORKER_DB_RESERVE);
+        (sensei_foundation::DB_POOL_MAX_CONNECTIONS as usize).saturating_sub(WORKER_DB_RESERVE);
     let requested =
         env.and_then(|s| s.trim().parse::<usize>().ok()).filter(|&n| n > 0).unwrap_or(cores);
     requested.clamp(WORKER_FLOOR, cap)
@@ -165,7 +165,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
         }
     };
 
-    let cfg = sensei_bootstrap::SenseiConfig::from_env();
+    let cfg = sensei_foundation::SenseiConfig::from_env();
     let database_url = cfg.db_url.clone();
     // Connect to the DB, retrying briefly so a cold-boot race — the daemon
     // coming up before Postgres accepts connections (both start together as
@@ -201,7 +201,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
                 // as degraded told people their install had broken. Ask the
                 // question the workspace already owns rather than reading the
                 // connect error's text (see `resilience::mode_after_failed_connect`).
-                let exists = sensei_bootstrap::database::database_exists(&cfg.db_name).ok();
+                let exists = sensei_foundation::database::database_exists(&cfg.db_name).ok();
                 let mode = crate::api::resilience::mode_after_failed_connect(exists);
                 let provisioning = mode == sensei_bootstrap::DaemonDbMode::Provisioning;
                 let msg = if provisioning {
@@ -776,7 +776,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
                     );
                     let claude_md = sensei_model::paths::home().join(".claude/CLAUDE.md");
                     if !crate::api::handlers::knowledge::writes_user_claude_md(
-                        sensei_bootstrap::SenseiConfig::from_env().is_isolated_instance(),
+                        sensei_foundation::SenseiConfig::from_env().is_isolated_instance(),
                     ) {
                         tracing::info!(
                             "startup: isolated instance — leaving {} alone (#248)",
@@ -1032,7 +1032,7 @@ mod worker_count_tests {
     /// future change to `DB_POOL_MAX_CONNECTIONS` (or the reserve) is caught here
     /// instead of silently letting workers exhaust the pool.
     fn cap() -> usize {
-        (sensei_bootstrap::DB_POOL_MAX_CONNECTIONS as usize) - WORKER_DB_RESERVE
+        (sensei_foundation::DB_POOL_MAX_CONNECTIONS as usize) - WORKER_DB_RESERVE
     }
 
     #[test]

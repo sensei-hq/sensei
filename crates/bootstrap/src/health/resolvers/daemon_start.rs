@@ -3,9 +3,9 @@
 //! Postgres/Ollama and gets launchd's keep-alive restart on crash, or the
 //! Windows logon task); direct binary spawn is the fallback.
 
-use crate::config::SenseiConfig;
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::types::{ComponentId, Remedy};
+use sensei_foundation::config::SenseiConfig;
 use std::process::Command;
 
 pub struct DaemonStartResolver;
@@ -59,7 +59,7 @@ impl Resolver for DaemonStartResolver {
         // chain (Tauri → senseid start → daemonized senseid) has had
         // env-loss issues in practice; the CLI arg can't be stripped.
         let bin = cfg.senseid_binary();
-        let senseid = match crate::util::which_binary(bin) {
+        let senseid = match sensei_foundation::util::which_binary(bin) {
             Some(p) => p,
             None => return ResolveOutcome::NeedsHumanAction(missing_remedy(bin)),
         };

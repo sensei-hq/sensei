@@ -755,7 +755,7 @@ mod tests {
     /// code while an ungated route serves.
     #[tokio::test]
     async fn off_module_routes_404_with_code_through_the_router() {
-        use sensei_bootstrap::toggles::{ModuleState, ToggleManifest, sign_manifest};
+        use sensei_foundation::toggles::{ModuleState, ToggleManifest, sign_manifest};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("toggles.json");
         let sk = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);

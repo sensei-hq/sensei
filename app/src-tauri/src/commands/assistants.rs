@@ -7,13 +7,13 @@
 use serde_json::{json, Value};
 
 /// Daemon base URL — derived from `SenseiConfig::from_env()` (the
-/// single source of truth in `sensei-bootstrap`). Never hardcode the
+/// single source of truth in `sensei-foundation`). Never hardcode the
 /// port or the prod/dev distinction here: previously this file used
 /// `cfg!(debug_assertions)` to talk to port 7745 in debug builds,
 /// which broke silently when the dev/prod split was ripped out (port
 /// is 7744 unconditionally now and nothing listens on 7745).
 fn daemon_url() -> String {
-    sensei_bootstrap::SenseiConfig::from_env().daemon_url()
+    sensei_foundation::SenseiConfig::from_env().daemon_url()
 }
 
 /// Returns the daemon's full assistant list. Caller receives raw daemon JSON.

@@ -117,6 +117,7 @@ dojo-protocol = { path = "../dojo-protocol" }
 # release ≥7 days old (1.2.0 published 2026-07-07). Default features only — no
 # `unstable_*` features enabled.
 sensei-bootstrap = { workspace = true }
+sensei-foundation = { workspace = true }
 sensei-logger = { path = "../logger" }
 ed25519-dalek = "3"
 

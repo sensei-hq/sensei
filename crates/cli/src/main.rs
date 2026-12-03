@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use sensei_bootstrap::{
+use sensei_foundation::{
     MCP_REGISTRY_KEY, SENSEI_BIN, SENSEI_MCP_BIN, SENSEID_BIN, SenseiConfig, SenseiLocalConfig,
 };
 
@@ -16,7 +16,7 @@ mod scaffold;
 mod tracker;
 
 fn cfg() -> &'static SenseiConfig {
-    sensei_bootstrap::config()
+    sensei_foundation::config()
 }
 
 /// Process-scoped daemon base URL, resolved once in `main()` from
@@ -25,11 +25,11 @@ fn cfg() -> &'static SenseiConfig {
 /// the base, and the CLI is a single-shot process — one command per
 /// invocation — so process scope IS command scope, exactly like bootstrap's
 /// `config()` singleton. Unit tests never set it (they don't run `main`),
-/// so `daemon_url()` in tests is plain `sensei_bootstrap::daemon_url()`.
+/// so `daemon_url()` in tests is plain `sensei_foundation::daemon_url()`.
 static DAEMON_BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn daemon_url() -> String {
-    DAEMON_BASE.get().cloned().unwrap_or_else(sensei_bootstrap::daemon_url)
+    DAEMON_BASE.get().cloned().unwrap_or_else(sensei_foundation::daemon_url)
 }
 
 #[derive(Parser)]
@@ -308,11 +308,11 @@ const UPGRADE_ENDPOINT: &str = "/api/assistants/upgrade";
 fn main() -> ExitCode {
     // Database credentials from `~/.sensei/.env` (#505), for `doctor` and the
     // setup it runs. SAFETY: first thing in `main`; no other thread exists.
-    if let Err(e) = unsafe { sensei_bootstrap::credentials::load_into_env() } {
+    if let Err(e) = unsafe { sensei_foundation::credentials::load_into_env() } {
         eprintln!("warning: could not read the database credentials: {e}");
     }
     let cli = Cli::parse();
-    let _ = DAEMON_BASE.set(sensei_bootstrap::daemon_url_with_flag(cli.daemon_url.as_deref()));
+    let _ = DAEMON_BASE.set(sensei_foundation::daemon_url_with_flag(cli.daemon_url.as_deref()));
 
     // `sensei --upgrade` (flag form) — refresh every detected assistant, the
     // same all-ACP fan-out as the `upgrade` subcommand with no --acp.
@@ -400,7 +400,7 @@ fn main() -> ExitCode {
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 fn home() -> PathBuf {
-    sensei_bootstrap::home_dir()
+    sensei_foundation::home_dir()
 }
 
 fn client() -> reqwest::blocking::Client {
@@ -424,7 +424,7 @@ fn daemon_available() -> bool {
 
 fn daemon_bin() -> PathBuf {
     let name = cfg().daemon_binary();
-    if let Some(p) = sensei_bootstrap::util::which_binary(name) {
+    if let Some(p) = sensei_foundation::util::which_binary(name) {
         return PathBuf::from(p);
     }
     PathBuf::from(name)
@@ -562,7 +562,7 @@ fn mark_user_scope_configured() {
 /// (D83 batch A, audit rows 17-19). A file that cannot be read or parsed, or is
 /// not the object `.mcp.json` must be, is refused and left as it is.
 fn upsert_mcp_json(mcp_file: &std::path::Path) -> Result<(), String> {
-    let existing = sensei_bootstrap::config::read_existing(mcp_file)
+    let existing = sensei_foundation::config::read_existing(mcp_file)
         .map_err(|e| format!("read {}: {e}", mcp_file.display()))?;
     let mut mcp_config: serde_json::Value = match existing {
         None => serde_json::json!({}),
@@ -588,8 +588,8 @@ fn init(scope: Option<&str>, acp: Option<&str>, recommended: bool) {
     println!("=== sensei init ===\n");
 
     // Verify binaries
-    if sensei_bootstrap::util::which_binary(SENSEID_BIN).is_none()
-        || sensei_bootstrap::util::which_binary(SENSEI_MCP_BIN).is_none()
+    if sensei_foundation::util::which_binary(SENSEID_BIN).is_none()
+        || sensei_foundation::util::which_binary(SENSEI_MCP_BIN).is_none()
     {
         eprintln!("Missing binaries. Install: {}", cfg().brew_install_script());
         std::process::exit(1);
@@ -832,10 +832,10 @@ fn init_project_scope(_recommended: bool) {
 
     // 4. Gate check
     println!("\n  --- gate check ---");
-    if sensei_bootstrap::util::which_binary(SENSEID_BIN).is_some() {
+    if sensei_foundation::util::which_binary(SENSEID_BIN).is_some() {
         println!("  ✓ {SENSEID_BIN} on PATH");
     }
-    if sensei_bootstrap::util::which_binary(SENSEI_MCP_BIN).is_some() {
+    if sensei_foundation::util::which_binary(SENSEI_MCP_BIN).is_some() {
         println!("  ✓ {SENSEI_MCP_BIN} on PATH");
     }
     println!("  ✓ mindsets/ ({} files)", count_md_files(&mindsets_dst));
@@ -1194,7 +1194,7 @@ fn restart_daemon(port: u16) {
     let _ = std::process::Command::new(&bin).arg("stop").status();
     std::thread::sleep(std::time::Duration::from_millis(500));
     match std::process::Command::new(&bin).args(["start", "--port", &port.to_string()]).status() {
-        Ok(s) => std::process::exit(sensei_bootstrap::util::exit_code(s)),
+        Ok(s) => std::process::exit(sensei_foundation::util::exit_code(s)),
         Err(e) => {
             eprintln!("Failed to run {SENSEID_BIN}: {e}. Install: {}", cfg().brew_install_script());
             std::process::exit(1);
@@ -1225,7 +1225,7 @@ fn daemon_cmd(cmd: &str, port: Option<u16>) {
         args.push(p.to_string());
     }
     match std::process::Command::new(&bin).args(&args).status() {
-        Ok(s) => std::process::exit(sensei_bootstrap::util::exit_code(s)),
+        Ok(s) => std::process::exit(sensei_foundation::util::exit_code(s)),
         Err(e) => {
             eprintln!("Failed to run {SENSEID_BIN}: {e}. Install: {}", cfg().brew_install_script());
             std::process::exit(1);

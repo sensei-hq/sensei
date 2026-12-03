@@ -13,9 +13,9 @@
 //! Adding a new ComponentId is a compile error here until handled.
 
 use super::{DAEMON_PORT_TIMEOUT, OLLAMA_PORT_TIMEOUT, POSTGRES_PORT_TIMEOUT, port};
-use crate::config::{OLLAMA_PORT, POSTGRES_PORT, SenseiConfig};
 use crate::health::checker::Checker;
 use crate::health::checkers::{AndChecker, BinaryChecker, PostgresDatabaseChecker};
+use sensei_foundation::config::{OLLAMA_PORT, POSTGRES_PORT, SenseiConfig};
 // Note: Ollama deliberately uses *only* PortChecker (not AndChecker over the
 // CLI binary too). Sensei talks to Ollama via HTTP on `OLLAMA_PORT`; the
 // `ollama` CLI on PATH is incidental. This matters when Ollama is installed
@@ -154,8 +154,8 @@ mod tests {
 
     #[test]
     fn sensei_checker_failure_detail_mentions_current_mode_binary() {
-        use crate::config::SenseiConfig;
         use crate::health::types::ComponentStatus;
+        use sensei_foundation::config::SenseiConfig;
         let p = MacOSProvider;
         let c = p.checker_for(ComponentId::Sensei, false);
         let outcome = c.check();

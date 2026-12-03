@@ -1,8 +1,8 @@
 //! Check whether a binary exists on PATH and optionally probe its version.
 
 use crate::health::checker::{CheckOutcome, Checker};
-use crate::health::process_util::{DEFAULT_CHECKER_TIMEOUT, TimedOutcome};
 use crate::health::trace::{ActionType, TraceSpec, run_traced_current};
+use sensei_foundation::process_util::{DEFAULT_CHECKER_TIMEOUT, TimedOutcome};
 use std::process::Command;
 
 pub struct BinaryChecker {
@@ -29,7 +29,7 @@ impl Checker for BinaryChecker {
         // doesn't include /opt/homebrew/bin, so without this we'd report
         // brew/pg_isready/ollama as "not installed" on every prod cold-start
         // even when they exist on the user's machine.
-        let resolved = match crate::util::which_binary(self.bin) {
+        let resolved = match sensei_foundation::util::which_binary(self.bin) {
             None => {
                 tracing::info!(
                     check = "binary",

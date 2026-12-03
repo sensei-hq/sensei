@@ -313,7 +313,7 @@ pub(crate) async fn scheduled_log(
     // The rolling appender names each day's file by its UTC date.
     let file = sensei_bootstrap::tracing_init::daemon_log_dir().join(format!(
         "{}.{}.log",
-        sensei_bootstrap::config::SENSEID_BIN,
+        sensei_foundation::config::SENSEID_BIN,
         chrono::Utc::now().format("%Y-%m-%d")
     ));
     let worker = name.clone();

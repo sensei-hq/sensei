@@ -8,7 +8,7 @@
 
 use crate::health::resolver::ResolveOutcome;
 use crate::health::types::Remedy;
-use crate::util::which_binary;
+use sensei_foundation::util::which_binary;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

@@ -2,13 +2,13 @@
 //! winget installs (Ollama, Git for Windows), and the database setup behind a
 //! credentials check. Compiled everywhere so every host runs their tests.
 
-use crate::config::SenseiConfig;
 use crate::health::checkers::windows::describe;
-use crate::health::process_util::{TimedOutcome, output_with_timeout};
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::resolvers::db_setup::DatabaseResolver;
 use crate::health::types::{ComponentId, Remedy};
-use crate::pg_container::{CONTAINER, Runner, State, run_args, start_args, state};
+use sensei_foundation::config::SenseiConfig;
+use sensei_foundation::pg_container::{CONTAINER, Runner, State, run_args, start_args, state};
+use sensei_foundation::process_util::{TimedOutcome, output_with_timeout};
 use std::time::Duration;
 
 /// How long a started container may take to accept connections (`initdb` on
@@ -69,7 +69,7 @@ impl Resolver for DockerPostgresResolver {
 /// password is never on a command line. Bounded generously: the first run
 /// pulls the image.
 fn create_container() -> Result<(), String> {
-    let mut cmd = crate::util::command_for("docker")?;
+    let mut cmd = sensei_foundation::util::command_for("docker")?;
     cmd.args(run_args());
     for (from, to) in [("PGUSER", "POSTGRES_USER"), ("PGPASSWORD", "POSTGRES_PASSWORD")] {
         let value = std::env::var(from).map_err(|_| format!("{from} is not set"))?;
@@ -101,8 +101,8 @@ fn wait_until_ready(run: Runner, limit: Duration) -> ResolveOutcome {
 }
 
 fn credentials_problem() -> Option<String> {
-    match crate::credentials::env_file() {
-        Some(path) => crate::credentials::missing(&path),
+    match sensei_foundation::credentials::env_file() {
+        Some(path) => sensei_foundation::credentials::missing(&path),
         None => Some("no home directory, so ~/.sensei/.env cannot be found".into()),
     }
 }
@@ -165,7 +165,7 @@ impl Resolver for SenseiWindowsResolver {
         &[ComponentId::Sensei]
     }
     fn resolve(&self, _targets: &[ComponentId]) -> ResolveOutcome {
-        if crate::util::posix_shell().is_err() {
+        if sensei_foundation::util::posix_shell().is_err() {
             return winget_install(GIT_PACKAGE, "Git for Windows");
         }
         ResolveOutcome::NeedsHumanAction(self.fallback_remedy())
@@ -179,8 +179,8 @@ impl Resolver for SenseiWindowsResolver {
                 cfg.senseid_binary(),
                 cfg.sensei_mcp_binary()
             ),
-            script: format!("start {}", crate::config::RELEASES_LATEST_URL),
-            url: Some(crate::config::RELEASES_LATEST_URL.into()),
+            script: format!("start {}", sensei_foundation::config::RELEASES_LATEST_URL),
+            url: Some(sensei_foundation::config::RELEASES_LATEST_URL.into()),
         }
     }
 }
@@ -195,7 +195,7 @@ fn winget_args(package: &str) -> Vec<String> {
 }
 
 fn winget_install(package: &str, name: &str) -> ResolveOutcome {
-    let mut cmd = match crate::util::command_for("winget") {
+    let mut cmd = match sensei_foundation::util::command_for("winget") {
         Ok(c) => c,
         Err(e) => return ResolveOutcome::NeedsHumanAction(winget_remedy(package, name, &e)),
     };
@@ -267,7 +267,7 @@ fn container_remedy(detail: &str) -> Remedy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pg_container::Run;
+    use sensei_foundation::pg_container::Run;
 
     fn ok(stdout: &str) -> Result<Run, String> {
         Ok(Run { ok: true, stdout: stdout.into(), stderr: String::new() })

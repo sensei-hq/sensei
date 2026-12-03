@@ -1,10 +1,10 @@
 //! SenseiInstallResolver — resolves ComponentId::Sensei via
 //! `brew install sensei-hq/tap/sensei`.
 
-use crate::config::{BREW_TAP, SenseiConfig};
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::resolvers::brew_helpers::brew_install_to_outcome;
 use crate::health::types::{ComponentId, Remedy};
+use sensei_foundation::config::{BREW_TAP, SenseiConfig};
 
 pub struct SenseiInstallResolver;
 

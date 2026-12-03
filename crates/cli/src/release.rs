@@ -2,7 +2,7 @@
 //! pipeline (and humans cutting a local signed manifest for e2e) — never
 //! by the daemon, which only verifies.
 
-use sensei_bootstrap::toggles::{SignedManifest, ToggleManifest, sign_manifest};
+use sensei_foundation::toggles::{SignedManifest, ToggleManifest, sign_manifest};
 
 /// Sign unsigned manifest JSON with a hex-encoded ed25519 secret key,
 /// returning the signed-manifest JSON. Errors name the failure; nothing
@@ -42,7 +42,7 @@ mod tests {
             bytes[i] = u8::from_str_radix(std::str::from_utf8(chunk).unwrap(), 16).unwrap();
         }
         let vk = ed25519_dalek::SigningKey::from_bytes(&bytes).verifying_key();
-        let back = sensei_bootstrap::toggles::verify_manifest(&signed, &vk).unwrap();
+        let back = sensei_foundation::toggles::verify_manifest(&signed, &vk).unwrap();
         assert_eq!(back.modules["relay-runs-autonomy"].state, "on");
     }
 

@@ -672,7 +672,7 @@ pub fn detect_host(
     by_client.or_else(|| {
         let set = |k: &str| env.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
         // The env half is the shared table (#512): one mapping, both binaries.
-        sensei_bootstrap::host::detect_host_from_env(
+        sensei_foundation::host::detect_host_from_env(
             set("TERM_PROGRAM"),
             set("CURSOR_TRACE_ID").is_some(),
         )
@@ -1439,7 +1439,7 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
 /// List tools with off-module tools hidden. A tool whose module is
 /// explicitly off is unlisted; unmapped tools stay visible (fail open —
 /// the map test forces new tools to get a mapping instead of vanishing).
-pub fn handle_list_tools_with(manifest: &sensei_bootstrap::toggles::ToggleManifest) -> Value {
+pub fn handle_list_tools_with(manifest: &sensei_foundation::toggles::ToggleManifest) -> Value {
     let mut listed = full_catalog();
     if let Some(tools) = listed.get_mut("tools").and_then(|t| t.as_array_mut()) {
         tools.retain(|t| {
@@ -1458,14 +1458,14 @@ pub fn handle_list_tools_with(manifest: &sensei_bootstrap::toggles::ToggleManife
 /// file is tamper or disk rot (list nothing, loudly).
 enum ManifestState {
     Missing,
-    Verified(sensei_bootstrap::toggles::ToggleManifest),
+    Verified(sensei_foundation::toggles::ToggleManifest),
     Corrupt,
 }
 
 /// Load the manifest `handle_list_tools` filters by: the same signed file
 /// the daemon reads.
 fn active_manifest() -> ManifestState {
-    use sensei_bootstrap::toggles as tg;
+    use sensei_foundation::toggles as tg;
     let path = tg::manifest_path();
     let text = match std::fs::read_to_string(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ManifestState::Missing,
@@ -2879,7 +2879,7 @@ mod tests {
 
     #[test]
     fn listing_hides_off_module_tools() {
-        use sensei_bootstrap::toggles::{ModuleState, ToggleManifest};
+        use sensei_foundation::toggles::{ModuleState, ToggleManifest};
         let manifest = ToggleManifest {
             release: "v1".to_string(),
             modules: [(

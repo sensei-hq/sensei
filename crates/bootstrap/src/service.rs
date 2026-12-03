@@ -9,9 +9,9 @@
 //! The Windows task runs `senseid start`, which spawns the daemon without a
 //! console window and exits, so the task itself finishes at once.
 
-use crate::config::SenseiConfig;
 #[cfg(unix)]
 use crate::health::resolvers::brew_helpers::{BrewError, brew_services_start};
+use sensei_foundation::config::SenseiConfig;
 use std::fmt;
 
 /// Name of the Windows logon task. At the root of the Task Scheduler library:
@@ -78,7 +78,7 @@ use task_scheduler as platform;
 #[cfg(unix)]
 mod brew {
     use super::*;
-    use crate::util::which_binary;
+    use sensei_foundation::util::which_binary;
     use std::process::Command;
 
     fn service() -> &'static str {
@@ -131,7 +131,7 @@ mod brew {
 #[cfg(windows)]
 mod task_scheduler {
     use super::*;
-    use crate::util::which_binary;
+    use sensei_foundation::util::which_binary;
     use std::process::Command;
 
     pub fn start(port: u16) -> Result<(), ServiceError> {
@@ -228,7 +228,7 @@ fn logon_user(domain: Option<&str>, user: Option<&str>) -> Option<String> {
 /// the default (72 hours) ends whatever the task is still running.
 #[cfg_attr(unix, allow(dead_code))]
 fn task_xml(exe: &str, port: u16, user: &str) -> String {
-    use crate::util::escape_markup as esc;
+    use sensei_foundation::util::escape_markup as esc;
     let (exe, user) = (esc(exe), esc(user));
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>

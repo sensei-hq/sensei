@@ -24,6 +24,7 @@ serde_json = "1"
 shellexpand = "3"
 ureq = { version = "3", features = ["json"] }
 sensei-bootstrap = { path = "../../crates/bootstrap" }
+sensei-foundation = { path = "../../crates/foundation" }
 tauri-plugin-playwright = { version = "0.2", optional = true }
 chrono = { version = "0.4", features = ["serde"] }
 sysinfo = "0.34"

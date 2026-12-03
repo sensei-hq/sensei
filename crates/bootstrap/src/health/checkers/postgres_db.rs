@@ -2,7 +2,7 @@
 //! `sessions` table.
 
 use crate::health::checker::{CheckOutcome, Checker};
-use crate::health::process_util::{DEFAULT_CHECKER_TIMEOUT, TimedOutcome, output_with_timeout};
+use sensei_foundation::process_util::{DEFAULT_CHECKER_TIMEOUT, TimedOutcome, output_with_timeout};
 
 pub struct PostgresDatabaseChecker {
     pub db_name: String,
@@ -15,7 +15,7 @@ impl Checker for PostgresDatabaseChecker {
         // Tauri .app's narrow Finder-launched PATH. Failing here produces
         // a clean "psql not installed" detail rather than the raw OS
         // error 2 the previous bare-name spawn surfaced.
-        let mut exists_cmd = match crate::pg_container::pg_tool("psql") {
+        let mut exists_cmd = match sensei_foundation::pg_container::pg_tool("psql") {
             Ok(c) => c,
             Err(e) => return CheckOutcome::failed(e),
         };
@@ -64,7 +64,7 @@ impl Checker for PostgresDatabaseChecker {
         // `extensions` schemas as the model evolves).
         let check_sql = "SELECT 1 FROM pg_extension WHERE extname='vector' UNION ALL \
              SELECT 1 FROM information_schema.schemata WHERE schema_name='sensei'";
-        let mut probe_cmd = match crate::pg_container::pg_tool("psql") {
+        let mut probe_cmd = match sensei_foundation::pg_container::pg_tool("psql") {
             Ok(c) => c,
             Err(e) => return CheckOutcome::failed(e),
         };

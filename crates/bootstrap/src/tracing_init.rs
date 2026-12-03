@@ -59,7 +59,9 @@ pub fn install_daemon_console(default_filter: &str) {
 /// prunes; keeping the naming in one place is what lets a reader find yesterday's
 /// log without knowing the appender's conventions.
 pub fn daemon_log_dir() -> std::path::PathBuf {
-    crate::home_dir().join(crate::config::SenseiConfig::from_env().dir_suffix).join("logs")
+    sensei_foundation::home_dir()
+        .join(sensei_foundation::config::SenseiConfig::from_env().dir_suffix)
+        .join("logs")
 }
 
 /// Rolling-file subscriber for a long-running service: the daemon's real log.
@@ -99,7 +101,7 @@ pub fn install_daemon_rolling(
     std::fs::create_dir_all(dir.as_ref()).ok()?;
     let appender = tracing_appender::rolling::Builder::new()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix(crate::config::SENSEID_BIN)
+        .filename_prefix(sensei_foundation::config::SENSEID_BIN)
         .filename_suffix("log")
         .max_log_files(retention_days)
         .build(dir.as_ref())

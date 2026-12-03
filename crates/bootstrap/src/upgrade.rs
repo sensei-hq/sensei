@@ -16,8 +16,8 @@
 
 use std::process::Command;
 
-use crate::config::SenseiConfig;
-use crate::database;
+use sensei_foundation::config::SenseiConfig;
+use sensei_foundation::database;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 

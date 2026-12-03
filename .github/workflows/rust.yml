@@ -184,7 +184,7 @@ jobs:
       #
       # PINNED to the SAME version as `dbd-core` in `crates/senseid` and
       # `crates/bootstrap` — one version everywhere, held by
-      # `crates/bootstrap/tests/dbd_pins.rs`.
+      # `crates/foundation/tests/dbd_pins.rs`.
       #
       # An earlier version of this comment argued the opposite: that the CLI
       # (the schema tool) and the library (the SQL reader) are different concerns
@@ -263,4 +263,4 @@ jobs:
         # which the service does not know. PGUSER makes the runner an install.
         env:
           PGUSER: postgres
-        run: cargo test -p sensei-bootstrap --test deploy_upgrade -- --ignored
+        run: cargo test -p sensei-foundation --test deploy_upgrade -- --ignored

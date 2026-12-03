@@ -12,7 +12,10 @@ use tauri::{Emitter, Manager};
 /// The shared helper handles open-failure (silent no-op) and `try_init`
 /// idempotency so this is a one-liner.
 fn install_tracing() {
-    sensei_bootstrap::tracing_init::install_file(flog::log_path(), "sensei_bootstrap=info");
+    sensei_bootstrap::tracing_init::install_file(
+        flog::log_path(),
+        "sensei_bootstrap=info,sensei_foundation=info",
+    );
 }
 
 /// Build the full application menu. The Window submenu lists the currently-open
@@ -123,7 +126,7 @@ pub fn run() {
     // Database credentials from `~/.sensei/.env` (#505), for the health check
     // and setup the app runs. SAFETY: before the Tauri builder starts any
     // thread; `run` is the first call in `main`.
-    let credentials = unsafe { sensei_bootstrap::credentials::load_into_env() };
+    let credentials = unsafe { sensei_foundation::credentials::load_into_env() };
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
@@ -161,14 +164,14 @@ pub fn run() {
             // Without a subscriber installed those events go nowhere; with
             // this one they get appended to the bootstrap log next
             // to the explicit flog::log lines. Default level is `info`;
-            // bump via RUST_LOG=sensei_bootstrap=debug when launching.
+            // bump via RUST_LOG=sensei_bootstrap=debug,sensei_foundation=debug when launching.
             install_tracing();
             if let Err(e) = &credentials {
                 flog::log(&format!("could not read the database credentials: {e}"));
             }
 
             // ── Startup banner ────────────────────────────────────────────
-            let cfg = sensei_bootstrap::SenseiConfig::from_env();
+            let cfg = sensei_foundation::SenseiConfig::from_env();
             flog::log(&format!(
                 "=== Sensei.app starting v={} db={} port={} ===",
                 app.package_info().version,
@@ -273,8 +276,9 @@ pub fn run() {
                     }
                     "report-issue" => {
                         use tauri_plugin_opener::OpenerExt;
-                        let _ =
-                            app.opener().open_url(sensei_bootstrap::REPORT_ISSUE_URL, None::<&str>);
+                        let _ = app
+                            .opener()
+                            .open_url(sensei_foundation::REPORT_ISSUE_URL, None::<&str>);
                     }
                     // Window menu → raise the chosen open workspace window.
                     id if id.starts_with("focus-window:") => {

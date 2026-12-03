@@ -70,7 +70,7 @@ pub enum Change {
 pub fn write_directive(path: &Path) -> std::io::Result<Change> {
     // `path` is program-derived (init: `current_dir().join("CLAUDE.md")`), never untrusted
     // or HTTP input — the Actix web path-traversal rule is a false positive in this CLI crate.
-    let existing = sensei_bootstrap::config::read_existing(path)?; // nosemgrep
+    let existing = sensei_foundation::config::read_existing(path)?; // nosemgrep
     let block = directive_block();
     if let Some(text) = existing.as_deref()
         && text.contains(&block)

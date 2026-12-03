@@ -8,7 +8,7 @@
 //!     something).
 //!
 //!   * `tracing::info!`/`debug!` events from the library — off by default
-//!     to keep the timeline scannable. Set `RUST_LOG=sensei_bootstrap=info`
+//!     to keep the timeline scannable. Set `RUST_LOG=sensei_bootstrap=info,sensei_foundation=info`
 //!     (or `=debug`/`=trace`) to surface the underlying probes, brew
 //!     shell-outs, and per-stage cascade decisions.
 //!
@@ -18,6 +18,8 @@
 use owo_colors::{OwoColorize, Stream};
 use sensei_bootstrap::{
     self as bootstrap, Component, ComponentStatus, HealthEvent, HealthPayload, HealthStatus,
+};
+use sensei_foundation::{
     SenseiConfig,
     engines::{self, EngineStatus},
 };
@@ -59,12 +61,14 @@ fn verb_for_component(c: &Component) -> &str {
 // ── Entry point ─────────────────────────────────────────────────────────────
 
 pub fn run(fix: bool) -> i32 {
-    bootstrap::tracing_init::install_console("sensei_bootstrap=warn");
+    bootstrap::tracing_init::install_console("sensei_bootstrap=warn,sensei_foundation=warn");
 
     println!("{}", bold(&format!("sensei doctor  {}", dim(&format!("v{CARGO_PKG_VERSION}")))));
     println!(
         "{}",
-        dim("Diagnoses your bootstrap dependencies. Set RUST_LOG=sensei_bootstrap=info")
+        dim(
+            "Diagnoses your bootstrap dependencies. Set RUST_LOG=sensei_bootstrap=info,sensei_foundation=info"
+        )
     );
     println!("{}", dim("for verbose library tracing under each line."));
     println!();
@@ -490,7 +494,7 @@ mod tests {
             ]
         );
     }
-    use sensei_bootstrap::engines::{Cause, Engine, EngineStatus};
+    use sensei_foundation::engines::{Cause, Engine, EngineStatus};
 
     fn status(engine: Engine, missing: Vec<Cause>) -> EngineStatus {
         EngineStatus { engine, missing }

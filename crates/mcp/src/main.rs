@@ -173,7 +173,7 @@ fn main() {
             "sensei-mcp: --daemon-url without a value — falling through to SENSEI_DAEMON_URL/default"
         );
     }
-    let base = sensei_bootstrap::daemon_url_with_flag(flag.as_deref());
+    let base = sensei_foundation::daemon_url_with_flag(flag.as_deref());
 
     // #455: the editor this session runs in. The environment is the client's (it
     // started this process) and is read once, here; the client's name arrives with

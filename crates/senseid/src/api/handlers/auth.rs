@@ -109,7 +109,7 @@ use sensei_engine::dojo_client::settings::dojo_url;
 fn callback_url() -> String {
     format!(
         "http://127.0.0.1:{}/api/auth/callback",
-        sensei_bootstrap::SenseiConfig::from_env().daemon_port
+        sensei_foundation::SenseiConfig::from_env().daemon_port
     )
 }
 
@@ -221,7 +221,7 @@ pub(crate) async fn signin(
         }));
     }
     let challenge = pkce::challenge_for(&verifier);
-    let port = sensei_bootstrap::SenseiConfig::from_env().daemon_port;
+    let port = sensei_foundation::SenseiConfig::from_env().daemon_port;
 
     // dōjō builds the URL. That is the point of routing through it: the daemon
     // holds one setting — where dōjō is — and never learns which identity
@@ -310,7 +310,7 @@ pub(crate) enum SignInPage {
 // injection sink reachable by anyone able to influence an OAuth error message —
 // and it renders in a browser on the user's own machine, same origin as the
 // daemon on localhost.
-use sensei_bootstrap::util::escape_markup;
+use sensei_foundation::util::escape_markup;
 
 /// Whether this request came from a browser.
 ///
