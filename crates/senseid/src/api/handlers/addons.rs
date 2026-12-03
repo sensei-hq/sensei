@@ -43,6 +43,73 @@ pub async fn list(
     Ok(axum::Json(nav_entries(&registry, |m| state.toggles.is_on(m))))
 }
 
+// ── Pre-tool decisions (relay spec E6) ──────────────────────────────────────
+//
+// `/hook/gate` asks every entitled service declaring `pre_tool_decision`:
+// `POST {base}/hook/decision` with the PreToolUse payload, answered with
+// `{"decision": "allow" | "ask" | "deny", "reason"}`. The strictest answer
+// wins. A service that is unreachable, slow, failing or unreadable has given
+// no answer: the gate fails open on it, and says so in the log.
+
+/// A service's answer, ordered by strictness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Decision {
+    Allow,
+    Ask,
+    Deny,
+}
+
+impl Decision {
+    /// As the PreToolUse hook spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Decision::Allow => "allow",
+            Decision::Ask => "ask",
+            Decision::Deny => "deny",
+        }
+    }
+}
+
+/// One service's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceDecision {
+    pub service: String,
+    pub decision: Decision,
+    pub reason: String,
+}
+
+/// The services `/hook/gate` asks: those declaring `pre_tool_decision` whose module is on.
+pub fn deciders(
+    registry: &ServiceRegistry,
+    is_on: impl Fn(&str) -> bool,
+) -> Vec<&sensei_foundation::services::ServiceManifest> {
+    let _ = (registry, is_on);
+    vec![]
+}
+
+/// Read one service's answer.
+pub fn parse_decision(service: &str, body: &Value) -> Result<ServiceDecision, String> {
+    let _ = (service, body);
+    Err(String::new())
+}
+
+/// The strictest of the answers, or `None` when there are none.
+pub fn strictest(answers: Vec<ServiceDecision>) -> Option<ServiceDecision> {
+    let _ = answers;
+    None
+}
+
+/// Ask every decider at once, each bounded by `timeout`; the strictest answer.
+pub async fn ask_deciders(
+    client: &reqwest::Client,
+    services: &[&sensei_foundation::services::ServiceManifest],
+    payload: &Value,
+    timeout: std::time::Duration,
+) -> Option<ServiceDecision> {
+    let _ = (client, services, payload, timeout);
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +155,151 @@ mod tests {
     #[test]
     fn no_service_is_an_empty_list() {
         assert_eq!(nav_entries(&ServiceRegistry::default(), |_| true), json!({"addons": []}));
+    }
+
+    // ── Pre-tool decisions (E6) ──
+
+    fn decider(name: &str, module: &str, base_url: &str) -> ServiceManifest {
+        ServiceManifest {
+            name: name.into(),
+            base_url: base_url.into(),
+            module: module.into(),
+            ui: None,
+            capabilities: vec![Capability::PreToolDecision],
+        }
+    }
+
+    fn answer(service: &str, decision: Decision) -> ServiceDecision {
+        ServiceDecision { service: service.into(), decision, reason: format!("{service} says") }
+    }
+
+    #[test]
+    fn only_an_entitled_service_declaring_pre_tool_decision_is_asked() {
+        let registry = ServiceRegistry {
+            services: vec![
+                decider("asked", "paid", "http://127.0.0.1:1"),
+                decider("off", "paid-off", "http://127.0.0.1:2"),
+                service("tools-only", "paid", false),
+            ],
+            rejected: vec![],
+        };
+        let names: Vec<_> =
+            deciders(&registry, |m| m == "paid").iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["asked"]);
+    }
+
+    #[test]
+    fn an_answer_names_one_of_three_decisions() {
+        let got =
+            parse_decision("fake", &json!({"decision": "deny", "reason": "main branch"})).unwrap();
+        assert_eq!(
+            got,
+            ServiceDecision {
+                service: "fake".into(),
+                decision: Decision::Deny,
+                reason: "main branch".into()
+            }
+        );
+        let got = parse_decision("fake", &json!({"decision": "allow"})).unwrap();
+        assert_eq!((got.decision, got.reason.as_str()), (Decision::Allow, ""));
+        for bad in [json!({"decision": "maybe"}), json!({"reason": "x"}), json!([])] {
+            let err = parse_decision("fake", &bad).unwrap_err();
+            assert!(err.contains("fake"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn the_strictest_answer_wins() {
+        assert_eq!(strictest(vec![]), None);
+        let got = strictest(vec![
+            answer("a", Decision::Allow),
+            answer("b", Decision::Deny),
+            answer("c", Decision::Ask),
+        ]);
+        assert_eq!(got, Some(answer("b", Decision::Deny)));
+        let got = strictest(vec![answer("a", Decision::Allow), answer("c", Decision::Ask)]);
+        assert_eq!(got, Some(answer("c", Decision::Ask)));
+    }
+
+    /// A fake decider on a free port answering `/hook/decision` with `status` and
+    /// `body` after `delay`, recording each payload it was sent.
+    async fn fake_decider(
+        status: u16,
+        body: Value,
+        delay: std::time::Duration,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+        use axum::routing::post;
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let app = axum::Router::new().route(
+            "/hook/decision",
+            post(move |axum::Json(payload): axum::Json<Value>| {
+                let (log, body) = (log.clone(), body.clone());
+                async move {
+                    log.lock().unwrap().push(payload);
+                    tokio::time::sleep(delay).await;
+                    (StatusCode::from_u16(status).unwrap(), axum::Json(body))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn closed_port() -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    }
+
+    const SHORT: std::time::Duration = std::time::Duration::from_millis(500);
+
+    #[tokio::test]
+    async fn every_decider_is_asked_with_the_payload_and_the_strictest_answer_wins() {
+        let zero = std::time::Duration::ZERO;
+        let (a, seen_a) =
+            fake_decider(200, json!({"decision": "ask", "reason": "a person decides"}), zero).await;
+        let (b, _) =
+            fake_decider(200, json!({"decision": "deny", "reason": "main branch"}), zero).await;
+        let (sa, sb) = (decider("a", "m", &a), decider("b", "m", &b));
+        let payload =
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}});
+        let got = ask_deciders(&reqwest::Client::new(), &[&sa, &sb], &payload, SHORT).await;
+        assert_eq!(
+            got,
+            Some(ServiceDecision {
+                service: "b".into(),
+                decision: Decision::Deny,
+                reason: "main branch".into()
+            })
+        );
+        assert_eq!(seen_a.lock().unwrap().as_slice(), [payload]);
+    }
+
+    #[tokio::test]
+    async fn a_decider_that_cannot_answer_is_no_answer_and_the_gate_fails_open() {
+        let zero = std::time::Duration::ZERO;
+        let (failing, _) = fake_decider(500, json!({"error": "boom"}), zero).await;
+        let (garbled, _) = fake_decider(200, json!({"decision": "perhaps"}), zero).await;
+        let (slow, _) =
+            fake_decider(200, json!({"decision": "deny"}), std::time::Duration::from_secs(5)).await;
+        let (allow, _) = fake_decider(200, json!({"decision": "allow"}), zero).await;
+        let services = [
+            decider("down", "m", &closed_port()),
+            decider("failing", "m", &failing),
+            decider("garbled", "m", &garbled),
+            decider("slow", "m", &slow),
+            decider("allow", "m", &allow),
+        ];
+        let refs: Vec<_> = services.iter().collect();
+        let got = ask_deciders(&reqwest::Client::new(), &refs, &json!({}), SHORT).await;
+        assert_eq!(
+            got.map(|d| (d.service, d.decision)),
+            Some(("allow".to_string(), Decision::Allow))
+        );
+        // With no decider answering at all, there is no answer.
+        let got = ask_deciders(&reqwest::Client::new(), &refs[..4], &json!({}), SHORT).await;
+        assert_eq!(got, None);
     }
 }
