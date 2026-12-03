@@ -5,6 +5,7 @@
   import { MoeReasoningPanel, UnreadWorkspacesNotice } from '$lib/components';
   import { ShellScreen } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
+  import { statSpan } from '$lib/stat-span.js';
   import { railIcon } from '../observatory-nav';
   import {
     deltaView,
@@ -26,10 +27,10 @@
     data.error
       ? undefined
       : [
-          { id: 'positive', title: 'Positive', value: buckets.positive.length, tone: 'success' as const },
-          { id: 'neutral', title: 'Neutral', value: buckets.neutral.length, tone: 'ink' as const },
-          { id: 'negative', title: 'Negative', value: buckets.negative.length, tone: 'warning' as const },
-          { id: 'pending', title: 'Pending', value: buckets.pending.length, tone: 'muted' as const },
+          { id: 'positive', title: 'Positive', value: buckets.positive.length, span: statSpan('Positive', buckets.positive.length), tone: 'success' as const },
+          { id: 'neutral', title: 'Neutral', value: buckets.neutral.length, span: statSpan('Neutral', buckets.neutral.length), tone: 'ink' as const },
+          { id: 'negative', title: 'Negative', value: buckets.negative.length, span: statSpan('Negative', buckets.negative.length), tone: 'warning' as const },
+          { id: 'pending', title: 'Pending', value: buckets.pending.length, span: statSpan('Pending', buckets.pending.length), tone: 'muted' as const },
         ],
   );
 

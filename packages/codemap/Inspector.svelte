@@ -38,7 +38,13 @@
   {#if data.stats.length}
     <div class="grid grid-cols-2 gap-2">
       {#each data.stats as st (st.label)}
-        <StatCard label={st.label} value={st.value} tone={CARD[st.tone]} data-testid={`inspector-stat-${st.label}`} />
+        <StatCard
+          label={st.label}
+          value={st.value}
+          tone={CARD[st.tone]}
+          class={String(st.value).length > 9 ? 'col-span-2' : undefined}
+          data-testid={`inspector-stat-${st.label}`}
+        />
       {/each}
     </div>
   {/if}

@@ -26,6 +26,7 @@
     import type { Stat } from '@sensei/codemap';
     import { DIAGRAM_VIEWS, viewIdOf } from '../diagrams-nav.js';
     import { statMark } from '../diagram-marks.js';
+    import { statSpan } from '$lib/stat-span.js';
     import { SchemaState, type DesignTabId } from '../schema-state.svelte.js';
     import ErCanvas from '../ErCanvas.svelte';
 
@@ -59,6 +60,7 @@
         // Kanji mode draws the mark, icon mode the icon (N5a, #133).
         kanji: statMark(s.label),
         icon: s.icon,
+        span: statSpan(s.label, s.value),
         attrs: { 'data-testid': `diagram-stat-${s.label}` },
     });
     /** The design's counts; null while it is read. */

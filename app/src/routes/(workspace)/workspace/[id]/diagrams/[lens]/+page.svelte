@@ -10,6 +10,7 @@
     import { codeMapHost } from '../codemap-host.svelte.js';
     import { viewIdOf } from '../diagrams-nav.js';
     import { statMark } from '../diagram-marks.js';
+    import { statSpan } from '$lib/stat-span.js';
 
     let { data } = $props();
 
@@ -43,6 +44,7 @@
         // Kanji mode draws the mark, icon mode the icon (N5a, #133).
         kanji: statMark(s.label),
         icon: s.icon,
+        span: statSpan(s.label, s.value),
         href: s.lens ? hrefFor(s.lens) : undefined,
         attrs: { 'data-testid': `diagram-stat-${s.label}` },
     });

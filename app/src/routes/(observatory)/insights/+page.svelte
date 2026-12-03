@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import { ShellScreen } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
+  import { statSpan } from '$lib/stat-span.js';
   import { senseiApi } from '$lib/api.js';
   import { appState } from '$lib/appstate.svelte.js';
   import { openWorkspaceWindow } from '$lib/stores/windows.svelte.js';
@@ -30,9 +31,9 @@
 
   // The header's now/soon/settled counts, as the shell's stats band.
   const cards = $derived<ShellStat[]>([
-    { id: 'now', title: 'Now', value: board.counts.now, tone: 'accent' as const },
-    { id: 'soon', title: 'Soon', value: board.counts.soon, tone: 'warning' as const },
-    { id: 'settled', title: 'Settled', value: board.counts.settled, tone: 'success' as const },
+    { id: 'now', title: 'Now', value: board.counts.now, span: statSpan('Now', board.counts.now), tone: 'accent' as const },
+    { id: 'soon', title: 'Soon', value: board.counts.soon, span: statSpan('Soon', board.counts.soon), tone: 'warning' as const },
+    { id: 'settled', title: 'Settled', value: board.counts.settled, span: statSpan('Settled', board.counts.settled), tone: 'success' as const },
   ]);
   function apply(rec: RecCardVm): void {
     void board.apply(api, rec);

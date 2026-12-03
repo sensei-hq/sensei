@@ -4,6 +4,7 @@
     import { ShellScreen } from '@sensei/ui';
     import type { ShellStat } from '@rokkit/app';
     import { KANJI_ICONS } from '$lib/glyph-vocabulary';
+    import { statSpan } from '$lib/stat-span.js';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
     import { DriftScan, driftDotStatus } from '$lib/traceability.svelte.js';
@@ -27,9 +28,9 @@
         data.error
             ? undefined
             : [
-                  { id: 'tracked', title: 'Tracked', value: data.total, tone: 'ink' as const },
-                  { id: 'drifted', title: 'Drifted', value: data.drifted, tone: 'warning' as const },
-                  { id: 'broken', title: 'Broken', value: data.broken, tone: 'danger' as const },
+                  { id: 'tracked', title: 'Tracked', value: data.total, span: statSpan('Tracked', data.total), tone: 'ink' as const },
+                  { id: 'drifted', title: 'Drifted', value: data.drifted, span: statSpan('Drifted', data.drifted), tone: 'warning' as const },
+                  { id: 'broken', title: 'Broken', value: data.broken, span: statSpan('Broken', data.broken), tone: 'danger' as const },
               ],
     );
 </script>

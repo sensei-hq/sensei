@@ -7,7 +7,8 @@
   import { Kanji } from '$lib/components';
   import { ShellScreen } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
-  import { Button } from '@rokkit/ui';
+  import { statSpan } from '$lib/stat-span.js';
+  import { Button, StatCard } from '@rokkit/ui';
   import { Notice, StateView } from '@sensei/ui';
   import WorkspacePill from '../../../../(observatory)/workspaces/WorkspacePill.svelte';
   import {
@@ -42,6 +43,7 @@
             id: 'ftr-14d',
             title: 'FTR · 14d',
             value: ftr.pct === null ? '—' : `${ftr.pct}%`,
+            span: statSpan('FTR · 14d', ftr.pct === null ? '—' : `${ftr.pct}%`),
             tone: ftr.toneClass === 'text-warning' ? ('warning' as const) : ('ink' as const),
           },
         ]
@@ -67,11 +69,13 @@
 </script>
 
 {#snippet statBlock(s: StatBlock)}
-  <div data-component="stat-card" class="bg-paper-soft border border-paper-edge rounded-lg px-4 py-3">
-    <div class="text-xs tracking-wide uppercase text-ink-soft mb-1">{s.label}</div>
-    <div class="display text-2xl font-normal leading-none {s.toneClass}">{s.value}</div>
-    <div class="text-xs text-ink-soft mt-1">{s.sub}</div>
-  </div>
+  <StatCard
+    label={s.label}
+    value={s.value}
+    tone={s.toneClass === 'text-warning' ? 'warning' : 'ink'}
+    description={s.sub}
+    data-testid={`overview-stat-${s.key}`}
+  />
 {/snippet}
 
 <!-- On the ScreenShell (D87 §9): the workspace mark/name/eyebrow are the

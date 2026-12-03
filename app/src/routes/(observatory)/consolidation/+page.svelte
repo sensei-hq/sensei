@@ -4,6 +4,7 @@
   import { invalidateAll } from '$app/navigation';
   import { ShellScreen } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
+  import { statSpan } from '$lib/stat-span.js';
   import { railIcon } from '../observatory-nav';
   import { senseiApi } from '$lib/api.js';
   import { appState } from '$lib/appstate.svelte.js';
@@ -26,9 +27,9 @@
   const cards = $derived<ShellStat[] | undefined>(
     ruleset && meta
       ? [
-          { id: 'version', title: 'Version', value: `v${ruleset.version}`, tone: meta.tone },
-          { id: 'sections', title: 'Sections', value: sections.filter((s) => s.heading).length, tone: 'ink' as const },
-          { id: 'status', title: 'Status', value: meta.label, tone: meta.tone },
+          { id: 'version', title: 'Version', value: `v${ruleset.version}`, span: statSpan('Version', `v${ruleset.version}`), tone: meta.tone },
+          { id: 'sections', title: 'Sections', value: sections.filter((s) => s.heading).length, span: statSpan('Sections', sections.filter((s) => s.heading).length), tone: 'ink' as const },
+          { id: 'status', title: 'Status', value: meta.label, span: statSpan('Status', meta.label), tone: meta.tone },
         ]
       : undefined,
   );

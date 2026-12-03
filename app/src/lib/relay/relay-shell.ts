@@ -8,6 +8,7 @@
 import type { FilterSchema, FilterState, InfoColumn, ShellStat } from '@rokkit/app';
 import type { ToolbarItem } from '@rokkit/ui';
 import { KANJI_ICONS } from '$lib/glyph-vocabulary';
+import { statSpan } from '$lib/stat-span.js';
 
 /** lanes.md §15: a wait at or past this many minutes is too long (one threshold per crew; the default). */
 export const WAIT_THRESHOLD_MIN = 15;
@@ -217,6 +218,7 @@ function stats(input: RelayShellInput, pressed: RelayView): ShellStat[] | null |
     kanji,
     icon: STAT_ICONS[id],
     value,
+    span: statSpan(title, value),
     description,
     tone,
     filter: { key: 'show', value: id },

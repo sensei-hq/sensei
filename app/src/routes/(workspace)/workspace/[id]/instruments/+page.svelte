@@ -5,6 +5,7 @@
     import { toolHealthView } from '$lib/state/mcp.svelte.js';
     import { ShellScreen } from '@sensei/ui';
     import type { ShellStat } from '@rokkit/app';
+    import { statSpan } from '$lib/stat-span.js';
     import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
@@ -40,12 +41,13 @@
         data.error
             ? undefined
             : [
-                  { id: 'tools', title: 'Tools', value: stats.length, tone: 'ink' as const },
-                  { id: 'calls', title: 'Calls', value: fmtCount(totalCalls), tone: 'ink' as const },
+                  { id: 'tools', title: 'Tools', value: stats.length, span: statSpan('Tools', stats.length), tone: 'ink' as const },
+                  { id: 'calls', title: 'Calls', value: fmtCount(totalCalls), span: statSpan('Calls', fmtCount(totalCalls)), tone: 'ink' as const },
                   {
                       id: 'errors',
                       title: 'Errors',
                       value: fmtCount(totalErrors),
+                      span: statSpan('Errors', fmtCount(totalErrors)),
                       tone: totalErrors > 0 ? ('warning' as const) : ('muted' as const),
                   },
               ],

@@ -336,6 +336,20 @@ describe('CodeMap', () => {
     expect(q('[data-testid="codemap-clear-focus"]')).toBeNull();
   });
 
+  it('a long inspector value spans both columns, short ones share a row', async () => {
+    const p = port();
+    const heavy = { ...L0, blocks: [block('p/a', { weight_in: 67890, weight_out: 12345 })] };
+    p.level0 = vi.fn(() => ok(heavy));
+    const map = render(p);
+    await settle();
+    await map.setFocus(p, { kind: 'module', id: 'p/a' });
+    await settle();
+    const pair = q('[data-testid="inspector-stat-Out · in"]') as HTMLElement;
+    expect(pair.className.includes('col-span-2')).toBe(true);
+    const symbols = q('[data-testid="inspector-stat-Symbols"]') as HTMLElement;
+    expect(symbols.className.includes('col-span-2')).toBe(false);
+  });
+
   it('a focused segment’s panel describes the group, with Clear focus and no Open files', async () => {
     const p = port();
     p.level0 = vi.fn((_g, f) => ok(f ? { ...L0, focus: { kind: 'segment' as const, id: 'L0', members: ['p/a'], neighbours: ['p/b'] } } : L0));
