@@ -197,3 +197,36 @@ describe("railIcon", () => {
     expect(railIcon("/no/such/route")).toBeUndefined();
   });
 });
+
+describe("buildNavItems — add-ons (relay spec E3)", () => {
+  const fake = {
+    name: "fake",
+    module: "fake-mod",
+    url: "http://127.0.0.1:7799/ui",
+    title: "Fake",
+    glyph: "継",
+  };
+
+  it("lists no add-on group when none is installed", () => {
+    expect(groups(buildNavItems({ addons: [] })).map((g) => g.text)).toEqual(["Needs you", "Review"]);
+  });
+
+  it("puts each add-on in its own group after Needs you, opening its page", () => {
+    const entries = buildNavItems({ addons: [fake] });
+    expect(groups(entries).map((g) => g.text)).toEqual(["Needs you", "Add-ons", "Review"]);
+    const entry = byHref(entries, "/addons/fake")!;
+    expect(entry).toMatchObject({ kanji: "継", text: "Fake", module: "fake-mod", value: "/addons/fake" });
+    expect(isSolarBoldDuotone(entry.icon)).toBe(true);
+  });
+
+  it("gives a glyph the vocabulary does not know the generic add-on icon", () => {
+    const entry = byHref(buildNavItems({ addons: [{ ...fake, glyph: "✦" }] }), "/addons/fake")!;
+    expect(entry.icon).toBe("i-solar-widget-add-bold-duotone");
+  });
+
+  it("hides an add-on whose module is off", () => {
+    const entries = buildNavItems({ addons: [fake] }, { "fake-mod": false });
+    expect(byHref(entries, "/addons/fake")).toBeUndefined();
+    expect(groups(entries).map((g) => g.text)).not.toContain("Add-ons");
+  });
+});
