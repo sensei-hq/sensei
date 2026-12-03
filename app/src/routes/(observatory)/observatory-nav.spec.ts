@@ -5,6 +5,7 @@ import {
   buildNavItems,
   resolveActiveHref,
   railIcon,
+  ADDON_ICON,
   type NavGroup,
   type NavLink,
 } from "./observatory-nav";
@@ -216,12 +217,16 @@ describe("buildNavItems — add-ons (relay spec E3)", () => {
     expect(groups(entries).map((g) => g.text)).toEqual(["Needs you", "Add-ons", "Review"]);
     const entry = byHref(entries, "/addons/fake")!;
     expect(entry).toMatchObject({ kanji: "継", text: "Fake", module: "fake-mod", value: "/addons/fake" });
-    expect(isSolarBoldDuotone(entry.icon)).toBe(true);
+    const solar = new Set(
+      Object.keys(JSON.parse(readFileSync("node_modules/@iconify-json/solar/icons.json", "utf8")).icons),
+    );
+    expect(isSolarBoldDuotone(entry.icon, solar)).toBe(true);
+    expect(isSolarBoldDuotone(ADDON_ICON, solar)).toBe(true);
   });
 
   it("gives a glyph the vocabulary does not know the generic add-on icon", () => {
     const entry = byHref(buildNavItems({ addons: [{ ...fake, glyph: "✦" }] }), "/addons/fake")!;
-    expect(entry.icon).toBe("i-solar-widget-add-bold-duotone");
+    expect(entry.icon).toBe(ADDON_ICON);
   });
 
   it("hides an add-on whose module is off", () => {

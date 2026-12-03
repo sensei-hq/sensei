@@ -4,7 +4,7 @@
  * The health gate (`sensei:health` in sessionStorage) is owned by HealthState.
  */
 import type { PanelState } from '@rokkit/app';
-import { failureReason, senseiApi } from './api.js';
+import { failureReason, senseiApi, type AddonNav } from './api.js';
 import { hasTauri } from './bootstrap.js';
 import { healthState } from './health-state.svelte.js';
 import { wizardState } from './wizard-state.svelte.js';
@@ -94,6 +94,11 @@ export class AppState {
    *  the observatory footer badges "modified toggles" — a local override
    *  is never silent. */
   toggleLocalOverrides = $state<string[]>([]);
+  /** Installed add-ons the nav shows (relay spec E3); `[]` until loaded. */
+  addons = $state<AddonNav[]>([]);
+  /** Why the add-ons could not be read, or null — the rail and the add-on
+   *  page say so instead of treating a failed read as "none installed". */
+  addonsError = $state<string | null>(null);
 
   /** Every view's remembered panels, read once from `ui.views` and kept whole —
    *  a save writes the entire map back, so this cache must never be written
@@ -358,12 +363,27 @@ export class AppState {
     }
   }
 
+  /** Read the installed add-ons for the rail (relay spec E3). */
+  async loadAddons(): Promise<void> {
+    if (!hasTauri()) return;
+    const read = await senseiApi(this.port).tryGetAddons();
+    if (read.ok) {
+      this.addons = read.data.addons;
+      this.addonsError = null;
+    } else {
+      this.addons = [];
+      this.addonsError = `Add-ons could not be read: ${failureReason(read.error)}`;
+    }
+  }
+
   async reset() {
     this.config = {};
     this.loaded = false;
     this.workspaceCount = null;
     this.toggleStates = {};
     this.toggleLocalOverrides = [];
+    this.addons = [];
+    this.addonsError = null;
 
     // sensei:health is owned by HealthState — do not touch it here.
     // sensei:app-version is owned by the upgrader so an in-flight staged
