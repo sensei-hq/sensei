@@ -38,6 +38,8 @@ pub mod run_watchdog;
 mod sdlc;
 pub mod shutdown;
 #[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod store_tests;
 mod tasks;
 pub mod toggles;
