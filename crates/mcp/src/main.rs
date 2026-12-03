@@ -4,9 +4,8 @@ use std::io::{BufRead, Write};
 use sensei_mcp::{
     ActiveWorkspace, DaemonRequest, HttpMethod, NEEDS_WORKSPACE, WORKSPACES_FOR_RESOLUTION,
     WorkspaceResolution, build_log_event_body, build_relay_wait_request, daemon_request_for_cwd,
-    detect_host, handle_initialize, handle_list_tools, record_outcome_body,
-    resolve_active_workspace_in, resolve_cwd_match_in, resolve_default_workspace,
-    resolve_workspace_in,
+    detect_host, handle_initialize, record_outcome_body, resolve_active_workspace_in,
+    resolve_cwd_match_in, resolve_default_workspace, resolve_workspace_in,
 };
 
 /// The active-workspace pin for THIS MCP session, held in memory — NOT a file.
@@ -22,6 +21,38 @@ static ACTIVE_PIN: std::sync::Mutex<Option<ActiveWorkspace>> = std::sync::Mutex:
 /// the agent into a worktree or another repository.
 static ACTIVE_CHECKOUT: std::sync::Mutex<Option<sensei_mcp::CheckoutPin>> =
     std::sync::Mutex::new(None);
+
+/// The add-on service tools the last `tools/list` showed, and where each is
+/// called (relay spec E2).
+static SERVICE_TOOLS: std::sync::Mutex<Vec<sensei_mcp::services::ServiceTool>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The service tool `name` routes to. A name that is neither a host tool nor
+/// in the routes (a call without a listing first) re-lists the services once.
+fn service_route(
+    name: &str,
+    client: &reqwest::blocking::Client,
+) -> Option<sensei_mcp::services::ServiceTool> {
+    let lookup = || {
+        let routes = SERVICE_TOOLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        sensei_mcp::services::route(name, &routes).cloned()
+    };
+    if let Some(tool) = lookup() {
+        return Some(tool);
+    }
+    if sensei_mcp::host_tool_names().contains(name) {
+        return None;
+    }
+    list_tools(client);
+    lookup()
+}
+
+/// `tools/list`: the host's tools and entitled services', the routes kept.
+fn list_tools(client: &reqwest::blocking::Client) -> Value {
+    let (listed, routes) = sensei_mcp::handle_list_tools_and_services(client);
+    *SERVICE_TOOLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = routes;
+    listed
+}
 
 /// Prepend a note (as its own text block) to a tool result's `content` — used to surface a
 /// stale-pin workspace override so a mis-resolution is visible, not silent.
@@ -207,7 +238,7 @@ fn main() {
                 handle_initialize()
             }
             "notifications/initialized" => continue,
-            "tools/list" => handle_list_tools(),
+            "tools/list" => list_tools(&client),
             "tools/call" => handle_call_tool(&params, &client, &cwd, &base, detected_host),
             "resources/list" => json!({"resources": []}),
             "prompts/list" => json!({"prompts": []}),
@@ -254,6 +285,10 @@ fn handle_call_tool(
         (args, at)
     };
     let cwd = located.as_str();
+
+    if let Some(tool) = service_route(tool_name, client) {
+        return sensei_mcp::services::call(client, &tool, &args, cwd, detected_host);
+    }
 
     // A required argument that is missing is the caller's mistake, said as one —
     // sent on as an empty value it came back as an empty, plausible answer.

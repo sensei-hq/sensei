@@ -11,7 +11,7 @@
 //! its tools list only under a verified toggle manifest with its module `on`.
 //! The daemon's credentials are never sent to a service.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use sensei_foundation::services::{Capability, ServiceManifest, ServiceRegistry};
@@ -42,8 +42,12 @@ pub fn listed_services<'a>(
     registry: &'a ServiceRegistry,
     toggles: &ToggleManifest,
 ) -> Vec<&'a ServiceManifest> {
-    let _ = (registry, toggles, Capability::McpTools);
-    vec![]
+    registry
+        .services
+        .iter()
+        .filter(|s| s.has(Capability::McpTools))
+        .filter(|s| toggles.modules.get(&s.module).is_some_and(|m| m.state == "on"))
+        .collect()
 }
 
 /// The tools in one service's listing, and the problems that left any out.
@@ -52,20 +56,85 @@ pub fn tools_from_listing(
     listing: &Value,
     host_names: &HashSet<String>,
 ) -> (Vec<ServiceTool>, Vec<String>) {
-    let _ = (service, listing, host_names);
-    (vec![], vec![])
+    let Some(entries) = listing.get("tools").and_then(Value::as_array) else {
+        return (
+            vec![],
+            vec![format!("service `{}`: its tool listing has no `tools` array", service.name)],
+        );
+    };
+    let mut tools = Vec::new();
+    let mut problems = Vec::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let Some(name) = entry.get("name").and_then(Value::as_str).filter(|n| is_tool_name(n))
+        else {
+            problems.push(format!(
+                "service `{}`: tool #{i} has no valid name (lowercase letters, digits, `_`) — dropped",
+                service.name
+            ));
+            continue;
+        };
+        if host_names.contains(name) {
+            problems.push(format!(
+                "service `{}`: tool `{name}` shadows a host tool — dropped",
+                service.name
+            ));
+            continue;
+        }
+        let secs = entry
+            .get("timeout_secs")
+            .and_then(Value::as_u64)
+            .map_or(DEFAULT_TIMEOUT_SECS, |s| s.clamp(1, MAX_TIMEOUT_SECS));
+        let mut definition = entry.clone();
+        if let Some(fields) = definition.as_object_mut() {
+            fields.remove("timeout_secs");
+        }
+        tools.push(ServiceTool {
+            service: service.name.clone(),
+            base_url: service.base_url.clone(),
+            name: name.to_string(),
+            definition,
+            timeout: Duration::from_secs(secs),
+        });
+    }
+    (tools, problems)
+}
+
+fn is_tool_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 /// Every service's tools together, a name two services claim dropped from both.
 pub fn merge(per_service: Vec<Vec<ServiceTool>>) -> (Vec<ServiceTool>, Vec<String>) {
-    let _ = per_service;
-    (vec![], vec![])
+    let all: Vec<ServiceTool> = per_service.into_iter().flatten().collect();
+    let mut owners: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for tool in &all {
+        owners.entry(tool.name.as_str()).or_default().push(tool.service.as_str());
+    }
+    let problems = owners
+        .iter()
+        .filter(|(_, services)| services.len() > 1)
+        .map(|(name, services)| {
+            let services: Vec<String> = services.iter().map(|s| format!("`{s}`")).collect();
+            format!(
+                "tool `{name}` is offered by services {} — dropped from all",
+                services.join(", ")
+            )
+        })
+        .collect();
+    let kept = all.iter().filter(|t| owners[t.name.as_str()].len() == 1).cloned().collect();
+    (kept, problems)
+}
+
+/// The service tool a call names, if a service offers it. Host tools never
+/// reach here: a listing drops a service tool that shadows one.
+pub fn route<'a>(name: &str, routes: &'a [ServiceTool]) -> Option<&'a ServiceTool> {
+    routes.iter().find(|t| t.name == name)
 }
 
 /// `base_url` joined with an endpoint path.
 pub fn endpoint(base_url: &str, path: &str) -> String {
-    let _ = (base_url, path);
-    String::new()
+    format!("{}{path}", base_url.trim_end_matches('/'))
 }
 
 /// Ask each listed service for its tools.
@@ -74,8 +143,38 @@ pub fn fetch_tools(
     services: &[&ServiceManifest],
     host_names: &HashSet<String>,
 ) -> (Vec<ServiceTool>, Vec<String>) {
-    let _ = (client, services, host_names);
-    (vec![], vec![])
+    let mut per_service = Vec::new();
+    let mut problems = Vec::new();
+    for service in services {
+        match fetch_listing(client, service) {
+            Ok(listing) => {
+                let (tools, found) = tools_from_listing(service, &listing, host_names);
+                per_service.push(tools);
+                problems.extend(found);
+            }
+            Err(e) => problems.push(format!("service `{}`: tools not listed: {e}", service.name)),
+        }
+    }
+    let (tools, clashes) = merge(per_service);
+    problems.extend(clashes);
+    (tools, problems)
+}
+
+fn fetch_listing(
+    client: &reqwest::blocking::Client,
+    service: &ServiceManifest,
+) -> Result<Value, String> {
+    let url = endpoint(&service.base_url, "/mcp/tools");
+    let resp = client
+        .get(&url)
+        .timeout(LIST_TIMEOUT)
+        .send()
+        .map_err(|e| format!("unreachable at {url}: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("{url} answered {status}"));
+    }
+    resp.json::<Value>().map_err(|e| format!("{url} answered unreadable JSON: {e}"))
 }
 
 /// Forward one call to the service that offers the tool.
@@ -86,8 +185,35 @@ pub fn call(
     cwd: &str,
     host: Option<&str>,
 ) -> Value {
-    let _ = (client, tool, arguments, cwd, host);
-    json!({})
+    let url = endpoint(&tool.base_url, "/mcp/call");
+    let body = json!({
+        "name": tool.name,
+        "arguments": arguments,
+        "context": {"cwd": cwd, "host": host},
+    });
+    let failed = |why: String| {
+        json!({
+            "content": [{"type": "text", "text": format!("{}: service `{}` {why}", tool.name, tool.service)}],
+            "isError": true
+        })
+    };
+    let resp = match client.post(&url).timeout(tool.timeout).json(&body).send() {
+        Ok(resp) => resp,
+        Err(e) => return failed(format!("is unreachable at {url}: {e}")),
+    };
+    let status = resp.status();
+    let text = match resp.text() {
+        Ok(text) => text,
+        Err(e) => return failed(format!("answered {status} with an unreadable body: {e}")),
+    };
+    if !status.is_success() {
+        return failed(format!("answered {status}: {text}"));
+    }
+    match serde_json::from_str::<Value>(&text) {
+        Ok(result) if result.get("content").is_some_and(Value::is_array) => result,
+        Ok(_) => failed(format!("answered {status} with no tool result (`content` array): {text}")),
+        Err(e) => failed(format!("answered {status} with unreadable JSON: {e}")),
+    }
 }
 
 #[cfg(test)]

@@ -1502,6 +1502,75 @@ pub fn handle_list_tools() -> Value {
     }
 }
 
+/// The name of every host tool, listed or not: a service may shadow none.
+pub fn host_tool_names() -> &'static std::collections::HashSet<String> {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        full_catalog()["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect()
+    })
+}
+
+/// `tools/list` under a verified manifest, with each entitled add-on
+/// service's tools after the host's (relay spec E2). Returns the routes the
+/// listed service tools are called through. A service that cannot be listed
+/// is left out and said on stderr, never silently.
+pub fn handle_list_tools_with_services(
+    manifest: &sensei_foundation::toggles::ToggleManifest,
+    registry: &sensei_foundation::services::ServiceRegistry,
+    client: &reqwest::blocking::Client,
+) -> (Value, Vec<services::ServiceTool>) {
+    let mut listed = handle_list_tools_with(manifest);
+    let entitled = services::listed_services(registry, manifest);
+    let (tools, problems) = services::fetch_tools(client, &entitled, host_tool_names());
+    for problem in problems {
+        eprintln!("services: {problem}");
+    }
+    if let Some(list) = listed.get_mut("tools").and_then(Value::as_array_mut) {
+        list.extend(tools.iter().map(|t| t.definition.clone()));
+    }
+    (listed, tools)
+}
+
+/// `tools/list` as the server answers it: the host's tools by the active
+/// manifest, plus entitled services'. A paid add-on fails closed, so without a
+/// verified manifest no service is asked.
+pub fn handle_list_tools_and_services(
+    client: &reqwest::blocking::Client,
+) -> (Value, Vec<services::ServiceTool>) {
+    match active_manifest() {
+        ManifestState::Missing => (full_catalog(), vec![]),
+        ManifestState::Verified(manifest) => {
+            handle_list_tools_with_services(&manifest, &service_registry(), client)
+        }
+        ManifestState::Corrupt => (json!({ "tools": [] }), vec![]),
+    }
+}
+
+/// The installed add-on services; a manifest the registry rejected, or a
+/// directory it cannot read, is said on stderr.
+fn service_registry() -> sensei_foundation::services::ServiceRegistry {
+    use sensei_foundation::services as svc;
+    let dir = svc::services_dir(&sensei_foundation::config().sensei_dir());
+    match svc::load(&dir) {
+        Ok(registry) => {
+            for r in &registry.rejected {
+                eprintln!("services: {} rejected: {}", r.path.display(), r.reason);
+            }
+            registry
+        }
+        Err(e) => {
+            eprintln!("services: {} unreadable, no add-on tools listed: {e}", dir.display());
+            svc::ServiceRegistry::default()
+        }
+    }
+}
+
 /// The unfiltered catalog. `handle_list_tools` is the only production
 /// caller; tests pin it via the filtered entry points.
 fn full_catalog() -> Value {
