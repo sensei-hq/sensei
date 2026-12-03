@@ -31,11 +31,11 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::ticker;
 use crate::tasks::{Task, TaskKind};
 use chrono::Utc;
+use sensei_store::pg_store::PgStore;
 
 /// `sensei.config` key holding the last reconcile-scan run (epoch millis).
 const LAST_RUN_KEY: &str = "reconcile.last_run";

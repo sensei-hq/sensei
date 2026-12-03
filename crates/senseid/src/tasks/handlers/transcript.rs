@@ -29,7 +29,7 @@ fn watches_transcripts() -> bool {
 /// changed. Called at boot, after every consent change, and on every
 /// scheduler tick (so an adapter dir created later is picked up).
 pub async fn sync_transcript_watches(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     queue: &std::sync::Arc<TaskQueue>,
 ) {
     use crate::watcher::root_watcher::{RootWatcher, WatchKind};
@@ -111,7 +111,7 @@ pub async fn run_backfill(ctx: &TaskContext, task: &Task) -> Result<u32, String>
 /// execution log forms a tree a follower can aggregate.
 pub async fn backfill(
     queue: &TaskQueue,
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     parent: Option<u64>,
     since: Option<i64>,
 ) -> BackfillOutcome {

@@ -8,12 +8,12 @@
 //! session of the persona the membership is bound to — the only credential the
 //! dōjō accepts (#236 step 4).
 
-use crate::db::pg_store::DojoMembership;
 use dojo_protocol::relay::{
     RelayInboxAck, RelayInboxItem, RelayInboxPull, RelayInboxStatus, RelaySegment,
     RelaySegmentsPublish, RelaySessionAck, RelaySessionUpdate,
 };
 use dojo_protocol::{ArtifactPullResponse, PublishArtifactResponse, PublishedArtifact};
+use sensei_store::pg_store::DojoMembership;
 use std::time::Duration;
 
 /// A resolved endpoint for talking to one Dōjō membership: the registry base +
@@ -659,7 +659,7 @@ mod tests {
 
     fn bound(slot: Option<&str>) -> DojoMembership {
         DojoMembership {
-            persona: Some(crate::db::pg_store::MembershipPersona {
+            persona: Some(sensei_store::pg_store::MembershipPersona {
                 persona_id: uuid::Uuid::new_v4(),
                 session_slot: slot.map(str::to_string),
             }),

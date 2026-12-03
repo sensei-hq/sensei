@@ -27,7 +27,7 @@ use serde_json::json;
 use sensei_model::model::analysis::narration::InsightKind;
 
 use super::narration_cache::{self, CopyLimits};
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// The deterministic facts one day's explainer is built from — a single
 /// (workspace, metric, day) datapoint. `value`/`prev_value`/`delta` are the

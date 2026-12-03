@@ -293,13 +293,13 @@ pub(crate) fn timestamp(
 /// repository, spec tracker-github §H5): then only trackers on that host answer.
 /// A typed `path#n` carries no host and matches by path alone.
 pub fn tracker_for_key<'a>(
-    trackers: &'a [crate::db::pg_store::trackers::TrackerRow],
+    trackers: &'a [sensei_store::pg_store::trackers::TrackerRow],
     key: &str,
     host: Option<&str>,
-) -> Option<&'a crate::db::pg_store::trackers::TrackerRow> {
+) -> Option<&'a sensei_store::pg_store::trackers::TrackerRow> {
     use sensei_model::model::tracker::TrackerKind;
     let (path, _) = parse_key(key)?;
-    let on_host = |t: &crate::db::pg_store::trackers::TrackerRow| {
+    let on_host = |t: &sensei_store::pg_store::trackers::TrackerRow| {
         host.is_none_or(|h| {
             reqwest::Url::parse(&t.base_url)
                 .ok()
@@ -307,7 +307,7 @@ pub fn tracker_for_key<'a>(
                 .unwrap_or(false)
         })
     };
-    let mut best: Option<(&crate::db::pg_store::trackers::TrackerRow, usize)> = None;
+    let mut best: Option<(&sensei_store::pg_store::trackers::TrackerRow, usize)> = None;
     for t in trackers
         .iter()
         .filter(|t| TrackerKind::parse(&t.kind) == Some(TrackerKind::Gitlab) && on_host(t))
@@ -327,11 +327,11 @@ pub fn tracker_for_key<'a>(
 /// (tracker-github §H5). `holding` are the trackers whose mirror holds a task of the
 /// key's repository; they are tried first among GitHub's.
 pub fn candidates_for_key<'a>(
-    trackers: &'a [crate::db::pg_store::trackers::TrackerRow],
+    trackers: &'a [sensei_store::pg_store::trackers::TrackerRow],
     key: &str,
     host: Option<&str>,
     holding: &[uuid::Uuid],
-) -> Vec<&'a crate::db::pg_store::trackers::TrackerRow> {
+) -> Vec<&'a sensei_store::pg_store::trackers::TrackerRow> {
     use sensei_model::model::tracker::TrackerKind;
     // A project spans repositories, so the path cannot pick a GitHub board: those
     // holding the repository first, then the rest; containment decides (§H5.3).
@@ -538,11 +538,11 @@ mod tests {
 
     #[test]
     fn the_longest_full_path_answers_a_key() {
-        let row = |kind: &str, full_path: &str| crate::db::pg_store::trackers::TrackerRow {
+        let row = |kind: &str, full_path: &str| sensei_store::pg_store::trackers::TrackerRow {
             kind: kind.into(),
             base_url: "https://gitlab.example.com".into(),
             params: serde_json::json!({"full_path": full_path}),
-            ..crate::db::pg_store::trackers::TrackerRow::test_default()
+            ..sensei_store::pg_store::trackers::TrackerRow::test_default()
         };
         let trackers = [
             row("gitlab", "acme"),
@@ -569,11 +569,11 @@ mod tests {
     fn a_key_read_on_one_host_never_reaches_a_tracker_on_another() {
         // tracker-github §H5: a bare `#12` keeps its folder's host, so a GitLab board
         // whose path happens to match cannot answer for another forge's ticket.
-        let row = |base: &str, full_path: &str| crate::db::pg_store::trackers::TrackerRow {
+        let row = |base: &str, full_path: &str| sensei_store::pg_store::trackers::TrackerRow {
             kind: "gitlab".into(),
             base_url: base.into(),
             params: serde_json::json!({"full_path": full_path}),
-            ..crate::db::pg_store::trackers::TrackerRow::test_default()
+            ..sensei_store::pg_store::trackers::TrackerRow::test_default()
         };
         let trackers =
             [row("https://gitlab.example.com", "acme"), row("https://git.other.org", "acme")];
@@ -599,12 +599,12 @@ mod tests {
     #[test]
     fn a_key_is_tried_on_its_own_forge_and_github_boards_holding_its_repo_first() {
         let row = |kind: &str, base: &str, full_path: Option<&str>, n: u128| {
-            crate::db::pg_store::trackers::TrackerRow {
+            sensei_store::pg_store::trackers::TrackerRow {
                 id: uuid::Uuid::from_u128(n),
                 kind: kind.into(),
                 base_url: base.into(),
                 params: serde_json::json!({"full_path": full_path}),
-                ..crate::db::pg_store::trackers::TrackerRow::test_default()
+                ..sensei_store::pg_store::trackers::TrackerRow::test_default()
             }
         };
         let trackers = [

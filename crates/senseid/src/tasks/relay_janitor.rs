@@ -131,7 +131,7 @@ pub fn scavenge_dir(dir: &Path, older_than: Duration) -> u64 {
 
 /// Run one full cascade, every stage guarded: a stage that fails logs and
 /// the cascade continues. Returns what the pass reclaimed.
-pub async fn run(pg: &crate::db::pg_store::PgStore) -> JanitorReport {
+pub async fn run(pg: &sensei_store::pg_store::PgStore) -> JanitorReport {
     let mut report = JanitorReport::default();
     let roots: Vec<PathBuf> = pg
         .janitor_git_roots()
@@ -264,17 +264,17 @@ async fn run_clean(root: &Path, cmd: &CleanCommand) -> Result<(), String> {
 
 /// One pass at wall-clock now, for the `relay_janitor` schedule (hourly)
 /// and the sentinel's watermark trigger.
-pub async fn tick(pg: std::sync::Arc<crate::db::pg_store::PgStore>) -> Result<(), String> {
+pub async fn tick(pg: std::sync::Arc<sensei_store::pg_store::PgStore>) -> Result<(), String> {
     run(&pg).await;
     Ok(())
 }
 
 /// Spawn the janitor for the daemon's lifetime.
-pub fn spawn(pg: std::sync::Arc<crate::db::pg_store::PgStore>) {
+pub fn spawn(pg: std::sync::Arc<sensei_store::pg_store::PgStore>) {
     tokio::spawn(serve(pg));
 }
 
-async fn serve(pg: std::sync::Arc<crate::db::pg_store::PgStore>) {
+async fn serve(pg: std::sync::Arc<sensei_store::pg_store::PgStore>) {
     let store = pg.clone();
     crate::tasks::ticker::run_scheduled(
         pg,

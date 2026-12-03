@@ -51,7 +51,7 @@ pub(crate) async fn mark_folder_indexed_fail_closed(
 /// permission errors never delete a live index. A present path returns
 /// false — a missing ROW for a live path is still the caller's error.
 pub(crate) async fn prune_if_folder_vanished(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_path: &str,
 ) -> Result<bool, String> {
     if super::scan::dir_present(std::path::Path::new(folder_path)) {

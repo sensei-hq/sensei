@@ -59,7 +59,7 @@
 //! EXCLUDED.props` REPLACES a key rather than appending, so the second write
 //! erased the first's occurrences with nothing counting the loss. So the list is
 //! an OBJECT KEYED BY FILE, merged by
-//! [`crate::db::pg_store::PgStore::merge_edge_occurrences`]. The same `||`
+//! [`sensei_store::pg_store::PgStore::merge_edge_occurrences`]. The same `||`
 //! then does both jobs: it replaces this file's list, so a re-scan drops spans
 //! that have moved, and it leaves every other file's alone. What that still
 //! cannot cover is counted — see [`EdgeCollision`].
@@ -78,11 +78,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::db::pg_store::{
+use sensei_model::graph_facts::{EdgeFact, OnMiss, TargetRef};
+use sensei_store::pg_store::{
     CallSiteColumns, EdgeColumns, NodeColumns, PgStore, StoredCallSite, StoredSchemaEntity,
     UnplacedRef,
 };
-use sensei_model::graph_facts::{EdgeFact, OnMiss, TargetRef};
 
 use sensei_model::model::code_graph::facts::{
     Binding, CallArg, CallSite, DeclaredType, Evidence, FileFacts, FkAction, Import, ImportOrigin,
@@ -1200,7 +1200,7 @@ fn occurrence_from_prop(value: &serde_json::Value) -> Option<Occurrence> {
 /// than appending, and that is exactly the behaviour wanted PER FILE (a re-scan
 /// must drop spans that have moved) and exactly the wrong behaviour ACROSS
 /// files (the second write would erase the first). Keying by file gets both:
-/// see [`crate::db::pg_store::PgStore::merge_edge_occurrences`].
+/// see [`sensei_store::pg_store::PgStore::merge_edge_occurrences`].
 fn occurrences_prop(row: &EdgeRow) -> serde_json::Value {
     serde_json::Value::Array(row.occurrences.iter().map(occurrence_prop).collect())
 }
@@ -1533,7 +1533,7 @@ async fn node_for(
         None => {
             let (kind, name) = stub_kind_and_name(fqn)?;
             store
-                .upsert_node_by_fqn(crate::db::pg_store::FqnNode {
+                .upsert_node_by_fqn(sensei_store::pg_store::FqnNode {
                     folder_id,
                     fqn,
                     kind,
@@ -2011,11 +2011,9 @@ fn params_from_props(props: &serde_json::Value) -> Option<Vec<Param>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::db::pg_store::graph_seed::SeedGraph;
+    use sensei_store::pg_store::graph_seed::SeedGraph;
     use std::collections::BTreeSet;
 
-    use crate::db::pg_store::PgStore;
-    use crate::db::pg_store::tests::create_test_folder;
     use crate::tasks::code_index::persist;
     use sensei_indexer::lang::Source;
     use sensei_indexer::lang::rust;
@@ -2024,6 +2022,8 @@ mod tests {
         DeclaredType, FileFacts, Language, Param, Reason, RelationKind, Rung, SchemaFact,
         SchemaSource, Symbol,
     };
+    use sensei_store::pg_store::PgStore;
+    use sensei_store::pg_store::test_support::create_test_folder;
 
     /// One file carrying one of everything the round-trip has to preserve: a
     /// stated return type, a stated field type, a doc comment, three
@@ -2740,7 +2740,7 @@ public class ShopContext : DbContext {
         assert_eq!(only_orders.objects, 1);
         assert_eq!(
             only_orders.unplaced_refs,
-            vec![crate::db::pg_store::UnplacedRef {
+            vec![sensei_store::pg_store::UnplacedRef {
                 from: facts.schema[0].fqn.as_str().to_string(),
                 from_column: elsewhere.from_column.clone(),
                 to: elsewhere.to.as_str().to_string(),
@@ -2953,7 +2953,7 @@ public class ShopContext : DbContext {
             .insert_edge(
                 &folder,
                 &source,
-                crate::db::pg_store::EdgeTarget::Unresolved {
+                sensei_store::pg_store::EdgeTarget::Unresolved {
                     name: Some("something_legacy_saw"),
                     file: None,
                 },
@@ -2993,7 +2993,7 @@ public class ShopContext : DbContext {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let sources = [
             ("tasks/code_index/persist.rs", root.join("src/tasks/code_index/persist.rs")),
-            ("db/pg_store/indexer.rs", root.join("src/db/pg_store/indexer.rs")),
+            ("store/src/pg_store/indexer.rs", root.join("../store/src/pg_store/indexer.rs")),
         ];
         // Every type that crosses the fact/row boundary in either direction.
         let required = [
@@ -3864,7 +3864,7 @@ public class ShopContext : DbContext {
     /// appearing on either row has to be looked at rather than skipped past.
     #[tokio::test]
     async fn a_reference_to_an_external_names_its_package_in_all_four_places() {
-        use crate::db::pg_store::LibColumns;
+        use sensei_store::pg_store::LibColumns;
 
         let facts = walked();
         let store = PgStore::connect_test().await.expect("the test database must be reachable");

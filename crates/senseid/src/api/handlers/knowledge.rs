@@ -2,7 +2,6 @@
 
 use crate::api::handlers::err;
 use crate::api::state::AppState;
-use crate::db::pg_store::{InsertMemory, OutcomeRow};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -11,6 +10,7 @@ use axum::{
 use sensei_model::model::collective::generalise::{
     Generalisation, build_generalise_request, parse_generalise_response,
 };
+use sensei_store::pg_store::{InsertMemory, OutcomeRow};
 use serde::Deserialize;
 
 /// Resolve a governance namespace from either an explicit `namespace_id` or a
@@ -185,7 +185,7 @@ pub(crate) async fn get_context(
         .map(|s| (s, q.feature.as_deref().filter(|f| !f.is_empty())));
     let blob = state
         .pg
-        .assemble_context(&crate::db::pg_store::ContextQuery {
+        .assemble_context(&sensei_store::pg_store::ContextQuery {
             workspace_id: pid,
             stack_ids: &stack_ids,
             tags: tags.as_deref(),
@@ -281,7 +281,7 @@ pub(crate) async fn get_rules(
 /// `<dir>/rules.md`, returning the path and rule count. `dir` is injected so the
 /// daemon passes `~/.sensei` and tests can pass a temp dir.
 pub(crate) async fn materialize_global_rules(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     dir: &std::path::Path,
 ) -> Result<(std::path::PathBuf, usize), String> {
     // The always-on global set = general/user memories + the packs adopted at those
@@ -727,7 +727,7 @@ const CURATABLE_STATES: &[&str] =
 /// Strength increment applied by one reinforce action — the standard per-event
 /// bump (`reinforce_memory` caps the running total). Lives one layer down;
 /// the verdict-driven reinforce shares it.
-use crate::db::pg_store::REINFORCE_AMOUNT;
+use sensei_store::pg_store::REINFORCE_AMOUNT;
 
 /// Parse an `{id}` path segment into a memory `Uuid`, or 400.
 fn parse_memory_id(id: &str) -> Result<uuid::Uuid, (StatusCode, Json<serde_json::Value>)> {
@@ -1304,7 +1304,7 @@ pub(crate) async fn create_source(
     };
     let id = state
         .pg
-        .create_knowledge_source(&crate::db::pg_store::NewKnowledgeSource {
+        .create_knowledge_source(&sensei_store::pg_store::NewKnowledgeSource {
             kind: b.kind.unwrap_or_else(|| "hive_mind".into()),
             name,
             url,
@@ -1637,7 +1637,7 @@ mod tests {
     /// adding a status without updating the filter (or vice versa) fails here.
     #[tokio::test]
     async fn memory_status_filter_matches_enum() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let rows: Vec<(String,)> = sqlx_core::query_as::query_as(
             "SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
               WHERE t.typname = 'memory_status' ORDER BY e.enumsortorder",
@@ -1864,7 +1864,7 @@ mod tests {
 
     #[tokio::test]
     async fn materialize_writes_managed_global_rules_file() {
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let tmp = tempfile::tempdir().unwrap();
         // Writes to the injected temp dir, never the real ~/.sensei.
         let (path, _count) = materialize_global_rules(&pg, tmp.path()).await.unwrap();
@@ -1880,7 +1880,7 @@ mod tests {
         // global ~/.sensei/rules.md (via resolve_local_pack_raws(None)), not just
         // in the per-repo get_rules path. Unique slug/namespace so this never
         // races the constitution seed test on the shared sensei_test DB.
-        let pg = crate::db::pg_store::PgStore::connect_test().await.unwrap();
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.unwrap();
         let pool = pg.pool();
         sqlx_core::query::query(
             "DELETE FROM sensei.rule_packs WHERE slug = 'global-materialize-test'",
@@ -2038,11 +2038,11 @@ mod tests {
     // ── adopted-pack remote fold-in (D83: a failed pull is an error) ────────
 
     /// Minimal [`AppState`] for the DB-backed ruleset tests (the util.rs
-    /// `make_state` shape). Built on [`PgStore::test_store`](crate::db::pg_store::PgStore::test_store),
+    /// `make_state` shape). Built on [`PgStore::test_store`](sensei_store::pg_store::PgStore::test_store),
     /// which panics when the test database is unreachable — a connect fault
     /// is a fault to report, never a reason to pass having run nothing (#204).
     async fn pack_state() -> AppState {
-        let pg = crate::db::pg_store::PgStore::test_store().await;
+        let pg = sensei_store::pg_store::PgStore::test_store().await;
         std::sync::Arc::new(crate::api::state::SharedState {
             task_queue: std::sync::Arc::new(crate::tasks::queue::TaskQueue::new()),
             pg,
@@ -2074,9 +2074,13 @@ mod tests {
     /// `workspace`-scope namespace OF THE WORKSPACE'S NAME (the
     /// `namespaces_for_folder` workspace axis). The name is read back, never
     /// re-derived from the helper's format (F11).
-    async fn seed_pack_folder(pg: &crate::db::pg_store::PgStore, uniq: &uuid::Uuid) -> PackFolder {
+    async fn seed_pack_folder(
+        pg: &sensei_store::pg_store::PgStore,
+        uniq: &uuid::Uuid,
+    ) -> PackFolder {
         let abs = format!("/_test/pack-{uniq}");
-        let (pid, fid) = crate::tasks::test_support::seed_workspace_folder_at(pg, uniq, &abs).await;
+        let (pid, fid) =
+            sensei_store::pg_store::test_support::seed_workspace_folder_at(pg, uniq, &abs).await;
         let (name,): (String,) =
             sqlx_core::query_as::query_as("SELECT name FROM sensei.workspaces WHERE id = $1")
                 .bind(pid)
@@ -2091,12 +2095,12 @@ mod tests {
     /// `registry_url`, and register this test's fixed bearer for it (no
     /// Keychain). Returns the membership id.
     async fn bind_pack_membership(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         workspace_id: &uuid::Uuid,
         registry_url: &str,
         with_bearer: bool,
     ) -> uuid::Uuid {
-        use crate::db::pg_store::NewDojoMembership;
+        use sensei_store::pg_store::NewDojoMembership;
         let mid = uuid::Uuid::new_v4();
         pg.create_dojo_membership(&NewDojoMembership {
             id: mid,
@@ -2436,13 +2440,13 @@ mod tests {
     /// (folder_id, abs_path). Same-name/different-path and shared-repository
     /// shapes are both expressible (the pack fixture is not).
     async fn seed_merged_folder(
-        pg: &crate::db::pg_store::PgStore,
+        pg: &sensei_store::pg_store::PgStore,
         ws: &uuid::Uuid,
         name: &str,
         abs_path: &str,
         repo_key: &str,
     ) -> (uuid::Uuid, String) {
-        let (fid, _) = crate::db::pg_store::tests::create_test_repo_folder(
+        let (fid, _) = sensei_store::pg_store::test_support::create_test_repo_folder(
             pg, name, abs_path, repo_key, "git",
         )
         .await;
@@ -2450,7 +2454,7 @@ mod tests {
         (fid, abs_path.to_string())
     }
 
-    async fn drop_merged_folder(pg: &crate::db::pg_store::PgStore, fid: &uuid::Uuid) {
+    async fn drop_merged_folder(pg: &sensei_store::pg_store::PgStore, fid: &uuid::Uuid) {
         sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
             .bind(fid)
             .execute(pg.pool())

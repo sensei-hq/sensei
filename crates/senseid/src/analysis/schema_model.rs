@@ -16,7 +16,7 @@ use dbd_core::schema_model::{
 };
 use serde::Serialize;
 
-use crate::db::pg_store::{StoredDep, StoredSchemaEntity};
+use sensei_store::pg_store::{StoredDep, StoredSchemaEntity};
 
 /// The `SchemaModel` version these parts are shaped after — v3 for `enums`.
 pub const MODEL_VERSION: u32 = 3;
@@ -180,8 +180,8 @@ pub fn assemble(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::pg_store::StoredSchemaRef;
     use sensei_model::model::code_graph::facts::{SchemaColumn, SchemaIndex};
+    use sensei_store::pg_store::StoredSchemaRef;
 
     fn entity(schema: &str, name: &str, kind: &str) -> StoredSchemaEntity {
         StoredSchemaEntity {

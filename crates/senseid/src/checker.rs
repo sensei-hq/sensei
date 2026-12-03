@@ -14,7 +14,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// How long a single checker may run before it's killed and recorded as `error`.
 const CHECKER_TIMEOUT: Duration = Duration::from_secs(300);
@@ -95,7 +95,7 @@ pub async fn run_checkers(
         let run = match pg.workspace_command_for(folder_id, &checker_ref).await? {
             Some(command) => {
                 let (verdict, exit_code, out) = run_command(&command, cwd).await;
-                pg.insert_check_run(&crate::db::pg_store::CheckRunRow {
+                pg.insert_check_run(&sensei_store::pg_store::CheckRunRow {
                     folder_id,
                     rule_statement: &rule_statement,
                     checker_ref: &checker_ref,
@@ -114,7 +114,7 @@ pub async fn run_checkers(
                 }
             }
             None => {
-                pg.insert_check_run(&crate::db::pg_store::CheckRunRow {
+                pg.insert_check_run(&sensei_store::pg_store::CheckRunRow {
                     folder_id,
                     rule_statement: &rule_statement,
                     checker_ref: &checker_ref,

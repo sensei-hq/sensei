@@ -677,7 +677,7 @@ pub(crate) async fn preview_recommendation_materialization(
     };
 
     // Rule-class (P-A): a governance rule preview.
-    if crate::db::pg_store::PgStore::is_rule_class_action(&action_type) {
+    if sensei_store::pg_store::PgStore::is_rule_class_action(&action_type) {
         return Ok(Json(serde_json::json!({
             "materializable": true, "kind": "rule", "action_type": action_type,
             "title": title, "body": why, "gov_scope": "workspace", "enforcement": "recommended",
@@ -742,7 +742,7 @@ pub(crate) async fn materialize_recommendation(
     };
 
     // ── Rule-class (P-A) ──────────────────────────────────────────────────
-    if crate::db::pg_store::PgStore::is_rule_class_action(&action_type) {
+    if sensei_store::pg_store::PgStore::is_rule_class_action(&action_type) {
         let gov_scope =
             b.gov_scope.as_deref().filter(|s| !s.is_empty()).unwrap_or("workspace").to_string();
         let enforcement = b.enforcement.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -761,7 +761,7 @@ pub(crate) async fn materialize_recommendation(
             .pg
             .accept_recommendation_as_rule(
                 &rec_uuid,
-                &crate::db::pg_store::RuleAcceptance {
+                &sensei_store::pg_store::RuleAcceptance {
                     namespace_id: namespace_id.as_ref(),
                     enforcement,
                     gov_scope: &gov_scope,
@@ -1180,7 +1180,7 @@ pub(crate) async fn create_impact_verdict(
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
     let verdict_id = state
         .pg
-        .create_impact_verdict(&crate::db::pg_store::NewImpactVerdict {
+        .create_impact_verdict(&sensei_store::pg_store::NewImpactVerdict {
             workspace_id: &uuid,
             title: &body.title,
             note: body.note.as_deref(),

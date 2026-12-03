@@ -118,7 +118,7 @@ pub(crate) async fn get_tools(
             let tools = serde_json::Value::Array(manifest.tools.clone());
             state
                 .pg
-                .upsert_mcp_tool_manifest(&crate::db::pg_store::McpManifestRow {
+                .upsert_mcp_tool_manifest(&sensei_store::pg_store::McpManifestRow {
                     server_id: &uuid,
                     tools: &tools,
                     tool_count: manifest.tools.len() as i32,
@@ -136,7 +136,7 @@ pub(crate) async fn get_tools(
             let empty = serde_json::Value::Array(vec![]);
             state
                 .pg
-                .upsert_mcp_tool_manifest(&crate::db::pg_store::McpManifestRow::failed(
+                .upsert_mcp_tool_manifest(&sensei_store::pg_store::McpManifestRow::failed(
                     &uuid, &empty, &msg,
                 ))
                 .await

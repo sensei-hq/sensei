@@ -212,7 +212,7 @@ mod tests {
         // `asked`: discovered an hour ago.
         let pg = ctx.pg();
         let run = pg
-            .start_task_execution(&crate::db::pg_store::TaskExecutionStart {
+            .start_task_execution(&sensei_store::pg_store::TaskExecutionStart {
                 task_id: 1,
                 parent_task_id: None,
                 task_kind: "discover_library",
@@ -232,7 +232,7 @@ mod tests {
             [(&local, format!("{watched}/{local}")), (&stale, format!("/tmp/gone-{uniq}"))]
         {
             let id = pg
-                .upsert_library(&crate::db::pg_store::LibraryRow {
+                .upsert_library(&sensei_store::pg_store::LibraryRow {
                     name,
                     ecosystem: "npm",
                     version: None,

@@ -1,10 +1,10 @@
 use crate::api::state::AppState;
-use crate::db::pg_store::{HookEventRow, SessionOutcomeRow};
 use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Json, Response},
 };
+use sensei_store::pg_store::{HookEventRow, SessionOutcomeRow};
 
 // ── Sessions ────────────────────────────────────────────────────────────────
 
@@ -329,7 +329,7 @@ pub(crate) async fn ingest_hook_event(
                 let is_end = matches!(f.event_type, "Stop" | "SessionEnd");
                 if let Err(e) = state
                     .pg
-                    .record_session_event(&crate::db::pg_store::SessionEventRow {
+                    .record_session_event(&sensei_store::pg_store::SessionEventRow {
                         client_session_id: f.session_id,
                         folder_id: &folder_id,
                         workspace_id: workspace_id.as_ref(),
@@ -388,8 +388,12 @@ impl GateRecord<'_> {
             why,
             reason,
         );
-        let row =
-            crate::db::pg_store::RunEventRow { kind, phase: None, feature: None, detail: &detail };
+        let row = sensei_store::pg_store::RunEventRow {
+            kind,
+            phase: None,
+            feature: None,
+            detail: &detail,
+        };
         let appended = match uuid::Uuid::parse_str(run_id) {
             Ok(id) => self.state.pg.append_run_event(&id, &row).await.map(|_| ()),
             Err(e) => Err(format!("run_id is not a uuid: {e}")),
@@ -860,7 +864,7 @@ pub(crate) async fn update_workflow_state(
         .pg
         .upsert_workflow_state(
             &workspace,
-            &crate::db::pg_store::WorkflowStatePatch {
+            &sensei_store::pg_store::WorkflowStatePatch {
                 phase: body["active_phase"].as_str(),
                 plan: body["active_plan"].as_str(),
                 task: body["active_task"].as_str(),
@@ -952,7 +956,7 @@ mod tests {
     async fn make_state() -> Option<super::AppState> {
         let queue = Arc::new(crate::tasks::queue::TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(SharedState {
             task_queue: queue,
             pg,
@@ -1191,7 +1195,7 @@ mod hook_gate_tests {
 
     /// A mock dōjō: accepts the session publish, acks the raised gate as
     /// `gate-1`, and answers lookups of it with the phone's reply.
-    async fn mock_dojo(phone: Phone) -> crate::db::pg_store::DojoMembership {
+    async fn mock_dojo(phone: Phone) -> sensei_store::pg_store::DojoMembership {
         use axum::extract::State;
         use axum::{Json, Router, routing::post};
         use dojo_protocol::relay::{
@@ -1239,7 +1243,7 @@ mod hook_gate_tests {
 
         let id = uuid::Uuid::new_v4();
         crate::dojo::client::test_bearers::set(id, "device-token-gate");
-        crate::db::pg_store::DojoMembership {
+        sensei_store::pg_store::DojoMembership {
             id,
             registry_url: format!("http://{addr}"),
             tenant_key: "github/acme".into(),

@@ -12,12 +12,12 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 
-use crate::db::pg_store::PgStore;
-use crate::db::pg_store::relay::{RelaySweepReport, RelaySweptTask};
 use crate::relay_events::{decision_asked, with_lane_row, with_run_row, with_task_row};
 use sensei_model::model::events::{LaneChange, LaneReason, RunChange, StateEvent};
 use sensei_relay::RelayError;
 use sensei_relay::gate::GateRunner;
+use sensei_store::pg_store::PgStore;
+use sensei_store::pg_store::relay::{RelaySweepReport, RelaySweptTask};
 
 /// One pass at wall-clock now.
 pub async fn tick<G: GateRunner>(

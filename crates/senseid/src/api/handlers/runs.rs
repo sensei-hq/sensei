@@ -230,7 +230,7 @@ pub(crate) async fn pause_run(
     // Cadence marker so the feed shows the pause + when it resumes. Best-effort.
     let _ = state
         .pg
-        .append_run_event(&run_id, &crate::db::pg_store::RunEventRow { kind: RunEventKind::PausedOnLimit, phase: None, feature: None, detail: &serde_json::json!({ "until": until, "reason": reason, "via": "pause_run" }) })
+        .append_run_event(&run_id, &sensei_store::pg_store::RunEventRow { kind: RunEventKind::PausedOnLimit, phase: None, feature: None, detail: &serde_json::json!({ "until": until, "reason": reason, "via": "pause_run" }) })
         .await;
 
     match state.pg.get_run(&run_id).await {
@@ -369,7 +369,7 @@ pub(crate) async fn update_task_status(
     if let Some(kind) = task_event_kind(new_state) {
         let _ = state
             .pg
-            .append_run_event(&run_id, &crate::db::pg_store::RunEventRow { kind, phase: None, feature: Some(&task_id), detail: &serde_json::json!({ "state": new_state.as_db_str(), "note": note, "via": "update_task_status" }) })
+            .append_run_event(&run_id, &sensei_store::pg_store::RunEventRow { kind, phase: None, feature: Some(&task_id), detail: &serde_json::json!({ "state": new_state.as_db_str(), "note": note, "via": "update_task_status" }) })
             .await;
     }
     Ok(Json(serde_json::json!({ "ok": true, "task_id": task_id, "state": new_state.as_db_str() })))
@@ -427,7 +427,7 @@ pub(crate) async fn report_run_outcome(
         .pg
         .append_run_event(
             &run_id,
-            &crate::db::pg_store::RunEventRow {
+            &sensei_store::pg_store::RunEventRow {
                 kind,
                 phase: None,
                 feature: None,
@@ -521,7 +521,7 @@ mod tests {
     async fn make_state() -> Option<AppState> {
         let queue = Arc::new(TaskQueue::new());
         let gateway = crate::api::gateway_init::init_gateway_test().await;
-        let pg = crate::db::pg_store::PgStore::connect_test().await.ok()?;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
         Some(Arc::new(SharedState {
             task_queue: queue,
             pg,
@@ -631,7 +631,7 @@ mod tests {
             .pg
             .append_run_event(
                 &id,
-                &crate::db::pg_store::RunEventRow {
+                &sensei_store::pg_store::RunEventRow {
                     kind: RunEventKind::Housekeeping,
                     phase: None,
                     feature: None,

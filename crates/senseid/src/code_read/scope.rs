@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// The shape of the scope served.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -323,7 +323,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let main = crate::tasks::test_support::seed_repo_folder(
+        let main = sensei_store::pg_store::test_support::seed_repo_folder(
             pg,
             &watch,
             &format!("csmain_{uid}"),

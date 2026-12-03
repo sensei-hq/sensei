@@ -10,7 +10,7 @@ use std::collections::HashMap;
 /// afterwards, OFF this barrier, by [`enrich_community_descriptions`] — so a slow
 /// or failing model can never block a folder from reaching `indexed` (spec W3).
 pub async fn detect_communities_for_folder(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_id: &uuid::Uuid,
 ) -> Result<u32, String> {
     // Load all nodes for this folder.
@@ -90,7 +90,7 @@ pub async fn detect_communities_for_folder(
             .take(5)
             .filter_map(|&idx| uuid::Uuid::parse_str(&node_ids[idx]).ok())
             .collect();
-        assignments.push(crate::db::pg_store::CommunityAssignment {
+        assignments.push(sensei_store::pg_store::CommunityAssignment {
             community_id: (rank + 1) as i32,
             label,
             member_node_ids,
@@ -174,7 +174,7 @@ const COMMUNITY_EDGE_KINDS: &[&str] = &["calls", "imports", "extends", "referenc
 /// `implements` was excluded while it had 0 rows; slice 2 gives it a producer,
 /// so it is back in the set.
 async fn semantic_pairs(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     folder_id: &uuid::Uuid,
     id_to_idx: &HashMap<String, usize>,
     nodes: &[serde_json::Value],
@@ -361,7 +361,7 @@ const DESCRIPTION_ENRICH_CAP: i64 = 25;
 /// NULL / `'null'` written by the authoritative step is left in place — never a
 /// static template (never-fabricate).
 pub async fn enrich_community_descriptions(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     gateway: &gateway::Gateway,
     folder_id: &uuid::Uuid,
 ) {
@@ -404,7 +404,7 @@ pub async fn enrich_community_descriptions(
 /// rejection — NEVER a static template. Cache-first so an unchanged community
 /// reuses its copy (stable text across re-detects).
 async fn generate_description(
-    pg: &crate::db::pg_store::PgStore,
+    pg: &sensei_store::pg_store::PgStore,
     gateway: &gateway::Gateway,
     facts: &serde_json::Value,
 ) -> Option<(String, &'static str)> {

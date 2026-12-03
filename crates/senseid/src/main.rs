@@ -6,7 +6,6 @@ pub mod checker;
 mod code_read;
 mod collective;
 pub mod cost;
-mod db;
 mod dojo;
 mod dojo_client;
 mod engine_boot;
@@ -36,6 +35,8 @@ pub mod run_limits;
 pub mod run_watchdog;
 mod sdlc;
 pub mod shutdown;
+#[cfg(test)]
+mod store_tests;
 mod tasks;
 pub mod toggles;
 pub mod tool_discovery;

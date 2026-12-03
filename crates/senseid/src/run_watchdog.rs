@@ -16,7 +16,7 @@
 //! A hung step is noticed (`Stall`), retried a bounded number of times
 //! (`Recover`), and only escalated to `crashed` (`Crash`) once the bounded
 //! recovery is exhausted. Real progress (a clean drive step) resets the counter
-//! ([`crate::db::pg_store::PgStore::reset_run_recovery`]) so a long overnight run
+//! ([`sensei_store::pg_store::PgStore::reset_run_recovery`]) so a long overnight run
 //! that recovered earlier does not prematurely give up later.
 //!
 //! **The heartbeat-ownership invariant.** Staleness is measured against

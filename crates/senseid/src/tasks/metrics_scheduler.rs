@@ -42,11 +42,11 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::handlers::metrics::HEALTH_TASK_NAME;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::ticker;
 use crate::tasks::{Task, TaskKind};
+use sensei_store::pg_store::PgStore;
 
 /// The rolling window (days) the per-group computers measure over, and the
 /// trailing window the day-keyed groups reopen for late data. Read here for

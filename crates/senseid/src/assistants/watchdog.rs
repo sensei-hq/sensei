@@ -4,8 +4,8 @@
 //! are unit-tested; the loop is thin glue.
 
 use crate::assistants::health::{AdapterCheck, AdapterHealth, CheckStatus, capture_freshness};
-use crate::db::pg_store::PgStore;
 use crate::notifications::{Notifier, NotifyLevel};
+use sensei_store::pg_store::PgStore;
 use std::collections::HashMap;
 use std::sync::Mutex;
 

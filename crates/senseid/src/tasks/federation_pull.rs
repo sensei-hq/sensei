@@ -3,9 +3,9 @@
 //! [`crate::tasks::contribute_scheduler`]; what a pull does lives in
 //! [`crate::federation`].
 
-use crate::db::pg_store::PgStore;
 use crate::federation::pull_source;
 use crate::tasks::ticker::ticker;
+use sensei_store::pg_store::PgStore;
 
 /// Spawned background task: every `interval_secs`, pull every pull-capable source.
 pub fn run_pull_loop(pg: PgStore, interval_secs: u64) {

@@ -56,16 +56,6 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::api::state::AppState;
-use crate::db::pg_store::relay::{
-    RelayAnswerInput, RelayAnswerOutput, RelayAskInput, RelayAskedOf, RelayAssignInput,
-    RelayCaller, RelayCheckpointInput, RelayClaim, RelayClaimedReview, RelayClaimedTask,
-    RelayCreateRunInput, RelayDecisionOption, RelayFileInput, RelayFindingInput, RelayGateInput,
-    RelayHandoverInput, RelayHeartbeatOutput, RelayLaneSession, RelayLimitPauseInput,
-    RelayMergeInput, RelayMessageInput, RelayMessageTo, RelayNudge, RelayPlanInput,
-    RelayReadFilter, RelayRegisterInput, RelayReleaseInput, RelayReportInput, RelayResourceRequest,
-    RelayReviewInput, RelayStartedRun, RelayStepInput, RelayStepOutput, RelayTicketInput,
-    RelayTriageInput,
-};
 use crate::relay_events::{
     decision_asked, item_added, item_leaving, message_sent, with_lane_row, with_run_row,
     with_task_row,
@@ -76,6 +66,16 @@ use sensei_relay::{
     DepsStatus, RelayError, RelayFindingSeverity, RelayItemKind, RelayLeaseState, RelayLimitScope,
     RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
     clamp_wait_timeout,
+};
+use sensei_store::pg_store::relay::{
+    RelayAnswerInput, RelayAnswerOutput, RelayAskInput, RelayAskedOf, RelayAssignInput,
+    RelayCaller, RelayCheckpointInput, RelayClaim, RelayClaimedReview, RelayClaimedTask,
+    RelayCreateRunInput, RelayDecisionOption, RelayFileInput, RelayFindingInput, RelayGateInput,
+    RelayHandoverInput, RelayHeartbeatOutput, RelayLaneSession, RelayLimitPauseInput,
+    RelayMergeInput, RelayMessageInput, RelayMessageTo, RelayNudge, RelayPlanInput,
+    RelayReadFilter, RelayRegisterInput, RelayReleaseInput, RelayReportInput, RelayResourceRequest,
+    RelayReviewInput, RelayStartedRun, RelayStepInput, RelayStepOutput, RelayTicketInput,
+    RelayTriageInput,
 };
 
 type RelayResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
@@ -2532,7 +2532,7 @@ mod tests {
             .relay_request_resource(
                 user,
                 lane_id.parse::<uuid::Uuid>().unwrap(),
-                crate::db::pg_store::relay::RelayResourceRequest {
+                sensei_store::pg_store::relay::RelayResourceRequest {
                     resource: "shared-build".into(),
                     floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
                 },
@@ -2562,7 +2562,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Makefile"), "hello:\n\t@echo built-ok\n").unwrap();
         let user = h.state.pg.relay_current_user().await.unwrap();
-        let req = || crate::db::pg_store::relay::RelayResourceRequest {
+        let req = || sensei_store::pg_store::relay::RelayResourceRequest {
             resource: "shared-build".into(),
             floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
         };

@@ -19,8 +19,8 @@
 pub mod mcp_discovery;
 pub mod mcp_probe;
 
-use crate::db::pg_store::PgStore;
 use mcp_discovery::{AcpFamily, DiscoveredMcp};
+use sensei_store::pg_store::PgStore;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -235,7 +235,7 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
     for adapter in all_discoverers() {
         for e in adapter.discover_mcp(&home, &roots) {
             if let Err(err) = pg
-                .upsert_mcp_server(&crate::db::pg_store::McpServerRow {
+                .upsert_mcp_server(&sensei_store::pg_store::McpServerRow {
                     acp_family: e.acp_family.as_str(),
                     mcp_key: &e.mcp_key,
                     workspace_id: e.workspace_id,
@@ -261,7 +261,7 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
     let builtins = pg.distinct_builtin_tool_names().await.unwrap_or_default();
     for name in &builtins {
         let _ = pg
-            .upsert_assistant_tool(&crate::db::pg_store::AssistantToolRow {
+            .upsert_assistant_tool(&sensei_store::pg_store::AssistantToolRow {
                 assistant_family: "claude",
                 source_type: "builtin",
                 source_key: "builtin",
@@ -309,7 +309,7 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
                 probed_ok += 1;
                 let tools_val = Value::Array(manifest.tools.clone());
                 let _ = pg
-                    .upsert_mcp_tool_manifest(&crate::db::pg_store::McpManifestRow {
+                    .upsert_mcp_tool_manifest(&sensei_store::pg_store::McpManifestRow {
                         server_id: &id,
                         tools: &tools_val,
                         tool_count: manifest.tools.len() as i32,
@@ -332,7 +332,7 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
                     if let Some(tn) = t["name"].as_str() {
                         let inv = mcp_invoked_name(&source_key, tn);
                         let _ = pg
-                            .upsert_assistant_tool(&crate::db::pg_store::AssistantToolRow {
+                            .upsert_assistant_tool(&sensei_store::pg_store::AssistantToolRow {
                                 assistant_family: &family,
                                 source_type: "mcp",
                                 source_key: &source_key,
@@ -349,7 +349,7 @@ pub async fn run_capture(pg: &PgStore) -> Result<CaptureCounts, String> {
                 probed_err += 1;
                 let empty = Value::Array(vec![]);
                 let _ = pg
-                    .upsert_mcp_tool_manifest(&crate::db::pg_store::McpManifestRow::failed(
+                    .upsert_mcp_tool_manifest(&sensei_store::pg_store::McpManifestRow::failed(
                         &id, &empty, &msg,
                     ))
                     .await;

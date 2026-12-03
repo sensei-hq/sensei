@@ -24,11 +24,11 @@
 
 use std::sync::Arc;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::ticker;
 use crate::tasks::{Task, TaskKind};
 use sensei_model::runs::RunEventKind;
+use sensei_store::pg_store::PgStore;
 
 /// Enqueue an `AdvanceRun` tick for one run id — de-duped. Skips the enqueue if
 /// an `AdvanceRun` for this run (id in `task.path`) is already pending, blocked,
@@ -80,7 +80,7 @@ async fn resume_due(queue: &TaskQueue, pg: &PgStore) {
         if let Err(e) = pg
             .append_run_event(
                 &id,
-                &crate::db::pg_store::RunEventRow {
+                &sensei_store::pg_store::RunEventRow {
                     kind: RunEventKind::Resumed,
                     phase: None,
                     feature: None,

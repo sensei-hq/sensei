@@ -27,10 +27,10 @@
 //!
 //! Spec: `docs/spec/pipeline/narration-cache.md`.
 
-use crate::db::pg_store::PgStore;
 use sensei_model::model::analysis::narration::{
     FallbackCopy, InsightCopy, InsightKind, facts_hash,
 };
+use sensei_store::pg_store::PgStore;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -326,7 +326,7 @@ pub async fn generate_and_cache(
                 LAST_FAIL_MS.store(0, Ordering::Relaxed);
                 // Provider not exposed on the response; model id is.
                 store
-                    .upsert_narration_cache(&crate::db::pg_store::NarrationRow {
+                    .upsert_narration_cache(&sensei_store::pg_store::NarrationRow {
                         kind: kind.as_str(),
                         facts_hash: &h,
                         title: &copy.title,

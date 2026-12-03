@@ -123,9 +123,14 @@ mod tests {
         let folder_path = format!("/tmp/detect_prune_{}", uuid::Uuid::new_v4());
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "dp", &serde_json::json!([])).await.unwrap();
-        crate::tasks::test_support::seed_repo_folder(ctx.pg(), &root_id, "dp-repo", &folder_path)
-            .await
-            .unwrap();
+        sensei_store::pg_store::test_support::seed_repo_folder(
+            ctx.pg(),
+            &root_id,
+            "dp-repo",
+            &folder_path,
+        )
+        .await
+        .unwrap();
         // NOTE: the directory is never created — the folder vanished.
         let task = Task::new(TaskKind::DetectCommunities, &folder_path, "");
         detect_communities(&ctx, &task).await.unwrap();
@@ -154,7 +159,7 @@ mod tests {
         std::fs::create_dir_all(&folder_path).unwrap();
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "dt", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "dt-repo",
@@ -185,7 +190,7 @@ mod tests {
         std::fs::create_dir_all(&folder_path).unwrap();
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "df", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "df-repo",
@@ -217,7 +222,7 @@ mod tests {
         std::fs::create_dir_all(&folder_path).unwrap();
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "dn", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "dn-repo",
@@ -265,7 +270,7 @@ mod tests {
         std::fs::create_dir_all(&folder_path).unwrap();
         let root_id =
             ctx.pg().add_watch_root(&folder_path, "der", &serde_json::json!([])).await.unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             ctx.pg(),
             &root_id,
             "der-repo",

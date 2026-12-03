@@ -3,12 +3,12 @@
 
 // TEST-ONLY since #216: the watcher no longer touches the database. Its
 // fixtures still seed one to prove a batch resolves WITHOUT it.
-#[cfg(test)]
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use sensei_model::model::code_read::WatchState;
+#[cfg(test)]
+use sensei_store::pg_store::PgStore;
 use sensei_transcript::TranscriptGranularity;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

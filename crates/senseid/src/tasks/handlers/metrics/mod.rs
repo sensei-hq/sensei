@@ -50,7 +50,7 @@
 
 use super::super::Task;
 use super::super::executor::TaskContext;
-use crate::db::pg_store::PgStore;
+use sensei_store::pg_store::PgStore;
 
 /// Per-group computers. `session_outcomes` is the first real one (Phase 5.1) and
 /// the template the remaining groups follow: `churn` (Phase 5.2), `autonomy`

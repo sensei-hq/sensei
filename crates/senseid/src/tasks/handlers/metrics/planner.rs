@@ -46,9 +46,9 @@
 
 use chrono::NaiveDate;
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::executor::TaskContext;
 use crate::tasks::{Task, TaskKind};
+use sensei_store::pg_store::PgStore;
 
 use super::{HEALTH_TASK_NAME, MetricGroup};
 
@@ -468,10 +468,12 @@ pub(super) async fn compute_group(ctx: &TaskContext, task: &Task) -> Result<u32,
 mod tests {
     use super::*;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, make_ctx, seed_git_workspace_folder, seed_metrics_session,
-        seed_metrics_turn, seed_metrics_workspace_folder,
+        make_ctx, seed_git_workspace_folder, seed_metrics_session, seed_metrics_turn,
     };
     use sensei_model::git::test_support::git_commit_on_day;
+    use sensei_store::pg_store::test_support::{
+        cleanup_metrics_fixture, seed_metrics_workspace_folder,
+    };
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()

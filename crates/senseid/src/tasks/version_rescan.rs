@@ -17,9 +17,9 @@
 //!   workspace via the existing daily-refresh path, rather than duplicating the
 //!   per-workspace `AnalyzeWorkspace` enqueue loop.
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::queue::TaskQueue;
 use crate::tasks::{Task, TaskKind};
+use sensei_store::pg_store::PgStore;
 
 /// `sensei.config` key holding the last daemon binary version that scanned +
 /// analyzed this DB. Absent or differing ⇒ the index/derived data are stale.
@@ -271,7 +271,7 @@ mod tests {
             .add_watch_root(&root_path, "version_gate_root", &serde_json::json!([]))
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             &pg,
             &rid,
             "gate-repo",
@@ -282,7 +282,7 @@ mod tests {
 
         // A file the old binary already indexed — the row that makes the next
         // scan skip it.
-        pg.upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+        pg.upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
             folder_id: &fid,
             file_path: "src/lib.rs",
             mtime: 1,
@@ -331,7 +331,7 @@ mod tests {
             .add_watch_root(&root_path, "version_rescan_dedup_root", &serde_json::json!([]))
             .await
             .unwrap();
-        let fid = crate::tasks::test_support::seed_repo_folder(
+        let fid = sensei_store::pg_store::test_support::seed_repo_folder(
             &pg,
             &rid,
             "dedup-repo",
@@ -339,7 +339,7 @@ mod tests {
         )
         .await
         .unwrap();
-        pg.upsert_scan_state(&crate::db::pg_store::FileFingerprint {
+        pg.upsert_scan_state(&sensei_store::pg_store::FileFingerprint {
             folder_id: &fid,
             file_path: "src/lib.rs",
             mtime: 1,

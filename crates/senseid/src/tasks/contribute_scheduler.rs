@@ -34,12 +34,12 @@
 use std::sync::Arc;
 
 use crate::collective::preferences;
-use crate::db::pg_store::PgStore;
 use crate::dojo::contribute::{PgOutbox, StageOutcome, load_batch, stage_contribution};
 use crate::tasks::ticker;
 use sensei_model::model::collective::anonymize::{
     ContributorIdentity, GatewayGeneralizer, Generalizer, current_rotation_bucket,
 };
+use sensei_store::pg_store::PgStore;
 
 /// `sensei.config` key holding the ms-epoch of the last cadence batch we PREPARED
 /// into the outbox. Gates re-preparing within a cadence window (mirrors the
@@ -234,8 +234,8 @@ mod tests {
     /// (named) destination. Serialized on the collective-preferences singleton.
     #[tokio::test]
     async fn maybe_prepare_stages_one_row_and_honors_pause_and_idempotency() {
-        use crate::db::pg_store::{InsertMemory, NewDojoMembership};
         use crate::dojo::contribute::NoLlm;
+        use sensei_store::pg_store::{InsertMemory, NewDojoMembership};
 
         let pg = PgStore::test_store().await;
 

@@ -43,11 +43,11 @@
 use sensei_bootstrap::util::posix_shell;
 use std::path::{Path, PathBuf};
 
-use crate::db::pg_store::PgStore;
 use crate::tasks::executor::TaskContext;
+use sensei_store::pg_store::PgStore;
 
 use super::MetricGroup;
-use crate::db::pg_store::MetricRow;
+use sensei_store::pg_store::MetricRow;
 
 /// `sensei.metric_grain` text value (coverage writes a daily snapshot row only).
 const GRAIN_DAILY: &str = "daily";
@@ -372,10 +372,10 @@ mod run_command_tests {
 mod tests {
     use super::*;
     use crate::tasks::test_support::{
-        cleanup_metrics_fixture, daily_workspace_metric_rows as daily_rows, make_ctx,
-        repository_for_folder, seed_git_workspace_folder,
+        daily_workspace_metric_rows as daily_rows, make_ctx, seed_git_workspace_folder,
     };
     use sensei_model::git::test_support::git_commit_on_day;
+    use sensei_store::pg_store::test_support::{cleanup_metrics_fixture, repository_for_folder};
 
     use sqlx_core::query_as::query_as;
 

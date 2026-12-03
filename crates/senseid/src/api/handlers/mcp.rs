@@ -3,10 +3,10 @@ use super::query::{resolve_folder_id, resolve_scope_ids};
 /// How many communities `get_communities` returns unless asked for more.
 const COMMUNITIES_LIMIT: usize = 50;
 use crate::api::state::AppState;
-use crate::db::pg_store::CallDirection;
-use crate::db::pg_store::SessionOutcomeRow;
 use axum::{extract::State, http::StatusCode, response::Json};
 use sensei_model::util::json_uuid;
+use sensei_store::pg_store::CallDirection;
+use sensei_store::pg_store::SessionOutcomeRow;
 
 // ── MCP Tool Proxy ──────────────────────────────────────────────────────────
 
@@ -398,7 +398,7 @@ pub(crate) async fn mcp_call_tool(
                         // Upsert the library record with the resolved source_type.
                         match state
                             .pg
-                            .upsert_library(&crate::db::pg_store::LibraryRow {
+                            .upsert_library(&sensei_store::pg_store::LibraryRow {
                                 name,
                                 ecosystem: "npm",
                                 version,
