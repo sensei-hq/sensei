@@ -458,7 +458,7 @@ mod tests {
     /// `sensei_test` and panics if it cannot, so every async test below
     /// needs the daemon database running — there is no graceful skip.
     async fn state() -> crate::api::state::AppState {
-        crate::tasks::test_support::make_state().await
+        crate::api::test_support::make_state().await
     }
 
     /// Throwaway execution-row ids. Queue ids restart at 1 per context, so

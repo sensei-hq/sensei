@@ -2593,7 +2593,7 @@ mod tests {
             nodes.iter().any(|n| n.get("community_id").is_some()),
             "get_nodes_scoped projects community_id"
         );
-        let tree = crate::api::handlers::codebase::build_tree_pub(&folders, &nodes);
+        let tree = crate::code_tree::build_tree(&folders, &nodes);
         let roots = tree["tree"].as_array().unwrap();
         assert!(!roots.is_empty(), "tree has a root folder");
         // The root folder exposes file/doc nodes, and a doc node has section children.

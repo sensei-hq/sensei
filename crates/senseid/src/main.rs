@@ -4,6 +4,7 @@ mod architecture;
 pub mod assistants;
 pub mod checker;
 mod code_read;
+mod code_tree;
 mod collective;
 pub mod cost;
 mod dojo;

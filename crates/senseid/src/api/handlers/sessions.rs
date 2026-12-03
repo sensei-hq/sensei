@@ -1041,7 +1041,7 @@ mod hook_gate_tests {
     }
 
     async fn gate_on(ctx: &crate::tasks::executor::TaskContext, body: Value) -> Value {
-        let app = crate::api::routes::create_router(crate::tasks::test_support::state_of(ctx));
+        let app = crate::api::routes::create_router(crate::api::test_support::state_of(ctx));
         let req = Request::builder()
             .method("POST")
             .uri("/hook/gate")
@@ -1280,7 +1280,7 @@ mod hook_gate_tests {
         let run = run_id.to_string();
         let session = uuid::Uuid::new_v4().to_string();
         let gate = super::GateRecord {
-            state: &crate::tasks::test_support::state_of(&ctx),
+            state: &crate::api::test_support::state_of(&ctx),
             run_id: Some(&run),
             session_id: &session,
             tool: "Bash",

@@ -2230,7 +2230,7 @@ mod tests {
 
     async fn harness() -> Harness {
         let ctx = crate::tasks::test_support::make_ctx().await;
-        let state = crate::tasks::test_support::state_of(&ctx);
+        let state = crate::api::test_support::state_of(&ctx);
         // A linked default persona is present — and must not matter: the
         // daemon user is machine-local (local identity, user ruling
         // 2026-11-09; Q19 superseded). The whole suite running green on
@@ -2250,7 +2250,7 @@ mod tests {
     /// identity resolves the machine-local user anyway — no 401.
     async fn harness_bare() -> Harness {
         let ctx = crate::tasks::test_support::make_ctx().await;
-        let state = crate::tasks::test_support::state_of(&ctx);
+        let state = crate::api::test_support::state_of(&ctx);
         Harness { app: crate::api::routes::create_router(state.clone()), state }
     }
 

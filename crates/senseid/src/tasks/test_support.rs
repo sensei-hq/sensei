@@ -45,40 +45,6 @@ pub(crate) async fn make_ctx_with_trackers(
     })
 }
 
-/// [`make_ctx`]'s API state, for a test that needs only the routes.
-pub(crate) async fn make_state() -> crate::api::state::AppState {
-    state_of(&*make_ctx().await)
-}
-
-/// The API state around `ctx`'s own store, queue, gateway, event channel and
-/// tracker runtime, for a test that drives a route and a handler against the
-/// same database and queue.
-pub(crate) fn state_of(ctx: &crate::tasks::executor::TaskContext) -> crate::api::state::AppState {
-    let state = Arc::new(crate::api::state::SharedState {
-        task_queue: ctx.queue.clone(),
-        pg: ctx.pg().clone(),
-        gateway: ctx.gateway.clone(),
-        event_tx: ctx.event_tx.clone(),
-        breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        toggles: std::sync::Arc::new(crate::toggles::ToggleState::all_on_for_tests()),
-        provisioning: None,
-        diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
-            crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
-        )),
-        trackers: ctx.trackers.clone(),
-        streams: crate::api::stream::StreamHub::new(),
-    });
-    // Mirror server boot: framed SSE runs behind every broadcast, so
-    // route-level stream tests see what production subscribers see.
-    // (Per-test runtimes drop these tasks with the test.)
-    crate::api::stream::spawn_frame_loggers(
-        &state.streams,
-        state.event_tx.subscribe(),
-        ctx.queue.sender().subscribe(),
-    );
-    state
-}
-
 // ── Metrics compute fixtures ────────────────────────────────────────────────
 
 /// Create a workspace + a git-kind folder whose `abs_path` is a REAL on-disk git

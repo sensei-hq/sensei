@@ -962,7 +962,7 @@ mod tests {
     async fn harness() -> Harness {
         let (rt, store, factory) = fake_runtime();
         let ctx = crate::tasks::test_support::make_ctx_with_trackers(rt.clone()).await;
-        let state = crate::tasks::test_support::state_of(&ctx);
+        let state = crate::api::test_support::state_of(&ctx);
         Harness { app: crate::api::routes::create_router(state.clone()), state, store, factory, rt }
     }
 

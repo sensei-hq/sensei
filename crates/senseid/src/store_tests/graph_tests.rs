@@ -388,7 +388,7 @@ async fn graph_nodes_and_tree_expose_fqn_and_containers() {
 
     // ── /tree nests the type container → method (Phase 5 parent_id) ──
     let folders = s.get_folders_scoped(&[fid]).await.unwrap();
-    let tree = crate::api::handlers::codebase::build_tree_pub(&folders, &nodes);
+    let tree = crate::code_tree::build_tree(&folders, &nodes);
     let files = tree["tree"][0]["nodes"].as_array().expect("folder root nodes");
     let file = files.iter().find(|n| n["name"] == "lib.rs").expect("file node under folder");
     let widget = file["children"]

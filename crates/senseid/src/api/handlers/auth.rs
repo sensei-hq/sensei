@@ -1447,7 +1447,7 @@ mod tests {
     async fn a_callback_without_a_flow_id_is_refused_with_why() {
         // An older dōjō does not forward the flow id. Guessing which pending flow
         // a code belongs to is what made two sign-ins clobber each other.
-        let state = crate::tasks::test_support::make_state().await;
+        let state = crate::api::test_support::make_state().await;
         let body = callback_body(
             state,
             CallbackQuery {
