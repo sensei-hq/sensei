@@ -34,6 +34,8 @@ fn is_core_plumbing(path: &str) -> bool {
         || path.starts_with("/api/mcp")
         || path.starts_with("/api/state")
         || path.starts_with("/api/toggles")
+        // The nav's add-on list: entitlement is per entry, by module (relay spec E3).
+        || path == "/api/addons"
         || path.starts_with("/hook/")
 }
 
