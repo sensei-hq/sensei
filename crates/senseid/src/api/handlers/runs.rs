@@ -476,14 +476,27 @@ pub(crate) async fn get_pending_nudges(
             return Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, e));
         }
     };
-    let empty = || Ok(Json(serde_json::json!({ "nudges": [] })));
-    let memberships = match sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, &run)
+    let mut nudges = dojo_nudges(&state, &run, &run_id, &id).await;
+    // Installed add-ons that steer runs (relay spec E7), after the host's own.
+    nudges.extend(super::addons::addon_nudges(&state, &run_id.to_string()).await);
+    Ok(Json(serde_json::json!({ "nudges": nudges })))
+}
+
+/// The run's nudges from its dōjō inbox. Fail-soft: an unresolvable or
+/// ambiguous dōjō, or a failed poll, surfaces none (each logged).
+async fn dojo_nudges(
+    state: &AppState,
+    run: &sensei_model::runs::Run,
+    run_id: &uuid::Uuid,
+    id: &str,
+) -> Vec<serde_json::Value> {
+    let memberships = match sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, run)
         .await
     {
         Ok(m) => m,
         Err(e) => {
             tracing::warn!(error = %e, run = %id, "get_pending_nudges: membership resolve failed (fail-soft)");
-            return empty();
+            return Vec::new();
         }
     };
     // Poll THIS run's dōjō only. Exactly one resolved → use it; ambiguous
@@ -493,9 +506,9 @@ pub(crate) async fn get_pending_nudges(
         sensei_engine::resolution::Resolution::Resolved(m) => m,
         sensei_engine::resolution::Resolution::Ambiguous { count } => {
             tracing::debug!(run = %id, count, "get_pending_nudges: {count} enabled memberships for an unbound run — no steer surfaced (ambiguous dōjō)");
-            return empty();
+            return Vec::new();
         }
-        sensei_engine::resolution::Resolution::Unresolved => return empty(),
+        sensei_engine::resolution::Resolution::Unresolved => return Vec::new(),
     };
     let client = sensei_engine::dojo::client::DojoClient::for_membership(m);
     let nudges = match client.poll_inbox(0).await {
@@ -509,11 +522,10 @@ pub(crate) async fn get_pending_nudges(
     };
     // `Nudge` is code-free logical fields; expose them explicitly (it is not
     // Serialize, and this keeps the wire shape stable + zero-knowledge).
-    let out: Vec<serde_json::Value> = nudges
+    nudges
         .iter()
         .map(|n| serde_json::json!({ "id": n.id, "kind": n.kind, "text": n.text, "answered_at": n.answered_at }))
-        .collect();
-    Ok(Json(serde_json::json!({ "nudges": out })))
+        .collect()
 }
 
 #[cfg(test)]
@@ -852,5 +864,41 @@ mod tests {
             get_pending_nudges(State(state.clone()), Path(id.to_string())).await.unwrap();
         assert_eq!(body["nudges"], serde_json::json!([]));
         del(&state, &id).await;
+    }
+
+    /// A dōjō that cannot be read is an error, never an empty list that reads as
+    /// "no steer" (audit Appendix A; relay S5 E7). The executor retries next poll.
+    #[tokio::test]
+    async fn get_pending_nudges_says_when_the_dojo_cannot_be_read() {
+        let Some(state) = make_state().await else {
+            return;
+        };
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let mid = uuid::Uuid::new_v4();
+        state
+            .pg
+            .create_dojo_membership(&sensei_store::pg_store::NewDojoMembership {
+                id: mid,
+                registry_url: base.clone(),
+                tenant_key: "github/acme".to_string(),
+                dojo_url: format!("{base}/github/acme"),
+                kind: "client".to_string(),
+                org_slugs: vec!["acme".to_string()],
+                role: "contributor".to_string(),
+                authenticated_via: "device_code".to_string(),
+                attribution_default: "anonymous".to_string(),
+                sync_status: "healthy".to_string(),
+            })
+            .await
+            .unwrap();
+        let id = state.pg.create_run(&NewRun::default()).await.unwrap();
+        let got = get_pending_nudges(State(state.clone()), Path(id.to_string())).await;
+        state.pg.delete_dojo_membership(&mid).await.unwrap();
+        del(&state, &id).await;
+        let (status, Json(body)) = got.expect_err("an unreadable dōjō is not an empty list");
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+        assert!(body["error"].as_str().is_some_and(|e| !e.is_empty()), "{body}");
     }
 }

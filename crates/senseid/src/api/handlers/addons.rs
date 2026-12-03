@@ -195,8 +195,30 @@ async fn ask_one(
 
 /// One provider's nudges, each tagged with the provider as its `source`.
 pub fn parse_nudges(service: &str, body: &Value) -> Result<Vec<Value>, String> {
-    let _ = (service, body);
-    Ok(vec![])
+    let entries = body
+        .get("nudges")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("service `{service}`: its answer has no `nudges` array"))?;
+    entries
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let (Some(id), Some(text)) =
+                (n.get("id").and_then(Value::as_str), n.get("text").and_then(Value::as_str))
+            else {
+                return Err(format!(
+                    "service `{service}`: nudge #{i} has no string `id` and `text`"
+                ));
+            };
+            Ok(json!({
+                "id": id,
+                "kind": n.get("kind").cloned().unwrap_or(Value::Null),
+                "text": text,
+                "answered_at": n.get("answered_at").cloned().unwrap_or(Value::Null),
+                "source": service,
+            }))
+        })
+        .collect()
 }
 
 /// Every provider's nudges for `run_id`, asked at once, each bounded by `timeout`.
@@ -206,9 +228,65 @@ pub async fn fetch_nudges(
     run_id: &str,
     timeout: std::time::Duration,
 ) -> Vec<Value> {
-    let _ = (client, services, run_id, timeout);
-    vec![]
+    let mut asks = tokio::task::JoinSet::new();
+    for service in services {
+        let client = client.clone();
+        let name = service.name.clone();
+        let url = svc::join_url(&service.base_url, &format!("/runs/{run_id}/nudges"));
+        asks.spawn(async move {
+            let answer = get_nudges(&client, &name, &url, timeout).await;
+            (name, answer)
+        });
+    }
+    let mut nudges: Vec<(String, Vec<Value>)> = Vec::new();
+    while let Some(joined) = asks.join_next().await {
+        match joined {
+            Ok((name, Ok(found))) => nudges.push((name, found)),
+            Ok((name, Err(why))) => {
+                tracing::warn!(service = %name, %why, "run nudges: add-on gave none — left out")
+            }
+            Err(e) => tracing::warn!(error = %e, "run nudges: an add-on task failed — left out"),
+        }
+    }
+    // By service name, so the order does not depend on which answered first.
+    nudges.sort_by(|a, b| a.0.cmp(&b.0));
+    nudges.into_iter().flat_map(|(_, found)| found).collect()
 }
+
+async fn get_nudges(
+    client: &reqwest::Client,
+    service: &str,
+    url: &str,
+    timeout: std::time::Duration,
+) -> Result<Vec<Value>, String> {
+    let resp = client
+        .get(url)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| format!("unreachable or slow at {url}: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("{url} answered {status}"));
+    }
+    let body: Value =
+        resp.json().await.map_err(|e| format!("{url} answered unreadable JSON: {e}"))?;
+    parse_nudges(service, &body)
+}
+
+/// The run's nudges from installed providers; none when the registry cannot be
+/// read (logged) or no provider is installed.
+pub async fn addon_nudges(state: &crate::api::state::AppState, run_id: &str) -> Vec<Value> {
+    let Ok(registry) = load_registry() else { return Vec::new() };
+    let services = entitled(&registry, svc::Capability::RunNudges, |m| state.toggles.is_on(m));
+    if services.is_empty() {
+        return Vec::new();
+    }
+    fetch_nudges(&reqwest::Client::new(), &services, run_id, NUDGE_TIMEOUT).await
+}
+
+/// How long a nudge provider may take before it is left out.
+const NUDGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[cfg(test)]
 mod tests {
