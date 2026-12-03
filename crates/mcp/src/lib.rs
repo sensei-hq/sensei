@@ -1376,7 +1376,7 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
     if let Some(first) = name.split('_').next()
         && first == "relay"
     {
-        return Some("relay-runs-autonomy");
+        return Some("relay");
     }
     Some(match name {
         "register_plan"
@@ -1391,7 +1391,7 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
         | "list_playbook_rule_proposals"
         | "recommend_playbook"
         | "plan"
-        | "resolve_risk_class" => "relay-runs-autonomy",
+        | "resolve_risk_class" => "runs-planning",
         "search"
         | "get_callers"
         | "get_callees"
@@ -2862,10 +2862,12 @@ mod tests {
 
     #[test]
     fn tools_map_to_modules() {
-        assert_eq!(super::tool_module("relay_claim_task"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("relay_claim_task"), Some("relay"));
+        assert_eq!(super::tool_module("start_run"), Some("runs-planning"));
+        assert_eq!(super::tool_module("recommend_playbook"), Some("runs-planning"));
         assert_eq!(super::tool_module("search"), Some("code-intelligence"));
         assert_eq!(super::tool_module("get_rules"), Some("governance-scopes"));
-        assert_eq!(super::tool_module("relay_bogus_tool"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("relay_bogus_tool"), Some("relay"));
         assert_eq!(super::tool_module("definitely_not_a_tool"), None);
     }
 
@@ -2882,18 +2884,16 @@ mod tests {
         use sensei_foundation::toggles::{ModuleState, ToggleManifest};
         let manifest = ToggleManifest {
             release: "v1".to_string(),
-            modules: [(
-                "relay-runs-autonomy".to_string(),
-                ModuleState { state: "off".to_string() },
-            )]
-            .into_iter()
-            .collect(),
+            modules: [("relay".to_string(), ModuleState { state: "off".to_string() })]
+                .into_iter()
+                .collect(),
         };
         let listed = super::handle_list_tools_with(&manifest);
         let names: Vec<&str> =
             listed["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(!names.contains(&"relay_claim_task"));
-        assert!(!names.contains(&"start_run"));
+        // Runs are the host's (runs-planning): turning relay off leaves them listed.
+        assert!(names.contains(&"start_run"));
         assert!(names.contains(&"search"));
     }
     fn tool_named<'a>(ts: &'a [Value], name: &str) -> &'a Value {

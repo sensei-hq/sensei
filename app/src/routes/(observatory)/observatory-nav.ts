@@ -94,7 +94,7 @@ export function buildNavItems(
         // repositories belong to no workspace, so a workspace window alone could not
         // reach them. The workspace window shows the same screen, pre-filtered.
         link("継", "i-solar-arrow-right-up-bold-duotone", "Relay", "/relay", {
-          module: "relay-runs-autonomy",
+          module: "relay",
         }),
         link("今", "i-solar-lightbulb-bolt-bold-duotone", "Insights", "/insights", {
           module: "learnings-knowledge",

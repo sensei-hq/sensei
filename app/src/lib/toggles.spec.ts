@@ -11,8 +11,8 @@ const sep = (): GatedNavEntry => ({ type: 'separator' });
 
 describe('filterNavByModule', () => {
 	it('keeps untagged entries and on-module entries', () => {
-		const out = filterNavByModule([link('Home'), link('Relay', 'relay-runs-autonomy')], {
-			'relay-runs-autonomy': true
+		const out = filterNavByModule([link('Home'), link('Relay', 'relay')], {
+			relay: true
 		});
 		expect(out.map((e) => ('text' in e ? e.text : 'sep'))).toEqual(['Home', 'Relay']);
 	});

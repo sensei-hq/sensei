@@ -28,7 +28,7 @@ pub fn sign_text(unsigned_json: &str, key_hex: &str, key_id: &str) -> Result<Str
 mod tests {
     use super::*;
 
-    const UNSIGNED: &str = r#"{"release":"v1","modules":{"relay-runs-autonomy":{"state":"on"}}}"#;
+    const UNSIGNED: &str = r#"{"release":"v1","modules":{"runs-planning":{"state":"on"}}}"#;
     // Ephemeral test secret — generated for these tests, used nowhere else.
     const SECRET: &str = "9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f";
 
@@ -43,7 +43,7 @@ mod tests {
         }
         let vk = ed25519_dalek::SigningKey::from_bytes(&bytes).verifying_key();
         let back = sensei_foundation::toggles::verify_manifest(&signed, &vk).unwrap();
-        assert_eq!(back.modules["relay-runs-autonomy"].state, "on");
+        assert_eq!(back.modules["runs-planning"].state, "on");
     }
 
     #[test]

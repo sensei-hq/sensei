@@ -83,7 +83,7 @@ describe('workspace-sidebar-view', () => {
         // the same first place, mark 継 (to pass on) instead of 門 (the gate). Phase B
         // rewrites the Intake test above to this one.
         it('leads with Relay (継) where Intake was, and Intake is gone', () => {
-            expect(SECTIONS[0]).toEqual({ id: 'relay', kanji: '継', label: 'Relay', module: 'relay-runs-autonomy' });
+            expect(SECTIONS[0]).toEqual({ id: 'relay', kanji: '継', label: 'Relay', module: 'relay' });
             expect(SECTIONS.some((s) => s.id === 'intake')).toBe(false);
             const [sections] = buildWorkspaceNav('w');
             expect(sections.children[0]).toMatchObject({
