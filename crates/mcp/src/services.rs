@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
-use sensei_foundation::services::{Capability, ServiceManifest, ServiceRegistry};
+use sensei_foundation::services::{Capability, ServiceManifest, ServiceRegistry, join_url};
 use sensei_foundation::toggles::ToggleManifest;
 use serde_json::{Value, json};
 
@@ -136,11 +136,6 @@ pub fn route<'a>(name: &str, routes: &'a [ServiceTool]) -> Option<&'a ServiceToo
     routes.iter().find(|t| t.name == name)
 }
 
-/// `base_url` joined with an endpoint path.
-pub fn endpoint(base_url: &str, path: &str) -> String {
-    format!("{}{path}", base_url.trim_end_matches('/'))
-}
-
 /// Ask each listed service for its tools.
 pub fn fetch_tools(
     client: &reqwest::blocking::Client,
@@ -168,7 +163,7 @@ fn fetch_listing(
     client: &reqwest::blocking::Client,
     service: &ServiceManifest,
 ) -> Result<Value, String> {
-    let url = endpoint(&service.base_url, "/mcp/tools");
+    let url = join_url(&service.base_url, "/mcp/tools");
     let resp = client
         .get(&url)
         .timeout(LIST_TIMEOUT)
@@ -189,7 +184,7 @@ pub fn call(
     cwd: &str,
     host: Option<&str>,
 ) -> Value {
-    let url = endpoint(&tool.base_url, "/mcp/call");
+    let url = join_url(&tool.base_url, "/mcp/call");
     let body = json!({
         "name": tool.name,
         "arguments": arguments,
@@ -346,21 +341,5 @@ mod tests {
         assert_eq!(names, ["a_only", "b_only"]);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("shared"));
-    }
-
-    #[test]
-    fn an_endpoint_joins_the_base_url() {
-        assert_eq!(
-            endpoint("http://127.0.0.1:7799", "/mcp/tools"),
-            "http://127.0.0.1:7799/mcp/tools"
-        );
-        assert_eq!(
-            endpoint("http://127.0.0.1:7799/", "/mcp/call"),
-            "http://127.0.0.1:7799/mcp/call"
-        );
-        assert_eq!(
-            endpoint("http://127.0.0.1:7799/api", "/mcp/call"),
-            "http://127.0.0.1:7799/api/mcp/call"
-        );
     }
 }

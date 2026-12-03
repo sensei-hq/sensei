@@ -89,6 +89,8 @@ pub fn create_router(state: AppState) -> Router {
     Router::new()
         // Toggle states for nav gating (ungated itself — see toggles.rs).
         .route("/api/toggles/effective", get(crate::api::handlers::toggles::effective))
+        // The add-ons the nav shows (relay spec E3); ungated, entitlement is per entry.
+        .route("/api/addons", get(crate::api::handlers::addons::list))
         // Health
         .route("/health", get(health::health))
         .route("/api/watcher/status", get(health::watcher_status))
