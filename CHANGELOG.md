@@ -65,6 +65,10 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **Member calls on imported types resolve to library edges (#588).** A new ladder rung mints `lib·` from the
+  import's path when the member inventory proves no first-party type declares the member; sibling-crate members
+  exact-match to first-party instead. The floor now hands both arms the production-faithful world, and the parser
+  ratchet rises to 47% (measured 49.16%).
 - **Files whose project never compiled now place what the parser proves (#588).** The compiler step stamped every
   call `engine_not_run` when no compile ran, so uncompiled files placed nothing even where the walk and ladder prove
   the target from the source alone — 97% of recent Rust misses. The walk's references now reach the ladder unstamped;
