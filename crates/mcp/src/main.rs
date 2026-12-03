@@ -1004,4 +1004,81 @@ mod binary_tool_tests {
         assert!(is_error(&result));
         assert!(text(&result).contains("not valid JSON"), "{result}");
     }
+
+    // ── Add-on services (relay spec E2): a fake service on a local port ──
+
+    fn fake_service(base: &str) -> sensei_foundation::services::ServiceManifest {
+        sensei_foundation::services::ServiceManifest {
+            name: "fake".into(),
+            base_url: base.into(),
+            module: "fake".into(),
+            ui: None,
+            capabilities: vec![sensei_foundation::services::Capability::McpTools],
+        }
+    }
+
+    #[test]
+    fn a_fake_service_s_tool_is_listed_and_its_call_forwarded() {
+        let (base, seen) = fake_daemon(vec![
+            (
+                200,
+                r#"{"tools":[{"name":"fake_ping","description":"Ping.","inputSchema":{"type":"object"},"timeout_secs":45}]}"#,
+            ),
+            (200, r#"{"content":[{"type":"text","text":"pong"}]}"#),
+        ]);
+        let svc = fake_service(&base);
+        let host: std::collections::HashSet<String> = ["search".to_string()].into();
+        let (tools, problems) = sensei_mcp::services::fetch_tools(&client(), &[&svc], &host);
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(tools.len(), 1);
+        assert_eq!((tools[0].name.as_str(), tools[0].timeout.as_secs()), ("fake_ping", 45));
+        let (method, path, _) = seen.lock().unwrap()[0].clone();
+        assert_eq!((method.as_str(), path.as_str()), ("GET", "/mcp/tools"));
+
+        let result = sensei_mcp::services::call(
+            &client(),
+            &tools[0],
+            &json!({"n": 1}),
+            "/repo",
+            Some("claude-code"),
+        );
+        assert_eq!((text(&result), is_error(&result)), ("pong", false));
+        let (method, path, _) = seen.lock().unwrap()[1].clone();
+        assert_eq!((method.as_str(), path.as_str()), ("POST", "/mcp/call"));
+        assert_eq!(
+            body_of(&seen, 1),
+            json!({"name": "fake_ping", "arguments": {"n": 1}, "context": {"cwd": "/repo", "host": "claude-code"}})
+        );
+    }
+
+    #[test]
+    fn an_unreachable_service_lists_nothing_and_says_so() {
+        let svc = fake_service(&closed_base());
+        let (tools, problems) =
+            sensei_mcp::services::fetch_tools(&client(), &[&svc], &Default::default());
+        assert!(tools.is_empty());
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("fake"), "{problems:?}");
+    }
+
+    #[test]
+    fn a_failed_forwarded_call_is_an_error_naming_the_service() {
+        let tool = |base: &str| sensei_mcp::services::ServiceTool {
+            service: "fake".into(),
+            base_url: base.into(),
+            name: "fake_ping".into(),
+            definition: json!({"name": "fake_ping"}),
+            timeout: std::time::Duration::from_secs(5),
+        };
+        // Unreachable.
+        let r =
+            sensei_mcp::services::call(&client(), &tool(&closed_base()), &json!({}), "/r", None);
+        assert!(is_error(&r) && text(&r).contains("fake"), "{r}");
+        // A non-2xx status, and a 2xx that is no tool result.
+        let (base, _) = fake_daemon(vec![(500, r#"{"error":"boom"}"#), (200, r#"{"ok":true}"#)]);
+        let r = sensei_mcp::services::call(&client(), &tool(&base), &json!({}), "/r", None);
+        assert!(is_error(&r) && text(&r).contains("500") && text(&r).contains("fake"), "{r}");
+        let r = sensei_mcp::services::call(&client(), &tool(&base), &json!({}), "/r", None);
+        assert!(is_error(&r) && text(&r).contains("fake"), "{r}");
+    }
 }

@@ -12,6 +12,8 @@
 //! single place that decides the shape, so a drift is catchable by a test that
 //! crosses the seam.
 
+pub mod services;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
