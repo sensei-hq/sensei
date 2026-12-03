@@ -662,17 +662,17 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // nudge about floating reviews, and run the merge gate for approved
     // branches. The `relay_lease` schedule owns the cadence; a
     // not-yet-converged relay schema warns, never fatals.
-    sensei_engine::tasks::relay_lease_sweep::spawn(
+    sensei_relay_engine::lease_sweep::spawn(
         Arc::new(state.pg.clone()),
         state.event_tx.clone(),
         Arc::new(sensei_relay::gate::GitGateRunner),
     );
     // Relay janitor: the `relay_janitor` schedule owns the hourly cadence;
     // the sweep also triggers a pass when a run ends.
-    sensei_engine::tasks::relay_janitor::spawn(Arc::new(state.pg.clone()));
+    sensei_relay_engine::janitor::spawn(Arc::new(state.pg.clone()));
     // Relay health sentinel: the `relay_health` schedule owns the 15 s
     // cadence; it warns, cleans, and throttles claims when the host fills.
-    sensei_engine::tasks::relay_health::spawn(
+    sensei_relay_engine::health::spawn(
         Arc::new(state.pg.clone()),
         state.event_tx.clone(),
         Arc::new(sensei_engine::notifications::DesktopNotifier),
