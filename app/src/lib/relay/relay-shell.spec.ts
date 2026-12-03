@@ -183,6 +183,7 @@ describe('toRelayShell · stats', () => {
       { key: 'show', value: 'blocked' },
       { key: 'show', value: 'done' },
     ]);
+    expect(stats?.map((s) => s.span)).toEqual([2, 2, 2, 3]);
   });
 
   it('Working reads in the accent, as the mockup draws it, busy or quiet (rokkit 1.15.4 has the tone)', () => {

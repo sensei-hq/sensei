@@ -65,6 +65,11 @@ are marked **BREAKING**.
 
 ### Fixed
 
+- **Files whose project never compiled now place what the parser proves (#588).** The compiler step stamped every
+  call `engine_not_run` when no compile ran, so uncompiled files placed nothing even where the walk and ladder prove
+  the target from the source alone — 97% of recent Rust misses. The walk's references now reach the ladder unstamped;
+  a later compile still refines them. The placement floor gains a parser arm (same files, no compile) with a 5%
+  ratchet, tightened to measured once this lands.
 - **Each lane gets its own Rust test-template database.** `make test-template` and the suite defaulted to one
   shared `sensei_test`, so two lanes stamping alternately failed each other with behind-the-tree refusals. Both now
   default to a branch-derived `sensei_test_<lane>` (the same lane `run.sh` derives, via
