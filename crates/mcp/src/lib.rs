@@ -2862,10 +2862,12 @@ mod tests {
 
     #[test]
     fn tools_map_to_modules() {
-        assert_eq!(super::tool_module("relay_claim_task"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("relay_claim_task"), Some("relay"));
+        assert_eq!(super::tool_module("start_run"), Some("runs-planning"));
+        assert_eq!(super::tool_module("recommend_playbook"), Some("runs-planning"));
         assert_eq!(super::tool_module("search"), Some("code-intelligence"));
         assert_eq!(super::tool_module("get_rules"), Some("governance-scopes"));
-        assert_eq!(super::tool_module("relay_bogus_tool"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("relay_bogus_tool"), Some("relay"));
         assert_eq!(super::tool_module("definitely_not_a_tool"), None);
     }
 
