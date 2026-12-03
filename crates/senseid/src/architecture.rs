@@ -509,6 +509,39 @@ mod tests {
         }
     }
 
+    /// Step 9c prep: nothing below the HTTP API names it, tests included. The
+    /// engine crate's tests compile with it, so a test that needs an `AppState`
+    /// or an API handler is the daemon's and lives beside the API.
+    ///
+    /// Breaking mutation: build an `AppState` in `tasks::test_support`.
+    #[test]
+    fn nothing_below_the_api_names_it_tests_included() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let reference = regex::Regex::new(r"\bcrate::api\b").unwrap();
+        let comment = regex::Regex::new(r"//[^\n]*").unwrap();
+        let above = ["api", "main.rs", "store_tests", "architecture.rs"];
+        let mut found = BTreeSet::new();
+        let mut stack = vec![src.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let rel = path.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
+                if above.iter().any(|a| rel == *a || rel.starts_with(&format!("{a}/"))) {
+                    continue;
+                }
+                if path.is_dir() {
+                    stack.push(path);
+                } else if rel.ends_with(".rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    if reference.is_match(&comment.replace_all(&text, "")) {
+                        found.insert(rel);
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "these name the API from below it: {found:?}");
+    }
+
     /// Every module is placed, so a new one is put in a layer on purpose. A
     /// module only a test build compiles (`#[cfg(test)] mod store_tests;`) is
     /// test code, and test code is in no layer.
