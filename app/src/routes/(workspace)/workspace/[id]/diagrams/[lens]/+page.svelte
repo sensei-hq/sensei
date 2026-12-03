@@ -10,7 +10,7 @@
     import { codeMapHost } from '../codemap-host.svelte.js';
     import { viewIdOf } from '../diagrams-nav.js';
     import { statMark } from '../diagram-marks.js';
-    import { statSpan } from '$lib/stat-span.js';
+    import { statSpan } from '@sensei/ui';
 
     let { data } = $props();
 

@@ -2,7 +2,8 @@
   // The Code map's side panel (M17): what `inspect` says about the selection —
   // eyebrow, title, a line on what it is, its numbers as stat cards, its
   // actions, and what to look at. Under a focus it is the focus's own panel.
-  import { Button, StatCard, type StatCardTone } from '@rokkit/ui';
+  import { Button, type StatCardTone } from '@rokkit/ui';
+  import { StatCard } from '@sensei/ui';
   import type { Inspection, Tone } from './inspector';
 
   let {

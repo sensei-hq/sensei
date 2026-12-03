@@ -26,7 +26,7 @@
     import type { Stat } from '@sensei/codemap';
     import { DIAGRAM_VIEWS, viewIdOf } from '../diagrams-nav.js';
     import { statMark } from '../diagram-marks.js';
-    import { statSpan } from '$lib/stat-span.js';
+    import { statSpan } from '@sensei/ui';
     import { SchemaState, type DesignTabId } from '../schema-state.svelte.js';
     import ErCanvas from '../ErCanvas.svelte';
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { statSpan } from './stat-span.js';
+import { statSpan } from '@sensei/ui';
 
 describe('statSpan', () => {
   it('leaves short labels and values to rokkit', () => {

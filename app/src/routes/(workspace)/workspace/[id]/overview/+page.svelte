@@ -5,10 +5,9 @@
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { Kanji } from '$lib/components';
-  import { ShellScreen } from '@sensei/ui';
+  import { ShellScreen, StatCard, statSpan } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
-  import { statSpan } from '$lib/stat-span.js';
-  import { Button, StatCard } from '@rokkit/ui';
+  import { Button } from '@rokkit/ui';
   import { Notice, StateView } from '@sensei/ui';
   import WorkspacePill from '../../../../(observatory)/workspaces/WorkspacePill.svelte';
   import {
@@ -74,6 +73,7 @@
     value={s.value}
     tone={s.toneClass === 'text-warning' ? 'warning' : 'ink'}
     description={s.sub}
+    span={1}
     data-testid={`overview-stat-${s.key}`}
   />
 {/snippet}

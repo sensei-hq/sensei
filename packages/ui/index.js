@@ -9,6 +9,8 @@ export { default as Banner } from './Banner.svelte';
 export { default as Loading } from './Loading.svelte';
 export { default as Mark } from './Mark.svelte';
 export { default as StateView } from './StateView.svelte';
+export { default as StatCard } from './StatCard.svelte';
+export { statSpan } from './stat-span.js';
 export {
   NOTICE_TONES,
   noticeTone,

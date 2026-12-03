@@ -5,7 +5,7 @@
   import { MoeReasoningPanel, UnreadWorkspacesNotice } from '$lib/components';
   import { ShellScreen } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
-  import { statSpan } from '$lib/stat-span.js';
+  import { statSpan } from '@sensei/ui';
   import { railIcon } from '../observatory-nav';
   import {
     deltaView,

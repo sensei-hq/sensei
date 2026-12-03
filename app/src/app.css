@@ -118,15 +118,3 @@ button {
 ::selection {
     background: color-mix(in oklch, var(--accent) 12%, transparent);
 }
-
-/* TEMPORARY stat-card sizes until rokkit ships the StatCard size prop
- * (sensei-hq/rokkit#228): bands show six-plus cards per row, and at rokkit's
- * sizes (24px value, 11px label) span-1 labels wrap past five characters.
- * Smaller text plus explicit per-card spans (statSpan) hold one line each.
- * When the prop lands, delete this block and pass size per card instead. */
-[data-stat-card-value] {
-    font-size: 1.25rem;
-}
-[data-screen-stats] [data-stat-card-label] {
-    font-size: 0.625rem;
-}

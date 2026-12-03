@@ -5,7 +5,7 @@
     import { toolHealthView } from '$lib/state/mcp.svelte.js';
     import { ShellScreen } from '@sensei/ui';
     import type { ShellStat } from '@rokkit/app';
-    import { statSpan } from '$lib/stat-span.js';
+    import { statSpan } from '@sensei/ui';
     import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';

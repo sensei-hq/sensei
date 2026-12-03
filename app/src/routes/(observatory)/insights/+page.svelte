@@ -6,7 +6,7 @@
   import { untrack } from 'svelte';
   import { ShellScreen } from '@sensei/ui';
   import type { ShellStat } from '@rokkit/app';
-  import { statSpan } from '$lib/stat-span.js';
+  import { statSpan } from '@sensei/ui';
   import { senseiApi } from '$lib/api.js';
   import { appState } from '$lib/appstate.svelte.js';
   import { openWorkspaceWindow } from '$lib/stores/windows.svelte.js';
