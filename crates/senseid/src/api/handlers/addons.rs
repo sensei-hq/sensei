@@ -58,7 +58,8 @@ pub async fn decide_by_addons(
     timeout: std::time::Duration,
 ) -> Option<ServiceDecision> {
     let registry = load_registry().ok()?;
-    let services = deciders(&registry, |m| state.toggles.is_on(m));
+    let services =
+        entitled(&registry, svc::Capability::PreToolDecision, |m| state.toggles.is_on(m));
     if services.is_empty() {
         return None;
     }
@@ -100,17 +101,13 @@ pub struct ServiceDecision {
     pub reason: String,
 }
 
-/// The services `/hook/gate` asks: those declaring `pre_tool_decision` whose module is on.
-pub fn deciders(
+/// The services declaring `capability` whose module is on.
+pub fn entitled(
     registry: &ServiceRegistry,
+    capability: svc::Capability,
     is_on: impl Fn(&str) -> bool,
-) -> Vec<&sensei_foundation::services::ServiceManifest> {
-    registry
-        .services
-        .iter()
-        .filter(|s| s.has(sensei_foundation::services::Capability::PreToolDecision))
-        .filter(|s| is_on(&s.module))
-        .collect()
+) -> Vec<&svc::ServiceManifest> {
+    registry.services.iter().filter(|s| s.has(capability)).filter(|s| is_on(&s.module)).collect()
 }
 
 /// Read one service's answer.
@@ -189,6 +186,30 @@ async fn ask_one(
     parse_decision(service, &body)
 }
 
+// ── Run nudges (relay spec E7) ──────────────────────────────────────────────
+//
+// `/api/runs/{id}/nudges` merges every entitled service declaring
+// `run_nudges`: `GET {base}/runs/{id}/nudges` answered with
+// `{"nudges": [{"id", "kind", "text", "answered_at"}]}`. Each is tagged with its
+// `source` service. A provider that cannot answer is logged and left out.
+
+/// One provider's nudges, each tagged with the provider as its `source`.
+pub fn parse_nudges(service: &str, body: &Value) -> Result<Vec<Value>, String> {
+    let _ = (service, body);
+    Ok(vec![])
+}
+
+/// Every provider's nudges for `run_id`, asked at once, each bounded by `timeout`.
+pub async fn fetch_nudges(
+    client: &reqwest::Client,
+    services: &[&svc::ServiceManifest],
+    run_id: &str,
+    timeout: std::time::Duration,
+) -> Vec<Value> {
+    let _ = (client, services, run_id, timeout);
+    vec![]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,8 +283,10 @@ mod tests {
             ],
             rejected: vec![],
         };
-        let names: Vec<_> =
-            deciders(&registry, |m| m == "paid").iter().map(|s| s.name.as_str()).collect();
+        let names: Vec<_> = entitled(&registry, Capability::PreToolDecision, |m| m == "paid")
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
         assert_eq!(names, ["asked"]);
     }
 
@@ -380,5 +403,89 @@ mod tests {
         // With no decider answering at all, there is no answer.
         let got = ask_deciders(&reqwest::Client::new(), &refs[..4], &json!({}), SHORT).await;
         assert_eq!(got, None);
+    }
+
+    // ── Run nudges (E7) ──
+
+    #[test]
+    fn a_provider_s_nudges_are_read_and_tagged_with_it() {
+        let body = json!({"nudges": [
+            {"id": "n1", "kind": "steer", "text": "use the other branch", "answered_at": null},
+        ]});
+        assert_eq!(
+            parse_nudges("fake", &body).unwrap(),
+            vec![
+                json!({"id": "n1", "kind": "steer", "text": "use the other branch", "answered_at": null, "source": "fake"})
+            ]
+        );
+        assert_eq!(parse_nudges("fake", &json!({"nudges": []})).unwrap(), Vec::<Value>::new());
+        for bad in [
+            json!({}),
+            json!({"nudges": [{"kind": "steer"}]}),
+            json!({"nudges": [{"id": 1, "text": "x"}]}),
+        ] {
+            let err = parse_nudges("fake", &bad).unwrap_err();
+            assert!(err.contains("fake"), "{bad}: {err}");
+        }
+    }
+
+    /// A fake nudge provider answering `GET /runs/{id}/nudges` with `status` and `body`.
+    async fn fake_provider(
+        status: u16,
+        body: Value,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use axum::routing::get;
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let app = axum::Router::new().route(
+            "/runs/{id}/nudges",
+            get(move |axum::extract::Path(id): axum::extract::Path<String>| {
+                let (log, body) = (log.clone(), body.clone());
+                async move {
+                    log.lock().unwrap().push(id);
+                    (StatusCode::from_u16(status).unwrap(), axum::Json(body))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn provider(name: &str, base_url: &str) -> ServiceManifest {
+        ServiceManifest {
+            name: name.into(),
+            base_url: base_url.into(),
+            module: "m".into(),
+            ui: None,
+            capabilities: vec![Capability::RunNudges],
+        }
+    }
+
+    #[tokio::test]
+    async fn every_provider_s_nudges_are_merged_and_a_failing_one_left_out() {
+        let (ok, seen) = fake_provider(
+            200,
+            json!({"nudges": [{"id": "n1", "kind": "steer", "text": "hi", "answered_at": null}]}),
+        )
+        .await;
+        let (failing, _) = fake_provider(500, json!({"error": "boom"})).await;
+        let (garbled, _) = fake_provider(200, json!({"nope": true})).await;
+        let services = [
+            provider("ok", &ok),
+            provider("failing", &failing),
+            provider("garbled", &garbled),
+            provider("down", &closed_port()),
+        ];
+        let refs: Vec<_> = services.iter().collect();
+        let got = fetch_nudges(&reqwest::Client::new(), &refs, "run-1", SHORT).await;
+        assert_eq!(
+            got,
+            vec![
+                json!({"id": "n1", "kind": "steer", "text": "hi", "answered_at": null, "source": "ok"})
+            ]
+        );
+        assert_eq!(seen.lock().unwrap().as_slice(), ["run-1"]);
     }
 }
