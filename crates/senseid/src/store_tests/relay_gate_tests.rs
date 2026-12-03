@@ -1,10 +1,9 @@
 //! Moved from `db/pg_store/relay/gate.rs`: these run the worker's lease sweep.
 
-use super::*;
 use sensei_relay::gate::GateOutcome;
-use sensei_store::pg_store::relay::test_support::fx_gate;
-use sensei_store::pg_store::relay::test_support::{fx_two_crews, t0, task_state, v7};
-use sensei_store::pg_store::relay::*;
+use sensei_relay_store::test_support::fx_gate;
+use sensei_relay_store::test_support::{fx_two_crews, t0, task_state, v7};
+use sensei_relay_store::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -13,7 +12,7 @@ async fn pass_runs_the_handed_over_gate_and_announces_it() {
     // The ticker's pass: sweep, then the gate for what the sweep handed
     // over, the outcome written and the agent task announced.
     use sensei_relay::gate::FakeGateRunner;
-    let pg = PgStore::test_store().await;
+    let pg = RelayStore::test_store().await;
     let (c1, _, _, a2, _, _) = fx_two_crews(&pg).await;
     let (t, g) = (v7(0xef), v7(0xf0));
     fx_gate(&pg, c1, a2, t, g).await;
@@ -48,7 +47,7 @@ async fn a_gate_that_cannot_run_puts_its_ask_on_the_stream() {
     // #418: the gate's ask to the person is a decision like any other:
     // Needs you gains its row from the stream.
     use sensei_relay::gate::FakeGateRunner;
-    let pg = PgStore::test_store().await;
+    let pg = RelayStore::test_store().await;
     let (c1, _, _, a2, _, _) = fx_two_crews(&pg).await;
     let (t, g) = (v7(0xf1), v7(0xf2));
     fx_gate(&pg, c1, a2, t, g).await;

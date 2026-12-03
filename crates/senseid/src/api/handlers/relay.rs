@@ -52,6 +52,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::sse::{Event, Sse},
 };
+use sensei_relay_store::RelayStoreExt;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -67,7 +68,7 @@ use sensei_relay::{
     RelayRole, RelayStepState, RelaySurface, RelayTaskPhase, RelayTicketProvider, ReviewVerdict,
     clamp_wait_timeout,
 };
-use sensei_store::pg_store::relay::{
+use sensei_relay_store::{
     RelayAnswerInput, RelayAnswerOutput, RelayAskInput, RelayAskedOf, RelayAssignInput,
     RelayCaller, RelayCheckpointInput, RelayClaim, RelayClaimedReview, RelayClaimedTask,
     RelayCreateRunInput, RelayDecisionOption, RelayFileInput, RelayFindingInput, RelayGateInput,
@@ -137,13 +138,13 @@ async fn auth_lane(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| RelayError::Unauthorized("missing bearer token".into()))?;
-    state.pg.relay_auth_lane(lane_id, token).await
+    state.pg.relay().relay_auth_lane(lane_id, token).await
 }
 
 /// The person behind a person route: the stable machine-local daemon
 /// user, always (local identity, Q19 superseded — no sign-in gate).
 async fn person_user(state: &AppState) -> Result<Uuid, RelayError> {
-    state.pg.relay_current_user().await
+    state.pg.relay().relay_current_user().await
 }
 
 fn emit(state: &AppState, op: &str) {
@@ -435,6 +436,7 @@ pub(crate) async fn claim_next(
     let lane_id = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let claim = state
         .pg
+        .relay()
         .relay_claim_next(session.user_id, lane_id, chrono::Utc::now())
         .await
         .map_err(err)?;
@@ -464,6 +466,7 @@ pub(crate) async fn claim_task(
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
     let task = state
         .pg
+        .relay()
         .relay_claim_task(session.user_id, lane_id, task_id, chrono::Utc::now())
         .await
         .map_err(err)?;
@@ -495,6 +498,7 @@ pub(crate) async fn checkpoint(
         .map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_checkpoint_task(
             session.user_id,
             lane_id,
@@ -524,6 +528,7 @@ pub(crate) async fn release(
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_release_task(RelayReleaseInput {
             user_id: session.user_id,
             lane_id,
@@ -548,7 +553,7 @@ pub(crate) async fn limit_resume(
 ) -> RelayResult {
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
     let lane_id = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
-    let resumed = state.pg.relay_limit_resume(lane_id).await.map_err(err)?;
+    let resumed = state.pg.relay().relay_limit_resume(lane_id).await.map_err(err)?;
     // Only a pause that ended is announced; a no-op stays quiet.
     if resumed {
         emit_lane(
@@ -569,7 +574,8 @@ pub(crate) async fn lane_queue(
     Query(query): Query<TasksQuery>,
 ) -> RelayResult {
     let session = auth_lane(&state, &query.lane_id, &headers).await.map_err(err)?;
-    let queue = state.pg.relay_lane_queue(session.user_id, session.crew_id).await.map_err(err)?;
+    let queue =
+        state.pg.relay().relay_lane_queue(session.user_id, session.crew_id).await.map_err(err)?;
     let entries: Vec<serde_json::Value> = queue
         .iter()
         .map(|q| {
@@ -618,6 +624,7 @@ pub(crate) async fn create_run(
     };
     let out = state
         .pg
+        .relay()
         .relay_create_run(
             user_id,
             RelayCreateRunInput {
@@ -682,7 +689,7 @@ fn started_json(started: &RelayStartedRun) -> serde_json::Value {
 /// `GET /relay/runs` (#419): the open runs and the ended ones (past runs).
 pub(crate) async fn runs(State(state): State<AppState>) -> RelayResult {
     let user_id = person_user(&state).await.map_err(err)?;
-    ok(state.pg.relay_runs(user_id).await.map_err(err)?)
+    ok(state.pg.relay().relay_runs(user_id).await.map_err(err)?)
 }
 
 /// `GET /relay/runs/{id}` (#419): one run, its tasks by state, its members.
@@ -692,7 +699,7 @@ pub(crate) async fn run_detail(
 ) -> RelayResult {
     let user_id = person_user(&state).await.map_err(err)?;
     let run_id = parse_uuid(&run_id, "run_id").map_err(err)?;
-    ok(state.pg.relay_run_detail(user_id, run_id).await.map_err(err)?)
+    ok(state.pg.relay().relay_run_detail(user_id, run_id).await.map_err(err)?)
 }
 
 /// `POST /relay/runs/{id}/start` (#419): the draft binds the crew (≥ 1 live
@@ -709,6 +716,7 @@ pub(crate) async fn start_run(
         body.crew_id.as_deref().map(|c| parse_uuid(c, "crew_id")).transpose().map_err(err)?;
     let started = state
         .pg
+        .relay()
         .relay_start_run(user_id, run_id, crew_id, chrono::Utc::now())
         .await
         .map_err(err)?;
@@ -725,7 +733,7 @@ pub(crate) async fn cancel_run(
 ) -> RelayResult {
     let user_id = person_user(&state).await.map_err(err)?;
     let run_id = parse_uuid(&run_id, "run_id").map_err(err)?;
-    let out = state.pg.relay_cancel_run(user_id, run_id).await.map_err(err)?;
+    let out = state.pg.relay().relay_cancel_run(user_id, run_id).await.map_err(err)?;
     let event = match &out.crew_id {
         Some(crew_id) => StateEvent::relay_run(RunChange::Cancelled, &run_id, crew_id),
         None => StateEvent::relay_run_crewless(RunChange::Cancelled, &run_id),
@@ -1003,6 +1011,7 @@ pub(crate) async fn register(
     let user_id = person_user(&state).await.map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_register(
             user_id,
             RelayRegisterInput {
@@ -1062,6 +1071,7 @@ pub(crate) async fn request_resource(
     let caller = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_request_resource(
             session.user_id,
             caller,
@@ -1094,6 +1104,7 @@ pub(crate) async fn release_resource(
     let caller = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_release_resource(session.user_id, caller, &body.resource, chrono::Utc::now())
         .await
         .map_err(err)?;
@@ -1139,13 +1150,19 @@ pub(crate) async fn execute_resource(
     // No claim, no build (409 now). A queued waiter polls behind the
     // holder's release; the wait is bounded so a dead holder surfaces
     // instead of hanging the lane past the lease TTL.
-    match state.pg.relay_resource_claim("shared-build", caller).await.map_err(err)? {
+    match state.pg.relay().relay_resource_claim("shared-build", caller).await.map_err(err)? {
         None => return Err(err(RelayError::Conflict("shared-build lease not held".into()))),
         Some(RelayLeaseState::Queued) => {
             let waiting_since = std::time::Instant::now();
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                match state.pg.relay_resource_claim("shared-build", caller).await.map_err(err)? {
+                match state
+                    .pg
+                    .relay()
+                    .relay_resource_claim("shared-build", caller)
+                    .await
+                    .map_err(err)?
+                {
                     Some(RelayLeaseState::Granted) => break,
                     Some(RelayLeaseState::Queued) => {}
                     _ => {
@@ -1245,9 +1262,11 @@ pub(crate) async fn execute_resource(
     // The record lands before the slot frees: a lost record is a 500 the
     // caller retries, while the release still runs so the next waiter
     // never wedges behind a recorded build.
-    let recorded = state.pg.relay_record_build("shared-build", caller, &build).await.map_err(err);
+    let recorded =
+        state.pg.relay().relay_record_build("shared-build", caller, &build).await.map_err(err);
     if let Err(e) = state
         .pg
+        .relay()
         .relay_release_resource(session.user_id, caller, "shared-build", chrono::Utc::now())
         .await
     {
@@ -1266,7 +1285,7 @@ pub(crate) async fn heartbeat(
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
     let lane_id = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let RelayHeartbeatOutput { expires_at, regranted } =
-        state.pg.relay_heartbeat(lane_id, chrono::Utc::now()).await.map_err(err)?;
+        state.pg.relay().relay_heartbeat(lane_id, chrono::Utc::now()).await.map_err(err)?;
     // A routine renewal changes nothing the screen shows; only a beat
     // that brings the lane back to work is announced. A beat never ends a
     // limit pause (F03): the sweeper announces that at resumes_at.
@@ -1295,6 +1314,7 @@ pub(crate) async fn reregister(
     }
     let out = state
         .pg
+        .relay()
         .relay_reregister(parse_uuid(&body.lane_id, "lane_id").map_err(err)?, chrono::Utc::now())
         .await
         .map_err(err)?;
@@ -1314,7 +1334,7 @@ pub(crate) async fn unregister(
 ) -> RelayResult {
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
     let lane_id = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
-    let out = state.pg.relay_unregister(lane_id).await.map_err(err)?;
+    let out = state.pg.relay().relay_unregister(lane_id).await.map_err(err)?;
     emit(&state, "unregister");
     emit_lane(&state, LaneChange::Unregistered, &lane_id, &session.crew_id).await;
     if let Some(task_id) = out.interrupted {
@@ -1342,6 +1362,7 @@ pub(crate) async fn limit_pause(
         .map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_report_limit_pause(
             lane_id,
             RelayLimitPauseInput {
@@ -1374,7 +1395,7 @@ pub(crate) async fn get_tasks(
 ) -> EnvelopeResult {
     let session = auth_lane(&state, &query.lane_id, &headers).await.map_err(err)?;
     let lane_id = parse_uuid(&query.lane_id, "lane_id").map_err(err)?;
-    let envelope = state.pg.relay_envelope(session.user_id, lane_id).await.map_err(err)?;
+    let envelope = state.pg.relay().relay_envelope(session.user_id, lane_id).await.map_err(err)?;
     Ok(Json(envelope))
 }
 
@@ -1390,9 +1411,15 @@ pub(crate) async fn wait_for_task(
     // F06: the hold is a waiter row for its duration — opened before the
     // first read, released on every exit path (the sweeper nudges by it
     // and evicts dead lanes' rows).
-    state.pg.relay_waiter_hold(session.user_id, lane_id, session.crew_id).await.map_err(err)?;
+    state
+        .pg
+        .relay()
+        .relay_waiter_hold(session.user_id, lane_id, session.crew_id)
+        .await
+        .map_err(err)?;
     let held = wait_held(&state, &session, lane_id, deadline).await;
-    let released = state.pg.relay_waiter_release(session.user_id, lane_id).await.map_err(err);
+    let released =
+        state.pg.relay().relay_waiter_release(session.user_id, lane_id).await.map_err(err);
     let envelope = held?;
     released?;
     Ok(Json(envelope))
@@ -1410,7 +1437,8 @@ async fn wait_held(
     // subscribe would otherwise sleep through the hold.
     let mut rx = state.event_tx.subscribe();
     loop {
-        let envelope = state.pg.relay_envelope(session.user_id, lane_id).await.map_err(err)?;
+        let envelope =
+            state.pg.relay().relay_envelope(session.user_id, lane_id).await.map_err(err)?;
         if !(envelope.messages.is_empty()
             && envelope.answers.is_empty()
             && envelope.reviews.is_empty()
@@ -1437,6 +1465,7 @@ pub(crate) async fn plan(
     let caller = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_plan_item(
             session.user_id,
             caller,
@@ -1480,6 +1509,7 @@ pub(crate) async fn assign(
         .map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_assign_task(
             session.user_id,
             caller,
@@ -1534,6 +1564,7 @@ pub(crate) async fn report(
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_report_task(
             session.user_id,
             caller,
@@ -1586,6 +1617,7 @@ pub(crate) async fn claim_review(
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_claim_review(session.user_id, caller, task_id, chrono::Utc::now())
         .await
         .map_err(err)?;
@@ -1628,6 +1660,7 @@ pub(crate) async fn review(
         .map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_submit_review(
             session.user_id,
             caller,
@@ -1681,6 +1714,7 @@ pub(crate) async fn ask(
         body.task_id.as_deref().map(|t| parse_uuid(t, "task_id")).transpose().map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_ask_decision(
             session.user_id,
             caller,
@@ -1723,6 +1757,7 @@ pub(crate) async fn lane_answer(
     let decision_id = parse_uuid(&decision_id, "decision_id").map_err(err)?;
     let out: RelayAnswerOutput = state
         .pg
+        .relay()
         .relay_answer_decision(
             session.user_id,
             RelayCaller::Lane { lane_id: caller },
@@ -1750,6 +1785,7 @@ pub(crate) async fn lane_message(
     let to = message_to(&body.to).map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_send_message(
             session.user_id,
             RelayCaller::Lane { lane_id: caller },
@@ -1781,6 +1817,7 @@ pub(crate) async fn merge(
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
     state
         .pg
+        .relay()
         .relay_merge_task(
             session.user_id,
             caller,
@@ -1811,7 +1848,8 @@ pub(crate) async fn cancel(
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
     let caller = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
-    let out = state.pg.relay_cancel_task(session.user_id, caller, task_id).await.map_err(err)?;
+    let out =
+        state.pg.relay().relay_cancel_task(session.user_id, caller, task_id).await.map_err(err)?;
     emit_task(&state, "cancel", &task_id).await;
     ok(serde_json::json!({
         "task_id": out.task_id.to_string(),
@@ -1831,6 +1869,7 @@ pub(crate) async fn handover(
     let to_lane = parse_uuid(&body.to_lane, "to_lane").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_handover_task(
             session.user_id,
             caller,
@@ -1859,6 +1898,7 @@ pub(crate) async fn post_step(
     let step_state = parse_word::<RelayStepState>(&body.state, "state").map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_post_step(
             session.user_id,
             caller,
@@ -1928,7 +1968,8 @@ pub(crate) async fn close_crew(
     let session = auth_lane(&state, &body.lane_id, &headers).await.map_err(err)?;
     let caller = parse_uuid(&body.lane_id, "lane_id").map_err(err)?;
     let crew_id = parse_uuid(&crew_id, "crew_id").map_err(err)?;
-    let out = state.pg.relay_close_crew(session.user_id, caller, crew_id).await.map_err(err)?;
+    let out =
+        state.pg.relay().relay_close_crew(session.user_id, caller, crew_id).await.map_err(err)?;
     emit_released(&state, &out.crew_id, &out.released).await;
     // A crew's lifecycle event: the crew id stands as the run id (§3k).
     emit_run(&state, RunChange::Completed, &out.crew_id, &out.crew_id).await;
@@ -1962,7 +2003,7 @@ pub(crate) async fn person_close_crew(
 ) -> RelayResult {
     let user_id = person_user(&state).await.map_err(err)?;
     let crew_id = parse_uuid(&crew_id, "crew_id").map_err(err)?;
-    let out = state.pg.relay_person_close_crew(user_id, crew_id).await.map_err(err)?;
+    let out = state.pg.relay().relay_person_close_crew(user_id, crew_id).await.map_err(err)?;
     emit_released(&state, &out.crew_id, &out.released).await;
     if out.closed_now {
         // A crew's lifecycle event: the crew id stands as the run id (§3k).
@@ -1976,7 +2017,12 @@ pub(crate) async fn now(
     Query(query): Query<ReadQuery>,
 ) -> RelayResult {
     let user_id = person_user(&state).await.map_err(err)?;
-    let now = state.pg.relay_now(user_id, read_filter(&query).map_err(err)?).await.map_err(err)?;
+    let now = state
+        .pg
+        .relay()
+        .relay_now(user_id, read_filter(&query).map_err(err)?)
+        .await
+        .map_err(err)?;
     ok(now)
 }
 
@@ -2005,6 +2051,7 @@ pub(crate) async fn catalogue(
         .map_err(|e| err(RelayError::Internal(e)))?;
     let catalogue = state
         .pg
+        .relay()
         .relay_catalogue(repo.as_deref())
         .await
         .map_err(|e| err(RelayError::Internal(e)))?;
@@ -2016,8 +2063,12 @@ pub(crate) async fn queue(
     Query(query): Query<ReadQuery>,
 ) -> RelayResult {
     let user_id = person_user(&state).await.map_err(err)?;
-    let queue =
-        state.pg.relay_queue(user_id, read_filter(&query).map_err(err)?).await.map_err(err)?;
+    let queue = state
+        .pg
+        .relay()
+        .relay_queue(user_id, read_filter(&query).map_err(err)?)
+        .await
+        .map_err(err)?;
     ok(queue)
 }
 
@@ -2028,7 +2079,7 @@ pub(crate) async fn task_view(
     let user_id = person_user(&state).await.map_err(err)?;
     let crew_id = parse_uuid(&crew_id, "crew_id").map_err(err)?;
     let task_id = parse_uuid(&task_id, "task_id").map_err(err)?;
-    let view = state.pg.relay_task_view(user_id, crew_id, task_id).await.map_err(err)?;
+    let view = state.pg.relay().relay_task_view(user_id, crew_id, task_id).await.map_err(err)?;
     ok(view)
 }
 
@@ -2046,6 +2097,7 @@ pub(crate) async fn person_message(
     let nudge = person_nudge_of(&body).map_err(err)?;
     let out = state
         .pg
+        .relay()
         .relay_send_message(
             user_id,
             RelayCaller::Person { surface },
@@ -2074,6 +2126,7 @@ pub(crate) async fn person_answer(
     let decision_id = parse_uuid(&body.decision_id, "decision_id").map_err(err)?;
     let out: RelayAnswerOutput = state
         .pg
+        .relay()
         .relay_answer_decision(
             user_id,
             RelayCaller::Person { surface },
@@ -2099,6 +2152,7 @@ pub(crate) async fn triage(
     let surface = RelaySurface::Desktop;
     let id = state
         .pg
+        .relay()
         .relay_triage_add(
             user_id,
             RelayCaller::Person { surface },
@@ -2137,6 +2191,7 @@ pub(crate) async fn backlog(
             let leaving = item_leaving(&state.pg, &item_id, "backlogged").await;
             let id = state
                 .pg
+                .relay()
                 .relay_backlog_add(user_id, RelayCaller::Person { surface }, item_id)
                 .await
                 .map_err(err)?;
@@ -2151,8 +2206,12 @@ pub(crate) async fn backlog(
             // #419: the synced tracker's ticket, titled as the tracker has it.
             let provider =
                 parse_word::<RelayTicketProvider>(&provider, "ticket_provider").map_err(err)?;
-            let id =
-                state.pg.relay_backlog_add_ticket(user_id, provider, &key).await.map_err(err)?;
+            let id = state
+                .pg
+                .relay()
+                .relay_backlog_add_ticket(user_id, provider, &key)
+                .await
+                .map_err(err)?;
             if let Some(event) = item_added(&state.pg, &id, "backlogged").await {
                 let _ = state.event_tx.send(event);
             }
@@ -2173,7 +2232,7 @@ pub(crate) async fn close_item(
     let item_id = parse_uuid(&item_id, "item_id").map_err(err)?;
     // Read before the write: the remove names the id the screen holds.
     let leaving = item_leaving(&state.pg, &item_id, "closed").await;
-    state.pg.relay_close_item(user_id, item_id).await.map_err(err)?;
+    state.pg.relay().relay_close_item(user_id, item_id).await.map_err(err)?;
     if let Some(event) = leaving {
         let _ = state.event_tx.send(event);
     }
@@ -2199,6 +2258,7 @@ pub(crate) async fn patch_item(
     let edited = body.title.is_some();
     let moved = state
         .pg
+        .relay()
         .relay_patch_item(user_id, item_id, body.title, body.position)
         .await
         .map_err(err)?;
@@ -2220,6 +2280,7 @@ pub(crate) async fn patch_item(
 mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use sensei_relay_store::RelayStoreExt;
     use serde_json::{Value, json};
     use tower::ServiceExt;
 
@@ -2525,14 +2586,15 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         // Zero floors force the grant: the host's own disk never decides
         // this test (a CI runner sits below the 25 GB default floor).
-        let user = h.state.pg.relay_current_user().await.unwrap();
+        let user = h.state.pg.relay().relay_current_user().await.unwrap();
         let lease = h
             .state
             .pg
+            .relay()
             .relay_request_resource(
                 user,
                 lane_id.parse::<uuid::Uuid>().unwrap(),
-                sensei_store::pg_store::relay::RelayResourceRequest {
+                sensei_relay_store::RelayResourceRequest {
                     resource: "shared-build".into(),
                     floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
                 },
@@ -2561,8 +2623,8 @@ mod tests {
         let (contrib_id, contrib_token) = register_contributor(&h, &crew_id).await;
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Makefile"), "hello:\n\t@echo built-ok\n").unwrap();
-        let user = h.state.pg.relay_current_user().await.unwrap();
-        let req = || sensei_store::pg_store::relay::RelayResourceRequest {
+        let user = h.state.pg.relay().relay_current_user().await.unwrap();
+        let req = || sensei_relay_store::RelayResourceRequest {
             resource: "shared-build".into(),
             floors: Some(sensei_relay::RelayFloors { disk_gb: 0, swap_gb: 0 }),
         };
@@ -2570,12 +2632,14 @@ mod tests {
         let _a = h
             .state
             .pg
+            .relay()
             .relay_request_resource(user, coord_id.parse::<uuid::Uuid>().unwrap(), req(), now)
             .await
             .unwrap();
         let _b = h
             .state
             .pg
+            .relay()
             .relay_request_resource(user, contrib_id.parse::<uuid::Uuid>().unwrap(), req(), now)
             .await
             .unwrap();
@@ -2605,6 +2669,7 @@ mod tests {
         let again = h
             .state
             .pg
+            .relay()
             .relay_request_resource(user, coord_id.parse::<uuid::Uuid>().unwrap(), req(), now)
             .await
             .unwrap();
@@ -6308,7 +6373,7 @@ mod tests {
         let (status, _) =
             limit_pause(&h, &lane_id, &token, "daily", serde_json::Value::Null, None).await;
         assert_eq!(status, StatusCode::OK);
-        h.state.pg.relay_sweep_leases(chrono::Utc::now()).await.unwrap();
+        h.state.pg.relay().relay_sweep_leases(chrono::Utc::now()).await.unwrap();
         let lane = now_lane(&h, &lane_id).await;
         assert_eq!(lane["lease_state"], "granted", "{lane}");
         assert_eq!(lane["limit_scope"], "daily", "{lane}");
@@ -6343,6 +6408,7 @@ mod tests {
         assert_eq!(lane["limit_scope"], "daily", "{lane}");
         h.state
             .pg
+            .relay()
             .relay_heartbeat(
                 lane_id.parse().unwrap(),
                 chrono::DateTime::parse_from_rfc3339("2030-01-02T00:00:00Z").unwrap().to_utc(),
@@ -6815,7 +6881,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         // A sweeper pass far past every lease and grace touches nothing.
         let far = chrono::Utc::now() + chrono::Duration::days(30);
-        let report = h.state.pg.relay_sweep_leases(far).await.unwrap();
+        let report = h.state.pg.relay().relay_sweep_leases(far).await.unwrap();
         assert_eq!(report.interrupted_tasks, 0);
         assert_eq!(report.reoffered_tasks, 0);
         // Still cancelled after the sweep: assign refuses it.
