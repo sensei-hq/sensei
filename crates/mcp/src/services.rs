@@ -7,8 +7,9 @@
 //!   tool result (`{"content": [...], "isError"?}`).
 //!
 //! Host tools always win: a service tool that shadows one is dropped, and a
-//! name two services claim is dropped from both. A paid add-on fails closed:
-//! its tools list only under a verified toggle manifest with its module `on`.
+//! name two services claim is dropped from both. Under a verified toggle
+//! manifest a service lists only with its module `on`; with none, as the
+//! daemon's nav does. The add-on verifies its own entitlement (E8).
 //! The daemon's credentials are never sent to a service.
 
 use std::collections::{BTreeMap, HashSet};
@@ -37,16 +38,19 @@ pub struct ServiceTool {
 }
 
 /// The services whose tools may be listed: those offering MCP tools whose
-/// module the verified manifest has `on`.
+/// module the verified manifest has `on`. With no manifest (a fresh install)
+/// every module is on, the daemon's own rule, so the nav and the tools agree.
 pub fn listed_services<'a>(
     registry: &'a ServiceRegistry,
-    toggles: &ToggleManifest,
+    toggles: Option<&ToggleManifest>,
 ) -> Vec<&'a ServiceManifest> {
     registry
         .services
         .iter()
         .filter(|s| s.has(Capability::McpTools))
-        .filter(|s| toggles.modules.get(&s.module).is_some_and(|m| m.state == "on"))
+        .filter(|s| {
+            toggles.is_none_or(|t| t.modules.get(&s.module).is_some_and(|m| m.state == "on"))
+        })
         .collect()
 }
 

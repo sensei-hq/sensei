@@ -1516,16 +1516,19 @@ pub fn host_tool_names() -> &'static std::collections::HashSet<String> {
     })
 }
 
-/// `tools/list` under a verified manifest, with each entitled add-on
+/// `tools/list` under the verified manifest (or none), with each entitled add-on
 /// service's tools after the host's (relay spec E2). Returns the routes the
 /// listed service tools are called through. A service that cannot be listed
 /// is left out and said on stderr, never silently.
 pub fn handle_list_tools_with_services(
-    manifest: &sensei_foundation::toggles::ToggleManifest,
+    manifest: Option<&sensei_foundation::toggles::ToggleManifest>,
     registry: &sensei_foundation::services::ServiceRegistry,
     client: &reqwest::blocking::Client,
 ) -> (Value, Vec<services::ServiceTool>) {
-    let mut listed = handle_list_tools_with(manifest);
+    let mut listed = match manifest {
+        Some(manifest) => handle_list_tools_with(manifest),
+        None => full_catalog(),
+    };
     let entitled = services::listed_services(registry, manifest);
     let (tools, problems) = services::fetch_tools(client, &entitled, host_tool_names());
     for problem in problems {
@@ -1538,15 +1541,16 @@ pub fn handle_list_tools_with_services(
 }
 
 /// `tools/list` as the server answers it: the host's tools by the active
-/// manifest, plus entitled services'. A paid add-on fails closed, so without a
-/// verified manifest no service is asked.
+/// manifest, plus entitled services'. A corrupt manifest lists nothing.
 pub fn handle_list_tools_and_services(
     client: &reqwest::blocking::Client,
 ) -> (Value, Vec<services::ServiceTool>) {
     match active_manifest() {
-        ManifestState::Missing => (full_catalog(), vec![]),
+        ManifestState::Missing => {
+            handle_list_tools_with_services(None, &service_registry(), client)
+        }
         ManifestState::Verified(manifest) => {
-            handle_list_tools_with_services(&manifest, &service_registry(), client)
+            handle_list_tools_with_services(Some(&manifest), &service_registry(), client)
         }
         ManifestState::Corrupt => (json!({ "tools": [] }), vec![]),
     }
