@@ -6,8 +6,8 @@
 // the picker did not list (tool, website, …) showed as blank; and a failed load
 // read as "no workspaces".
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readCoreFile } from '../../../../../packages/testing/core';
 import { ROLES } from '$lib/setup/types.js';
 import { isSolarBoldDuotone } from '$lib/glyphs';
 import type { DaemonWorkspace, DaemonWorkspaceFolder } from '$lib/setup/contracts.js';
@@ -118,10 +118,7 @@ describe('ROLES', () => {
   it('offers exactly the roles the daemon can store (sensei.folder_role)', () => {
     // The picker listed 5 of the enum's values, so a stored `tool` or `website`
     // rendered as blank. Reading the DDL keeps the two from drifting again.
-    const ddl = readFileSync(
-      resolve(__dirname, '../../../../../database/ddl/enum/sensei/folder_role.ddl'),
-      'utf8',
-    );
+    const ddl = readCoreFile('database/ddl/enum/sensei/folder_role.ddl');
     const stored = [...ddl.matchAll(/'([a-z]+)'/g)].map((m) => m[1]).sort();
     expect(ROLES.map((r) => r.id).sort()).toEqual(stored);
   });

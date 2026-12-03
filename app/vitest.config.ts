@@ -1,12 +1,16 @@
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
+import { coreDirFor } from '../packages/testing/core-dir.js';
 
 // The day-bucketing specs (sessions-digest) are written in US Central time: pinned here
 // so every run — the pre-commit hook's `bun run test:unit` included — reads the same
 // day, whatever the machine's zone or the hour. Set before the workers start; they
 // inherit it.
 process.env.TZ = 'America/Chicago';
+
+// The core's files (the schema the app's enums mirror): see packages/testing/core-dir.js.
+process.env.SENSEI_CORE_DIR ??= coreDirFor(fileURLToPath(new URL('..', import.meta.url)));
 
 export default defineConfig({
   plugins: [svelte()],

@@ -3,7 +3,7 @@
 // one row to two RelayStates — once as the daemon's SSE event, once as the mapped
 // payload — and expect the same state: the state cannot tell the planes apart.
 import { describe, it, expect, vi } from 'vitest';
-import { readdirSync } from 'node:fs';
+import { listCoreDir } from '../../../testing/core';
 import type { ApiResult } from '../../result.js';
 import { RelayState, type RelaySource } from '../relay-state.svelte.js';
 import { RelayTaskState } from '../task-state.svelte.js';
@@ -38,7 +38,7 @@ const SCREEN_TABLES = {
 } as const;
 
 /** The tables `database/ddl/table/relay/*.ddl` declares. */
-const DDL_TABLES = readdirSync(new URL('../../../../database/ddl/table/relay/', import.meta.url))
+const DDL_TABLES = listCoreDir('database/ddl/table/relay')
   .filter((f) => f.endsWith('.ddl'))
   .map((f) => f.slice(0, -'.ddl'.length));
 
