@@ -450,18 +450,10 @@ pub(crate) async fn report_run_outcome(
     }
 }
 
-/// GET /api/runs/{id}/nudges — the pending human→agent steer for a run (AR-3; the
-/// MCP `get_pending_nudges` tool fronts this). The agent-PULL side of the "daemon
-/// initiates a check" contract: the executor polls it each loop and acts on any
-/// human nudge/chat surfaced from the run's Dōjō inbox, then any installed add-on's
-/// (relay spec E7). Read-only. No enrolled dōjō (or an ambiguous one) is genuinely
-/// no steer: `{ nudges: [] }`. A failed read is said as one — 500 when the run's
-/// memberships cannot be read, 502 when the dōjō's inbox cannot — never an empty
-/// list that reads as "no steer"; the executor retries on its next poll.
-/// 404 for an unknown run; 400 for a non-UUID id.
-///
-/// STEER, not drive: this only surfaces the human's message; `SENSEI_RUN_DRIVE`
-/// stays OFF. Zero-knowledge: only code-free logical fields (id/kind/text/time).
+/// GET /api/runs/{id}/nudges — the pending steer for a run (the MCP
+/// `get_pending_nudges` tool fronts this): every installed add-on that steers
+/// runs (relay spec E7), each nudge tagged with its `source`. None installed is
+/// genuinely no steer. 404 for an unknown run; 400 for a non-UUID id.
 pub(crate) async fn get_pending_nudges(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -470,65 +462,16 @@ pub(crate) async fn get_pending_nudges(
         |status: StatusCode, msg: String| (status, Json(serde_json::json!({ "error": msg })));
     let run_id = uuid::Uuid::parse_str(&id)
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, format!("'{id}' is not a run id")))?;
-    let run = match state.pg.get_run(&run_id).await {
-        Ok(Some(run)) => run,
+    match state.pg.get_run(&run_id).await {
+        Ok(Some(_)) => {}
         Ok(None) => return Err(refuse(StatusCode::NOT_FOUND, format!("no run {run_id}"))),
         Err(e) => {
             tracing::error!(error = %e, run = %id, "get_pending_nudges: get_run failed");
             return Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, e));
         }
-    };
-    let mut nudges = dojo_nudges(&state, &run, &run_id, &id)
-        .await
-        .map_err(|(status, why)| refuse(status, why))?;
-    // Installed add-ons that steer runs (relay spec E7), after the host's own.
-    nudges.extend(super::addons::addon_nudges(&state, &run_id.to_string()).await);
+    }
+    let nudges = super::addons::addon_nudges(&state, &run_id.to_string()).await;
     Ok(Json(serde_json::json!({ "nudges": nudges })))
-}
-
-/// The run's nudges from its dōjō inbox. None when it has no dōjō or an
-/// ambiguous one; a failed read is the error, with the status to answer.
-async fn dojo_nudges(
-    state: &AppState,
-    run: &sensei_model::runs::Run,
-    run_id: &uuid::Uuid,
-    id: &str,
-) -> Result<Vec<serde_json::Value>, (StatusCode, String)> {
-    let memberships = match sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, run)
-        .await
-    {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::error!(error = %e, run = %id, "get_pending_nudges: membership resolve failed");
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("the run's dōjō memberships could not be read: {e}"),
-            ));
-        }
-    };
-    // Poll THIS run's dōjō only. Exactly one resolved → use it; ambiguous
-    // (unbound run, several enabled dōjōs) → surface nothing rather than an
-    // arbitrary tenant's inbox.
-    let m = match sensei_engine::resolution::Resolution::from_unique(memberships.iter()) {
-        sensei_engine::resolution::Resolution::Resolved(m) => m,
-        sensei_engine::resolution::Resolution::Ambiguous { count } => {
-            tracing::debug!(run = %id, count, "get_pending_nudges: {count} enabled memberships for an unbound run — no steer surfaced (ambiguous dōjō)");
-            return Ok(Vec::new());
-        }
-        sensei_engine::resolution::Resolution::Unresolved => return Ok(Vec::new()),
-    };
-    let client = sensei_engine::dojo::client::DojoClient::for_membership(m);
-    let pull = client.poll_inbox(0).await.map_err(|e| {
-        tracing::warn!(error = %e, run = %id, "get_pending_nudges: inbox poll failed");
-        (StatusCode::BAD_GATEWAY, format!("the run's dōjō inbox could not be read: {e}"))
-    })?;
-    let nudges = sensei_engine::dojo::relay_nudge::pickup_nudges(&pull.items, &run_id.to_string());
-    // `Nudge` is code-free logical fields; expose them explicitly (it is not
-    // Serialize, and this keeps the wire shape stable + zero-knowledge).
-    Ok(nudges
-        .iter()
-        .map(|n| serde_json::json!({ "id": n.id, "kind": n.kind, "text": n.text, "answered_at": n.answered_at }))
-        .collect())
 }
 
 #[cfg(test)]
@@ -849,7 +792,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_pending_nudges_validates_and_fails_soft_without_dojo() {
+    async fn get_pending_nudges_validates_and_is_empty_with_no_provider() {
         let Some(state) = make_state().await else {
             return;
         };
@@ -861,47 +804,11 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e.0, StatusCode::NOT_FOUND);
-        // A real run with no enrolled dojo → empty nudges (fail-soft), not a 500.
+        // A real run with no add-on that steers runs → no nudges.
         let id = state.pg.create_run(&NewRun::default()).await.unwrap();
         let Json(body) =
             get_pending_nudges(State(state.clone()), Path(id.to_string())).await.unwrap();
         assert_eq!(body["nudges"], serde_json::json!([]));
         del(&state, &id).await;
-    }
-
-    /// A dōjō that cannot be read is an error, never an empty list that reads as
-    /// "no steer" (audit Appendix A; relay S5 E7). The executor retries next poll.
-    #[tokio::test]
-    async fn get_pending_nudges_says_when_the_dojo_cannot_be_read() {
-        let Some(state) = make_state().await else {
-            return;
-        };
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", closed.local_addr().unwrap());
-        drop(closed);
-        let mid = uuid::Uuid::new_v4();
-        state
-            .pg
-            .create_dojo_membership(&sensei_store::pg_store::NewDojoMembership {
-                id: mid,
-                registry_url: base.clone(),
-                tenant_key: "github/acme".to_string(),
-                dojo_url: format!("{base}/github/acme"),
-                kind: "client".to_string(),
-                org_slugs: vec!["acme".to_string()],
-                role: "contributor".to_string(),
-                authenticated_via: "device_code".to_string(),
-                attribution_default: "anonymous".to_string(),
-                sync_status: "healthy".to_string(),
-            })
-            .await
-            .unwrap();
-        let id = state.pg.create_run(&NewRun::default()).await.unwrap();
-        let got = get_pending_nudges(State(state.clone()), Path(id.to_string())).await;
-        state.pg.delete_dojo_membership(&mid).await.unwrap();
-        del(&state, &id).await;
-        let (status, Json(body)) = got.expect_err("an unreadable dōjō is not an empty list");
-        assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
-        assert!(body["error"].as_str().is_some_and(|e| !e.is_empty()), "{body}");
     }
 }

@@ -22,7 +22,6 @@ mod forge_token_observe_tests;
 mod graph_tests;
 mod graph_views_tests;
 mod personas_tests;
-mod relay_gate_tests;
 mod session_framework_tests;
 mod session_signals_tests;
 mod tasks_tests;

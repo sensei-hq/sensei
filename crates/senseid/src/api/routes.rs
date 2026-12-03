@@ -32,7 +32,6 @@ use crate::api::handlers::planner;
 use crate::api::handlers::playbook;
 use crate::api::handlers::preferences;
 use crate::api::handlers::query;
-use crate::api::handlers::relay;
 use crate::api::handlers::review;
 use crate::api::handlers::runs;
 use crate::api::handlers::scan_events;
@@ -97,53 +96,6 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/watcher/unregister", axum::routing::post(health::watcher_unregister))
         // Scan events (SSE)
         .route("/api/scan/events", get(scan_events::scan_events_sse))
-        // Relay lanes (L3): lane routes under /api/relay, person routes
-        // exactly as relay-api.ts calls them. Paths are L3's to publish (Q9).
-        .route("/api/relay/register", post(relay::register))
-        .route("/api/relay/heartbeat", post(relay::heartbeat))
-        .route("/api/relay/reregister", post(relay::reregister))
-        .route("/api/relay/unregister", post(relay::unregister))
-        .route("/api/relay/limit_pause", post(relay::limit_pause))
-        .route("/api/relay/tasks", get(relay::get_tasks))
-        .route("/api/relay/tasks/wait", get(relay::wait_for_task))
-        .route("/api/relay/events", get(relay::relay_events_sse))
-        .route("/api/relay/tasks/plan", post(relay::plan))
-        // Queue cutover: the claim loop, in-turn saves, and the pause's end.
-        .route("/api/relay/tasks/claim_next", post(relay::claim_next))
-        .route("/api/relay/tasks/{id}/claim", post(relay::claim_task))
-        .route("/api/relay/tasks/{id}/checkpoint", post(relay::checkpoint))
-        .route("/api/relay/tasks/{id}/release", post(relay::release))
-        .route("/api/relay/limit_resume", post(relay::limit_resume))
-        .route("/api/relay/queue", get(relay::lane_queue))
-        .route("/relay/runs", post(relay::create_run).get(relay::runs))
-        .route("/relay/runs/{run_id}", get(relay::run_detail))
-        .route("/relay/runs/{run_id}/start", post(relay::start_run))
-        .route("/relay/runs/{run_id}/cancel", post(relay::cancel_run))
-        .route("/relay/crews/{crew_id}/close", post(relay::person_close_crew))
-        .route("/relay/items/{item_id}", delete(relay::close_item).patch(relay::patch_item))
-        .route("/api/relay/tasks/{id}/assign", post(relay::assign))
-        .route("/api/relay/tasks/{id}/report", post(relay::report))
-        .route("/api/relay/tasks/{id}/claim_review", post(relay::claim_review))
-        .route("/api/relay/tasks/{id}/review", post(relay::review))
-        .route("/api/relay/tasks/{id}/merge", post(relay::merge))
-        .route("/api/relay/tasks/{id}/cancel", post(relay::cancel))
-        .route("/api/relay/tasks/{id}/handover", post(relay::handover))
-        .route("/api/relay/tasks/{id}/steps", post(relay::post_step))
-        .route("/api/relay/crews/{id}/close", post(relay::close_crew))
-        .route("/api/relay/decisions", post(relay::ask))
-        .route("/api/relay/decisions/{id}/answer", post(relay::lane_answer))
-        .route("/api/relay/messages", post(relay::lane_message))
-        .route("/api/relay/resources/request", post(relay::request_resource))
-        .route("/api/relay/resources/release", post(relay::release_resource))
-        .route("/api/relay/resources/execute", post(relay::execute_resource))
-        .route("/relay/now", get(relay::now))
-        .route("/relay/catalogue", get(relay::catalogue))
-        .route("/relay/queue", get(relay::queue))
-        .route("/relay/tasks/{crew_id}/{task_id}", get(relay::task_view))
-        .route("/relay/messages", post(relay::person_message))
-        .route("/relay/answers", post(relay::person_answer))
-        .route("/relay/triage", post(relay::triage))
-        .route("/relay/backlog", post(relay::backlog))
         // Gateway
         .route("/api/gateway/status", get(gateway::gateway_status))
         .route("/api/gateway/infer", post(gateway::infer))
@@ -539,10 +491,8 @@ pub fn create_router(state: AppState) -> Router {
         )
         // Hook event ingestion (from sensei-hook.ts)
         .route("/hook/event", post(sessions::ingest_hook_event))
-        // Hook gate (relay-engine feature B): a PreToolUse hook asks whether a
-        // tool may proceed; the daemon raises a phone gate and blocks for the
-        // answer. Fail-open (allow) unless a human explicitly denies. Gating is
-        // OFF unless SENSEI_RELAY_GATE_TOOLS names the tool.
+        // Hook gate: a PreToolUse hook asks whether a tool may proceed; the
+        // installed add-ons that decide are asked (relay spec E6). Fail-open.
         .route("/hook/gate", post(sessions::hook_gate))
         // Intake nudge hook (front-door intake plan, T5): non-blocking, informs
         // whether a session has no confirmed playbook run yet. Not wired to any

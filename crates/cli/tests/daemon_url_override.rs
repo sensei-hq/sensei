@@ -1,7 +1,7 @@
 //! F1 reds: `sensei --daemon-url` / `SENSEI_DAEMON_URL` must address a
-//! non-default port. Each test spins a stub `/relay/now` on an ephemeral port,
-//! runs `sensei relay` through the override, and asserts the stub's marker
-//! goal prints — which only happens when the CLI reads the stub's 200 body.
+//! non-default port. Each test spins a stub daemon on an ephemeral port, runs
+//! `sensei models status` through the override, and asserts the stub's marker
+//! model prints — which only happens when the CLI reads the stub's 200 body.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -10,8 +10,13 @@ use std::time::Duration;
 
 const MARKER: &str = "daemon-url-proof";
 
-fn stub_now() -> (u16, std::thread::JoinHandle<()>) {
-    let body = r#"{"lanes":[{"code":"PROBE","role":"contributor","crew_id":"c1"}],"crews":[{"id":"c1","goal":"daemon-url-proof"}]}"#;
+fn stub_daemon() -> (u16, std::thread::JoinHandle<()>) {
+    // One body for every path: `/health` reads its version (the CLI's own, so
+    // no mismatch), the provision status reads its models.
+    let body = format!(
+        r#"{{"version":"{}","models":[{{"id":"{MARKER}","phase":{{"phase":"ready"}}}}]}}"#,
+        env!("CARGO_PKG_VERSION")
+    );
     let listener = TcpListener::bind("127.0.0.1:0").expect("stub bind");
     let port = listener.local_addr().expect("stub addr").port();
     let handle = std::thread::spawn(move || {
@@ -60,12 +65,12 @@ fn stub_now() -> (u16, std::thread::JoinHandle<()>) {
     (port, handle)
 }
 
-fn run_relay(configure: &dyn Fn(&mut Command)) -> String {
+fn run_probe(configure: &dyn Fn(&mut Command)) -> String {
     let bin = env!("CARGO_BIN_EXE_sensei");
     let mut cmd = Command::new(bin);
     cmd.env_remove("SENSEI_DAEMON_URL");
     configure(&mut cmd);
-    let output = cmd.output().expect("run sensei relay");
+    let output = cmd.output().expect("run sensei models status");
     format!(
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
@@ -75,10 +80,10 @@ fn run_relay(configure: &dyn Fn(&mut Command)) -> String {
 
 #[test]
 fn cli_flag_override_reaches_ephemeral_port() {
-    let (port, stub) = stub_now();
+    let (port, stub) = stub_daemon();
     let target = format!("127.0.0.1:{port}");
-    let out = run_relay(&|cmd| {
-        cmd.arg("--daemon-url").arg(&target).arg("relay");
+    let out = run_probe(&|cmd| {
+        cmd.arg("--daemon-url").arg(&target).args(["models", "status"]);
     });
     assert!(out.contains(MARKER), "flag override did not reach the stub daemon: {out}");
     stub.join().expect("stub join");
@@ -86,10 +91,10 @@ fn cli_flag_override_reaches_ephemeral_port() {
 
 #[test]
 fn cli_env_override_reaches_ephemeral_port() {
-    let (port, stub) = stub_now();
+    let (port, stub) = stub_daemon();
     let target = format!("http://127.0.0.1:{port}");
-    let out = run_relay(&|cmd| {
-        cmd.env("SENSEI_DAEMON_URL", &target).arg("relay");
+    let out = run_probe(&|cmd| {
+        cmd.env("SENSEI_DAEMON_URL", &target).args(["models", "status"]);
     });
     assert!(out.contains(MARKER), "env override did not reach the stub daemon: {out}");
     stub.join().expect("stub join");

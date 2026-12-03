@@ -3,9 +3,9 @@ use std::io::{BufRead, Write};
 
 use sensei_mcp::{
     ActiveWorkspace, DaemonRequest, HttpMethod, NEEDS_WORKSPACE, WORKSPACES_FOR_RESOLUTION,
-    WorkspaceResolution, build_log_event_body, build_relay_wait_request, daemon_request_for_cwd,
-    detect_host, handle_initialize, record_outcome_body, resolve_active_workspace_in,
-    resolve_cwd_match_in, resolve_default_workspace, resolve_workspace_in,
+    WorkspaceResolution, build_log_event_body, daemon_request_for_cwd, detect_host,
+    handle_initialize, record_outcome_body, resolve_active_workspace_in, resolve_cwd_match_in,
+    resolve_default_workspace, resolve_workspace_in,
 };
 
 /// The active-workspace pin for THIS MCP session, held in memory — NOT a file.
@@ -161,7 +161,7 @@ fn send_daemon_request(
             rb = rb.json(body);
         }
         // Inside the per-attempt closure: the connect retry rebuilds the
-        // whole request, and relay lane calls authenticate over these
+        // whole request, and calls that authenticate do so over these
         // headers (dropped here, every authed call 401s).
         for (name, value) in &req.headers {
             rb = rb.header(name, value);
@@ -268,12 +268,6 @@ fn handle_call_tool(
 ) -> Value {
     let tool_name = params["name"].as_str().unwrap_or("");
     let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    // #455: register carries the editor this binary detected, never the caller's word for it.
-    let args = if tool_name == "relay_register" {
-        sensei_mcp::with_detected_host(&args, detected_host)
-    } else {
-        args
-    };
     // Where this call works: a code read's own `path`/`branch`, else the
     // `use_checkout` pin, else the server's cwd. Other tools take only the
     // pinned path, which picks their workspace; their own args are untouched.
@@ -399,11 +393,6 @@ fn handle_call_tool(
         "generate_image" => generate_image_tool(&args, client, cwd, base),
 
         "log_event" => log_event_tool(&args, client, cwd, base),
-
-        // ── Relay: the long hold (≤50 s outlives the default 30 s client),
-        // so it rides its own client — but through the standard send path,
-        // which is what puts the Authorization header on the wire.
-        "relay_wait_for_task" => relay_wait_tool(&args, client, base),
 
         // Reached only when the library returned `None` — no workspace given
         // and none resolved.
@@ -629,21 +618,6 @@ fn log_event_tool(
     let body = build_log_event_body(args, cwd);
     let result = client.post(format!("{}/hook/event", base)).json(&body).send();
     daemon_result(result)
-}
-
-/// `relay_wait_for_task`: answered by the binary (see `handle_call_tool`).
-fn relay_wait_tool(args: &Value, client: &reqwest::blocking::Client, base: &str) -> Value {
-    let req = build_relay_wait_request(
-        args["lane_id"].as_str().unwrap_or(""),
-        args["lane_token"].as_str().unwrap_or(""),
-        args["timeout_ms"].as_u64(),
-        args["timeout_seconds"].as_u64(),
-    );
-    let wait_client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .unwrap_or_else(|_| client.clone());
-    daemon_result(send_daemon_request(&wait_client, &req, base))
 }
 
 /// `use_workspace`: resolve the named workspace (name or uuid) against the daemon,
@@ -925,17 +899,11 @@ mod binary_tool_tests {
     }
 
     #[test]
-    fn embed_status_log_event_and_relay_wait_reach_their_routes() {
-        let (base, seen) =
-            fake_daemon(vec![(200, "{}"), (200, r#"{"ok":true}"#), (200, "{}"), (200, "{}")]);
+    fn embed_status_and_log_event_reach_their_routes() {
+        let (base, seen) = fake_daemon(vec![(200, "{}"), (200, r#"{"ok":true}"#), (200, "{}")]);
         embed_tool(&json!({ "texts": "a, b" }), &client(), &base);
         gateway_status_tool(&client(), &base);
         log_event_tool(&json!({ "type": "checkpoint" }), &client(), "/repo", &base);
-        relay_wait_tool(
-            &json!({ "lane_id": "l1", "lane_token": "t", "timeout_ms": 5 }),
-            &client(),
-            &base,
-        );
         let seen_now = seen.lock().unwrap().clone();
         let routes: Vec<(&str, &str)> =
             seen_now.iter().map(|(m, p, _)| (m.as_str(), p.split('?').next().unwrap())).collect();
@@ -945,12 +913,10 @@ mod binary_tool_tests {
                 ("POST", "/api/gateway/embed"),
                 ("GET", "/api/gateway/status"),
                 ("POST", "/hook/event"),
-                ("GET", "/api/relay/tasks/wait"),
             ]
         );
         assert_eq!(body_of(&seen, 0)["texts"], json!(["a", "b"]));
         assert_eq!(body_of(&seen, 2)["hook_event_name"], "checkpoint");
-        assert!(seen_now[3].1.contains("lane_id=l1"));
     }
 
     #[test]
@@ -1001,35 +967,6 @@ mod binary_tool_tests {
             body_of(&seen, 0),
             json!({ "prompt": "p", "output_path": joined.to_string_lossy(), "size": "1024x1024", "n": 2 })
         );
-    }
-
-    /// #455 5.3: what the binary detected rides `relay_register`; a caller's own
-    /// `host_detected` never does.
-    #[test]
-    fn register_carries_the_host_this_binary_detected() {
-        let (base, seen) = fake_daemon(vec![
-            (200, "[]"),
-            (200, r#"{"lane_id":"l"}"#),
-            (200, "[]"),
-            (200, r#"{"lane_id":"l"}"#),
-        ]);
-        let params = json!({ "name": "relay_register", "arguments": {
-            "family": "claude-code", "host": "cursor", "host_detected": "kiro"
-        }});
-        let register = |seen: &Seen| {
-            let calls = seen.lock().unwrap();
-            let i =
-                calls.iter().rposition(|c| c.1 == "/api/relay/register").expect("register sent");
-            serde_json::from_str::<Value>(&calls[i].2).unwrap()
-        };
-        handle_call_tool(&params, &client(), "/repo", &base, Some("zed"));
-        let body = register(&seen);
-        assert_eq!(body["host_detected"], "zed");
-        assert_eq!(body["host"], "cursor");
-        handle_call_tool(&params, &client(), "/repo", &base, None);
-        let body = register(&seen);
-        assert!(body.get("host_detected").is_none(), "{body}");
-        assert_eq!(body["host"], "cursor");
     }
 
     #[test]
