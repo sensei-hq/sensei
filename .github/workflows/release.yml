@@ -17,8 +17,8 @@ env:
 jobs:
   # ── Daemon binaries (4 platforms) ──────────────────────────────────────────
   # A release ships only from main (wave 0b, user 2026-10-22): the tagged commit
-  # must be on main, or nothing below runs — no build, release, tap, database
-  # or Worker deploy. `make bump` refuses off main too; this is the server-side
+  # must be on main, or nothing below runs — no build, release or tap. (The dōjō
+  # deploys from its own repository.) `make bump` refuses off main too; this is the server-side
   # half, so a tag pushed by hand onto develop publishes nothing.
   on-main:
     runs-on: ubuntu-latest
@@ -90,6 +90,12 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+
+      # The core is a private git dependency: the read-only deploy key
+      # (.github/actions/core-access). No cache is restored in a release job.
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
 
       - name: Install Rust toolchain
         # Pinned to the action's master commit (zizmor unpinned-uses); the
@@ -171,6 +177,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The core is a private git dependency: the read-only deploy key
+      # (.github/actions/core-access). No cache is restored in a release job.
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
+
       # no-cache: releases run once per tag, so the cache offers little; more
       # importantly it removes the cache-poisoning vector zizmor flags on a
       # release trigger (a cache poisoned on a PR must not reach the release).
@@ -233,6 +245,12 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+
+      # The core is a private git dependency: the read-only deploy key
+      # (.github/actions/core-access). No cache is restored in a release job.
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -449,134 +467,3 @@ jobs:
             git commit -m "chore: update to v${VERSION}"
             git push
           fi
-
-  # ── Deploy the dōjō schema ─────────────────────────────────────────────────
-  #
-  # dōjō is a Supabase project with no service of its own, so nothing else ever
-  # applies its schema. Before this job it was a manual `dbd deploy` someone had
-  # to remember after every release — which is how the relay tables silently fell
-  # out of the Realtime publication and how two functions went missing entirely.
-  #
-  # Independent of `release` on purpose: the daemon deploys its OWN schema locally
-  # at install time, so a dōjō outage must not block binaries from shipping. This
-  # job fails loudly on its own instead.
-  deploy-dojo:
-    needs: release
-    runs-on: ubuntu-latest
-    # Gate this behind a protected environment to require a manual approval before
-    # anything touches the production database. Configure reviewers under
-    # Settings → Environments → dojo-prod.
-    environment: dojo-prod
-    env:
-      # DOJO_DATABASE_URL MUST BE THE POOLER ON PORT 5432. Two distinct failures
-      # cost a release each, and both are invisible until this job runs:
-      #
-      #   db.<ref>.supabase.co       -> "Network is unreachable (os error 101)".
-      #     The direct host has an AAAA record and NO A record; the runner is
-      #     IPv4-only. It resolves and is simply unroutable from here.
-      #
-      #   pooler :6543 (transaction) -> 'prepared statement "sqlx_s_1" already
-      #     exists'. Transaction pooling does not support prepared statements and
-      #     dbd's sqlx uses them. Reproduced both ways on 2026-09-28: `dbd diff`
-      #     succeeds on :5432 and fails on :6543 against the same database.
-      #
-      # So: aws-0-<region>.pooler.supabase.com:5432 (SESSION mode). The port is
-      # the whole difference — same host, same credentials, different pooling.
-      DATABASE_URL: ${{ secrets.DOJO_DATABASE_URL }}
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:
-          # Nothing after this pushes: no persisted credential for an artifact
-          # to carry off (zizmor artipacked).
-          persist-credentials: false
-
-      - name: Refuse to run without a target
-        run: |
-          if [ -z "${DATABASE_URL}" ]; then
-            echo "::error::DOJO_DATABASE_URL is not set — refusing to 'succeed' without deploying anything"
-            exit 1
-          fi
-
-      # Pinned to the action's master commit like every other use of it in this
-      # file — this one instance was left floating on `@stable`, which a tag
-      # owner can silently repoint. The Rust channel is still chosen by the
-      # explicit `toolchain:` input, so pinning the action does not freeze the
-      # compiler version.
-      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
-        with:
-          toolchain: stable
-
-      - name: Install dbd
-        # Pinned to a tag, like every other dependency. dbd's own schema handling
-        # changes between versions, so a floating install would mean the release
-        # that deploys prod is not the one anybody tested against.
-        #
-        # The package is `dbd-cli` (the binary it installs is `dbd`). Keep this in
-        # step with the dbd-core tag in the root Cargo.toml — the daemon
-        # embeds the same library to deploy its own schema, and a skew means the
-        # CLI accepts DDL the daemon cannot parse.
-        #
-        # That invariant was VIOLATED by this very line until #197: it pinned
-        # v0.12.0 against bootstrap's v0.14.0, and this is the pin that deploys
-        # the dōjō's production schema. It now matches the `dbd-core` pin and
-        # `rust.yml`, held by `crates/foundation/tests/dbd_pins.rs`.
-        run: cargo install --locked --git https://github.com/sensei-hq/dbd --tag v0.27.10 dbd-cli
-
-      - name: Deploy the dōjō schema
-        # ONE script for production and for CI: dojo-db.yml runs it against a
-        # fresh Supabase on every schema change, before the access-rule tests, so
-        # this exact path is rehearsed long before it touches production. It
-        # refuses unparseable DDL (dbd inspect exits 0 on a parse error), prints
-        # the plan, reconciles (pre-v1, --allow-destructive: the user's decision,
-        # 2026-10-20) or migrates once released, deploys seed data, policies and
-        # after-scripts, and fails if any difference from the design remains.
-        working-directory: database
-        run: ../scripts/deploy-dojo-db.sh
-
-  # The dōjō Worker deploys from the tag, AFTER its database (wave 0b, user
-  # 2026-10-22). It used to deploy through Cloudflare's git integration on every
-  # push to main, ahead of the `deploy-dojo` approval, so new code could run on
-  # the old schema. The build is the same as Cloudflare's builder: WORKERS_CI
-  # selects the Cloudflare adapter, every PUBLIC_* value is read at runtime
-  # ($env/dynamic), and `keep_vars` keeps the Worker's stored variables. Done
-  # when the live /version reports this tag's commit.
-  deploy-worker:
-    needs: deploy-dojo
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          # Release builds never touch the shared cache: a poisoned bun would
-          # ship inside the published artifact (zizmor cache-poisoning).
-          no-cache: true
-      - name: Build the Worker
-        working-directory: dojo
-        env:
-          WORKERS_CI: "1"
-        run: |
-          bun install --frozen-lockfile
-          bun run build
-      - name: Deploy
-        working-directory: dojo
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set — the dōjō Worker cannot deploy."
-            exit 1
-          fi
-          bunx wrangler deploy
-      - name: The live dōjō serves this tag
-        run: |
-          want=$(git rev-parse --short HEAD)
-          for _ in $(seq 1 30); do
-            got=$(curl -fsS https://dojo.sensei-hq.com/version | sed -n 's/.*"gitSha":"\([^"]*\)".*/\1/p')
-            [ "$got" = "$want" ] && { echo "dojo.sensei-hq.com serves $got"; exit 0; }
-            sleep 10
-          done
-          echo "::error::dojo.sensei-hq.com serves '${got:-nothing}', not $want"
-          exit 1

@@ -8,125 +8,86 @@ on:
 permissions:
   contents: read
 
-# NO UNTRUSTED INPUT REACHES A `run:` BLOCK IN THIS FILE. The only `${{ }}` is
-# `github.ref` in the concurrency group below, which is a ref name used as a
-# grouping key and never interpolated into a shell command. Nothing here reads
-# an issue title, a PR body, a branch label or a commit message — the inputs
-# that make a workflow injectable. Keep it that way: anything event-derived
-# must arrive through `env:` and be referenced as "$VAR", quoted.
+# NO UNTRUSTED INPUT REACHES A `run:` BLOCK IN THIS FILE. The only `${{ }}` are
+# `github.ref` in the concurrency group (a grouping key, never a shell argument)
+# and the deploy key, which reaches the shell through `env:` inside the
+# core-access action. Anything event-derived must arrive through `env:` and be
+# referenced as "$VAR", quoted.
 concurrency:
   group: rust-${{ github.ref }}
   cancel-in-progress: true
 
-# WHY THIS EXISTS. Until now no workflow ran `cargo test`, `cargo clippy` or
-# `cargo fmt` — `coverage.yml` runs the app and dōjō vitest suites and measures
-# Rust coverage, but measuring coverage is not the same as gating on a failure.
-# The 3,300-test senseid suite, which covers the indexer, the daemon, the task
-# engine and the store, ran only when someone remembered to run it by hand, and
-# the pre-commit hook covers `sensei-bootstrap` and the app — not senseid.
+# THE CORE IS PRIVATE. Every job here compiles sensei-core (a git dependency at the
+# tag Cargo.toml pins), so each loads the read-only deploy key first
+# (.github/actions/core-access). A fork's pull request has no secrets and stops
+# there, by name.
 #
-# TWO JOBS, on purpose. `lint` needs no infrastructure and finishes in minutes,
-# so a formatting or clippy failure is reported fast rather than behind a
-# 20-minute suite. `test` needs a provisioned Postgres and is slow; splitting
-# means one cannot mask the other.
+# NO RUST CACHE in this public repository: Swatinem/rust-cache saves ~/.cargo/git,
+# which holds the core's source, and a fork's pull request can restore a cache the
+# base branch saved. Builds are slower; nothing private sits in a cache.
 jobs:
+  # Fast and infrastructure-free: a format, lint or guard failure is reported in
+  # minutes rather than behind the database suite.
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
       - name: Format
         run: cargo fmt --check
-      # `--all-targets` so test code is linted too: a lint that only covers the
-      # library lets a warning land in the half of the tree that describes what
-      # the library is supposed to do.
+      # `--all-targets` so test code is linted too.
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # Advisory scan over Cargo.lock (#172). Exceptions live in .cargo/audit.toml
-      # and are limited to crates no shipped target compiles; each records the
-      # check that proved it (#120). The command is a constant — no inputs.
+      # Advisory scan over both lockfiles: the daemon workspace and the desktop
+      # app's Tauri workspace (shipped). Exceptions live in .cargo/audit.toml.
       - uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2
         with:
           tool: cargo-audit
-      # Every lockfile: the daemon workspace, the desktop app's Tauri workspace
-      # (shipped), and the session-report tool. One ignore file serves all three.
       - name: cargo audit
         run: |
           cargo audit
           cargo audit --file app/src-tauri/Cargo.lock
-          cargo audit --file tools/session-report/Cargo.lock
 
-      # Not Rust, but this is the workflow's fast no-infrastructure gate and the
-      # check is a static read of `database/`. It guards the failure that the
-      # `test` job below only catches after a full provision: a role granted to
-      # but never created aborts the deploy (#196). Calls the make target rather
-      # than the script so the entry point stays single.
-      - name: DDL grant targets
-        run: make check-ddl-grants
-
-      # The other two static gates were reachable only through the pre-commit
-      # hook and `make test`, so a commit pushed with `--no-verify` — or made by
-      # anything that is not this repo's hook — landed unchecked. Both are
-      # pure file reads with no toolchain, so this job is where they belong.
-      - name: DDL comments
-        run: make check-ddl-comments
-
-      # D83: no new failure-mask shapes (a failed read turned into a plausible
-      # value). A static read of crates/, app/src, dojo/src, packages/ and
-      # database/ddl with its own self-test; same entry point as test-fast.
+      # The static gates, through the same make targets as the pre-commit hook, so
+      # a commit pushed with --no-verify is checked too.
       - name: No fabrication ratchet
         run: make check-no-fabrication
-
       - name: Doc links point at tracked files
         run: make check-doc-links
-
       - name: Homebrew tokens in the docs
         run: make check-brew-tokens
-
       - name: Homebrew formula and cask install from public downloads
         run: make check-tap-render
 
-      # app and dojo are two installs; a spec they share must be the same in both.
-      - name: Shared JS dependency specs
-        run: make check-shared-js-specs
-
-  # Native Windows support (#505). The workspace must compile for
-  # x86_64-pc-windows-msvc so Unix-only code (a `tokio::signal::unix`, a
-  # `libc::statvfs`, a bare `HOME`) fails here instead of on a user's machine.
-  # Clippy rather than `check` so a Unix-only helper left dead on Windows is
-  # reported too. No Postgres: the suite on Windows is a later step of #505.
+  # Native Windows support (#505): the workspace compiles for x86_64-pc-windows-msvc,
+  # so Unix-only code fails here instead of on a user's machine. No Postgres: the
+  # Windows runners cannot start the pgvector service container.
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
       - name: Clippy (Windows)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      # Tests that need no database. GitHub's Windows runners cannot start the
-      # pgvector service container the `test` job uses, so the DB-coupled suite
-      # stays on Linux. senseid runs its pure modules through the same selection
-      # and guards as its coverage job; bootstrap's DB tests are #[ignore]d.
       - name: Test the no-DB crates (Windows)
-        run: cargo test --workspace --exclude senseid --exclude sensei-indexer --exclude sensei-store --exclude sensei-engine --no-fail-fast
-      # The indexer's manifest adapters and library readers. The rest of its
-      # suite drives rust-analyzer and the TypeScript engine, which the `test`
-      # job installs.
-      - name: Test the indexer's adapters and library readers (Windows)
-        if: ${{ !cancelled() }}
-        run: cargo test -p sensei-indexer --no-fail-fast -- adapters:: libraries::
+        run: cargo test --workspace --exclude senseid --no-fail-fast
       - name: Test senseid's pure modules (Windows)
         # Runs even when the step above failed, so one round reports both.
         if: ${{ !cancelled() }}
@@ -138,9 +99,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     services:
-      # pgvector, not plain postgres: `sensei.nodes.embedding` is a `vector`
-      # column and the schema will not apply without the extension. The daemon
-      # also puts `extensions` on the search_path for exactly this.
+      # pgvector, not plain postgres: `sensei.nodes.embedding` is a `vector` column.
       postgres:
         image: pgvector/pgvector:pg17
         env:
@@ -154,113 +113,50 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # The monorepo convention: `cargo test` NEVER touches `sensei`. See
-      # `PgStore::connect_test`, which refuses to default anywhere else.
+      # `cargo test` never touches `sensei`: PgStore::connect_test refuses to.
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sensei_test
+      PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+      # The core at .core too: the test database is built from its schema.
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
+          fetch: 'true'
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
-          # The Rust adapter places calls through rust-analyzer (located with
-          # `rustup which`), and it reads std's sources to name std's symbols.
+          # The indexer (in the core) places Rust calls through rust-analyzer and
+          # reads std's sources; the daemon's scan tests run it.
           components: rust-analyzer, rust-src
-      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
 
       - name: Install psql client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
-      # dbd owns the schema. Building it from source is slow, which is why it is
-      # cached with the rest of the Rust build.
-      #
-      # THE PACKAGE IS `dbd-cli`; the BINARY it installs is `dbd`. Asking for
-      # `dbd` fails with "could not find `dbd` in <repo> with version `*`",
-      # which reads like a missing tag and is not. `dbd-cli` is also the
-      # repo's ROOT package rather than a `crates/*` member, so it does not
-      # appear in a listing of the workspace members.
-      #
-      # PINNED to the SAME version as `dbd-core` in `crates/senseid` and
-      # `crates/bootstrap` — one version everywhere, held by
-      # `crates/foundation/tests/dbd_pins.rs`.
-      #
-      # An earlier version of this comment argued the opposite: that the CLI
-      # (the schema tool) and the library (the SQL reader) are different concerns
-      # which should move independently, and said "do not align them". That was
-      # wrong, and `release.yml` already recorded why — the daemon embeds
-      # `dbd-core` to deploy its OWN schema, so a CLI that accepts DDL the
-      # embedded library cannot parse means CI provisions a database differently
-      # from an install. The tree had drifted four ways (v0.12.0 / v0.14.0 /
-      # v0.15.0 / v0.17.0); see #197. One version, moved in one commit.
+      # THE PACKAGE IS `dbd-cli`; the binary is `dbd`. Pinned to the core's
+      # `dbd-core` tag: the daemon embeds that library to deploy its own schema,
+      # so a CLI on another version provisions CI differently from an install (#197).
       - name: Install dbd
         run: cargo install --git https://github.com/sensei-hq/dbd --tag v0.27.10 dbd-cli --locked
 
-      # PROVISION FROM THE DDL TREE, not from a released bundle. A test database
-      # built from a published snapshot ages out of the tree and then tests
-      # exercising a new column fail on "column does not exist" — the drift
-      # issue #142 is about. This is also the path that caught #190's
-      # `import_libraries` bug: a FRESH provision runs the import procedures,
-      # and a long-lived database never re-runs them.
-      #
-      # `--scope default` is EXPLICIT and load-bearing. `dbd deploy` with no
-      # scope applies the full set, which includes the `dojo` service schema —
-      # but the daemon deploys the `default` scope (see
-      # `bootstrap::database::deploy`, which resolves it and excludes `dojo`
-      # plus the tenant staging pair). Provisioning the full set would give CI
-      # a shape production never has, so a test could pass here against a table
-      # the daemon's own database does not contain.
+      # The template every DB test clones, from the pinned core's DDL, the way the
+      # daemon deploys it (`--scope default`), stamped with its fingerprint. The
+      # same target a developer runs.
       - name: Provision sensei_test
-        run: |
-          createdb -h localhost -U postgres sensei_test
-          cd database && DATABASE_URL="$TEST_DATABASE_URL" dbd deploy --scope default
-          # The suite refuses a template not stamped for this tree (#142).
-          cd .. && scripts/test-template-fingerprint.sh --stamp "$TEST_DATABASE_URL"
+        run: make test-template TEST_TEMPLATE_URL="$TEST_DATABASE_URL"
 
-      # Every literal SQL statement in the tree, PREPAREd against the schema
-      # just deployed (#227). It runs BEFORE the suite because a statement
-      # naming a dropped column reports itself here in one line, where the same
-      # defect reaching the suite reports as whichever test happened to call it.
-      #
-      # WHAT IT DOES NOT COVER, so nobody reads a green run as more than it is:
-      # a statement assembled with `format!` reaches this as a fragment and is
-      # counted as unverifiable rather than passed. Measured 2026-10-05, 18 of
-      # the 30 production queries living outside `PgStore` are in that state —
-      # the metric computers, which splice a day filter in. Those are covered by
-      # EXECUTING them: every metric group has tests that run its queries
-      # against this database, verified by mutation.
-      - name: Plan every SQL statement against the deployed schema
-        run: scripts/check-sql-against-schema.py --database "$TEST_DATABASE_URL"
-
-      # The suite that had no gate. `--bin senseid` because that is where it
-      # lives; the other crates are covered separately below.
+      # The TypeScript engine the indexer drives, at the versions the core pins.
       - name: Install the TypeScript engine's packages
         run: |
           mkdir -p ~/.sensei/engines
-          cp crates/indexer/ts-driver/package.json ~/.sensei/engines/package.json
+          cp .core/crates/indexer/ts-driver/package.json ~/.sensei/engines/package.json
           npm install --prefix ~/.sensei/engines --no-audit --no-fund
-      # The driver the daemon embeds is checked as the TypeScript it is
-      # (`checkJs` against its declared dependencies) — a broken compiler-API
-      # call fails here, not in a user's scan.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - name: Type-check the TypeScript driver
-        run: cd crates/indexer/ts-driver && bun install --frozen-lockfile && bun run check
-      - name: Test senseid
-        run: cargo test -p senseid --bin senseid
 
-      # Includes sensei-indexer, whose suite needs the TypeScript engine and
-      # rust-analyzer installed above.
+      - name: Test senseid
+        run: cargo test -p senseid
       - name: Test the rest of the workspace
+        if: ${{ !cancelled() }}
         run: cargo test --workspace --exclude senseid
-      # The install's schema deploy against real databases: an older release's
-      # shape, a fresh install, a destructive upgrade's backup. #[ignore]d so
-      # bootstrap stays runnable without Postgres (the no-DB coverage job); run
-      # here, by name, where Postgres is.
-      - name: Test the schema deploy (bootstrap, needs Postgres)
-        # The install connects as the OS user (`postgres://localhost/<db>`), as a
-        # local Postgres trusts its owner; on the runner that user is `runner`,
-        # which the service does not know. PGUSER makes the runner an install.
-        env:
-          PGUSER: postgres
-        run: cargo test -p sensei-foundation --test deploy_upgrade -- --ignored

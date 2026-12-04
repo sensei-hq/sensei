@@ -18,11 +18,12 @@ concurrency:
   group: coverage-${{ github.ref }}
   cancel-in-progress: true
 
-# Three INDEPENDENT jobs so one broken suite can't block the others' uploads.
+# INDEPENDENT jobs so one broken suite can't block the others' uploads. (The dōjō's
+# coverage is its own repository's.)
 # (Previously a single sequential job: the app `--coverage` step crashes on the
 # CI linux runner under vitest-4/rolldown — `Could not resolve 'node:module'` —
 # and, with no `if: always()`, aborted the whole job BEFORE any upload ran,
-# so Rust coverage generated but never uploaded and dojo never ran. DeepSource
+# so Rust coverage generated but never uploaded and the others never ran. DeepSource
 # merges same-key reports across jobs, so splitting is safe.)
 jobs:
   rust:
@@ -37,6 +38,10 @@ jobs:
           # DeepSource attributes a report to the commit it was taken on; on a
           # pull request that must be the head, not the synthetic merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The core is a private git dependency (.github/actions/core-access).
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
@@ -44,34 +49,20 @@ jobs:
       - uses: taiki-e/install-action@c44f6b046f1c29ae5918b1e0bfdbb2f1813836fd # v2
         with:
           tool: cargo-llvm-cov
-      # Covers every crate that tests with NO external infra. senseid's DB-coupled
+      # Covers every crate of this repository that tests with NO external infra
+      # (the core's crates are measured in the core). senseid's DB-coupled
       # suite is excluded here (needs an external sensei_test); its PURE, DB-free
       # modules are measured separately by the `senseid` job below.
       # llvm-cov emits absolute paths, so strip the workspace prefix to repo-root.
       - name: Rust coverage (no-DB crates)
-        run: cargo llvm-cov -p sensei-bootstrap -p sensei-foundation -p sensei-cli -p sensei-mcp -p sensei-logger -p dojo-protocol -p sensei-model -p sensei-transcript --lcov --output-path target/lcov.info
+        run: cargo llvm-cov -p sensei-bootstrap -p sensei-cli -p sensei-mcp --lcov --output-path target/lcov.info
       - name: Normalize Rust paths to repo root
         run: sed -i "s|^SF:${GITHUB_WORKSPACE}/|SF:|" target/lcov.info
-      # The indexer's manifest adapters and library readers: no DB, no compiler.
-      # The rest of its suite needs rust-analyzer and the TypeScript engine.
-      - name: Rust coverage (the indexer's adapters and library readers)
-        run: cargo llvm-cov -p sensei-indexer --lcov --output-path target/indexer.lcov -- adapters:: libraries::
-      - name: Normalize indexer paths to repo root
-        run: sed -i "s|^SF:${GITHUB_WORKSPACE}/|SF:|" target/indexer.lcov
-      # DeepSource, over OIDC (.github/actions/deepsource-report: a pinned,
-      # checksummed CLI; --use-oidc, so there is no DSN). The paths are repo-root
-      # relative after the sed above. Several reports under one key merge
-      # implicitly (this job and `senseid` both send `rust`).
       - name: Report Rust coverage to DeepSource
         uses: ./.github/actions/deepsource-report
         with:
           key: rust
           file: target/lcov.info
-      - name: Report indexer coverage to DeepSource
-        uses: ./.github/actions/deepsource-report
-        with:
-          key: rust
-          file: target/indexer.lcov
 
   # senseid's pure (DB-free) modules — language parsers, config adapters, assistant
   # transcript parsing, ranking/classifiers/plan-graph/etc. Their tests run with NO
@@ -89,6 +80,9 @@ jobs:
           # DeepSource attributes a report to the commit it was taken on; on a
           # pull request that must be the head, not the synthetic merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
@@ -123,6 +117,11 @@ jobs:
           # DeepSource attributes a report to the commit it was taken on; on a
           # pull request that must be the head, not the synthetic merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The app's specs read the core's schema (enums the UI mirrors) from .core.
+      - uses: ./.github/actions/core-access
+        with:
+          key: ${{ secrets.CORE_DEPLOY_KEY }}
+          fetch: 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # KNOWN ISSUE: app is on vitest ^4 / vite ^8; `--coverage` runs fine locally
       # but crashes on the CI linux runner under rolldown-vite (node:module
@@ -139,13 +138,8 @@ jobs:
       # It lives in this workflow because this is where the app's CI already
       # installs its dependencies, not because it has anything to do with
       # coverage.
-      # The app's theme pin (app/src/lib/rokkit-defaults.spec.ts) imports
-      # ../dojo/rokkit.config.js — one theme, imported, not copied — so svelte-check
-      # resolves the dōjō's @rokkit/unocss too: install both workspaces first.
       - name: app typecheck
-        run: |
-          (cd dojo && bun install --frozen-lockfile)
-          cd app && bun install --frozen-lockfile && bun run check
+        run: cd app && bun install --frozen-lockfile && bun run check
 
       - name: app coverage
         continue-on-error: true
@@ -161,24 +155,3 @@ jobs:
           prefix: app
           skip-missing: 'true'
 
-  dojo:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:
-          persist-credentials: false
-          # DeepSource attributes a report to the commit it was taken on; on a
-          # pull request that must be the head, not the synthetic merge commit.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - name: dojo coverage
-        run: cd dojo && bun install --frozen-lockfile && bun run test --coverage
-      - name: Report dojo coverage to DeepSource
-        uses: ./.github/actions/deepsource-report
-        with:
-          key: javascript
-          file: dojo/coverage/lcov.info
-          prefix: dojo
