@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Check out the private core (sensei-hq/sensei-core) at the tag this repository pins,
-# into a gitignored `.core/`. The frontends' specs read the core's schema from there
-# (packages/testing/core.ts); CI runs this with the read-only deploy key loaded.
+# Put the private core (sensei-hq/sensei-core) at `.core` (gitignored): a checkout at
+# the tag this repository pins, or — CORE_DIR=<path> — a link to a core checkout you
+# already have, so a change there is seen at once. The frontends' specs read the
+# core's schema from there (packages/testing/core.ts), the Makefile its schema and
+# scripts; CI runs this with the read-only deploy key loaded.
 #
 # The tag is the one Cargo.toml's core dependencies name, so the Rust build and the
 # specs always read the same core. In the core itself (a checkout holding
@@ -14,6 +16,20 @@ if [[ -d database ]]; then
   exit 0
 fi
 
+if [[ -n ${CORE_DIR:-} ]]; then
+  if [[ ! -d $CORE_DIR/database ]]; then
+    echo "fetch-core: CORE_DIR=$CORE_DIR holds no database/; it is not a core checkout" >&2
+    exit 1
+  fi
+  if [[ -e .core && ! -L .core ]]; then
+    echo "fetch-core: .core is a clone; move it aside to link $CORE_DIR" >&2
+    exit 1
+  fi
+  ln -sfn "$(cd "$CORE_DIR" && pwd)" .core
+  echo "fetch-core: .core → $CORE_DIR (linked)"
+  exit 0
+fi
+
 url=git@github.com:sensei-hq/sensei-core.git
 tags=$(grep -o 'sensei-core\.git", tag = "[^"]*"' Cargo.toml | sed 's/.*tag = "\(.*\)"/\1/' | sort -u)
 if [[ $(printf '%s\n' "$tags" | grep -c .) -ne 1 ]]; then
@@ -21,6 +37,9 @@ if [[ $(printf '%s\n' "$tags" | grep -c .) -ne 1 ]]; then
   exit 1
 fi
 
+if [[ -L .core ]]; then
+  rm .core
+fi
 if [[ -d .core/.git ]]; then
   git -C .core fetch --depth 1 origin "refs/tags/$tags:refs/tags/$tags"
   git -C .core checkout --quiet --detach "$tags"
