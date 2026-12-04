@@ -50,7 +50,7 @@ export type { DaySessions, DrilldownSession, ToolUsage };
 
 import type { PersonaWire } from './personas.svelte.js';
 
-// The result shapes and their reason live in @sensei/state (#421), shared with the relay source.
+// The result shapes and their reason live in @sensei/state (#421), shared with the dōjō.
 import { failureFrom, failureReason, type ApiError, type ApiResult } from '@sensei/state';
 import { daemonBaseUrl } from './daemon-port.js';
 export { failureReason, type ApiError, type ApiResult };

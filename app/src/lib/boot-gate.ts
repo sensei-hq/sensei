@@ -23,12 +23,7 @@ function isReachable(path: string): boolean {
   return (
     ALWAYS_REACHABLE.has(path) ||
     path.startsWith('/workspace/') ||
-    isSettingsPath(path) ||
-    // The component preview (development only, `routes/preview`) renders
-    // fixtures and needs no daemon, so a fresh browser load reaches it before
-    // health resolves. A production build has no such page: the constant is
-    // false there and the gate is unchanged.
-    (import.meta.env.DEV && (path === '/preview' || path.startsWith('/preview/')))
+    isSettingsPath(path)
   );
 }
 

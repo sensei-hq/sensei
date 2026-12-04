@@ -1,5 +1,5 @@
 // A refused call's ApiError (#451): the daemon's reason when it sends one, else its
-// error, else the status text — one rule for every client (the app's and the relay's).
+// error, else the status text — one rule for every client (the app's and the dōjō's).
 import { describe, it, expect } from 'vitest';
 import { failureFrom } from './result.js';
 
@@ -7,7 +7,7 @@ const refusal = (status: number, statusText: string, body: string) => new Respon
 
 describe('failureFrom · the refusal a person reads', () => {
   it('a coded refusal with a reason: the reason, with the body kept for the code', async () => {
-    const body = { error: 'relay_conflict', message: 'the board is connected to another project' };
+    const body = { error: 'board_conflict', message: 'the board is connected to another project' };
     const error = await failureFrom(refusal(409, 'Conflict', JSON.stringify(body)));
     expect(error).toEqual({ status: 409, message: 'the board is connected to another project', body });
   });
