@@ -25,6 +25,7 @@ import { createConnection } from 'net';
 import { resolve, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isolatedHomeEnv } from './isolated-home';
+import { schemaDirFor } from '../../packages/testing/core-dir.js';
 
 /** The daemon's `/health` payload — the fields this setup reads. */
 type DaemonHealth = {
@@ -107,7 +108,7 @@ export default async function globalSetup(): Promise<void> {
   //    macOS, Tauri inherits the spawning environment for child process
   //    spawns, and bootstrap's daemon_start resolver now ALSO passes
   //    --instance=e2e on the senseid CLI as a second line of defence.
-  //    SENSEI_DDL_DIR points bootstrap at the repo DDL so the fresh e2e DB
+  //    SENSEI_DDL_DIR points bootstrap at the core's DDL (.core) so the fresh e2e DB
   //    gets the CURRENT schema (incl. additive columns not yet in the released
   //    bundle — the bundle can lag the code between bumps). Mirrors
   //    globalSetup-cold; without it, tests exercising new columns 500 on a
@@ -123,7 +124,7 @@ export default async function globalSetup(): Promise<void> {
     stdio: ['ignore', appLog, appLog],
     env: {
       ...process.env,
-      SENSEI_DDL_DIR: join(APP_REPO, '..', 'database'),
+      SENSEI_DDL_DIR: schemaDirFor(join(APP_REPO, '..')),
       // SENSEI_INSTANCE=e2e also makes the daemon skip the in-process llama.cpp
       // model (gateway_init.rs) — a warming model would peg it and stall
       // data-dependent screens within test timeouts.
