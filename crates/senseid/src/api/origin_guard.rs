@@ -13,8 +13,12 @@ use axum::response::{IntoResponse, Response};
 /// The browser origins that are the app: the only ones CORS answers and the
 /// only ones whose writes are accepted.
 pub(crate) const ALLOWED_ORIGINS: &[&str] = &[
-    // Bundled desktop app (Tauri).
+    // Bundled desktop app (Tauri): macOS and Linux serve it from a custom
+    // scheme; Windows' WebView2 cannot, so Tauri serves it from this host
+    // there. Missing, every in-app read on Windows failed CORS ("Failed to
+    // fetch") while curl, which sends no Origin, worked.
     "tauri://localhost",
+    "http://tauri.localhost",
     // `devUrl` from app/src-tauri/tauri.conf.json, both host spellings.
     "http://localhost:5173",
     "http://127.0.0.1:5173",
@@ -234,11 +238,26 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_app_s_origin_gets_cors_and_may_write() {
+        let origin = axum::http::HeaderValue::from_static("http://tauri.localhost");
+        assert!(cors_allows(&origin));
+        let mut h = HeaderMap::new();
+        h.insert(axum::http::header::ORIGIN, origin);
+        assert!(origin_may_mutate(&h));
+    }
+
+    #[test]
     fn only_the_app_s_origins_get_cors() {
         for o in ALLOWED_ORIGINS {
             assert!(cors_allows(&axum::http::HeaderValue::from_static(o)), "{o}");
         }
-        for o in ["https://evil.example", "http://127.0.0.1:5180", "null"] {
+        for o in [
+            "https://evil.example",
+            "http://127.0.0.1:5180",
+            "null",
+            "http://tauri.localhost.evil.example",
+            "https://tauri.localhost",
+        ] {
             assert!(!cors_allows(&axum::http::HeaderValue::from_static(o)), "{o}");
         }
     }
