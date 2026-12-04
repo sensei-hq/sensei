@@ -634,11 +634,17 @@ pub fn create_router(state: AppState) -> Router {
 ///
 /// The daemon exits this mode only on restart — once DB is fixed and the
 /// daemon comes back up, `start_server` takes the full-mode path.
+/// What every route but health answers while degraded. The error is the one
+/// from startup; the self-heal keeps retrying behind it and swaps the full
+/// router in by itself, so no restart is asked for.
+fn degraded_route_message(db_url: &str, error: &str) -> String {
+    format!(
+        "Daemon is running in degraded mode — PostgreSQL was unreachable at startup. URL: {db_url}. Error: {error}. It retries in the background and switches to full mode by itself once the database answers; no restart is needed."
+    )
+}
+
 pub fn create_degraded_router(db_url: String, error: String) -> Router {
-    let fallback_msg = format!(
-        "Daemon is running in degraded mode — PostgreSQL is unreachable. URL: {}. Error: {}. Fix the database and restart the daemon.",
-        db_url, error
-    );
+    let fallback_msg = degraded_route_message(&db_url, &error);
     Router::new()
         .route("/health", get(health::health))
         .route("/api/health", get(health::health))
@@ -667,6 +673,15 @@ mod tests {
     use sensei_engine::tasks::queue::TaskQueue;
     use sensei_engine::tasks::{Task, TaskKind};
     use sensei_store::pg_store::MetricRow;
+
+    #[test]
+    fn the_degraded_answer_says_the_daemon_recovers_by_itself() {
+        let m = degraded_route_message("postgresql://localhost:5432/sensei", "pool timed out");
+        assert!(m.contains("URL: postgresql://localhost:5432/sensei"), "{m}");
+        assert!(m.contains("Error: pool timed out"), "{m}");
+        assert!(m.contains("switches to full mode by itself"), "{m}");
+        assert!(!m.contains("restart the daemon"), "{m}");
+    }
     use sensei_store::pg_store::graph_seed::SeedGraph;
     use sensei_store::pg_store::{HookEventRow, MemoryRow};
     use std::sync::Arc;

@@ -6,29 +6,46 @@ use crate::health::checker::{CheckOutcome, Checker};
 use sensei_foundation::pg_container::{CONTAINER, Runner, State, state};
 use std::path::PathBuf;
 
-/// The Docker CLI, its engine, and the `sensei-pg` container running.
+/// Whether Postgres answers where the daemon connects
+/// ([`sensei_foundation::pg_container::reachable_from_host`] in production).
+pub type Probe = fn() -> Result<(), String>;
+
+/// The container engine, the `sensei-pg` container running, and Postgres
+/// answering from the host — a running container whose published port is not
+/// forwarded leaves the daemon waiting on a connection that never answers.
 pub struct DockerPostgresChecker {
     pub run: Runner,
+    pub probe: Probe,
 }
 
 impl Checker for DockerPostgresChecker {
     fn check(&self) -> CheckOutcome {
         match state(self.run) {
-            State::Running => CheckOutcome::ready_no_version(),
+            State::Running => match (self.probe)() {
+                Ok(()) => CheckOutcome::ready_no_version(),
+                Err(e) => CheckOutcome::failed(unreachable_detail(&e)),
+            },
             other => CheckOutcome::failed(describe(&other)),
         }
     }
+}
+
+pub(crate) fn unreachable_detail(why: &str) -> String {
+    use sensei_foundation::config::{POSTGRES_HOST, POSTGRES_PORT};
+    format!(
+        "container {CONTAINER} is running, but Postgres does not answer on {POSTGRES_HOST}:{POSTGRES_PORT} ({why})"
+    )
 }
 
 /// What a state that is not `Running` means to a person.
 pub(crate) fn describe(state: &State) -> String {
     match state {
         State::Running => format!("container {CONTAINER} is running"),
-        State::NoDocker(e) => format!("Docker is not installed ({e})"),
-        State::EngineDown(e) => format!("the Docker engine is not running ({e})"),
+        State::NoDocker(e) => format!("no container engine is installed ({e})"),
+        State::EngineDown(e) => format!("the container engine is not running ({e})"),
         State::Missing => format!("container {CONTAINER} does not exist"),
         State::Stopped => format!("container {CONTAINER} is stopped"),
-        State::Unknown(e) => format!("docker could not report on {CONTAINER}: {e}"),
+        State::Unknown(e) => format!("the container engine could not report on {CONTAINER}: {e}"),
     }
 }
 
@@ -74,15 +91,34 @@ mod tests {
     #[test]
     fn a_running_container_is_ready() {
         let c = DockerPostgresChecker {
-            run: |a| if a[0] == "inspect" { ok("true") } else { ok("27") },
+            probe: || Ok(()),
+            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
         };
         assert!(matches!(c.check().status, ComponentStatus::Ready));
     }
 
     #[test]
+    fn a_running_container_postgres_does_not_answer_from_fails_naming_the_address() {
+        let c = DockerPostgresChecker {
+            probe: || Err("127.0.0.1:5432 took the connection but did not answer".into()),
+            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
+        };
+        let o = c.check();
+        assert!(matches!(o.status, ComponentStatus::Failed));
+        assert_eq!(
+            o.detail.as_deref(),
+            Some(
+                "container sensei-pg is running, but Postgres does not answer on localhost:5432 \
+                 (127.0.0.1:5432 took the connection but did not answer)"
+            )
+        );
+    }
+
+    #[test]
     fn a_stopped_container_fails_naming_it() {
         let c = DockerPostgresChecker {
-            run: |a| if a[0] == "inspect" { ok("false") } else { ok("27") },
+            probe: || Ok(()),
+            run: |a| if a[0] == "ps" { ok("sensei-pg\texited") } else { ok("27") },
         };
         let o = c.check();
         assert!(matches!(o.status, ComponentStatus::Failed));
@@ -92,25 +128,29 @@ mod tests {
     #[test]
     fn docker_down_fails_on_docker_not_the_container() {
         let c = DockerPostgresChecker {
+            probe: || Ok(()),
             run: |a| match a[0] {
                 "info" => {
                     Ok(Run { ok: false, stdout: String::new(), stderr: "pipe not found".into() })
                 }
-                "inspect" => ok("true"),
+                "ps" => ok("sensei-pg\trunning"),
                 _ => ok("27"),
             },
         };
         let o = c.check();
         assert!(matches!(o.status, ComponentStatus::Failed));
-        assert!(o.detail.unwrap().starts_with("the Docker engine is not running"));
+        assert!(o.detail.unwrap().starts_with("the container engine is not running"));
     }
 
     #[test]
     fn no_docker_fails_naming_docker() {
-        let c = DockerPostgresChecker { run: |_| Err("docker not installed".into()) };
+        let c = DockerPostgresChecker {
+            probe: || Ok(()),
+            run: |_| Err("neither docker nor podman is installed".into()),
+        };
         assert_eq!(
             c.check().detail.as_deref(),
-            Some("Docker is not installed (docker not installed)")
+            Some("no container engine is installed (neither docker nor podman is installed)")
         );
     }
 
