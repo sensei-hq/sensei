@@ -30,7 +30,7 @@ fn shell() -> tempfile::TempDir {
     assert!(ok.success());
     std::fs::write(
         t.path().join("Cargo.toml"),
-        "[workspace.dependencies]\nsensei-model = { git = \"ssh://git@github.com/sensei-hq/sensei-core.git\", tag = \"core-v1.0.0\" }\n",
+        "[workspace.dependencies]\nsensei-model = { git = \"https://github.com/sensei-hq/sensei-core.git\", tag = \"core-v1.0.0\" }\n",
     )
     .unwrap();
     t
@@ -58,4 +58,38 @@ fn core_dir_without_a_schema_is_refused() {
     let out = isolated(&script(), shell.path()).env("CORE_DIR", not_core.path()).output().unwrap();
     assert!(!out.status.success(), "a directory with no database/ was linked as the core");
     assert!(!shell.path().join(".core").exists());
+}
+
+/// A core repository with a schema, tagged `core-v1.0.0`.
+fn tagged_core() -> tempfile::TempDir {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::create_dir(t.path().join("database")).unwrap();
+    std::fs::write(t.path().join("database/design.yaml"), "project: core\n").unwrap();
+    let git = |args: &[&str]| {
+        let ok = isolated(Path::new("git"), t.path()).args(args).status().unwrap();
+        assert!(ok.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["-c", "user.email=t@test", "-c", "user.name=t", "commit", "-q", "-m", "core"]);
+    git(&["tag", "core-v1.0.0"]);
+    t
+}
+
+#[test]
+fn clones_the_core_from_the_url_cargo_toml_names() {
+    let shell = shell();
+    let core = tagged_core();
+    std::fs::write(
+        shell.path().join("Cargo.toml"),
+        format!(
+            "[workspace.dependencies]\nsensei-model = {{ git = \"file://{}\", tag = \"core-v1.0.0\" }}\n",
+            core.path().display()
+        ),
+    )
+    .unwrap();
+
+    let out = isolated(&script(), shell.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(shell.path().join(".core/database/design.yaml").is_file(), "the core was not cloned at .core");
 }
