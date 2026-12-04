@@ -9,7 +9,7 @@ import { DojoConnectionScreen, type ConnectionSource } from './dojo-connection-s
 import { identity, membership, repo } from './dojo-connection.fixtures.js';
 
 const ready = identity();
-const expiring = identity({ label: 'jerry-seneca', name: 'jerry-seneca', githubLogin: 'jerry-seneca', sessionSlot: 'jerry-seneca', isDefault: false, status: 'expiring', standing: '24 minutes left', tone: 'warn', action: { kind: 'renew', label: 'Renew' }, buttonLabel: 'Renew', badge: null });
+const expiring = identity({ label: 'jt-acme', name: 'jt-acme', githubLogin: 'jt-acme', sessionSlot: 'jt-acme', isDefault: false, status: 'expiring', standing: '24 minutes left', tone: 'warn', action: { kind: 'renew', label: 'Renew' }, buttonLabel: 'Renew', badge: null });
 const fresh = identity({ label: 'jt-oss', name: 'jt-oss', githubLogin: null, sessionSlot: null, isDefault: false, status: 'neverConnected', standing: 'never signed in on this machine', tone: 'idle', action: { kind: 'connect', label: 'Connect' }, buttonLabel: 'Connect', badge: null });
 const expired = identity({ label: 'old', name: 'old', sessionSlot: 'old', isDefault: false, status: 'expired', standing: 'credential expired', tone: 'dead', action: { kind: 'signIn', label: 'Sign in again' }, buttonLabel: 'Sign in again', badge: null });
 
@@ -21,14 +21,14 @@ function screen(over: Partial<ConnectionSource> = {}) {
     memberships: [
       membership({ id: 'p', kind: 'personal', tenant_key: 'github/jerrythomas', org_slugs: ['jerrythomas'] }),
       membership({ id: 'o', tenant_key: 'github/sensei-hq', org_slugs: ['sensei-hq'] }),
-      membership({ id: 's', tenant_key: 'github/redacted', org_slugs: ['redacted'], persona_slot: 'jerry-seneca' }),
+      membership({ id: 's', tenant_key: 'github/acmecorp', org_slugs: ['acmecorp'], persona_slot: 'jt-acme' }),
     ],
     membershipsError: null,
     sync: [
       repo({ entity_key: 'github.com/jerrythomas/burn-e' }),
       repo({ entity_key: 'github.com/sensei-hq/sensei' }),
       repo({ entity_key: 'github.com/sensei-hq/web', state: 'skipped', last_error: 'not_subscribed', remedy: 'Private repositories sync on the Org plan.' }),
-      repo({ entity_key: 'github.com/redacted/handbook', persona: 'jerry-seneca' }),
+      repo({ entity_key: 'github.com/acmecorp/handbook', persona: 'jt-acme' }),
     ],
     syncError: null,
     elections: null,
@@ -45,7 +45,7 @@ describe('which identity is selected', () => {
 
   it('the first when none is the default', () => {
     const { s } = screen({ identities: [expiring, fresh] });
-    expect(s.selected?.label).toBe('jerry-seneca');
+    expect(s.selected?.label).toBe('jt-acme');
   });
 
   it('the reader’s pick, and the default again if the pick disappears', () => {
@@ -64,7 +64,7 @@ describe('which identity is selected', () => {
 describe('identity cards — status only; every action is in the header', () => {
   it('one card per identity, the selected one marked, with its summary', () => {
     const cards = screen().s.cards;
-    expect(cards.map((c) => [c.label, c.selected])).toEqual([['jerrythomas', true], ['jerry-seneca', false], ['jt-oss', false]]);
+    expect(cards.map((c) => [c.label, c.selected])).toEqual([['jerrythomas', true], ['jt-acme', false], ['jt-oss', false]]);
     expect(cards[0]).toMatchObject({ name: 'jerrythomas', isDefault: true, standing: '6.5 hours left', toneClass: 'text-success', summary: '2 dōjōs · 2 syncing' });
     expect(cards[2].summary).toBeNull();
     expect(Object.keys(cards[0])).not.toContain('action');
@@ -74,14 +74,14 @@ describe('identity cards — status only; every action is in the header', () => 
 describe('the header — all of the selected identity’s actions, in one place', () => {
   it('connected and fine: Make default (when not) and Sign out; no primary', () => {
     const { s } = screen();
-    s.select('jerry-seneca');
+    s.select('jt-acme');
     s.select('jerrythomas');
     expect(s.header).toMatchObject({ name: 'jerrythomas', login: '@jerrythomas on GitHub', primary: null, canMakeDefault: false, canSignOut: true });
   });
 
   it('expiring: Renew is the primary; Make default and Sign out beside it', () => {
     const { s } = screen();
-    s.select('jerry-seneca');
+    s.select('jt-acme');
     expect(s.header).toMatchObject({ primary: { label: 'Renew' }, canMakeDefault: true, canSignOut: true, toneClass: 'text-warning' });
   });
 
@@ -93,7 +93,7 @@ describe('the header — all of the selected identity’s actions, in one place'
 
   it('the buttons call PersonaList with the selected identity', () => {
     const { s, actions } = screen();
-    s.select('jerry-seneca');
+    s.select('jt-acme');
     s.runPrimary();
     s.runMakeDefault();
     s.runSignOut();
@@ -254,7 +254,7 @@ describe("the identity's own sync — its plan and forge mirror", () => {
   });
 
   it("only the selected identity's", () => {
-    const { s } = screen({ sync: [repo({ entity: 'dojo_sync_plan', entity_key: 'x', direction: 'pull', persona: 'jerry-seneca' })] });
+    const { s } = screen({ sync: [repo({ entity: 'dojo_sync_plan', entity_key: 'x', direction: 'pull', persona: 'jt-acme' })] });
     expect(s.activity).toEqual([]);
   });
 });

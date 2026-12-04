@@ -125,7 +125,7 @@ describe('Notice · screen', () => {
 describe('Notice · panel', () => {
   const props = {
     tone: 'refusal', title: 'Signed in as the wrong GitHub account',
-    detail: 'GitHub answered as @jerry-seneca, but this identity is @jt-oss. Nothing was saved.',
+    detail: 'GitHub answered as @jt-acme, but this identity is @jt-oss. Nothing was saved.',
     remedy: 'Open the sign-in link in a private window.', code: 'account_mismatch',
     primary: { label: 'Copy link for a private window' }, secondary: { label: 'Try again' },
   };
@@ -159,7 +159,7 @@ describe('Notice · panel', () => {
 describe('Notice · inline', () => {
   const props = {
     size: 'inline', tone: 'refusal', title: 'Turned off by an org admin.',
-    detail: "redacted's admin keeps this repository out of the dōjō.", remedy: 'Ask them to turn it on.',
+    detail: "acmecorp's admin keeps this repository out of the dōjō.", remedy: 'Ask them to turn it on.',
     code: 'admin_disabled',
   };
 

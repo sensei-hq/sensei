@@ -82,13 +82,13 @@ describe('repoView — how one repository reads', () => {
 describe('dojoGroups — the selected identity’s dōjōs and their repositories', () => {
   const personal = membership({ id: 'p', kind: 'personal', tenant_key: 'github/jerrythomas', org_slugs: ['jerrythomas'] });
   const org = membership({ id: 'o', kind: 'employer', tenant_key: 'github/sensei-hq', org_slugs: ['sensei-hq'] });
-  const someoneElse = membership({ id: 'x', tenant_key: 'github/elsewhere', org_slugs: ['elsewhere'], persona_slot: 'jerry-seneca' });
+  const someoneElse = membership({ id: 'x', tenant_key: 'github/elsewhere', org_slugs: ['elsewhere'], persona_slot: 'jt-acme' });
 
   it("lists only this identity's memberships, each with the repositories its owners cover", () => {
     const rows = [
       repo({ entity_key: 'github.com/jerrythomas/burn-e' }),
       repo({ entity_key: 'github.com/sensei-hq/sensei' }),
-      repo({ entity_key: 'github.com/elsewhere/x', persona: 'jerry-seneca' }),
+      repo({ entity_key: 'github.com/elsewhere/x', persona: 'jt-acme' }),
     ];
     const g = dojoGroups([personal, org, someoneElse], rows, 'jerrythomas', 'all');
     expect(g.map((d) => d.id)).toEqual(['p', 'o']);
