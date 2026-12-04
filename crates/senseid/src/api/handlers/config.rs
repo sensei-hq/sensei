@@ -193,6 +193,24 @@ async fn resync_installs(state: &AppState, just_configured: &[String]) -> Option
     sensei_engine::assistants::resync_installs(&state.pg, just_configured).await
 }
 
+/// Assistant integrations are files and CLI state every operation on them
+/// shares (configure, remove, upgrade, resolve): two at once race — the wizard's
+/// toggle and its Continue both configured, and two `claude plugin marketplace
+/// add` runs cloned into one directory. Operations take turns, each off the
+/// async runtime, since each blocks on subprocesses.
+static ASSISTANT_OPS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Run one assistant operation in its turn. A panic in it is the caller's 500.
+async fn assistant_op<T: Send + 'static>(
+    op: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, StatusCode> {
+    let _turn = ASSISTANT_OPS.lock().await;
+    tokio::task::spawn_blocking(op).await.map_err(|e| {
+        tracing::warn!(error = %e, "assistants: operation panicked");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })
+}
+
 #[derive(Deserialize)]
 pub(crate) struct AssistantConfigureBody {
     #[serde(default)]
@@ -202,17 +220,18 @@ pub(crate) struct AssistantConfigureBody {
 pub(crate) async fn assistant_configure(
     State(state): State<AppState>,
     Json(body): Json<AssistantConfigureBody>,
-) -> Json<sensei_engine::assistants::ConfigureResult> {
+) -> Result<Json<sensei_engine::assistants::ConfigureResult>, StatusCode> {
     // Hand the state event sender to configure() so it can broadcast
     // per-part configuring/done/error transitions to SSE subscribers
     // (the wizard's AssistantCard) as each variant lands.
     let acps = body.acps;
     let tx = state.event_tx.clone();
-    let mut result = sensei_engine::assistants::configure(&acps, Some(&tx));
+    let mut result =
+        assistant_op(move || sensei_engine::assistants::configure(&acps, Some(&tx))).await?;
     if let Some(w) = resync_installs(&state, &result.configured).await {
         result.warnings.push(w);
     }
-    Json(result)
+    Ok(Json(result))
 }
 
 #[derive(Deserialize)]
@@ -230,12 +249,14 @@ pub(crate) struct AssistantUpgradeBody {
 pub(crate) async fn assistant_upgrade(
     State(state): State<AppState>,
     Json(body): Json<AssistantUpgradeBody>,
-) -> Json<Vec<sensei_engine::assistants::health::AdapterResolveReport>> {
-    let (mut reports, refreshed) = sensei_engine::assistants::upgrade_refreshing(&body.acps);
+) -> Result<Json<Vec<sensei_engine::assistants::health::AdapterResolveReport>>, StatusCode> {
+    let acps = body.acps;
+    let (mut reports, refreshed) =
+        assistant_op(move || sensei_engine::assistants::upgrade_refreshing(&acps)).await?;
     if let Some(w) = resync_installs(&state, &refreshed).await {
         note_resync_failure(&mut reports, &w);
     }
-    Json(reports)
+    Ok(Json(reports))
 }
 
 /// Record a failed post-upgrade re-detect on each report as a warning: the
@@ -265,9 +286,12 @@ pub(crate) struct AssistantRemoveBody {
 pub(crate) async fn assistant_remove(
     State(state): State<AppState>,
     Json(body): Json<AssistantRemoveBody>,
-) -> Json<serde_json::Value> {
-    let removed = sensei_engine::assistants::remove_selected(&body.acps, Some(&state.event_tx));
-    remove_response(removed, resync_installs(&state, &[]).await).into()
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let acps = body.acps;
+    let tx = state.event_tx.clone();
+    let removed =
+        assistant_op(move || sensei_engine::assistants::remove_selected(&acps, Some(&tx))).await?;
+    Ok(remove_response(removed, resync_installs(&state, &[]).await).into())
 }
 
 /// GET /api/assistants/health — current per-adapter health (config + freshness).
@@ -290,15 +314,14 @@ pub(crate) struct ResolveBody {
 pub(crate) async fn assistants_resolve(
     State(state): State<AppState>,
     Json(body): Json<ResolveBody>,
-) -> Json<sensei_engine::assistants::health::AdapterResolveReport> {
+) -> Result<Json<sensei_engine::assistants::health::AdapterResolveReport>, StatusCode> {
     let breaker = state.breaker.clone();
     let id = body.adapter_id.clone();
-    Json(
-        resolve_then_resync(&state, &body.adapter_id, move || {
-            sensei_engine::assistants::resolve_adapter(&id, &breaker)
-        })
-        .await,
-    )
+    resolve_then_resync(&state, &body.adapter_id, move || {
+        sensei_engine::assistants::resolve_adapter(&id, &breaker)
+    })
+    .await
+    .map(Json)
 }
 
 /// Run a resolve (a re-run of configure for one tool), then re-detect so the
@@ -306,14 +329,14 @@ pub(crate) async fn assistants_resolve(
 async fn resolve_then_resync(
     state: &AppState,
     adapter_id: &str,
-    resolve: impl FnOnce() -> sensei_engine::assistants::health::AdapterResolveReport,
-) -> sensei_engine::assistants::health::AdapterResolveReport {
-    let mut report = resolve();
+    resolve: impl FnOnce() -> sensei_engine::assistants::health::AdapterResolveReport + Send + 'static,
+) -> Result<sensei_engine::assistants::health::AdapterResolveReport, StatusCode> {
+    let mut report = assistant_op(resolve).await?;
     let configured = if report.ok { vec![adapter_id.to_string()] } else { vec![] };
     if let Some(w) = resync_installs(state, &configured).await {
         report.warnings.push(w);
     }
-    report
+    Ok(report)
 }
 
 // ── Installer ───────────────────────────────────────────────────────────────
@@ -511,8 +534,8 @@ mod tests {
     // at a time.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn assistant_operations_never_overlap() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let running = Arc::new(AtomicUsize::new(0));
         let most = Arc::new(AtomicUsize::new(0));
         let op = |running: Arc<AtomicUsize>, most: Arc<AtomicUsize>| {
@@ -819,7 +842,7 @@ mod assistant_route_tests {
     async fn a_resolve_redetects_the_installs() {
         let (_, state) = app().await;
         seed_stale_cursor(&state).await;
-        let report = super::resolve_then_resync(&state, "cursor", || resolved(true)).await;
+        let report = super::resolve_then_resync(&state, "cursor", || resolved(true)).await.unwrap();
         assert!(report.ok && report.warnings.is_empty(), "{:?}", report.warnings);
         assert!(redetected(&state).await, "the install rows were left stale");
     }
@@ -828,7 +851,7 @@ mod assistant_route_tests {
     async fn a_failed_redetect_after_a_resolve_is_a_warning() {
         let (_, state) = app().await;
         break_installs(&state).await;
-        let report = super::resolve_then_resync(&state, "cursor", || resolved(true)).await;
+        let report = super::resolve_then_resync(&state, "cursor", || resolved(true)).await.unwrap();
         assert!(report.ok, "the resolve landed");
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert!(
