@@ -505,6 +505,33 @@ async fn remove_then_resync(
 mod tests {
     use super::*;
 
+    // The wizard toggles an assistant on (configure) and then presses Continue
+    // (configure again): two runs of `claude plugin marketplace add` cloned into
+    // one directory and both failed on git's lock. Assistant operations run one
+    // at a time.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn assistant_operations_never_overlap() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let op = |running: Arc<AtomicUsize>, most: Arc<AtomicUsize>| {
+            assistant_op(move || {
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                most.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                running.fetch_sub(1, Ordering::SeqCst);
+            })
+        };
+        let (a, b, c) = tokio::join!(
+            op(running.clone(), most.clone()),
+            op(running.clone(), most.clone()),
+            op(running.clone(), most.clone())
+        );
+        assert!(a.is_ok() && b.is_ok() && c.is_ok());
+        assert_eq!(most.load(Ordering::SeqCst), 1, "two assistant operations ran at once");
+    }
+
     #[test]
     fn a_subscription_must_parse_or_be_blank() {
         let key = sensei_engine::cost::SUBSCRIPTION_CONFIG_KEY;
