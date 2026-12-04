@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Put the private core (sensei-hq/sensei-core) at `.core` (gitignored): a checkout at
+# Put the core (sensei-hq/sensei-core) at `.core` (gitignored): a checkout at
 # the tag this repository pins, or — CORE_DIR=<path> — a link to a core checkout you
 # already have, so a change there is seen at once. The frontends' specs read the
 # core's schema from there (packages/testing/core.ts), the Makefile its schema and
-# scripts; CI runs this with the read-only deploy key loaded.
+# scripts.
 #
-# The tag is the one Cargo.toml's core dependencies name, so the Rust build and the
-# specs always read the same core. In the core itself (a checkout holding
+# The URL and tag are the ones Cargo.toml's core dependencies name, so the Rust build
+# and the specs always read the same core. In the core itself (a checkout holding
 # database/) there is nothing to fetch.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -30,12 +30,13 @@ if [[ -n ${CORE_DIR:-} ]]; then
   exit 0
 fi
 
-url=git@github.com:sensei-hq/sensei-core.git
-tags=$(grep -o 'sensei-core\.git", tag = "[^"]*"' Cargo.toml | sed 's/.*tag = "\(.*\)"/\1/' | sort -u)
-if [[ $(printf '%s\n' "$tags" | grep -c .) -ne 1 ]]; then
-  echo "fetch-core: Cargo.toml must pin the core at exactly one tag; found: ${tags:-none}" >&2
+pins=$(grep -o 'git = "[^"]*", tag = "core-v[^"]*"' Cargo.toml | sort -u)
+if [[ $(printf '%s\n' "$pins" | grep -c .) -ne 1 ]]; then
+  echo "fetch-core: Cargo.toml must pin the core at exactly one URL and tag; found: ${pins:-none}" >&2
   exit 1
 fi
+url=$(printf '%s\n' "$pins" | sed 's/^git = "\([^"]*\)".*/\1/')
+tags=$(printf '%s\n' "$pins" | sed 's/.*tag = "\([^"]*\)"/\1/')
 
 if [[ -L .core ]]; then
   rm .core
