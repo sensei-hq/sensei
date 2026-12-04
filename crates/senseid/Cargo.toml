@@ -13,11 +13,11 @@ embedded-llama-cpp = ["sensei-engine/embedded-llama-cpp"]
 embedded-ort = ["sensei-engine/embedded-ort"]
 
 [dependencies]
-sensei-engine = { path = "../engine" }
-sensei-indexer = { path = "../indexer" }
-sensei-model = { path = "../model" }
-sensei-store = { path = "../store" }
-sensei-transcript = { path = "../transcript" }
+sensei-engine = { workspace = true }
+sensei-indexer = { workspace = true }
+sensei-model = { workspace = true }
+sensei-store = { workspace = true }
+sensei-transcript = { workspace = true }
 # HTTP server
 axum = { version = "0.8", features = ["json"] }
 tower = { version = "0.5", features = ["util"] }
@@ -105,18 +105,18 @@ gateway = { package = "sensei-gateway", git = "https://github.com/sensei-hq/gate
 # stall) is resolved.
 # In-process inference adapters (llama.cpp / fastembed / ort). Optional — pulled
 # in (with its heavy native backend) only when an embedded-* feature is enabled.
-dojo-protocol = { path = "../dojo-protocol" }
+dojo-protocol = { workspace = true }
 sensei-bootstrap = { workspace = true }
 sensei-foundation = { workspace = true }
-sensei-logger = { path = "../logger" }
+sensei-logger = { workspace = true }
 ed25519-dalek = "3"
 
 [dev-dependencies]
-sensei-engine = { path = "../engine", features = ["test-support"] }
-sensei-indexer = { path = "../indexer", features = ["test-support"] }
-sensei-model = { path = "../model", features = ["test-support"] }
-sensei-store = { path = "../store", features = ["test-support"] }
-sensei-transcript = { path = "../transcript", features = ["test-support"] }
+sensei-engine = { workspace = true, features = ["test-support"] }
+sensei-indexer = { workspace = true, features = ["test-support"] }
+sensei-model = { workspace = true, features = ["test-support"] }
+sensei-store = { workspace = true, features = ["test-support"] }
+sensei-transcript = { workspace = true, features = ["test-support"] }
 serial_test = "3"
 tempfile = { workspace = true }
 tokio-test = "0.4"

@@ -4060,6 +4060,7 @@ dependencies = [
 [[package]]
 name = "sensei-foundation"
 version = "0.28.2"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.28.2#763e17e3284fa40a7b7fb2312d8fa4f493f4eedf"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6895,3 +6896,35 @@ dependencies = [
  "syn 3.0.9",
  "winnow 1.0.4",
 ]
+
+[[patch.unused]]
+name = "dojo-protocol"
+version = "0.2.29"
+
+[[patch.unused]]
+name = "sensei-engine"
+version = "0.28.2"
+
+[[patch.unused]]
+name = "sensei-foundation"
+version = "0.28.2"
+
+[[patch.unused]]
+name = "sensei-indexer"
+version = "0.28.2"
+
+[[patch.unused]]
+name = "sensei-logger"
+version = "0.28.2"
+
+[[patch.unused]]
+name = "sensei-model"
+version = "0.28.2"
+
+[[patch.unused]]
+name = "sensei-store"
+version = "0.28.2"
+
+[[patch.unused]]
+name = "sensei-transcript"
+version = "0.28.2"
