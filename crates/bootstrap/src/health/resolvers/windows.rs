@@ -72,8 +72,8 @@ fn create_container() -> Result<(), String> {
     let mut cmd = sensei_foundation::util::command_for("docker")?;
     cmd.args(run_args());
     for (from, to) in [("PGUSER", "POSTGRES_USER"), ("PGPASSWORD", "POSTGRES_PASSWORD")] {
-        let value =
-            crate::credentials::current(from)?.ok_or_else(|| format!("{from} is not set"))?;
+        let value = sensei_foundation::credentials::current(from)?
+            .ok_or_else(|| format!("{from} is not set"))?;
         cmd.env(to, value);
     }
     match output_with_timeout(cmd, Duration::from_secs(15 * 60)) {
