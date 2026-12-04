@@ -48,6 +48,7 @@ impl PlatformProvider for WindowsProvider {
                 checkers: vec![
                     Box::new(DockerPostgresChecker {
                         run: sensei_foundation::pg_container::docker,
+                        probe: sensei_foundation::pg_container::reachable_from_host,
                     }),
                     port("postgres", POSTGRES_PORT, retry, POSTGRES_PORT_TIMEOUT),
                 ],
@@ -80,7 +81,10 @@ impl PlatformProvider for WindowsProvider {
 
     fn resolvers(&self) -> Vec<Box<dyn Resolver>> {
         vec![
-            Box::new(DockerPostgresResolver { run: sensei_foundation::pg_container::docker }),
+            Box::new(DockerPostgresResolver {
+                run: sensei_foundation::pg_container::docker,
+                probe: sensei_foundation::pg_container::reachable_from_host,
+            }),
             Box::new(WingetInstallResolver {
                 id: "ollama_winget",
                 component: &[ComponentId::Ollama],
