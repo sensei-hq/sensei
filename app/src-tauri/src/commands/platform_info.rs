@@ -21,5 +21,5 @@ pub fn missing_models() -> Vec<String> {
 
 #[tauri::command]
 pub fn get_daemon_port() -> u16 {
-    bootstrap::daemon_port()
+    sensei_foundation::daemon_port()
 }

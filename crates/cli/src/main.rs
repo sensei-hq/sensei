@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use sensei_bootstrap::{
+use sensei_foundation::{
     MCP_REGISTRY_KEY, SENSEI_BIN, SENSEI_MCP_BIN, SENSEID_BIN, SenseiConfig, SenseiLocalConfig,
 };
 
@@ -16,7 +16,7 @@ mod scaffold;
 mod tracker;
 
 fn cfg() -> &'static SenseiConfig {
-    sensei_bootstrap::config()
+    sensei_foundation::config()
 }
 
 /// Process-scoped daemon base URL, resolved once in `main()` from
@@ -25,11 +25,11 @@ fn cfg() -> &'static SenseiConfig {
 /// the base, and the CLI is a single-shot process — one command per
 /// invocation — so process scope IS command scope, exactly like bootstrap's
 /// `config()` singleton. Unit tests never set it (they don't run `main`),
-/// so `daemon_url()` in tests is plain `sensei_bootstrap::daemon_url()`.
+/// so `daemon_url()` in tests is plain `sensei_foundation::daemon_url()`.
 static DAEMON_BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn daemon_url() -> String {
-    DAEMON_BASE.get().cloned().unwrap_or_else(sensei_bootstrap::daemon_url)
+    DAEMON_BASE.get().cloned().unwrap_or_else(sensei_foundation::daemon_url)
 }
 
 #[derive(Parser)]
@@ -111,9 +111,6 @@ enum Commands {
 
     /// Show daemon status
     Status,
-
-    /// Show relay registration — one line: the lane and crew, or not-registered
-    Relay,
 
     /// Issue-tracker connections (Jira, GitLab, GitHub) for a workspace
     Tracker {
@@ -308,11 +305,11 @@ const UPGRADE_ENDPOINT: &str = "/api/assistants/upgrade";
 fn main() -> ExitCode {
     // Database credentials from `~/.sensei/.env` (#505), for `doctor` and the
     // setup it runs. SAFETY: first thing in `main`; no other thread exists.
-    if let Err(e) = unsafe { sensei_bootstrap::credentials::load_into_env() } {
+    if let Err(e) = unsafe { sensei_foundation::credentials::load_into_env() } {
         eprintln!("warning: could not read the database credentials: {e}");
     }
     let cli = Cli::parse();
-    let _ = DAEMON_BASE.set(sensei_bootstrap::daemon_url_with_flag(cli.daemon_url.as_deref()));
+    let _ = DAEMON_BASE.set(sensei_foundation::daemon_url_with_flag(cli.daemon_url.as_deref()));
 
     // `sensei --upgrade` (flag form) — refresh every detected assistant, the
     // same all-ACP fan-out as the `upgrade` subcommand with no --acp.
@@ -370,7 +367,6 @@ fn main() -> ExitCode {
             restart_daemon(port.unwrap_or_else(|| cfg().daemon_port))
         }
         Some(Commands::Status) => daemon_cmd("status", None),
-        Some(Commands::Relay) => relay_status(),
         Some(Commands::Tracker { cmd }) => std::process::exit(tracker::run(cmd)),
         Some(Commands::Scan { path, force }) => scan(&path, force),
         Some(Commands::Scaffold { what, path }) => scaffold_cmd(what, path.as_deref()),
@@ -400,7 +396,7 @@ fn main() -> ExitCode {
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 fn home() -> PathBuf {
-    sensei_bootstrap::home_dir()
+    sensei_foundation::home_dir()
 }
 
 fn client() -> reqwest::blocking::Client {
@@ -424,7 +420,7 @@ fn daemon_available() -> bool {
 
 fn daemon_bin() -> PathBuf {
     let name = cfg().daemon_binary();
-    if let Some(p) = sensei_bootstrap::util::which_binary(name) {
+    if let Some(p) = sensei_foundation::util::which_binary(name) {
         return PathBuf::from(p);
     }
     PathBuf::from(name)
@@ -562,7 +558,7 @@ fn mark_user_scope_configured() {
 /// (D83 batch A, audit rows 17-19). A file that cannot be read or parsed, or is
 /// not the object `.mcp.json` must be, is refused and left as it is.
 fn upsert_mcp_json(mcp_file: &std::path::Path) -> Result<(), String> {
-    let existing = sensei_bootstrap::config::read_existing(mcp_file)
+    let existing = sensei_foundation::config::read_existing(mcp_file)
         .map_err(|e| format!("read {}: {e}", mcp_file.display()))?;
     let mut mcp_config: serde_json::Value = match existing {
         None => serde_json::json!({}),
@@ -588,8 +584,8 @@ fn init(scope: Option<&str>, acp: Option<&str>, recommended: bool) {
     println!("=== sensei init ===\n");
 
     // Verify binaries
-    if sensei_bootstrap::util::which_binary(SENSEID_BIN).is_none()
-        || sensei_bootstrap::util::which_binary(SENSEI_MCP_BIN).is_none()
+    if sensei_foundation::util::which_binary(SENSEID_BIN).is_none()
+        || sensei_foundation::util::which_binary(SENSEI_MCP_BIN).is_none()
     {
         eprintln!("Missing binaries. Install: {}", cfg().brew_install_script());
         std::process::exit(1);
@@ -832,10 +828,10 @@ fn init_project_scope(_recommended: bool) {
 
     // 4. Gate check
     println!("\n  --- gate check ---");
-    if sensei_bootstrap::util::which_binary(SENSEID_BIN).is_some() {
+    if sensei_foundation::util::which_binary(SENSEID_BIN).is_some() {
         println!("  ✓ {SENSEID_BIN} on PATH");
     }
-    if sensei_bootstrap::util::which_binary(SENSEI_MCP_BIN).is_some() {
+    if sensei_foundation::util::which_binary(SENSEI_MCP_BIN).is_some() {
         println!("  ✓ {SENSEI_MCP_BIN} on PATH");
     }
     println!("  ✓ mindsets/ ({} files)", count_md_files(&mindsets_dst));
@@ -1194,7 +1190,7 @@ fn restart_daemon(port: u16) {
     let _ = std::process::Command::new(&bin).arg("stop").status();
     std::thread::sleep(std::time::Duration::from_millis(500));
     match std::process::Command::new(&bin).args(["start", "--port", &port.to_string()]).status() {
-        Ok(s) => std::process::exit(sensei_bootstrap::util::exit_code(s)),
+        Ok(s) => std::process::exit(sensei_foundation::util::exit_code(s)),
         Err(e) => {
             eprintln!("Failed to run {SENSEID_BIN}: {e}. Install: {}", cfg().brew_install_script());
             std::process::exit(1);
@@ -1225,7 +1221,7 @@ fn daemon_cmd(cmd: &str, port: Option<u16>) {
         args.push(p.to_string());
     }
     match std::process::Command::new(&bin).args(&args).status() {
-        Ok(s) => std::process::exit(sensei_bootstrap::util::exit_code(s)),
+        Ok(s) => std::process::exit(sensei_foundation::util::exit_code(s)),
         Err(e) => {
             eprintln!("Failed to run {SENSEID_BIN}: {e}. Install: {}", cfg().brew_install_script());
             std::process::exit(1);
@@ -1713,55 +1709,6 @@ fn print_models_status(d: &serde_json::Value) {
     }
 }
 
-/// `sensei relay` (item 5): one-line registration status over the person
-/// `now` payload — the first lane and its crew, or not-registered.
-/// Status only; lanes register over MCP.
-fn relay_status() {
-    ensure_daemon();
-    match client().get(format!("{}/relay/now", daemon_url())).send() {
-        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
-            Ok(d) => println!("{}", format_relay_status(&d)),
-            Err(e) => eprintln!("relay status failed: unexpected response ({e})"),
-        },
-        Ok(r) => eprintln!("{}", relay_http_error(r.status())),
-        Err(e) => eprintln!("relay status failed: {e}"),
-    }
-}
-
-/// Render the one-line relay status. Kept pure over the JSON so the line
-/// is unit-testable without a daemon (the models precedent).
-fn format_relay_status(d: &serde_json::Value) -> String {
-    let lanes = d["lanes"].as_array().cloned().unwrap_or_default();
-    let Some(first) = lanes.first() else {
-        return "relay: not registered — no lanes yet".to_string();
-    };
-    let code = first["code"].as_str().unwrap_or("?");
-    let role = first["role"].as_str().unwrap_or("?");
-    let crew_id = first["crew_id"].as_str().unwrap_or("");
-    let crew = d["crews"]
-        .as_array()
-        .and_then(|crews| crews.iter().find(|c| c["id"].as_str() == Some(crew_id)))
-        .and_then(|c| c["goal"].as_str())
-        .map(|goal| format!("\"{goal}\""))
-        .unwrap_or_else(|| crew_id.chars().take(8).collect());
-    let mut line = format!("relay: registered as {code} ({role}) in crew {crew}");
-    if lanes.len() > 1 {
-        line.push_str(&format!(" (+{} more lanes)", lanes.len() - 1));
-    }
-    line
-}
-
-/// The stderr line for a failed relay status read. Sign-in failures name
-/// the remedy (the onboarding audience runs this first); anything else
-/// reports the HTTP status like the other daemon-backed commands.
-fn relay_http_error(status: reqwest::StatusCode) -> String {
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        "relay: not signed in — sign in to check registration".to_string()
-    } else {
-        format!("relay status failed: HTTP {status}")
-    }
-}
-
 /// Format a `ProvisionPhase` JSON value (`{"phase":"...", ...}`) as a compact,
 /// human-readable string. Pure over the daemon's serde shape (kernel
 /// `ProvisionPhase`, internally tagged `"phase"`, snake_case).
@@ -1990,80 +1937,6 @@ mod tests {
             resolve_export_out(&["s1".to_string(), "s2".to_string()], Some(file.to_str().unwrap()))
                 .is_err()
         );
-    }
-
-    #[test]
-    fn relay_subcommand_parses_bare() {
-        // Item 5: bare `sensei relay` is the status — no subcommand.
-        let cli = Cli::parse_from(["sensei", "relay"]);
-        assert!(matches!(cli.command, Some(Commands::Relay)));
-    }
-
-    #[test]
-    fn relay_status_names_the_lane_and_crew() {
-        use serde_json::json;
-        let d = json!({
-            "lanes": [{"id": "l1", "crew_id": "c9", "code": "L1", "role": "coordinator"}],
-            "crews": [{"id": "c9", "goal": "Ship it"}],
-        });
-        assert_eq!(
-            format_relay_status(&d),
-            "relay: registered as L1 (coordinator) in crew \"Ship it\""
-        );
-    }
-
-    #[test]
-    fn relay_status_falls_back_to_the_crew_id() {
-        use serde_json::json;
-        let d = json!({
-            "lanes": [{"id": "l1", "crew_id": "01938931-0000-7000-8000-0000000000c1", "code": "L2", "role": "contributor"}],
-            "crews": [{"id": "01938931-0000-7000-8000-0000000000c1", "goal": null}],
-        });
-        assert_eq!(
-            format_relay_status(&d),
-            "relay: registered as L2 (contributor) in crew 01938931"
-        );
-    }
-
-    #[test]
-    fn relay_status_counts_further_lanes() {
-        use serde_json::json;
-        let d = json!({
-            "lanes": [
-                {"id": "l1", "crew_id": "c9", "code": "L1", "role": "coordinator"},
-                {"id": "l2", "crew_id": "c9", "code": "L2", "role": "contributor"},
-                {"id": "l3", "crew_id": "c9", "code": "L3", "role": "contributor"},
-            ],
-            "crews": [{"id": "c9", "goal": "Ship it"}],
-        });
-        assert_eq!(
-            format_relay_status(&d),
-            "relay: registered as L1 (coordinator) in crew \"Ship it\" (+2 more lanes)"
-        );
-    }
-
-    #[test]
-    fn relay_http_error_names_sign_in_for_401() {
-        assert_eq!(
-            relay_http_error(reqwest::StatusCode::UNAUTHORIZED),
-            "relay: not signed in — sign in to check registration"
-        );
-        assert_eq!(
-            relay_http_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-            "relay status failed: HTTP 500 Internal Server Error"
-        );
-    }
-
-    #[test]
-    fn relay_status_without_lanes_is_not_registered() {
-        use serde_json::json;
-        assert_eq!(
-            format_relay_status(&json!({"lanes": [], "crews": []})),
-            "relay: not registered — no lanes yet"
-        );
-        // Missing or misshapen lanes read as empty (the models precedent):
-        // a 200 always carries lanes[], so anything else is no lanes.
-        assert_eq!(format_relay_status(&json!({})), "relay: not registered — no lanes yet");
     }
 
     #[test]

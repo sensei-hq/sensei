@@ -3752,9 +3752,7 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "futures-channel",
  "futures-core",
- "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -4026,15 +4024,11 @@ dependencies = [
 name = "sensei-bootstrap"
 version = "0.28.2"
 dependencies = [
- "base64 0.22.1",
  "chrono",
- "dbd-core",
- "ed25519-dalek",
- "reqwest 0.12.28",
+ "sensei-foundation",
  "serde",
  "serde_json",
  "sysinfo",
- "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -4047,6 +4041,7 @@ version = "0.28.2"
 dependencies = [
  "chrono",
  "sensei-bootstrap",
+ "sensei-foundation",
  "serde",
  "serde_json",
  "shellexpand",
@@ -4060,6 +4055,21 @@ dependencies = [
  "tracing",
  "ureq",
  "window-vibrancy 0.5.3",
+]
+
+[[package]]
+name = "sensei-foundation"
+version = "0.28.2"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dbd-core",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

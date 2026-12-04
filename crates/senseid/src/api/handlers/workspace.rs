@@ -354,7 +354,7 @@ pub(crate) async fn sync_readme_frontmatter(
 
 fn expand_tilde(path: &str) -> String {
     if let Some(stripped) = path.strip_prefix("~/") {
-        sensei_bootstrap::home_dir().join(stripped).to_string_lossy().to_string()
+        sensei_foundation::home_dir().join(stripped).to_string_lossy().to_string()
     } else {
         path.to_string()
     }

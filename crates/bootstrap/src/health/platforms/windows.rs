@@ -9,7 +9,6 @@
 //! until it is handled here.
 
 use super::{DAEMON_PORT_TIMEOUT, OLLAMA_PORT_TIMEOUT, POSTGRES_PORT_TIMEOUT, port};
-use crate::config::{OLLAMA_PORT, POSTGRES_PORT, SenseiConfig};
 use crate::health::checker::Checker;
 use crate::health::checkers::binary::BinaryChecker;
 use crate::health::checkers::composite::AndChecker;
@@ -26,6 +25,7 @@ use crate::health::resolvers::windows::{
     WingetInstallResolver,
 };
 use crate::health::types::{ComponentId, PackageManagerId, Platform, Remedy};
+use sensei_foundation::config::{OLLAMA_PORT, POSTGRES_PORT, SenseiConfig};
 
 pub struct WindowsProvider;
 
@@ -46,7 +46,9 @@ impl PlatformProvider for WindowsProvider {
         match id {
             ComponentId::Postgres => Box::new(AndChecker {
                 checkers: vec![
-                    Box::new(DockerPostgresChecker { run: crate::pg_container::docker }),
+                    Box::new(DockerPostgresChecker {
+                        run: sensei_foundation::pg_container::docker,
+                    }),
                     port("postgres", POSTGRES_PORT, retry, POSTGRES_PORT_TIMEOUT),
                 ],
             }),
@@ -64,7 +66,9 @@ impl PlatformProvider for WindowsProvider {
             }
             ComponentId::Database => Box::new(AndChecker {
                 checkers: vec![
-                    Box::new(CredentialsChecker { env_file: crate::credentials::env_file() }),
+                    Box::new(CredentialsChecker {
+                        env_file: sensei_foundation::credentials::env_file(),
+                    }),
                     Box::new(PostgresDatabaseChecker { db_name: SenseiConfig::from_env().db_name }),
                 ],
             }),
@@ -76,7 +80,7 @@ impl PlatformProvider for WindowsProvider {
 
     fn resolvers(&self) -> Vec<Box<dyn Resolver>> {
         vec![
-            Box::new(DockerPostgresResolver { run: crate::pg_container::docker }),
+            Box::new(DockerPostgresResolver { run: sensei_foundation::pg_container::docker }),
             Box::new(WingetInstallResolver {
                 id: "ollama_winget",
                 component: &[ComponentId::Ollama],

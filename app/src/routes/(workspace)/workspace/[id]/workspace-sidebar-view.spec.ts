@@ -79,20 +79,17 @@ describe('workspace-sidebar-view', () => {
             expect(SECTIONS.some((s) => s.id === 'overview')).toBe(true);
             expect(SECTIONS.some((s) => s.id === 'about')).toBe(true);
         });
-        // D90 (relay slice 1 item 4): Relay replaces Intake in the workspace window —
-        // the same first place, mark 継 (to pass on) instead of 門 (the gate). Phase B
-        // rewrites the Intake test above to this one.
-        it('leads with Relay (継) where Intake was, and Intake is gone', () => {
-            expect(SECTIONS[0]).toEqual({ id: 'relay', kanji: '継', label: 'Relay', module: 'relay-runs-autonomy' });
+        it('leads with Overview, and Intake is gone', () => {
+            expect(SECTIONS[0]).toEqual({ id: 'overview', kanji: '見', label: 'Overview', module: 'observatory-home' });
             expect(SECTIONS.some((s) => s.id === 'intake')).toBe(false);
             const [sections] = buildWorkspaceNav('w');
             expect(sections.children[0]).toMatchObject({
-                kanji: '継',
-                icon: KANJI_ICONS['継'],
-                text: 'Relay',
-                href: '/workspace/w/relay',
+                kanji: '見',
+                icon: KANJI_ICONS['見'],
+                text: 'Overview',
+                href: '/workspace/w/overview',
             });
-            expect(workspaceActiveHref('/workspace/w/relay/t-1', 'w')).toBe('/workspace/w/relay');
+            expect(workspaceActiveHref('/workspace/w/overview', 'w')).toBe('/workspace/w/overview');
         });
         it('exposes a Metrics section right after Overview', () => {
             const ids = SECTIONS.map((s) => s.id);

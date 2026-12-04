@@ -21,7 +21,7 @@ use axum::{
 };
 
 use crate::api::state::AppState;
-use dojo_protocol::relay::{RelayRunStatus, SegmentState};
+use dojo_protocol::runs::{RunStatus, StepState};
 use sensei_model::runs::{NewRun, RunEventKind};
 
 /// Cap on the cadence events returned for a single run — the recent tail is what
@@ -100,24 +100,9 @@ async fn resolve_workspace_and_author(
     Ok((workspace_id, author_name, author_email))
 }
 
-/// Build the run-creation response `{ run, track_url }` (201). `track_url` is the
-/// auth-gated Dōjō run-detail link (`<registry>/you/runs/<id>`) at the dōjō the
-/// run federates to — set ONLY when the run resolves to exactly one dōjō (its
-/// bound membership, or a single enabled one). With several enabled dōjōs and no
-/// binding it's ambiguous which to link, so `track_url` is `None` rather than an
-/// arbitrary org's URL. `None` too when no dōjō is connected or a resolve errors —
-/// the URL is a courtesy, never a reason to fail run creation.
-async fn run_created_response(
-    state: &AppState,
-    run: sensei_model::runs::Run,
-) -> (StatusCode, Json<serde_json::Value>) {
-    let memberships = sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, &run)
-        .await
-        .unwrap_or_default();
-    let track_url = sensei_engine::resolution::Resolution::from_unique(memberships.iter())
-        .resolved()
-        .map(|m| sensei_engine::dojo::memberships::dojo_run_url(&m.registry_url, &run.id));
-    (StatusCode::CREATED, Json(serde_json::json!({ "run": run, "track_url": track_url })))
+/// The run-creation response `{ run }` (201).
+fn run_created_response(run: sensei_model::runs::Run) -> (StatusCode, Json<serde_json::Value>) {
+    (StatusCode::CREATED, Json(serde_json::json!({ "run": run })))
 }
 
 /// POST /api/runs — create a daemon-owned run (P3.8 run-control; the MCP
@@ -170,7 +155,7 @@ pub(crate) async fn create_run(
         }
     };
     match state.pg.get_run(&id).await {
-        Ok(Some(run)) => Ok(run_created_response(&state, run).await),
+        Ok(Some(run)) => Ok(run_created_response(run)),
         // Created then vanished between INSERT and read-back — shouldn't happen.
         Ok(None) => Err(StatusCode::INTERNAL_SERVER_ERROR),
         Err(e) => {
@@ -223,7 +208,7 @@ pub(crate) async fn pause_run(
     };
 
     if let Err(e) =
-        state.pg.update_run_status(&run_id, RelayRunStatus::Paused, Some(until), reason).await
+        state.pg.update_run_status(&run_id, RunStatus::Paused, Some(until), reason).await
     {
         tracing::error!(error = %e, "pause_run failed");
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
@@ -314,7 +299,7 @@ pub(crate) async fn register_plan(
         }
     };
     match state.pg.get_run(&id).await {
-        Ok(Some(run)) => Ok(run_created_response(&state, run).await),
+        Ok(Some(run)) => Ok(run_created_response(run)),
         _ => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -334,7 +319,7 @@ pub(crate) async fn update_task_status(
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let run_id = uuid::Uuid::parse_str(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let Some(new_state) = body["state"].as_str().and_then(SegmentState::from_db_str) else {
+    let Some(new_state) = body["state"].as_str().and_then(StepState::from_db_str) else {
         return Err(StatusCode::BAD_REQUEST);
     };
     let note = body["note"].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -381,14 +366,14 @@ pub(crate) async fn update_task_status(
 /// progress clock). `Pending` emits nothing (the initial state, not a
 /// transition). A task-level failure/block is a `Flagged` marker — NOT a run-level
 /// `Failed` (only `report_run_outcome` fails a run).
-fn task_event_kind(state: SegmentState) -> Option<RunEventKind> {
+fn task_event_kind(state: StepState) -> Option<RunEventKind> {
     match state {
-        SegmentState::Active => Some(RunEventKind::FeatureStarted),
-        SegmentState::Done | SegmentState::Skipped => Some(RunEventKind::FeatureDone),
-        SegmentState::Failed | SegmentState::Blocked | SegmentState::NeedsReview => {
+        StepState::Active => Some(RunEventKind::FeatureStarted),
+        StepState::Done | StepState::Skipped => Some(RunEventKind::FeatureDone),
+        StepState::Failed | StepState::Blocked | StepState::NeedsReview => {
             Some(RunEventKind::Flagged)
         }
-        SegmentState::Pending => None,
+        StepState::Pending => None,
     }
 }
 
@@ -404,8 +389,8 @@ pub(crate) async fn report_run_outcome(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let run_id = uuid::Uuid::parse_str(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
     let status = match body["outcome"].as_str().map(str::trim) {
-        Some("done") => RelayRunStatus::Done,
-        Some("failed") => RelayRunStatus::Failed,
+        Some("done") => RunStatus::Done,
+        Some("failed") => RunStatus::Failed,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
     let summary = body["summary"].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -423,8 +408,7 @@ pub(crate) async fn report_run_outcome(
         tracing::error!(error = %e, run = %id, "report_run_outcome: complete_run failed");
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
     }
-    let kind =
-        if status == RelayRunStatus::Done { RunEventKind::Done } else { RunEventKind::Failed };
+    let kind = if status == RunStatus::Done { RunEventKind::Done } else { RunEventKind::Failed };
     let _ = state
         .pg
         .append_run_event(
@@ -438,29 +422,16 @@ pub(crate) async fn report_run_outcome(
         )
         .await;
 
-    // A terminal run drops out of `list_active_runs`, so the scheduler stops
-    // federating it. Enqueue ONE final PublishRun so the terminal status
-    // (done/failed) reaches Dōjō — otherwise the last-federated "running" stays
-    // stale on the phone/console.
-    sensei_engine::tasks::advance_run_scheduler::enqueue_publish_run(&state.task_queue, &run_id)
-        .await;
-
     match state.pg.get_run(&run_id).await {
         Ok(Some(run)) => Ok(Json(serde_json::json!({ "run": run }))),
         _ => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 
-/// GET /api/runs/{id}/nudges — the pending human→agent steer for a run (AR-3; the
-/// MCP `get_pending_nudges` tool fronts this). The agent-PULL side of the "daemon
-/// initiates a check" contract: the executor polls it each loop and acts on any
-/// human nudge/chat surfaced from the run's Dōjō inbox. Read-only + **fail-soft** —
-/// no enrolled dojo, a membership-resolve failure, or an inbox-poll failure all
-/// return `{ nudges: [] }`, never a 500, so a transient dojo hiccup can't wedge the
-/// executor (it retries next poll). 404 for an unknown run; 400 for a non-UUID id.
-///
-/// STEER, not drive: this only surfaces the human's message; `SENSEI_RUN_DRIVE`
-/// stays OFF. Zero-knowledge: only code-free logical fields (id/kind/text/time).
+/// GET /api/runs/{id}/nudges — the pending steer for a run (the MCP
+/// `get_pending_nudges` tool fronts this): every installed add-on that steers
+/// runs (relay spec E7), each nudge tagged with its `source`. None installed is
+/// genuinely no steer. 404 for an unknown run; 400 for a non-UUID id.
 pub(crate) async fn get_pending_nudges(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -469,52 +440,16 @@ pub(crate) async fn get_pending_nudges(
         |status: StatusCode, msg: String| (status, Json(serde_json::json!({ "error": msg })));
     let run_id = uuid::Uuid::parse_str(&id)
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, format!("'{id}' is not a run id")))?;
-    let run = match state.pg.get_run(&run_id).await {
-        Ok(Some(run)) => run,
+    match state.pg.get_run(&run_id).await {
+        Ok(Some(_)) => {}
         Ok(None) => return Err(refuse(StatusCode::NOT_FOUND, format!("no run {run_id}"))),
         Err(e) => {
             tracing::error!(error = %e, run = %id, "get_pending_nudges: get_run failed");
             return Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, e));
         }
-    };
-    let empty = || Ok(Json(serde_json::json!({ "nudges": [] })));
-    let memberships = match sensei_engine::tasks::handlers::resolve_run_memberships(&state.pg, &run)
-        .await
-    {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(error = %e, run = %id, "get_pending_nudges: membership resolve failed (fail-soft)");
-            return empty();
-        }
-    };
-    // Poll THIS run's dōjō only. Exactly one resolved → use it; ambiguous
-    // (unbound run, several enabled dōjōs) → surface nothing rather than an
-    // arbitrary tenant's inbox.
-    let m = match sensei_engine::resolution::Resolution::from_unique(memberships.iter()) {
-        sensei_engine::resolution::Resolution::Resolved(m) => m,
-        sensei_engine::resolution::Resolution::Ambiguous { count } => {
-            tracing::debug!(run = %id, count, "get_pending_nudges: {count} enabled memberships for an unbound run — no steer surfaced (ambiguous dōjō)");
-            return empty();
-        }
-        sensei_engine::resolution::Resolution::Unresolved => return empty(),
-    };
-    let client = sensei_engine::dojo::client::DojoClient::for_membership(m);
-    let nudges = match client.poll_inbox(0).await {
-        Ok(pull) => {
-            sensei_engine::dojo::relay_nudge::pickup_nudges(&pull.items, &run_id.to_string())
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, run = %id, "get_pending_nudges: inbox poll failed (fail-soft)");
-            Vec::new()
-        }
-    };
-    // `Nudge` is code-free logical fields; expose them explicitly (it is not
-    // Serialize, and this keeps the wire shape stable + zero-knowledge).
-    let out: Vec<serde_json::Value> = nudges
-        .iter()
-        .map(|n| serde_json::json!({ "id": n.id, "kind": n.kind, "text": n.text, "answered_at": n.answered_at }))
-        .collect();
-    Ok(Json(serde_json::json!({ "nudges": out })))
+    }
+    let nudges = super::addons::addon_nudges(&state, &run_id.to_string()).await;
+    Ok(Json(serde_json::json!({ "nudges": nudges })))
 }
 
 #[cfg(test)]
@@ -620,9 +555,6 @@ mod tests {
         assert_eq!(body["run"]["status"], serde_json::json!("running"));
         // No workspace given → workspace_id is null (drive will Flag "no cwd").
         assert!(body["run"]["workspace_id"].is_null());
-        // The response carries the track_url handoff field (a string when a dōjō is
-        // connected, else null — robust to whatever memberships the DB holds).
-        assert!(body.get("track_url").is_some(), "response carries the track_url field");
 
         let id = uuid::Uuid::parse_str(body["run"]["id"].as_str().unwrap()).unwrap();
         del(&state, &id).await;
@@ -708,13 +640,8 @@ mod tests {
         let (status, Json(body)) = register_plan(State(state.clone()), Json(plan)).await.unwrap();
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(body["run"]["status"], serde_json::json!("running"));
-        // register_plan surfaces the same track_url handoff field as start_run.
-        assert!(
-            body.get("track_url").is_some(),
-            "register_plan response carries the track_url field"
-        );
         let id = uuid::Uuid::parse_str(body["run"]["id"].as_str().unwrap()).unwrap();
-        // The authored graph is persisted (publish_run will project it), with the
+        // The authored graph is persisted, with the
         // default per-task state filled in on normalize.
         let g = state.pg.run_plan_graph(&id).await.unwrap().expect("graph stored");
         assert_eq!(g["phases"][1]["tasks"][0]["id"], serde_json::json!("t2"));
@@ -822,20 +749,11 @@ mod tests {
         .unwrap();
         assert_eq!(body["run"]["status"], serde_json::json!("done"));
         assert!(body["run"]["completed_at"].is_string(), "completed_at stamped");
-        // Terminal runs leave list_active_runs, so completion must enqueue a final
-        // federation push — else dojo keeps the stale "running" status.
-        assert!(
-            state
-                .task_queue
-                .has_pending_kind_path(sensei_engine::tasks::TaskKind::PublishRun, &id.to_string())
-                .await,
-            "report_run_outcome enqueues a final PublishRun for the terminal status"
-        );
         del(&state, &id).await;
     }
 
     #[tokio::test]
-    async fn get_pending_nudges_validates_and_fails_soft_without_dojo() {
+    async fn get_pending_nudges_validates_and_is_empty_with_no_provider() {
         let Some(state) = make_state().await else {
             return;
         };
@@ -847,7 +765,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e.0, StatusCode::NOT_FOUND);
-        // A real run with no enrolled dojo → empty nudges (fail-soft), not a 500.
+        // A real run with no add-on that steers runs → no nudges.
         let id = state.pg.create_run(&NewRun::default()).await.unwrap();
         let Json(body) =
             get_pending_nudges(State(state.clone()), Path(id.to_string())).await.unwrap();

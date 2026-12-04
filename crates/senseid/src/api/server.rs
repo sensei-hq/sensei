@@ -101,7 +101,7 @@ const WORKER_DB_RESERVE: usize = 8;
 /// which is likewise clamped to `[WORKER_FLOOR, cap]`.
 fn resolve_worker_count(cores: usize, env: Option<String>) -> usize {
     let cap =
-        (sensei_bootstrap::DB_POOL_MAX_CONNECTIONS as usize).saturating_sub(WORKER_DB_RESERVE);
+        (sensei_foundation::DB_POOL_MAX_CONNECTIONS as usize).saturating_sub(WORKER_DB_RESERVE);
     let requested =
         env.and_then(|s| s.trim().parse::<usize>().ok()).filter(|&n| n > 0).unwrap_or(cores);
     requested.clamp(WORKER_FLOOR, cap)
@@ -165,7 +165,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
         }
     };
 
-    let cfg = sensei_bootstrap::SenseiConfig::from_env();
+    let cfg = sensei_foundation::SenseiConfig::from_env();
     let database_url = cfg.db_url.clone();
     // Connect to the DB, retrying briefly so a cold-boot race — the daemon
     // coming up before Postgres accepts connections (both start together as
@@ -201,7 +201,7 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
                 // as degraded told people their install had broken. Ask the
                 // question the workspace already owns rather than reading the
                 // connect error's text (see `resilience::mode_after_failed_connect`).
-                let exists = sensei_bootstrap::database::database_exists(&cfg.db_name).ok();
+                let exists = sensei_foundation::database::database_exists(&cfg.db_name).ok();
                 let mode = crate::api::resilience::mode_after_failed_connect(exists);
                 let provisioning = mode == sensei_bootstrap::DaemonDbMode::Provisioning;
                 let msg = if provisioning {
@@ -637,46 +637,14 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
         });
     }
 
-    // Relay-engine (P3.2): drive daemon-owned autonomous runs. Each tick (15s)
-    // auto-resumes due pauses and enqueues an AdvanceRun per active run. P3.2
-    // only heartbeats + logs housekeeping; the agent spawn/drive is P3.3. DB
-    // errors (incl. a not-yet-deployed runs table) are logged, never fatal.
-    sensei_engine::tasks::advance_run_scheduler::spawn(
-        task_queue.clone(),
-        Arc::new(state.pg.clone()),
-    );
-
-    // Relay-engine (P3.6): the run watchdog. Every 60s it sweeps running/stalled
-    // runs — a stale-heartbeat running run is marked stalled, a stalled run is
-    // bounded-auto-recovered (back to running + AdvanceRun tick), and one past
-    // the recovery cap escalates to crashed. Degrade-never-stop: a hung/dead run
-    // is recovered or surfaced, never left silently wedged. Tolerates a
+    // The run watchdog: on the `watchdog` schedule it marks a running run that
+    // stopped progressing as stalled (surfaced, nudgeable). Tolerates a
     // not-yet-deployed runs table (warn, never fatal).
-    sensei_engine::tasks::watchdog_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::watchdog_scheduler::spawn(Arc::new(state.pg.clone()));
     // Forge-token standing. Cheap (one GET /user per signed-in persona, only when
     // the decision says asking is worth it) and the only thing that turns a
     // silently-dead token into a fact the UI can act on.
     sensei_engine::tasks::forge_token_check::spawn(Arc::new(state.pg.clone()));
-    // Relay lanes: expire lapsed lane leases, suspend their work, re-offer
-    // past the grace, end limit pauses, release abandoned review claims,
-    // nudge about floating reviews, and run the merge gate for approved
-    // branches. The `relay_lease` schedule owns the cadence; a
-    // not-yet-converged relay schema warns, never fatals.
-    sensei_engine::tasks::relay_lease_sweep::spawn(
-        Arc::new(state.pg.clone()),
-        state.event_tx.clone(),
-        Arc::new(sensei_relay::gate::GitGateRunner),
-    );
-    // Relay janitor: the `relay_janitor` schedule owns the hourly cadence;
-    // the sweep also triggers a pass when a run ends.
-    sensei_engine::tasks::relay_janitor::spawn(Arc::new(state.pg.clone()));
-    // Relay health sentinel: the `relay_health` schedule owns the 15 s
-    // cadence; it warns, cleans, and throttles claims when the host fills.
-    sensei_engine::tasks::relay_health::spawn(
-        Arc::new(state.pg.clone()),
-        state.event_tx.clone(),
-        Arc::new(sensei_engine::notifications::DesktopNotifier),
-    );
     // Tracker integrations: mirror connected boards, drain removed credentials.
     sensei_engine::tasks::tracker_sync::spawn(Arc::new(state.pg.clone()), state.trackers.clone());
 
@@ -776,7 +744,7 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
                     );
                     let claude_md = sensei_model::paths::home().join(".claude/CLAUDE.md");
                     if !crate::api::handlers::knowledge::writes_user_claude_md(
-                        sensei_bootstrap::SenseiConfig::from_env().is_isolated_instance(),
+                        sensei_foundation::SenseiConfig::from_env().is_isolated_instance(),
                     ) {
                         tracing::info!(
                             "startup: isolated instance — leaving {} alone (#248)",
@@ -1032,7 +1000,7 @@ mod worker_count_tests {
     /// future change to `DB_POOL_MAX_CONNECTIONS` (or the reserve) is caught here
     /// instead of silently letting workers exhaust the pool.
     fn cap() -> usize {
-        (sensei_bootstrap::DB_POOL_MAX_CONNECTIONS as usize) - WORKER_DB_RESERVE
+        (sensei_foundation::DB_POOL_MAX_CONNECTIONS as usize) - WORKER_DB_RESERVE
     }
 
     #[test]

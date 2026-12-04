@@ -11,6 +11,8 @@
 
 import { resolveActiveHref as resolveRailHref } from "$lib/rail";
 import { filterNavByModule } from "$lib/toggles";
+import { iconForKanji } from "$lib/glyph-vocabulary";
+import type { AddonNav } from "$lib/api";
 import { WORKSPACE_ICON } from "./workspaces/buckets";
 
 /** A navigable rail entry. `value` mirrors `href` so List's value-match
@@ -47,7 +49,12 @@ export interface NavOptions {
   /** Focus mode collapses the rail to anchors + "Needs you". */
   /** Live workspace count for the Workspaces badge (from `appState.workspaceCount`). */
   workspaceCount?: number;
+  /** Installed add-ons with a UI (relay spec E3); none → no Add-ons group. */
+  addons?: AddonNav[];
 }
+
+/** The icon-mode glyph for an add-on whose kanji the vocabulary does not know. */
+export const ADDON_ICON = "i-solar-widget-add-bold-duotone";
 
 const link = (
   kanji: string,
@@ -76,7 +83,7 @@ const link = (
  * specific, so focusing the chosen segment erases its own highlight).
  */
 export function buildNavItems(
-  { workspaceCount }: NavOptions = {},
+  { workspaceCount, addons = [] }: NavOptions = {},
   states: Record<string, boolean> = {},
 ): NavEntry[] {
   const entries: NavEntry[] = [
@@ -90,12 +97,6 @@ export function buildNavItems(
     {
       text: "Needs you",
       children: [
-        // Relay (D90): the daily hand-off, and it reads every crew — 67 of 157
-        // repositories belong to no workspace, so a workspace window alone could not
-        // reach them. The workspace window shows the same screen, pre-filtered.
-        link("継", "i-solar-arrow-right-up-bold-duotone", "Relay", "/relay", {
-          module: "relay-runs-autonomy",
-        }),
         link("今", "i-solar-lightbulb-bolt-bold-duotone", "Insights", "/insights", {
           module: "learnings-knowledge",
         }),
@@ -112,6 +113,19 @@ export function buildNavItems(
       ],
     },
   ];
+
+  // Add-ons — each installed add-on's own screen, in the order the daemon lists
+  // them. The host names none: no add-on installed, no group.
+  if (addons.length > 0) {
+    entries.push({
+      text: "Add-ons",
+      children: addons.map((a) =>
+        link(a.glyph, iconForKanji(a.glyph) ?? ADDON_ICON, a.title, `/addons/${a.name}`, {
+          module: a.module,
+        }),
+      ),
+    });
+  }
 
   {
     // Review & diagnostics — reached periodically.

@@ -40,7 +40,7 @@ const usesSharedLayout = (page: string) => {
 	const own = source(page);
 	const local = own.match(/import \w+ from '\.\/(\w+Screen\.svelte)'/);
 	const shared = own.match(/import \{[^}]*\b(\w+Screen)\b[^}]*\} from '\$lib\/components\/(\w+)'/);
-	// A screen shared from a feature directory (`$lib/relay/RelayScreen.svelte`), for a
+	// A screen shared from a feature directory (`$lib/<feature>/FooScreen.svelte`), for a
 	// screen two windows render.
 	const feature = own.match(/import \w+ from '\$lib\/([\w-]+)\/(\w+\.svelte)'/);
 	const delegate = local
@@ -54,7 +54,7 @@ const usesSharedLayout = (page: string) => {
 	return /<Screen[\s>]/.test(text) || rendersRokkitShell(text) || rendersSharedShell(text);
 };
 // A feature screen may draw its shell through a sibling `…Shell.svelte`
-// (`RelayScreen` → `RelayShell` → `ShellScreen`); that sibling is read too.
+// (`FooScreen` → `FooShell` → `ShellScreen`); that sibling is read too.
 const featureShell = (dir: string, file: string) => {
 	const shell = readFileSync(join('src/lib', dir, file), 'utf8').match(/import \w+ from '\.\/(\w+Shell\.svelte)'/);
 	return shell ? readFileSync(join('src/lib', dir, shell[1]), 'utf8') : '';

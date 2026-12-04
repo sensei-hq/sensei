@@ -33,7 +33,6 @@ use sensei_store::pg_store::{SchedulePatch, StoredSchedule};
 /// A test asserts every worker has one.
 const DESCRIPTIONS: &[(&str, &str)] = &[
     ("activity_prune", "Activity-data GC (after analysis derives insights)"),
-    ("advance_run", "Relay run scheduler — auto-resume due pauses + tick active runs"),
     ("analyzer", "Session/log analyzer — findings, recommendations, learned memories"),
     ("capture_drain", "Capture-spool drain — re-imports hook events dead-lettered to disk"),
     ("contribute", "Dōjō upstream contribute cadence"),
@@ -62,18 +61,6 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("log_prune", "Structured-log TTL pruning"),
     ("metrics", "Metrics engine — one compute wave per workspace against its watermark"),
     ("reconcile", "Folder/index reconcile — self-healing scan-drift repair"),
-    (
-        "relay_health",
-        "Relay health sentinel — disk and swap watermarks, warns and throttles claims when the host fills",
-    ),
-    (
-        "relay_janitor",
-        "Relay janitor — prunes dead worktrees, scavenges scratch, runs manifest cleans, compacts old action logs",
-    ),
-    (
-        "relay_lease",
-        "Relay lease sweeper — expires lapsed lane leases, suspends their work, re-offers past the grace, re-picks dead reviewers",
-    ),
     (
         "tracker_sync",
         "Tracker sync — mirrors each connected Jira, GitLab or GitHub board's sprints and tickets, writes usage metrics back to tickets assigned to you (and SDLC metrics on Jira), and drains removed credentials",
@@ -136,8 +123,25 @@ pub(crate) async fn scheduled(
     // Fail closed: a read error must not mask as an empty list ("no workers") —
     // that is the exact "is it even running?" ambiguity this endpoint removes.
     let rows = state.pg.list_schedules().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let tasks: Vec<_> = rows.iter().map(render).collect();
+    let (known, stale) = schedulable_rows(&rows);
+    if !stale.is_empty() {
+        tracing::debug!(
+            ?stale,
+            "scheduled: rows for workers this daemon does not run — not listed"
+        );
+    }
+    let tasks: Vec<_> = known.into_iter().map(render).collect();
     Ok(Json(serde_json::json!({ "tasks": tasks })))
+}
+
+/// The stored rows split into those naming a worker this daemon runs
+/// ([`SCHEDULABLE`]) and the names of those that do not — a row a removed or
+/// add-on worker left behind, which would otherwise list as a worker that
+/// never runs.
+fn schedulable_rows(rows: &[StoredSchedule]) -> (Vec<&StoredSchedule>, Vec<&str>) {
+    let (known, stale): (Vec<&StoredSchedule>, Vec<&StoredSchedule>) =
+        rows.iter().partition(|r| SCHEDULABLE.contains(&r.name.as_str()));
+    (known, stale.into_iter().map(|r| r.name.as_str()).collect())
 }
 
 /// The fields a PATCH may carry. Anything else is refused, so a typo'd or
@@ -313,7 +317,7 @@ pub(crate) async fn scheduled_log(
     // The rolling appender names each day's file by its UTC date.
     let file = sensei_bootstrap::tracing_init::daemon_log_dir().join(format!(
         "{}.{}.log",
-        sensei_bootstrap::config::SENSEID_BIN,
+        sensei_foundation::config::SENSEID_BIN,
         chrono::Utc::now().format("%Y-%m-%d")
     ));
     let worker = name.clone();
@@ -356,6 +360,30 @@ mod tests {
             SCHEDULABLE.len(),
             "a description for a worker that does not exist"
         );
+    }
+
+    #[test]
+    fn a_row_for_a_worker_this_daemon_does_not_run_is_not_listed() {
+        let row = |name: &str| StoredSchedule {
+            name: name.to_string(),
+            enabled: true,
+            interval_secs: 60,
+            window_start: None,
+            window_end: None,
+            days: vec![],
+            last_run_at: None,
+            last_ok: None,
+            last_error: None,
+            avg_ms: None,
+            running_since: None,
+            last_skip_reason: None,
+            last_skip_at: None,
+        };
+        let rows = vec![row("metrics"), row("retired_worker"), row("watchdog")];
+        let (known, stale) = schedulable_rows(&rows);
+        let names: Vec<_> = known.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["metrics", "watchdog"]);
+        assert_eq!(stale, ["retired_worker"]);
     }
 
     #[test]

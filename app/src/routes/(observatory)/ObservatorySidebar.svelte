@@ -4,6 +4,7 @@
     import { buildNavItems, resolveActiveHref } from './observatory-nav';
     import { LOCAL_OVERRIDES_KEY } from '$lib/toggles';
     import type { GlyphMode } from '$lib/glyphs';
+    import type { AddonNav } from '$lib/api';
 
     interface Props {
         /** Daemon port, shown in the footer. */
@@ -22,10 +23,12 @@
         toggleStates?: Record<string, boolean>;
         /** Locally overridden module ids; non-empty badges the footer (#549). */
         localOverrides?: string[];
+        /** Installed add-ons with a UI (relay spec E3); omit until loaded. */
+        addons?: AddonNav[];
     }
-    let { port, pathname, workspaceCount, glyphs = 'kanji', attention = null, onAttention, toggleStates = {}, localOverrides = [] }: Props = $props();
+    let { port, pathname, workspaceCount, glyphs = 'kanji', attention = null, onAttention, toggleStates = {}, localOverrides = [], addons = [] }: Props = $props();
 
-    const items = $derived(buildNavItems({ workspaceCount }, toggleStates));
+    const items = $derived(buildNavItems({ workspaceCount, addons }, toggleStates));
     const activeHref = $derived(resolveActiveHref(pathname));
 </script>
 

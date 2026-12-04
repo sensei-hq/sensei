@@ -5,20 +5,15 @@ edition = "2024"
 description = "Prerequisite detection, installation, and hardware profiling for sensei"
 
 [dependencies]
+chrono = { workspace = true }
+sensei-foundation = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sysinfo = "0.34"
-tokio = { workspace = true, features = ["process", "time", "rt"] }
-reqwest = { workspace = true, features = ["blocking"] }
-dbd-core = { workspace = true }
-chrono = { workspace = true }
-uuid = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true, features = ["fmt", "ansi", "registry"] }
 tracing-appender = "0.2.5"
-ed25519-dalek = "3"
-base64 = "0.22"
+tracing-subscriber = { workspace = true, features = ["fmt", "ansi", "registry"] }
+uuid = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["full"] }
 tempfile = { workspace = true }

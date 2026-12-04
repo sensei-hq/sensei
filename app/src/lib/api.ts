@@ -50,7 +50,7 @@ export type { DaySessions, DrilldownSession, ToolUsage };
 
 import type { PersonaWire } from './personas.svelte.js';
 
-// The result shapes and their reason live in @sensei/state (#421), shared with the relay source.
+// The result shapes and their reason live in @sensei/state (#421), shared with the dōjō.
 import { failureFrom, failureReason, type ApiError, type ApiResult } from '@sensei/state';
 import { daemonBaseUrl } from './daemon-port.js';
 export { failureReason, type ApiError, type ApiResult };
@@ -60,6 +60,20 @@ export { failureReason, type ApiError, type ApiResult };
 export interface ToggleStatesPayload {
   states: Record<string, boolean>;
   local_overrides: string[];
+}
+
+/** An installed add-on the nav shows (`GET /api/addons`, relay spec E3): one
+ *  with a UI entry whose module is on. `url` is its own loopback UI. */
+export interface AddonNav {
+  name: string;
+  module: string;
+  url: string;
+  title: string;
+  glyph: string;
+}
+
+export interface AddonsPayload {
+  addons: AddonNav[];
 }
 
 /** What accepting a recommendation would write (`…/recommendations/{id}/preview`). */
@@ -278,6 +292,7 @@ export function senseiApi(port: number) {
      *  plus the locally overridden ids (for the "modified toggles" badge).
      *  Fails loud like every try- read — callers fail open to full nav. */
     tryGetToggleStates: () => tryGet<ToggleStatesPayload>('/api/toggles/effective'),
+    tryGetAddons: () => tryGet<AddonsPayload>('/api/addons'),
     /** One workspace exactly as the list gives it (folders and icon included). */
     tryGetWorkspace: (id: string) => tryGet<DaemonWorkspace & WorkspaceListItem>(`/api/workspaces/${enc(id)}`),
     /** The workspaces under a watched root — the ones whose code is current, so

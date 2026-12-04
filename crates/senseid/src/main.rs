@@ -70,7 +70,7 @@ fn sensei_dir() -> PathBuf {
 ///
 /// `senseid=info` for the daemon's own events; a bare `warn` floor so a
 /// dependency can still report a problem without narrating its progress.
-const DEFAULT_LOG_FILTER: &str = "senseid=info,sensei_bootstrap=warn,warn";
+const DEFAULT_LOG_FILTER: &str = "senseid=info,sensei_bootstrap=warn,sensei_foundation=warn,warn";
 
 #[tokio::main]
 async fn main() {
@@ -91,7 +91,7 @@ async fn main() {
     // contract: before the log writer's thread starts. Reported once logging
     // is up.
     // SAFETY: as above — no thread that reads the environment is running yet.
-    let credentials = unsafe { sensei_bootstrap::credentials::load_into_env() };
+    let credentials = unsafe { sensei_foundation::credentials::load_into_env() };
 
     // LOGGING IS INSTALLED HERE, NOT AT THE TOP OF `main`, and the ordering is
     // load-bearing: the log directory hangs off the instance's data dir, and
@@ -102,9 +102,9 @@ async fn main() {
     //
     // The guard must outlive every log call, so it is bound for the whole of
     // `main` — dropping it stops the writer thread and the daemon goes silent.
-    let retention = sensei_bootstrap::config::positive_or(
+    let retention = sensei_foundation::config::positive_or(
         std::env::var("SENSEI_LOG_RETENTION_DAYS").ok(),
-        sensei_bootstrap::config::DEFAULT_LOG_RETENTION_DAYS,
+        sensei_foundation::config::DEFAULT_LOG_RETENTION_DAYS,
     );
     let _log_guard = sensei_bootstrap::tracing_init::install_daemon_rolling(
         sensei_bootstrap::tracing_init::daemon_log_dir(),
@@ -121,7 +121,7 @@ async fn main() {
         tracing::error!(error = %e, "could not read the database credentials file");
     }
 
-    let startup_cfg = sensei_bootstrap::SenseiConfig::from_env();
+    let startup_cfg = sensei_foundation::SenseiConfig::from_env();
     let default_port = startup_cfg.daemon_port;
 
     match cli.command {
@@ -170,7 +170,7 @@ fn start_daemon(port: u16) {
         && let Ok(pid_str) = std::fs::read_to_string(&pid_path)
         && let Ok(pid) = pid_str.trim().parse::<u32>()
     {
-        if sensei_bootstrap::util::pid_alive(pid) {
+        if sensei_foundation::util::pid_alive(pid) {
             fail_start(&format!("senseid: already running (pid {pid})"));
         }
         // Stale PID file — clean up and continue
@@ -280,7 +280,7 @@ async fn stop_daemon(port: u16) {
     {
         // The daemon did not answer /stop. SIGTERM on Unix still shuts it down
         // gracefully; on Windows it is terminated (see `util::terminate`).
-        let ended = sensei_bootstrap::util::terminate(pid);
+        let ended = sensei_foundation::util::terminate(pid);
         std::fs::remove_file(&pid_path).ok();
         match ended {
             Ok(()) => println!("senseid: did not answer /stop; ended pid {pid}"),
@@ -342,7 +342,7 @@ fn tail_logs() {
         .arg(&log_path)
         .status()
         .expect("failed to run tail");
-    std::process::exit(sensei_bootstrap::util::exit_code(status));
+    std::process::exit(sensei_foundation::util::exit_code(status));
 }
 
 fn clear_logs() {

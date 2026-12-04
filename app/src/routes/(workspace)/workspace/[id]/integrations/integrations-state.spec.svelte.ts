@@ -3,7 +3,7 @@
 // What must never happen here: a failed read shown as "not connected", a token
 // that outlives its request, a code shown raw where the screen promises words.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readCoreFile } from '../../../../../../../packages/testing/core';
 import {
   METRICS,
   TrackerIntegration,
@@ -853,8 +853,7 @@ describe('field mapping (tracker-metrics-writeback W7, W-UI)', () => {
 
 describe('METRICS (the Fields editor list)', () => {
   it('is the daemon enum, in its write order: usage W3, then SDLC S9', () => {
-    // Paths in app tests are relative to app/ (vitest's root).
-    const ddl = readFileSync('../database/ddl/enum/sensei/tracker_metric.ddl', 'utf8');
+    const ddl = readCoreFile('database/ddl/enum/sensei/tracker_metric.ddl');
     const body = ddl.slice(ddl.indexOf('as enum ('), ddl.indexOf(');'));
     const labels = [...body.replace(/--.*$/gm, '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect(labels.length).toBe(34);

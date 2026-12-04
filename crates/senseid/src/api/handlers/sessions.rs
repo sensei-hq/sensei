@@ -312,18 +312,6 @@ pub(crate) async fn ingest_hook_event(
     // measure's cost) — the same step the drain applies to a dead-lettered one.
     sensei_engine::tasks::capture_drain::apply_to_session(&state.pg, &payload).await;
 
-    // Relay segment-publish (A2): a TodoWrite carries the run's todo outline —
-    // project it into the relay and push to enrolled dojos. Fire-and-forget so
-    // the publish (a DB read + bounded HTTP posts) never blocks the hook.
-    if f.tool_name == Some("TodoWrite") && !f.session_id.is_empty() {
-        let task = sensei_engine::tasks::Task::new(
-            sensei_engine::tasks::TaskKind::PublishRelaySegments,
-            "",
-            f.session_id,
-        );
-        state.task_queue.enqueue(task).await;
-    }
-
     // Derive/maintain the activity.sessions row from the hook stream (#31).
     // A session is one assistant session_id, attributed to the indexed folder
     // its cwd resolves to; Stop/SessionEnd marks it completed. Best-effort —
@@ -361,184 +349,11 @@ pub(crate) async fn ingest_hook_event(
     (StatusCode::OK, Json(serde_json::json!({ "ok": true })))
 }
 
-// ── Hook gate (relay-engine feature B) ───────────────────────────────────────
+// ── Hook gate ────────────────────────────────────────────────────────────────
 
-/// How long a raised gate waits for the phone: under Claude Code's 60s hook cap.
-const GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
+/// How long an add-on decider may take: under Claude Code's 60s hook cap.
+const DECIDER_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
 
-/// What `/hook/gate` needs to record a gate's outcome in a run's activity
-/// (#312): the run the plugin named, and the call's tool and hard-block.
-struct GateRecord<'a> {
-    state: &'a AppState,
-    run_id: Option<&'a str>,
-    session_id: &'a str,
-    tool: &'a str,
-    hard_block: Option<&'a sensei_model::model::dojo::gate::HardBlock>,
-    unattended: bool,
-}
-
-impl GateRecord<'_> {
-    /// Append the outcome to the named run's `activity.run_events`. A run id
-    /// that is not a uuid or names no run is a failed record: logged, and it
-    /// never changes the gate's answer.
-    async fn record(
-        &self,
-        outcome: sensei_model::model::dojo::gate::GateOutcome,
-        why: Option<&str>,
-        reason: &str,
-    ) {
-        let Some(run_id) = self.run_id else { return };
-        let (kind, detail) = sensei_model::model::dojo::gate::gate_event(
-            outcome,
-            self.tool,
-            self.hard_block,
-            why,
-            reason,
-        );
-        let row = sensei_store::pg_store::RunEventRow {
-            kind,
-            phase: None,
-            feature: None,
-            detail: &detail,
-        };
-        let appended = match uuid::Uuid::parse_str(run_id) {
-            Ok(id) => self.state.pg.append_run_event(&id, &row).await.map(|_| ()),
-            Err(e) => Err(format!("run_id is not a uuid: {e}")),
-        };
-        if let Err(e) = appended {
-            tracing::warn!(
-                run_id,
-                session_id = self.session_id,
-                tool_name = self.tool,
-                error = %e,
-                "hook_gate: could not record the gate outcome in the run — answer unchanged"
-            );
-        }
-    }
-
-    /// A gate with no clear answer — no reply, a failed raise, or an unclear
-    /// reply (`why` names which). Fails open, except a hard-block in an
-    /// unattended run, which is denied with its reason (#312, D28). Recorded.
-    async fn unanswered(&self, why: &str) -> Json<serde_json::Value> {
-        let (decision, reason) = sensei_model::model::dojo::gate::unanswered_decision(
-            self.unattended,
-            self.hard_block,
-            why,
-        );
-        if decision == "deny" {
-            tracing::warn!(
-                session_id = self.session_id,
-                tool_name = self.tool,
-                why,
-                "hook_gate: unanswered hard-block in an unattended run — denied (fail-closed)"
-            );
-        }
-        self.record(
-            sensei_model::model::dojo::gate::GateOutcome::unanswered(decision),
-            Some(why),
-            &reason,
-        )
-        .await;
-        gate_decision(decision, &reason)
-    }
-
-    /// Put the gate to the phone through `client` and wait up to `wait` for the
-    /// answer: publish the session, raise the inbox item (`gate_raised`), then
-    /// map the reply. An approval allows (`gate_passed`), a decline denies
-    /// (`flagged`), and an unclear reply, a timeout or a failure is decided like
-    /// no answer ([`Self::unanswered`]).
-    async fn put_to_phone(
-        &self,
-        client: &sensei_engine::dojo::client::DojoClient,
-        cwd: Option<&str>,
-        wait: std::time::Duration,
-    ) -> Json<serde_json::Value> {
-        use sensei_model::model::dojo::gate::{
-            GateOutcome, Reply, UNCLEAR_REPLY, answered_decision, read_reply,
-        };
-        let tool = self.tool;
-
-        // Ensure the cloud session exists so the phone can render the gate in
-        // context (Running status; no segments — the gate carries its own prompt).
-        let update = sensei_engine::dojo::relay_project::session_update(
-            self.session_id,
-            &sensei_engine::dojo::relay_project::title_from_cwd(cwd),
-            &[],
-        );
-        if let Err(e) = client.publish_session_update(&update).await {
-            tracing::warn!(session_id = self.session_id, error = %e, "hook_gate: session update failed — no gate raised");
-            return self.unanswered("gate unavailable").await;
-        }
-
-        // Raise the gate. Zero-knowledge: the payload names the tool and — for a
-        // hard-block — the matched danger CATEGORY + REASON only. Never its
-        // args/code/diffs (the reason is a fixed daemon-owned phrase, never command or model text).
-        let gate_payload = match self.hard_block {
-            Some(hb) => serde_json::json!({
-                "prompt": format!("Hard-block: {}. Approve {tool}?", hb.reason),
-                "tool": self.tool,
-                "category": hb.category,
-                "reason": hb.reason,
-            }),
-            None => serde_json::json!({
-                "prompt": format!("Approve {tool}?"),
-                "tool": self.tool,
-            }),
-        };
-        let item = dojo_protocol::relay::RelayInboxItem {
-            id: None,
-            run_id: self.session_id.to_string(),
-            segment_id: None,
-            kind: dojo_protocol::relay::RelayInboxKind::Approval,
-            direction: dojo_protocol::relay::RelayMessageDirection::AgentToHuman,
-            status: dojo_protocol::relay::RelayInboxStatus::Pending,
-            payload: gate_payload,
-            reply: None,
-            created_at: None,
-            answered_at: None,
-        };
-        let ack = match client.raise_inbox_item(&item).await {
-            Ok(ack) => ack,
-            Err(e) => {
-                tracing::warn!(session_id = self.session_id, tool_name = self.tool, error = %e, "hook_gate: raise failed — no gate raised");
-                return self.unanswered("gate unavailable").await;
-            }
-        };
-        self.record(GateOutcome::Raised, None, "put to your phone").await;
-
-        // Block (bounded < Claude's 60s hook cap) for the human's answer.
-        //
-        // By gate ID, not from `ack.seq`. The cursor form only worked because an
-        // in-DB trigger bumped the row's `seq` on the answering UPDATE, lifting it
-        // back above a watermark the daemon had already passed — a write-side
-        // mechanism compensating for asking the wrong question. The daemon RAISED
-        // this gate and holds its id; "has it been answered" is a lookup.
-        match client.await_reply(&ack.id, wait).await {
-            Ok(None) => self.unanswered("gate timed out").await,
-            Ok(Some(reply)) => match read_reply(&reply) {
-                Reply::Unclear => self.unanswered(UNCLEAR_REPLY).await,
-                answered => {
-                    let (decision, reason) =
-                        answered_decision(answered, self.unattended, self.hard_block);
-                    let outcome = if answered == Reply::Approved {
-                        GateOutcome::Approved
-                    } else {
-                        GateOutcome::Declined
-                    };
-                    self.record(outcome, None, &reason).await;
-                    gate_decision(decision, &reason)
-                }
-            },
-            Err(e) => {
-                tracing::warn!(session_id = self.session_id, tool_name = self.tool, error = %e, "hook_gate: await_reply failed — no answer");
-                self.unanswered("gate unavailable").await
-            }
-        }
-    }
-}
-
-/// Build a Claude Code `PreToolUse` hook decision body. `decision` is `"allow"`
-/// or `"deny"`; `reason` is the human-facing explanation the hook surfaces.
 fn gate_decision(decision: &str, reason: &str) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "hookSpecificOutput": {
@@ -549,196 +364,28 @@ fn gate_decision(decision: &str, reason: &str) -> Json<serde_json::Value> {
     }))
 }
 
-/// `POST /hook/gate` — the daemon↔agent control leg (relay-engine feature B).
-///
-/// A Claude `PreToolUse` hook POSTs the tool-call payload here; the daemon
-/// decides whether the tool may proceed. When the tool is in the
-/// `SENSEI_RELAY_GATE_TOOLS` allow-list AND a Dōjō is enrolled, it raises a
-/// blocking relay gate to the phone, waits (bounded ~50s) for the human's
-/// answer, and returns allow/deny. A reply is read as approved, declined or
-/// unclear (`read_reply`). Everything else — gating off, non-uuid session, no
-/// dojo, any raise/poll error, timeout, an unclear reply — is **fail-open →
-/// allow**, with one exception (#312, D28): a hard-block in an **unattended**
-/// run (the body's `unattended: true`) without a clear human answer is
-/// **denied**, with its reason.
-///
-/// When the body names a run (`run_id`), every gated outcome is appended to that
-/// run's `activity.run_events` (`gate_raised`, `gate_passed`, `flagged`); a
-/// failed append is logged and never changes the answer. An ungated call is not
-/// recorded.
-///
-/// ALWAYS returns 200 with an allow/deny body; NEVER a 5xx. Fail-open error
-/// paths `tracing::warn!` (never swallowed). Otherwise only an explicit human
-/// decline, or no clear answer to an unattended hard-block, blocks. The payload raised to the phone carries only the tool NAME —
-/// no tool args, code, or diffs (zero-knowledge, D10).
+/// `POST /hook/gate`: a Claude `PreToolUse` hook asks whether a tool may
+/// proceed. The installed add-ons that decide are asked (relay spec E6); the
+/// strictest answer stricter than allow is the gate's. With none, or none
+/// answering, the call proceeds — the host itself classifies nothing.
 pub(crate) async fn hook_gate(
     State(state): State<AppState>,
     Json(payload): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
-    use sensei_model::model::dojo::gate::{
-        classify_hard_block, gated_tools_from_env, needs_semantic_review, parse_semantic_verdict,
-        semantic_system_prompt, semantic_user_message, should_gate,
-    };
-
-    let session_id = payload["session_id"].as_str().unwrap_or("");
-    let tool_name = payload["tool_name"].as_str().unwrap_or("");
-    let cwd = payload["cwd"].as_str();
-    // The plugin's gate hook says when nobody is at the keyboard: a step the
-    // daemon spawned (SENSEI_RUN_ID) or a session its run drive steers. Absent
-    // means interactive (#312, D28).
-    let unattended = payload["unattended"].as_bool() == Some(true);
-    // The run the plugin named (#312): its activity records the gate's outcome.
-    let run_id = payload["run_id"].as_str();
-    // The PreToolUse event carries the tool's input alongside its name. Parse
-    // defensively — a missing/malformed `tool_input` defaults to `{}`, which the
-    // classifier treats as progress (no danger inferable ⇒ don't over-block).
-    let tool_input = payload.get("tool_input").cloned().unwrap_or_else(|| serde_json::json!({}));
-
-    // Two ways a call gates (relay-engine.md §5, P3.5):
-    //  1. static allow-list — a tool named in SENSEI_RELAY_GATE_TOOLS, OR
-    //  2. hard-block — a genuinely dangerous action (deploy / main-branch /
-    //     destructive / credentials / money), even with NO allow-list set.
-    // Everything else PROGRESSES (progress-over-asking). The hard-block only
-    // RAISES a gate for a human to approve/deny — it never auto-denies.
-    let gate_env = std::env::var("SENSEI_RELAY_GATE_TOOLS").ok();
-    let gated = gated_tools_from_env(gate_env.as_deref());
-    let mut hard_block = classify_hard_block(tool_name, &tool_input);
-
-    // gemma4 semantic backstop (pre-drive hardening). The deterministic classifier
-    // above is a literal-matching FLOOR; a determined obfuscation can evade it.
-    // ORDER MATTERS: only when the deterministic verdict is `None` AND the command
-    // carries an obfuscation/indirection marker do we ask gemma4 for a second
-    // opinion — so the benign 99% keeps the byte-for-byte fast path (no model call).
-    // FAIL-OPEN: timeout, gateway error, !success, or an unparseable/`dangerous:false`
-    // answer all keep the deterministic verdict (progress). Only a parsed
-    // `dangerous:true` becomes an effective hard-block. A gemma4 outage must never
-    // start blocking everything and never stop the run.
-    if hard_block.is_none()
-        && let Some(cmd) = needs_semantic_review(tool_name, &tool_input)
+    if let Some(answer) = super::addons::decide_by_addons(&state, &payload, DECIDER_WAIT).await
+        && answer.decision != super::addons::Decision::Allow
     {
-        use gateway::types::capability::Capability;
-        use gateway::types::request::{InferenceRequest, Message, MessageRole, Payload};
-        let request = InferenceRequest {
-            capability: Capability::TextChat,
-            model: None,
-            router: None,
-            chain: Some("reasoning".into()),
-            payload: Payload::Chat {
-                messages: vec![Message::text(MessageRole::User, semantic_user_message(&cmd))],
-                system: Some(semantic_system_prompt().to_string()),
-                max_tokens: Some(200),
-                temperature: None,
-                tools: Vec::new(),
-            },
-            budget: None,
-            auth: None,
-            panel: None,
-            consensus: None,
-            allow_fallback: true,
-            credentials: std::collections::HashMap::new(),
-            routing: None,
-        };
-        // Bound the call so a cold / wedged embedded inference can't hang the
-        // PreToolUse gate. Timeout → fail-open (keep the deterministic verdict).
-        let fut = state.gateway.execute(&request);
-        match tokio::time::timeout(std::time::Duration::from_secs(8), fut).await {
-            Ok(Ok(resp)) if resp.success => {
-                match resp.content.as_deref().and_then(parse_semantic_verdict) {
-                    Some(hb) => {
-                        // A semantic backstop raised a gate. Zero-knowledge: log the
-                        // tool + category only — NEVER the command text.
-                        tracing::info!(
-                            session_id,
-                            tool_name,
-                            category = hb.category,
-                            "hook_gate: semantic backstop raised a gate"
-                        );
-                        hard_block = Some(hb);
-                    }
-                    None => {
-                        // dangerous:false / unparseable → defer to progress.
-                        tracing::warn!(
-                            session_id,
-                            tool_name,
-                            "hook_gate: semantic backstop returned no block — progressing (fail-open)"
-                        );
-                    }
-                }
-            }
-            Ok(Ok(_)) => tracing::warn!(
-                session_id,
-                tool_name,
-                "hook_gate: semantic backstop response not successful — progressing (fail-open)"
-            ),
-            Ok(Err(e)) => tracing::warn!(
-                session_id,
-                tool_name,
-                error = %e,
-                "hook_gate: semantic backstop gateway error — progressing (fail-open)"
-            ),
-            Err(_) => tracing::warn!(
-                session_id,
-                tool_name,
-                "hook_gate: semantic backstop timed out — progressing (fail-open)"
-            ),
-        }
-    }
-
-    if !should_gate(tool_name, &gated) && hard_block.is_none() {
-        return gate_decision("allow", "not gated");
-    }
-    if let Some(hb) = &hard_block {
         tracing::info!(
-            session_id,
-            tool_name,
-            category = hb.category,
-            "hook_gate: hard-block classified — raising gate"
+            session_id = payload["session_id"].as_str(),
+            tool_name = payload["tool_name"].as_str(),
+            service = %answer.service,
+            decision = answer.decision.as_str(),
+            "hook_gate: an add-on decided"
         );
+        let reason = format!("{}: {}", answer.service, answer.reason);
+        return gate_decision(answer.decision.as_str(), &reason);
     }
-
-    // Every outcome from here on is recorded in the named run. No human answer
-    // fails open, except a hard-block in an unattended run (#312, D28).
-    let gate = GateRecord {
-        state: &state,
-        run_id,
-        session_id,
-        tool: tool_name,
-        hard_block: hard_block.as_ref(),
-        unattended,
-    };
-
-    // Fail-open: a non-uuid session (non-Claude harness) would 500 the Worker
-    // (relay run_id is uuid NOT NULL), so never gate it.
-    if uuid::Uuid::parse_str(session_id).is_err() {
-        tracing::warn!(session_id, tool_name, "hook_gate: non-uuid session — no gate to raise");
-        return gate.unanswered("gate unavailable").await;
-    }
-
-    // Fail-open: no enrolled Dōjō ⇒ nowhere to raise the gate ⇒ allow.
-    let memberships = match state.pg.list_dojo_memberships().await {
-        Ok(ms) => ms.into_iter().filter(|m| m.enabled).collect::<Vec<_>>(),
-        Err(e) => {
-            tracing::warn!(error = %e, "hook_gate: list_dojo_memberships failed — no gate to raise");
-            return gate.unanswered("gate unavailable").await;
-        }
-    };
-    // Personal beta = one dōjō. Multi-dōjō gating (which phone answers, quorum,
-    // races) is a tracked follow-up (relay-engine.md feature B); until then we
-    // ask the FIRST enabled membership. The gate is fail-OPEN by design, so this
-    // never turns into a cross-tenant *block* — but surface the ambiguity rather
-    // than silently picking, so a multi-dōjō setup is visible in the logs.
-    if memberships.len() > 1 {
-        tracing::warn!(
-            session_id,
-            count = memberships.len(),
-            "hook_gate: multiple enabled memberships — asking the first (multi-dōjō gating deferred)"
-        );
-    }
-    let Some(membership) = memberships.into_iter().next() else {
-        return gate.unanswered("no dōjō enrolled").await;
-    };
-    let client = sensei_engine::dojo::client::DojoClient::for_membership(&membership);
-    gate.put_to_phone(&client, cwd, GATE_WAIT).await
+    gate_decision("allow", "no add-on decided")
 }
 
 /// Sessions already nudged this process lifetime. Once-per-session guard so
@@ -886,11 +533,9 @@ pub(crate) async fn update_workflow_state(
         return Json(serde_json::json!({"ok": false, "error": e}));
     }
 
-    // Phase bridge: mirror the workflow phase onto the workspace's active run so a
-    // daemon-owned run streams phases→segments to the relay while the agent works
-    // (drive stays OFF — this is status only, and it's how the "watch me build
-    // through phases" view is fed). Best-effort: a bridge hiccup must never fail
-    // the workflow-state write above.
+    // Phase bridge: mirror the workflow phase onto the workspace's active run, so
+    // the run record shows the phase the agent is in (status only). Best-effort:
+    // a bridge hiccup must never fail the workflow-state write above.
     if let Some(phase) = body["active_phase"].as_str().filter(|s| !s.is_empty()) {
         // Best-effort mirror: a bridge hiccup must never fail the primary write.
         // But surface (log) a resolver DB error rather than swallow it silently.
@@ -1042,13 +687,18 @@ mod hook_gate_tests {
     use serde_json::{Value, json};
     use tower::ServiceExt;
 
-    async fn gate(body: Value) -> Value {
+    /// The host classifies nothing: with no add-on deciding, even a deploy
+    /// proceeds (the relay add-on's classifier left with it).
+    #[tokio::test]
+    async fn with_no_add_on_deciding_every_call_proceeds() {
         let ctx = sensei_engine::tasks::test_support::make_ctx().await;
-        gate_on(&ctx, body).await
-    }
-
-    async fn gate_on(ctx: &sensei_engine::tasks::executor::TaskContext, body: Value) -> Value {
-        let app = crate::api::routes::create_router(crate::api::test_support::state_of(ctx));
+        let app = crate::api::routes::create_router(crate::api::test_support::state_of(&ctx));
+        let body = json!({
+            "session_id": uuid::Uuid::new_v4().to_string(),
+            "tool_name": "Bash",
+            "tool_input": {"command": "make deploy"},
+            "unattended": true,
+        });
         let req = Request::builder()
             .method("POST")
             .uri("/hook/gate")
@@ -1058,311 +708,7 @@ mod hook_gate_tests {
             .unwrap();
         let resp = app.oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        serde_json::from_slice::<Value>(&bytes).unwrap()["hookSpecificOutput"].clone()
-    }
-
-    fn deploy(unattended: Option<bool>) -> Value {
-        let mut body = json!({
-            "session_id": "not-a-uuid",
-            "tool_name": "Bash",
-            "tool_input": { "command": "make deploy" },
-        });
-        if let Some(u) = unattended {
-            body["unattended"] = json!(u);
-        }
-        body
-    }
-
-    #[tokio::test]
-    async fn an_unanswered_deploy_in_an_unattended_run_is_denied() {
-        let out = gate(deploy(Some(true))).await;
-        assert_eq!(out["permissionDecision"], "deny", "{out}");
-        assert!(out["permissionDecisionReason"].as_str().unwrap().contains("unattended"), "{out}");
-    }
-
-    #[tokio::test]
-    async fn an_unanswered_deploy_in_an_interactive_session_is_allowed() {
-        assert_eq!(gate(deploy(None)).await["permissionDecision"], "allow");
-        assert_eq!(gate(deploy(Some(false))).await["permissionDecision"], "allow");
-    }
-
-    #[tokio::test]
-    async fn an_ordinary_call_in_an_unattended_run_progresses() {
-        let out = gate(json!({
-            "session_id": "not-a-uuid",
-            "tool_name": "Bash",
-            "tool_input": { "command": "cargo test" },
-            "unattended": true,
-        }))
-        .await;
-        assert_eq!(out["permissionDecision"], "allow", "{out}");
-    }
-
-    // ── #312: the gate's outcome in the run's activity ──────────────────────
-
-    /// A fresh run on the test DB the router reads, and the state to post with.
-    async fn run() -> (std::sync::Arc<sensei_engine::tasks::executor::TaskContext>, uuid::Uuid) {
-        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
-        let new = sensei_model::runs::NewRun {
-            workspace_id: None,
-            plan_ref: None,
-            goal: Some("hook gate record (#312)".into()),
-            dojo_session_id: None,
-            max_concurrency: None,
-            author_name: None,
-            author_email: None,
-            plan_graph: None,
-            assistant: None,
-        };
-        let id = ctx.pg().create_run(&new).await.expect("a run");
-        (ctx, id)
-    }
-
-    /// The run's events the gate wrote (`detail.via` = `hook_gate`).
-    async fn gate_events(
-        ctx: &sensei_engine::tasks::executor::TaskContext,
-        run_id: &uuid::Uuid,
-    ) -> Vec<sensei_model::runs::RunEvent> {
-        let events = ctx.pg().list_run_events(run_id, 100).await.expect("events");
-        events.into_iter().filter(|e| e.detail["via"] == "hook_gate").collect()
-    }
-
-    fn with_run(mut body: Value, run_id: &str) -> Value {
-        body["run_id"] = json!(run_id);
-        body
-    }
-
-    #[tokio::test]
-    async fn an_unattended_deploy_with_a_run_id_is_denied_and_recorded() {
-        let (ctx, run_id) = run().await;
-        let mut body = with_run(deploy(Some(true)), &run_id.to_string());
-        body["tool_input"]["command"] = json!("make deploy TARGET=arg-marker-312");
-        let out = gate_on(&ctx, body).await;
-        assert_eq!(out["permissionDecision"], "deny", "{out}");
-
-        let events = gate_events(&ctx, &run_id).await;
-        assert_eq!(events.len(), 1, "{events:?}");
-        let e = &events[0];
-        assert_eq!(e.kind, sensei_model::runs::RunEventKind::Flagged);
-        assert_eq!(e.detail["outcome"], "denied", "{}", e.detail);
-        assert_eq!(e.detail["category"], "deploy", "{}", e.detail);
-        assert_eq!(e.detail["tool"], "Bash", "{}", e.detail);
-        assert_eq!(e.detail["reason"], out["permissionDecisionReason"], "{}", e.detail);
-        assert!(!e.detail.to_string().contains("arg-marker-312"), "no command text: {}", e.detail);
-        assert!(e.detail.get("tool_input").is_none(), "{}", e.detail);
-    }
-
-    #[tokio::test]
-    async fn an_interactive_deploy_with_a_run_id_is_allowed_and_recorded() {
-        let (ctx, run_id) = run().await;
-        let out = gate_on(&ctx, with_run(deploy(None), &run_id.to_string())).await;
-        assert_eq!(out["permissionDecision"], "allow", "{out}");
-
-        let events = gate_events(&ctx, &run_id).await;
-        assert_eq!(events.len(), 1, "{events:?}");
-        assert_eq!(events[0].kind, sensei_model::runs::RunEventKind::Flagged);
-        assert_eq!(events[0].detail["outcome"], "allowed", "{}", events[0].detail);
-    }
-
-    #[tokio::test]
-    async fn an_ordinary_call_with_a_run_id_is_not_recorded() {
-        let (ctx, run_id) = run().await;
-        let body = json!({
-            "session_id": "not-a-uuid",
-            "tool_name": "Bash",
-            "tool_input": { "command": "cargo test" },
-            "unattended": true,
-            "run_id": run_id.to_string(),
-        });
-        let out = gate_on(&ctx, body).await;
-        assert_eq!(out["permissionDecision"], "allow", "{out}");
-        assert!(gate_events(&ctx, &run_id).await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_bad_run_id_does_not_change_the_answer() {
-        let ctx = sensei_engine::tasks::test_support::make_ctx().await;
-        let plain = gate_on(&ctx, deploy(Some(true))).await;
-        for bad in ["not-a-uuid", &uuid::Uuid::new_v4().to_string()] {
-            let out = gate_on(&ctx, with_run(deploy(Some(true)), bad)).await;
-            assert_eq!(out, plain, "run_id {bad}");
-        }
-    }
-
-    // ── #312: a gate put to a phone, answered through a mock dōjō ───────────
-
-    /// What the mock dōjō saw and how it answers the gate.
-    #[derive(Clone, Default)]
-    struct Phone {
-        /// The gate's reply; `None` leaves it pending (a timeout).
-        reply: Option<Value>,
-        /// The payloads raised to the inbox.
-        raised: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
-    }
-
-    /// A mock dōjō: accepts the session publish, acks the raised gate as
-    /// `gate-1`, and answers lookups of it with the phone's reply.
-    async fn mock_dojo(phone: Phone) -> sensei_store::pg_store::DojoMembership {
-        use axum::extract::State;
-        use axum::{Json, Router, routing::post};
-        use dojo_protocol::relay::{
-            RelayInboxAck, RelayInboxItem, RelayInboxKind, RelayInboxPull, RelayInboxStatus,
-            RelayMessageDirection,
-        };
-
-        async fn session() -> Json<Value> {
-            Json(json!({ "id": "session-1" }))
-        }
-        async fn raise(State(p): State<Phone>, Json(item): Json<Value>) -> Json<RelayInboxAck> {
-            p.raised.lock().unwrap().push(item["payload"].clone());
-            Json(RelayInboxAck { id: "gate-1".into(), seq: 1 })
-        }
-        async fn lookup(State(p): State<Phone>) -> Json<RelayInboxPull> {
-            let status = if p.reply.is_some() {
-                RelayInboxStatus::Answered
-            } else {
-                RelayInboxStatus::Pending
-            };
-            Json(RelayInboxPull {
-                items: vec![RelayInboxItem {
-                    id: Some("gate-1".into()),
-                    run_id: "run-1".into(),
-                    segment_id: None,
-                    kind: RelayInboxKind::Approval,
-                    direction: RelayMessageDirection::AgentToHuman,
-                    status,
-                    payload: json!({}),
-                    reply: p.reply.clone(),
-                    created_at: None,
-                    answered_at: None,
-                }],
-                cursor: 1,
-            })
-        }
-
-        let app = Router::new()
-            .route("/v1/t/{origin}/{org}/relay/session", post(session))
-            .route("/v1/t/{origin}/{org}/relay/inbox", post(raise).get(lookup))
-            .with_state(phone);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-        let id = uuid::Uuid::new_v4();
-        sensei_engine::dojo::client::test_bearers::set(id, "device-token-gate");
-        sensei_store::pg_store::DojoMembership {
-            id,
-            registry_url: format!("http://{addr}"),
-            tenant_key: "github/acme".into(),
-            dojo_url: format!("http://{addr}/github/acme"),
-            kind: "client".into(),
-            org_slugs: vec![],
-            role: "contributor".into(),
-            authenticated_via: "github_oauth".into(),
-            attribution_default: "anonymous".into(),
-            sync_status: "connected".into(),
-            last_seq: 0,
-            last_heartbeat_at: None,
-            enabled: true,
-            persona: None,
-        }
-    }
-
-    /// Put an unattended-or-not `make deploy` gate to the mock phone, recording in
-    /// a fresh run. Returns the gate's answer, the run's gate events in order,
-    /// and the payloads raised to the phone.
-    async fn put_deploy(
-        reply: Option<Value>,
-        unattended: bool,
-    ) -> (Value, Vec<sensei_model::runs::RunEvent>, Vec<Value>) {
-        let (ctx, run_id) = run().await;
-        let raised = std::sync::Arc::default();
-        let phone = Phone { reply, raised: std::sync::Arc::clone(&raised) };
-        let client =
-            sensei_engine::dojo::client::DojoClient::for_membership(&mock_dojo(phone).await);
-        let hard_block = sensei_model::model::dojo::gate::classify_hard_block(
-            "Bash",
-            &json!({ "command": "make deploy TARGET=arg-marker-312" }),
-        );
-        assert!(hard_block.is_some(), "make deploy is a hard-block");
-        let run = run_id.to_string();
-        let session = uuid::Uuid::new_v4().to_string();
-        let gate = super::GateRecord {
-            state: &crate::api::test_support::state_of(&ctx),
-            run_id: Some(&run),
-            session_id: &session,
-            tool: "Bash",
-            hard_block: hard_block.as_ref(),
-            unattended,
-        };
-        let out = gate.put_to_phone(&client, None, std::time::Duration::from_secs(2)).await;
-        let mut events = gate_events(&ctx, &run_id).await;
-        events.sort_by_key(|e| e.id);
-        let raised = raised.lock().unwrap().clone();
-        (out.0["hookSpecificOutput"].clone(), events, raised)
-    }
-
-    fn kinds(events: &[sensei_model::runs::RunEvent]) -> Vec<sensei_model::runs::RunEventKind> {
-        events.iter().map(|e| e.kind).collect()
-    }
-
-    #[tokio::test]
-    async fn an_approved_gate_allows_and_records_raised_then_passed() {
-        use sensei_model::runs::RunEventKind::{GatePassed, GateRaised};
-        let (out, events, raised) = put_deploy(Some(json!({ "verdict": "approve" })), true).await;
-        assert_eq!(out["permissionDecision"], "allow", "{out}");
-        assert_eq!(kinds(&events), [GateRaised, GatePassed], "{events:?}");
-        assert_eq!(events[0].detail["outcome"], "raised", "{}", events[0].detail);
-        assert_eq!(events[1].detail["outcome"], "approved", "{}", events[1].detail);
-        assert_eq!(events[1].detail["category"], "deploy", "{}", events[1].detail);
-        assert_eq!(raised.len(), 1, "one gate raised: {raised:?}");
-        assert_eq!(raised[0]["category"], "deploy", "{}", raised[0]);
-        for e in &events {
-            assert!(!e.detail.to_string().contains("arg-marker-312"), "{}", e.detail);
-        }
-        assert!(!raised[0].to_string().contains("arg-marker-312"), "{}", raised[0]);
-    }
-
-    #[tokio::test]
-    async fn a_declined_gate_denies_and_records_flagged_declined() {
-        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
-        let (out, events, _) = put_deploy(Some(json!({ "verdict": "deny" })), false).await;
-        assert_eq!(out["permissionDecision"], "deny", "{out}");
-        assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
-        assert_eq!(events[1].detail["outcome"], "declined", "{}", events[1].detail);
-        assert!(events[1].detail.get("why").is_none(), "{}", events[1].detail);
-    }
-
-    /// Spec: "Unattended deploy with a garbled reply" — `/hook/gate` denies.
-    #[tokio::test]
-    async fn an_unattended_deploy_with_a_garbled_reply_is_denied() {
-        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
-        let (out, events, _) = put_deploy(Some(json!({ "text": "sure" })), true).await;
-        assert_eq!(out["permissionDecision"], "deny", "{out}");
-        assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
-        assert_eq!(events[1].detail["outcome"], "denied", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], sensei_model::model::dojo::gate::UNCLEAR_REPLY);
-        assert_eq!(events[1].detail["reason"], out["permissionDecisionReason"]);
-    }
-
-    /// Spec: "Interactive deploy with a garbled reply" — `/hook/gate` allows.
-    #[tokio::test]
-    async fn an_interactive_deploy_with_a_garbled_reply_is_allowed() {
-        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
-        let (out, events, _) = put_deploy(Some(json!({ "text": "sure" })), false).await;
-        assert_eq!(out["permissionDecision"], "allow", "{out}");
-        assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
-        assert_eq!(events[1].detail["outcome"], "allowed", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], sensei_model::model::dojo::gate::UNCLEAR_REPLY);
-    }
-
-    #[tokio::test]
-    async fn an_unattended_deploy_with_no_reply_in_time_is_denied() {
-        use sensei_model::runs::RunEventKind::{Flagged, GateRaised};
-        let (out, events, _) = put_deploy(None, true).await;
-        assert_eq!(out["permissionDecision"], "deny", "{out}");
-        assert_eq!(kinds(&events), [GateRaised, Flagged], "{events:?}");
-        assert_eq!(events[1].detail["outcome"], "denied", "{}", events[1].detail);
-        assert_eq!(events[1].detail["why"], "gate timed out", "{}", events[1].detail);
+        let out: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "allow", "{out}");
     }
 }

@@ -39,6 +39,11 @@ async fn all_task_kinds_match_the_database_enum() {
         "reconcile_identity",
         "backfill_transcripts",
         "backfill_transcript_file",
+        // The run drive and the dōjō publish left with relay (2026-12-03); their
+        // history rows keep the values until relay's own project adopts them.
+        "advance_run",
+        "publish_run",
+        "publish_relay_segments",
     ];
 
     for k in sensei_engine::tasks::TaskKind::ALL {

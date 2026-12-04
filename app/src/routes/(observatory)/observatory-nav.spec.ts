@@ -5,6 +5,7 @@ import {
   buildNavItems,
   resolveActiveHref,
   railIcon,
+  ADDON_ICON,
   type NavGroup,
   type NavLink,
 } from "./observatory-nav";
@@ -36,15 +37,6 @@ describe("buildNavItems", () => {
     // it is NOT an observatory anchor anymore. Today is the leading anchor now.
     expect(topHrefs[0]).toBe("/");
     expect(byHref(entries, "/intake")).toBeUndefined();
-  });
-
-  // D90 + repository ruling (user, 2026-11-05): 67 of 157 repositories have no workspace, so
-  // Relay lives in the main window (every crew), marked 継, and its task routes nest under it.
-  // Its icon is checked by "observatory rail glyphs" below, as every entry's is.
-  it("the main window has Relay (継), active on its task routes", () => {
-    const relay = byHref(buildNavItems(), "/relay");
-    expect(relay).toMatchObject({ kanji: "継", text: "Relay", value: "/relay" });
-    expect(resolveActiveHref("/relay/crew-1/t-1")).toBe("/relay");
   });
 
   it("renders a separator before Settings", () => {
@@ -195,5 +187,42 @@ describe("railIcon", () => {
   it("returns the rail entry's icon, or undefined off the rail", () => {
     expect(railIcon("/insights")).toBe("i-solar-lightbulb-bolt-bold-duotone");
     expect(railIcon("/no/such/route")).toBeUndefined();
+  });
+});
+
+describe("buildNavItems — add-ons (relay spec E3)", () => {
+  const fake = {
+    name: "fake",
+    module: "fake-mod",
+    url: "http://127.0.0.1:7799/ui",
+    title: "Fake",
+    glyph: "継",
+  };
+
+  it("lists no add-on group when none is installed", () => {
+    expect(groups(buildNavItems({ addons: [] })).map((g) => g.text)).toEqual(["Needs you", "Review"]);
+  });
+
+  it("puts each add-on in its own group after Needs you, opening its page", () => {
+    const entries = buildNavItems({ addons: [fake] });
+    expect(groups(entries).map((g) => g.text)).toEqual(["Needs you", "Add-ons", "Review"]);
+    const entry = byHref(entries, "/addons/fake")!;
+    expect(entry).toMatchObject({ kanji: "継", text: "Fake", module: "fake-mod", value: "/addons/fake" });
+    const solar = new Set(
+      Object.keys(JSON.parse(readFileSync("node_modules/@iconify-json/solar/icons.json", "utf8")).icons),
+    );
+    expect(isSolarBoldDuotone(entry.icon, solar)).toBe(true);
+    expect(isSolarBoldDuotone(ADDON_ICON, solar)).toBe(true);
+  });
+
+  it("gives a glyph the vocabulary does not know the generic add-on icon", () => {
+    const entry = byHref(buildNavItems({ addons: [{ ...fake, glyph: "✦" }] }), "/addons/fake")!;
+    expect(entry.icon).toBe(ADDON_ICON);
+  });
+
+  it("hides an add-on whose module is off", () => {
+    const entries = buildNavItems({ addons: [fake] }, { "fake-mod": false });
+    expect(byHref(entries, "/addons/fake")).toBeUndefined();
+    expect(groups(entries).map((g) => g.text)).not.toContain("Add-ons");
   });
 });

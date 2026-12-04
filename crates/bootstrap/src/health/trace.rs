@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use uuid::Uuid;
 
-use super::process_util::{TimedOutcome, output_with_timeout};
+use sensei_foundation::process_util::{TimedOutcome, output_with_timeout};
 
 thread_local! {
     /// Scoped recorder for the current thread. Set by [`scoped`], read by

@@ -107,6 +107,8 @@
         // loads its own copy (like its config); the load is Tauri-guarded and
         // fail-open, so a browser dev session simply keeps full nav.
         void appState.loadToggleStates();
+        // The installed add-ons for the rail (relay spec E3), loaded the same way.
+        void appState.loadAddons();
 
         // The identity state: every identity's standing, and — in the main window
         // only — the one automatic re-authorization per renewal window (renewal

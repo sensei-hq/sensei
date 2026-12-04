@@ -3,9 +3,9 @@
 //! the previous version shipped a phantom `sensei db:create` CLI subcommand
 //! that doesn't exist (lost when `_legacy/database.rs` was deleted).
 
-use crate::database;
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::types::{ComponentId, Remedy};
+use sensei_foundation::database;
 
 /// Bootstrap crate's Cargo.toml version. The `make bump` flow keeps this in
 /// sync with the workspace `VERSION` file, so it matches the running app.
@@ -36,7 +36,7 @@ impl Resolver for DatabaseResolver {
 }
 
 fn db_failed_remedy(db_name: &str, detail: String) -> Remedy {
-    // The "X not installed" message comes from `crate::util::command_for`
+    // The "X not installed" message comes from `sensei_foundation::util::command_for`
     // and means the resolver couldn't find one of psql / createdb /
     // pg_isready in PATH or the EXTRA_BIN_DIRS fallback (Homebrew
     // prefixes + keg-only postgres subdirs). In that case the existing

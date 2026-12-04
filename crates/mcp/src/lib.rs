@@ -12,6 +12,8 @@
 //! single place that decides the shape, so a drift is catchable by a test that
 //! crosses the seam.
 
+pub mod services;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -32,7 +34,7 @@ pub enum HttpMethod {
 /// `query` is an ordered list of key/value pairs (some daemon handlers read
 /// several, e.g. `?workspace=…&limit=…&tags=…`); `body` is the JSON payload for
 /// `POST`/`PUT` tools (`None` for plain `GET`s). `headers` carries request
-/// headers — relay lane calls authenticate over the Authorization header
+/// headers — calls that authenticate do so over the Authorization header
 /// (never the query: tokens must not land in access logs).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DaemonRequest {
@@ -164,8 +166,6 @@ pub fn daemon_request_for_cwd(
         .or_else(|| code_lookup_request(tool, args, repo_id))
         .or_else(|| context_lookup_request(tool, args, repo_id, cwd, cwd_folder))
         .or_else(|| knowledge_request(tool, args, repo_id, cwd))
-        .or_else(|| relay_claim_request(tool, args))
-        .or_else(|| relay_crew_request(tool, args))
         .or_else(|| run_control_request(tool, args, repo_id))
         .or_else(|| playbook_request(tool, args, repo_id))
     {
@@ -672,338 +672,10 @@ pub fn detect_host(
     by_client.or_else(|| {
         let set = |k: &str| env.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
         // The env half is the shared table (#512): one mapping, both binaries.
-        sensei_bootstrap::host::detect_host_from_env(
+        sensei_foundation::host::detect_host_from_env(
             set("TERM_PROGRAM"),
             set("CURSOR_TRACE_ID").is_some(),
         )
-    })
-}
-
-/// `relay_register` arguments with the detected host set (#455), or without the
-/// key when nothing was detected. A `host_detected` the caller passed is
-/// dropped: only this binary detects.
-pub fn with_detected_host(args: &Value, detected: Option<&str>) -> Value {
-    let mut args = args.clone();
-    if let Some(map) = args.as_object_mut() {
-        map.remove("host_detected");
-        if let Some(host) = detected {
-            map.insert("host_detected".into(), json!(host));
-        }
-    }
-    args
-}
-
-/// The relay lane loop: register, claim, heartbeat, report and review.
-/// `None` when `tool` is not one of them; the inner `None` is a tool the binary answers.
-fn relay_claim_request(tool: &str, args: &Value) -> Option<Option<DaemonRequest>> {
-    Some(match tool {
-        // ── Relay lanes (L3, slice 1 item 2) ───────────────────────────────
-        // `relay_wait_for_task` is inline (a hold of up to 50 s outlives the
-        // default client); the binary shapes it with `build_relay_wait_request`.
-        "relay_wait_for_task" => None,
-        "relay_register" => {
-            let mut body = serde_json::Map::new();
-            for k in [
-                "role",
-                "family",
-                "version",
-                "model",
-                "capabilities",
-                "repo",
-                "worktree",
-                "crew_id",
-                "goal",
-                "repo_key",
-                "workspace_id",
-                // Queue cutover: the name the assistant proposes for itself.
-                "suggested_name",
-                // #396: the editor the session runs in, as the session says.
-                "host",
-                // #455: the editor this binary detected; the daemon prefers it.
-                "host_detected",
-            ] {
-                if let Some(v) = args.get(k).filter(|v| !v.is_null()) {
-                    body.insert(k.into(), v.clone());
-                }
-            }
-            // Register MINTS the token: no auth header.
-            Some(DaemonRequest::post_json("/api/relay/register", Value::Object(body)))
-        }
-        // ── Queue cutover: the claim loop ──
-        "relay_claim_next" => {
-            let body = relay_lane_body(args);
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/tasks/claim_next", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_claim_task"
-        | "relay_claim_review"
-        | "relay_release_task"
-        | "relay_checkpoint_task" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let (op, keys): (&str, &[&str]) = match tool {
-                "relay_claim_task" => ("claim", &[]),
-                "relay_claim_review" => ("claim_review", &[]),
-                "relay_release_task" => ("release", &["reason"]),
-                _ => ("checkpoint", &["current_step", "notes", "steps"]),
-            };
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, keys);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/{op}", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_limit_resume" => {
-            let body = relay_lane_body(args);
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/limit_resume", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_get_queue" => {
-            let lane_id = args["lane_id"].as_str().unwrap_or("");
-            Some(relay_authed(
-                DaemonRequest::get("/api/relay/queue").with_query("lane_id", lane_id),
-                args,
-            ))
-        }
-        "relay_heartbeat" | "relay_reregister" | "relay_unregister" => {
-            let op = tool.strip_prefix("relay_").unwrap_or(tool);
-            let lane_id = args["lane_id"].as_str().unwrap_or("");
-            Some(relay_authed(
-                DaemonRequest::post_json(format!("/api/relay/{op}"), json!({ "lane_id": lane_id })),
-                args,
-            ))
-        }
-        "relay_get_tasks" => {
-            let lane_id = args["lane_id"].as_str().unwrap_or("");
-            Some(relay_authed(
-                DaemonRequest::get("/api/relay/tasks").with_query("lane_id", lane_id),
-                args,
-            ))
-        }
-        "relay_report_task" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(
-                &mut body,
-                args,
-                &[
-                    "phase",
-                    "round",
-                    "partial",
-                    "summary",
-                    "report_md",
-                    "base",
-                    "branch",
-                    "commits",
-                    "files",
-                    "gates",
-                    "telemetry",
-                ],
-            );
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/report", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_submit_review" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(
-                &mut body,
-                args,
-                &["verdict", "summary", "findings", "probes", "telemetry"],
-            );
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/review", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        _ => return None,
-    })
-}
-
-/// The relay crew calls: decisions, messages, planning and assignment, merges,
-/// handovers, steps, pauses, closing the crew and resources.
-/// `None` when `tool` is not one of them; the inner `None` is a tool the binary answers.
-fn relay_crew_request(tool: &str, args: &Value) -> Option<Option<DaemonRequest>> {
-    Some(match tool {
-        "relay_ask_decision" => {
-            let mut body = relay_lane_body(args);
-            relay_forward(
-                &mut body,
-                args,
-                &[
-                    "task_id",
-                    "question",
-                    "context",
-                    "options",
-                    "recommended",
-                    "response",
-                    "blocks",
-                    "asked_of",
-                ],
-            );
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/decisions", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_answer_decision" => {
-            let decision_id = args["decision_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["option", "values", "note"]);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/decisions/{}/answer", path_segment(decision_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_send_message" => {
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["to", "task_id", "text", "surface"]);
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/messages", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_plan_item" => {
-            let mut body = relay_lane_body(args);
-            relay_forward(
-                &mut body,
-                args,
-                &["item_id", "title", "phase", "repo_key", "workspace_id"],
-            );
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/tasks/plan", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_assign_task" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(
-                &mut body,
-                args,
-                &[
-                    "to_lane",
-                    "title",
-                    "phase",
-                    "ticket",
-                    "tags",
-                    "brief",
-                    "acceptance",
-                    "owned_paths",
-                    "deps",
-                    "resources",
-                    "lane_title",
-                ],
-            );
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/assign", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_merge_task" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["commits", "into", "gates", "note"]);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/merge", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_cancel_task" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let body = relay_lane_body(args);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/cancel", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_handover_task" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["to_lane", "note"]);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/handover", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_post_step" => {
-            let task_id = args["task_id"].as_str().unwrap_or("");
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["key", "title", "state", "reason"]);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/tasks/{}/steps", path_segment(task_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_limit_pause" => {
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["scope", "resumes_at", "note"]);
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/limit_pause", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_close_crew" => {
-            let crew_id = args["crew_id"].as_str().unwrap_or("");
-            let body = relay_lane_body(args);
-            Some(relay_authed(
-                DaemonRequest::post_json(
-                    format!("/api/relay/crews/{}/close", path_segment(crew_id)),
-                    Value::Object(body),
-                ),
-                args,
-            ))
-        }
-        "relay_request_resource" => {
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["resource"]);
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/resources/request", Value::Object(body)),
-                args,
-            ))
-        }
-        "relay_release_resource" => {
-            let mut body = relay_lane_body(args);
-            relay_forward(&mut body, args, &["resource"]);
-            Some(relay_authed(
-                DaemonRequest::post_json("/api/relay/resources/release", Value::Object(body)),
-                args,
-            ))
-        }
-        _ => return None,
     })
 }
 
@@ -1136,53 +808,6 @@ fn playbook_request(tool: &str, args: &Value, repo_id: &str) -> Option<Option<Da
 
         _ => return None,
     })
-}
-
-/// Shape the inline `relay_wait_for_task` daemon call (the binary sends it on
-/// a longer-timeout client — a hold of up to 50 s outlives the default one).
-/// Pure so the reds pin it: GET + `lane_id`/`timeout_ms` query, authenticating
-/// over the Authorization header. `timeout_ms` passes through verbatim; the
-/// daemon clamps.
-pub fn build_relay_wait_request(
-    lane_id: &str,
-    lane_token: &str,
-    timeout_ms: Option<u64>,
-    timeout_seconds: Option<u64>,
-) -> DaemonRequest {
-    let mut req = DaemonRequest::get("/api/relay/tasks/wait").with_query("lane_id", lane_id);
-    if let Some(ms) = timeout_ms {
-        req = req.with_query("timeout_ms", ms.to_string());
-    }
-    // #404: seconds ride beside milliseconds; the daemon reads ms first.
-    if let Some(secs) = timeout_seconds {
-        req = req.with_query("timeout_seconds", secs.to_string());
-    }
-    req.headers.push(("authorization".into(), format!("Bearer {lane_token}")));
-    req
-}
-
-/// A lane-call body starts with the caller; `lane_token` never joins it.
-fn relay_lane_body(args: &Value) -> serde_json::Map<String, Value> {
-    let mut body = serde_json::Map::new();
-    body.insert("lane_id".into(), json!(args["lane_id"].as_str().unwrap_or("")));
-    body
-}
-
-/// Forward the named args verbatim when present and non-null (absent stays
-/// absent — never null-filled; the daemon defaults and validates).
-fn relay_forward(body: &mut serde_json::Map<String, Value>, args: &Value, keys: &[&str]) {
-    for k in keys {
-        if let Some(v) = args.get(k).filter(|v| !v.is_null()) {
-            body.insert((*k).into(), v.clone());
-        }
-    }
-}
-
-/// Lane auth rides the Authorization header, never path/query/body.
-fn relay_authed(mut req: DaemonRequest, args: &Value) -> DaemonRequest {
-    let token = args["lane_token"].as_str().unwrap_or("");
-    req.headers.push(("authorization".into(), format!("Bearer {token}")));
-    req
 }
 
 /// Pure: build the JSON body for `propose_memory` / `save_memory`. Both tools
@@ -1370,14 +995,9 @@ const BRANCH_PARAM: (&str, &str, &str) = (
 );
 
 /// The module owning an MCP tool (#549), or `None` when the tool predates
-/// the map. `relay_*` matches by prefix (the family grows); everything
-/// else is enumerated — the `every_listed_tool_has_a_module` test pins it.
+/// the map. Every tool is enumerated — the `every_listed_tool_has_a_module`
+/// test pins it. An add-on's tools carry their service's module (relay spec E2).
 pub fn tool_module(name: &str) -> Option<&'static str> {
-    if let Some(first) = name.split('_').next()
-        && first == "relay"
-    {
-        return Some("relay-runs-autonomy");
-    }
     Some(match name {
         "register_plan"
         | "start_run"
@@ -1391,7 +1011,7 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
         | "list_playbook_rule_proposals"
         | "recommend_playbook"
         | "plan"
-        | "resolve_risk_class" => "relay-runs-autonomy",
+        | "resolve_risk_class" => "runs-planning",
         "search"
         | "get_callers"
         | "get_callees"
@@ -1439,7 +1059,7 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
 /// List tools with off-module tools hidden. A tool whose module is
 /// explicitly off is unlisted; unmapped tools stay visible (fail open —
 /// the map test forces new tools to get a mapping instead of vanishing).
-pub fn handle_list_tools_with(manifest: &sensei_bootstrap::toggles::ToggleManifest) -> Value {
+pub fn handle_list_tools_with(manifest: &sensei_foundation::toggles::ToggleManifest) -> Value {
     let mut listed = full_catalog();
     if let Some(tools) = listed.get_mut("tools").and_then(|t| t.as_array_mut()) {
         tools.retain(|t| {
@@ -1458,14 +1078,14 @@ pub fn handle_list_tools_with(manifest: &sensei_bootstrap::toggles::ToggleManife
 /// file is tamper or disk rot (list nothing, loudly).
 enum ManifestState {
     Missing,
-    Verified(sensei_bootstrap::toggles::ToggleManifest),
+    Verified(sensei_foundation::toggles::ToggleManifest),
     Corrupt,
 }
 
 /// Load the manifest `handle_list_tools` filters by: the same signed file
 /// the daemon reads.
 fn active_manifest() -> ManifestState {
-    use sensei_bootstrap::toggles as tg;
+    use sensei_foundation::toggles as tg;
     let path = tg::manifest_path();
     let text = match std::fs::read_to_string(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ManifestState::Missing,
@@ -1497,6 +1117,79 @@ pub fn handle_list_tools() -> Value {
         ManifestState::Missing => full_catalog(),
         ManifestState::Verified(manifest) => handle_list_tools_with(&manifest),
         ManifestState::Corrupt => json!({ "tools": [] }),
+    }
+}
+
+/// The name of every host tool, listed or not: a service may shadow none.
+pub fn host_tool_names() -> &'static std::collections::HashSet<String> {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        full_catalog()["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect()
+    })
+}
+
+/// `tools/list` under the verified manifest (or none), with each entitled add-on
+/// service's tools after the host's (relay spec E2). Returns the routes the
+/// listed service tools are called through. A service that cannot be listed
+/// is left out and said on stderr, never silently.
+pub fn handle_list_tools_with_services(
+    manifest: Option<&sensei_foundation::toggles::ToggleManifest>,
+    registry: &sensei_foundation::services::ServiceRegistry,
+    client: &reqwest::blocking::Client,
+) -> (Value, Vec<services::ServiceTool>) {
+    let mut listed = match manifest {
+        Some(manifest) => handle_list_tools_with(manifest),
+        None => full_catalog(),
+    };
+    let entitled = services::listed_services(registry, manifest);
+    let (tools, problems) = services::fetch_tools(client, &entitled, host_tool_names());
+    for problem in problems {
+        eprintln!("services: {problem}");
+    }
+    if let Some(list) = listed.get_mut("tools").and_then(Value::as_array_mut) {
+        list.extend(tools.iter().map(|t| t.definition.clone()));
+    }
+    (listed, tools)
+}
+
+/// `tools/list` as the server answers it: the host's tools by the active
+/// manifest, plus entitled services'. A corrupt manifest lists nothing.
+pub fn handle_list_tools_and_services(
+    client: &reqwest::blocking::Client,
+) -> (Value, Vec<services::ServiceTool>) {
+    match active_manifest() {
+        ManifestState::Missing => {
+            handle_list_tools_with_services(None, &service_registry(), client)
+        }
+        ManifestState::Verified(manifest) => {
+            handle_list_tools_with_services(Some(&manifest), &service_registry(), client)
+        }
+        ManifestState::Corrupt => (json!({ "tools": [] }), vec![]),
+    }
+}
+
+/// The installed add-on services; a manifest the registry rejected, or a
+/// directory it cannot read, is said on stderr.
+fn service_registry() -> sensei_foundation::services::ServiceRegistry {
+    use sensei_foundation::services as svc;
+    let dir = svc::services_dir(&sensei_foundation::config().sensei_dir());
+    match svc::load(&dir) {
+        Ok(registry) => {
+            for r in &registry.rejected {
+                eprintln!("services: {} rejected: {}", r.path.display(), r.reason);
+            }
+            registry
+        }
+        Err(e) => {
+            eprintln!("services: {} unreadable, no add-on tools listed: {e}", dir.display());
+            svc::ServiceRegistry::default()
+        }
     }
 }
 
@@ -1582,7 +1275,7 @@ fn full_catalog() -> Value {
             tool("find_workspaces", "List the workspaces that live under a folder — the folder-scoped view of list_workspaces (which returns every workspace on the machine). Use this to discover which sensei workspace owns the directory you're working in. Defaults to the current working directory when 'under' is omitted.", &[], &[
                 ("under", "string", "Absolute folder path to scope the search to. Defaults to the current working directory."),
             ]),
-            tool("get_user_for_workspace", "Resolve the git author identity — user.name and user.email, using git's own local-over-global precedence (a repo .git/config override wins; otherwise ~/.gitconfig) — for the folder you're working in, plus the sensei workspace that owns it. This is the same identity as the commit author and the Dōjō sign-in, so it's how a run or plan gets registered to the right person for relay attribution. Defaults to the current working directory when 'under' is omitted.", &[], &[
+            tool("get_user_for_workspace", "Resolve the git author identity — user.name and user.email, using git's own local-over-global precedence (a repo .git/config override wins; otherwise ~/.gitconfig) — for the folder you're working in, plus the sensei workspace that owns it. This is the same identity as the commit author and the Dōjō sign-in, so it's how a run or plan gets registered to the right person. Defaults to the current working directory when 'under' is omitted.", &[], &[
                 ("under", "string", "Absolute folder path to resolve the identity + owning workspace for. Defaults to the current working directory."),
             ]),
             tool("set_stance", "Set the user's behavioural stance — the three dials that govern HOW a run behaves (autonomy: how far it goes before asking · sharing: what surfaces to the dōjō · review: who signs off a rule) — at a scope. Complements the governance rules (WHAT a run may do). User-scoped and daemon-local. Omitting 'scope' sets the user's default across scopes; a scope key (e.g. 'workspace', 'organization') sets it for that rung and overrides the default there. Each omitted dial keeps its stored default. Defaults 'under' to the current working directory to resolve the git identity + scope namespace.", &[], &[
@@ -1843,14 +1536,11 @@ fn full_catalog() -> Value {
                     ("folder",  "string", "Absolute repo path to check. Defaults to the current working directory."),
                     ("workspace", "string", "Workspace name or UUID instead of a path."),
                 ]),
-            // ── Relay run-control (P3.8) ─────────────────────────────────────
+            // ── Run control (P3.8) ───────────────────────────────────────────
             tool("start_run",
-                "Start a daemon-owned autonomous run against a goal (the relay engine). The daemon \
-                 tracks it durably (survives restarts), pauses/auto-resumes on provider limits, and \
-                 recovers from stalls — watch it with `run_status`. Note: whether it actually drives an \
-                 agent depends on the daemon's OFF-by-default drive switch; creating the run is always safe. \
-                 The response includes `track_url` (when a Dōjō is connected) — the auth-gated link to \
-                 watch this run in the Dōjō; surface it to the user as the handoff.",
+                "Start a daemon-owned run against a goal. The daemon records it durably (survives \
+                 restarts) and marks it stalled when it stops progressing — watch it with `run_status`. \
+                 Creating the run is always safe; an installed add-on may drive it.",
                 &[("goal", "string", "What the run should accomplish — the objective it's anchored to")],
                 &[
                     ("workspace",  "string", "Workspace name or UUID the run works in. Defaults to the current workspace."),
@@ -1863,9 +1553,9 @@ fn full_catalog() -> Value {
                 &[],
                 &[("run_id", "string", "A specific run's UUID. Omit to list all active runs.")]),
             tool("pause_run",
-                "Pause a run until a usage/rate limit resets — marks it 'paused' (not stalled) and the \
-                 daemon auto-resumes it at the reset. Call this when you hit (or foresee) a limit so the \
-                 watcher sees a resumable wait, not a stall. Defaults to the active run for the current workspace.",
+                "Pause a run until a usage/rate limit resets — marks it 'paused' (not stalled) with the \
+                 reset time. Call this when you hit (or foresee) a limit so the watcher sees a resumable \
+                 wait, not a stall. Defaults to the active run for the current workspace.",
                 &[("until", "string", "RFC-3339 timestamp when the limit resets (e.g. 2026-07-25T11:30:00-05:00).")],
                 &[
                     ("reason", "string", "Human-readable cause (e.g. 'usage limit', 'weekly cap')."),
@@ -1874,14 +1564,11 @@ fn full_catalog() -> Value {
                 ]),
             // ── Automated-run coordinator contract (AR-3) ────────────────────
             tool("register_plan",
-                "Register an authored plan GRAPH as a daemon-owned run and mirror it to Dōjō (phases → \
-                 tasks, each carrying its assigned agent + model + a spec ref). The daemon validates the \
-                 graph (unique task ids, deps resolve, no cycles), stores it, and authors the phone \
-                 outline from it so the whole plan is watchable before execution. Pass `plan` as a JSON \
-                 string: {\"goal\"?, \"phases\":[{\"title\", \"tasks\":[{\"id\", \"title\", \"agent\"?, \
-                 \"model\"?, \"spec_ref\"?, \"deps\"?:[id], \"summary\"?}]}]}. Returns the run plus \
-                 `track_url` (when a Dōjō is connected) — the auth-gated link to watch the plan/run in the \
-                 Dōjō; surface it to the user as the handoff.",
+                "Register an authored plan GRAPH as a daemon-owned run (phases → tasks, each carrying \
+                 its assigned agent + model + a spec ref). The daemon validates the graph (unique task \
+                 ids, deps resolve, no cycles) and stores it. Pass `plan` as a JSON string: \
+                 {\"goal\"?, \"phases\":[{\"title\", \"tasks\":[{\"id\", \"title\", \"agent\"?, \
+                 \"model\"?, \"spec_ref\"?, \"deps\"?:[id], \"summary\"?}]}]}. Returns the run.",
                 &[
                     ("goal", "string", "The run's objective — a short label; the plan graph carries the detail"),
                     ("plan", "string", "The plan graph as a JSON string (phases → tasks with agent/model/spec_ref/deps)"),
@@ -1946,312 +1633,6 @@ fn full_catalog() -> Value {
             tool("accept_playbook_rule",
                 "Accept a §9 learned-rule proposal, flipping it enabled so the recommender starts using it.",
                 &[("id", "string", "The proposal's rule UUID (from list_playbook_rule_proposals)")],
-                &[]),
-            // ── Relay lanes (L3, slice 1 item 2) ─────────────────────────────
-            // Lane calls authenticate over the Authorization header (never the
-            // query); `lane_token` never appears in a path, query or body.
-            tool("relay_register",
-                "Register a relay lane. With no role and no crew_id you join the one active crew as a contributor (409 relay_no_active_crew / relay_crew_ambiguous when there is none or several — then name crew_id); a coordinator without crew_id mints a crew (goal/repo_key/workspace_id ride the mint). Answers the lane token — every other lane call authenticates with it — plus lane_title: your suggested_name when you offer one, else `<code> · <family>` (bare code when family is empty), persisted on the lane and shown in census. The guidance it answers (v2) spells out the claim loop and the 600-char caps (messages, briefs, summaries, notes — 422 above) and how to work within them.",
-                &[
-                    ("family", "string", "Lane family, e.g. claude-code"),
-                ],
-                &[
-                    ("role", "string", "coordinator | contributor (default contributor)"),
-                    ("suggested_name", "string", "The name you propose for yourself: becomes the lane title (the code stays the handle)"),
-                    ("host", "string", "The editor you run inside (cursor, zed), when you run in one; omit in a terminal. sensei also detects it, and what it detects wins"),
-                    ("version", "string", "Lane version"),
-                    ("model", "string", "Model the lane runs"),
-                    ("capabilities", "array", "What the lane can do"),
-                    ("repo", "string", "The lane's checkout"),
-                    ("worktree", "string", "The lane's worktree"),
-                    ("crew_id", "string", "Crew to join; omitted, the one active crew (coordinators mint without it)"),
-                    ("goal", "string", "Crew goal (mint only)"),
-                    ("repo_key", "string", "Crew repository, owner/repo#12 form (mint only)"),
-                    ("workspace_id", "string", "Crew workspace uuid (mint only)"),
-                ]),
-            tool("relay_heartbeat",
-                "Renew the lane lease (300 s) and stamp the crew heartbeat.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_reregister",
-                "Resume after unregister (or a lapsed lease): clears the leave, grants a fresh lease, returns the checkpoint.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_unregister",
-                "Leave the crew voluntarily: releases the lease and suspends the lane's task (resume with relay_reregister).",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_get_tasks",
-                "Read the lane envelope: messages, answers, the review you claimed, and the task you hold. Reading never starts a task: claim with relay_claim_next.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_wait_for_task",
-                "Hold the envelope open until something addressed to you lands (message, answer, a review you claimed, the task you hold) or the hold elapses — then an empty envelope. Handled inline on a longer-timeout client. Unknown query keys are refused (400).",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[
-                    ("timeout_ms", "integer", "Hold length, clamped to 1..=50000 (default 25000)"),
-                    ("timeout_seconds", "integer", "Hold length in seconds, read when timeout_ms is absent (same clamp)"),
-                ]),
-            tool("relay_claim_next",
-                "Claim the next piece of work for this lane, atomically: a floating review first (never your own report), then a ready task whose dependencies are done, then a ready task you may start early (its report is gated until its dependencies are done). Answers claim_type review|task|none with the task's shape; a claimed task lands working on you.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_claim_task",
-                "Claim a named ready task from the crew's queue (409 when you already hold one or it is not ready).",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                ],
-                &[]),
-            tool("relay_claim_review",
-                "Claim a named floating review (never your own report; one review claim per lane). Answers the report to review.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                ],
-                &[]),
-            tool("relay_checkpoint_task",
-                "Save in-turn progress on the task you hold without moving it: current_step, notes, and checklist steps. The holder's first write starts an assigned task.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                ],
-                &[
-                    ("current_step", "string", "The ≤600-char step you are on"),
-                    ("notes", "string", "≤600-char notes for whoever resumes"),
-                    ("steps", "array", "[{key, title, state, reason?}] checklist steps (upsert by key)"),
-                ]),
-            tool("relay_release_task",
-                "Give a claim back: a held task returns to the pool (checkpoint kept); a claimed review floats again.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                ],
-                &[
-                    ("reason", "string", "The ≤600-char reason, recorded on the release"),
-                ]),
-            tool("relay_limit_resume",
-                "End a quota pause early. Heartbeats never end it; the sweeper ends it at resumes_at. Answers resumed true|false.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_get_queue",
-                "Read the crew's claim queue (read-only): floating reviews, ready tasks, claim-early tasks with their unmet dependencies. Reading never claims.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[]),
-            tool("relay_report_task",
-                "Report a work or rework turn: a full report floats the task on the review queue and frees your lane (any other lane claims the review); 409 relay_upstream_deps_unmet while a dependency is not done. partial:true records progress without moving.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[
-                    ("task_id", "string", "Task uuid"),
-                    ("phase", "string", "analysis | tests | impl | docs | mockup"),
-                    ("round", "integer", "Must be the task's current round"),
-                    ("partial", "boolean", "Progress only: stays working, no reviewer picked"),
-                    ("summary", "object", "{changed, look_at?, flags?} — the turn summary; changed is ≤600 chars (422 above), the full text rides report_md"),
-                    ("report_md", "string", "The full report markdown"),
-                    ("base", "string", "Base ref the turn builds on"),
-                    ("branch", "string", "Branch the turn lives on"),
-                    ("commits", "array", "Commit shas the turn produced"),
-                    ("files", "array", "[{path, added, removed}]"),
-                    ("gates", "array", "[{cmd, exit, counts?}]"),
-                    ("telemetry", "object", "Turn telemetry (tokens_*, started/ended_at, subagents, …)"),
-                ]),
-            tool("relay_submit_review",
-                "Review a report you claimed (relay_claim_next / relay_claim_review): approved hands the task to the broker's merge gate when it names a branch in a gated run (done at once with nothing to merge); changes_requested sends it back and bumps the round.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                    ("verdict", "string", "approved | changes_requested"),
-                    ("summary", "string", "The ≤600-char verdict summary"),
-                ],
-                &[
-                    ("findings", "array", "[{severity, class, text, file?, line?}] (class must exist)"),
-                    ("probes", "integer", "How many probes the review ran"),
-                    ("telemetry", "object", "Review telemetry"),
-                ]),
-            tool("relay_ask_decision",
-                "Ask a decision of the person or a lane, blocking tasks until it answers (their states are remembered). Send options (buttons) or response (a form), never both. A response is {schema, layout?}: one object schema of 1-12 string/number/integer/boolean/array properties with enum (pick one), required, minimum/maximum, maxLength (≤600; ≤4000 with x-multiline: true, long text) and pattern (Rust regex, no (?, no \\w \\d \\s \\b; use [0-9] or \\p{L}); an array is pick-several: items {type: string, enum} and optional uniqueItems: true; anything else (format, minItems, nested objects) is refused with 422. Fields show in the order layout lists them; without a layout, in the order properties lists them.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("question", "string", "The ≤600-char question"),
-                    ("asked_of", "string", "\"person\" or a lane uuid"),
-                ],
-                &[
-                    ("options", "array", "[{id, label, detail?}] — buttons; or send response"),
-                    ("response", "object", "{schema, layout?} — a form (the subset above); or send options"),
-                    ("task_id", "string", "Task uuid the question belongs to"),
-                    ("context", "string", "Extra context for the decider"),
-                    ("recommended", "string", "Recommended option id (must name an option)"),
-                    ("blocks", "array", "Task uuids this decision blocks"),
-                ]),
-            tool("relay_answer_decision",
-                "Answer a decision asked of this lane: records the pick (option) or the form's values, and resumes what the ask blocked. The daemon checks values against the decision's schema before storing.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("decision_id", "string", "Decision uuid"),
-                ],
-                &[
-                    ("option", "string", "Chosen option id, for an options decision"),
-                    ("values", "object", "Values keyed by property name, for a form decision"),
-                    ("note", "string", "The ≤600-char answer note"),
-                ]),
-            tool("relay_send_message",
-                "Message the crew: the addressed lane, the coordinator, everyone, or the person. Lanes omit surface (the daemon sets lane).",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("to", "object", "{kind: coordinator|lane|everyone|person, lane_id?}"),
-                    ("text", "string", "The ≤600-char message text (422 above) — split a longer message into numbered parts"),
-                ],
-                &[
-                    ("task_id", "string", "Task uuid the message belongs to"),
-                    ("surface", "string", "Forwarded verbatim when given (the daemon validates); omit it"),
-                ]),
-            tool("relay_plan_item",
-                "Plan a queue item (or a manual title) into an unassigned task. Coordinator only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                ],
-                &[
-                    ("item_id", "string", "Queue item uuid (moves it to planned)"),
-                    ("title", "string", "Task title (manual plans must name it)"),
-                    ("phase", "string", "analysis | tests | impl | docs | mockup"),
-                    ("repo_key", "string", "Task repository — required unless item_id names an item with one; explicit null/empty is rejected (422)"),
-                    ("workspace_id", "string", "Task workspace uuid"),
-                ]),
-            tool("relay_assign_task",
-                "Hand a task to a lane: the authoritative hand-off (title/phase/brief/acceptance/paths), frozen into the brief. Coordinator only. lane_id is the calling coordinator, to_lane the assignee.",
-                &[
-                    ("lane_id", "string", "The calling coordinator's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                    ("to_lane", "string", "Assignee lane uuid"),
-                    ("title", "string", "Task title"),
-                    ("phase", "string", "analysis | tests | impl | docs | mockup"),
-                    ("brief", "object", "{summary, docs[]} — the frozen hand-off. summary is ≤600 chars (422 above): keep it slim and put the detail in docs[] files"),
-                ],
-                &[
-                    ("ticket", "object", "{provider, key, url?}"),
-                    ("tags", "array", "Hand-off tags (manual tasks only)"),
-                    ("acceptance", "array", "Acceptance lines"),
-                    ("owned_paths", "array", "Owned path globs"),
-                    ("deps", "array", "Task uuids this one waits on"),
-                    ("resources", "array", "Named resources (item 3 leases them)"),
-                    ("lane_title", "string", "Sets the assignee's objective"),
-                ]),
-            tool("relay_merge_task",
-                "Merge an approved task: stamps completion, records the merge. Coordinator only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                    ("into", "string", "Where it merged"),
-                    ("note", "string", "The ≤600-char merge note"),
-                ],
-                &[
-                    ("commits", "array", "Merged shas (empty means nothing to merge)"),
-                    ("gates", "array", "[{cmd, exit, counts?}] re-run on the merged tree"),
-                ]),
-            tool("relay_cancel_task",
-                "Cancel a task the crew no longer needs: unassigned work, or a task whose holder is gone. A live holder is a 409; cancelled tasks never re-offer. Coordinator only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                ],
-                &[]),
-            tool("relay_handover_task",
-                "Pull a working/in_review/rework task off its holder onto another lane: the task lands assigned with a fresh round, the brief frozen from the prior brief plus a handoff note. Interrupted stays the sweeper's job; a dead, foreign, busy, or reviewing destination is a 409. Coordinator only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                    ("to_lane", "string", "Destination lane uuid (live lease, same crew, not the reviewer)"),
-                ],
-                &[
-                    ("note", "string", "The ≤600-char handoff note (else the move itself)"),
-                ]),
-            tool("relay_post_step",
-                "Post a checklist-step update on the held task: open → done, or skipped with a reason. Done/skipped never reopen. Working/rework turns only; holder only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("task_id", "string", "Task uuid"),
-                    ("key", "string", "Step key, stable within the task (upserts by this)"),
-                    ("title", "string", "Step title, ≤600 chars"),
-                    ("state", "string", "open | done | skipped"),
-                ],
-                &[
-                    ("reason", "string", "Required on skipped, forbidden elsewhere; ≤600 chars"),
-                ]),
-            tool("relay_limit_pause",
-                "Report quota exhaustion: the lane pauses (daily/weekly/other, with the warning's resume time when known) while its lease stays live; the sweep suspends its held task for re-offer elsewhere without expiring the lane. Beating at or past resumes_at resumes.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("scope", "string", "Which quota ran out: daily, weekly, or other"),
-                ],
-                &[
-                    ("resumes_at", "string", "Quota-reset instant, RFC 3339 (null/unknown: any beat resumes)"),
-                    ("note", "string", "The ≤600-char note on the pause"),
-                ]),
-            tool("relay_close_crew",
-                "Close the crew when no other lane holds a live lease (the caller unregisters after). Lanes with no live lease do not block: close releases them (their held task is interrupted) and names them in `released`. Closed crews refuse register/reregister/plan/assign. Coordinator only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("crew_id", "string", "Crew uuid"),
-                ],
-                &[]),
-            tool("relay_request_resource",
-                "Request a machine-wide resource slot (rust-build, e2e): grants when free and the floors pass, queues behind the holder, refuses below the floors.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("resource", "string", "The slot to request"),
-                ],
-                &[]),
-            tool("relay_release_resource",
-                "Release a held resource slot; the next queued waiter auto-grants. Holder only.",
-                &[
-                    ("lane_id", "string", "The lane's uuid"),
-                    ("lane_token", "string", "The register-minted token"),
-                    ("resource", "string", "The slot to release"),
-                ],
                 &[]),
         ]
     })
@@ -2823,37 +2204,6 @@ mod tests {
         "list_playbook_rule_proposals",
         "accept_playbook_rule",
         "get_ticket",
-        "relay_register",
-        "relay_heartbeat",
-        "relay_reregister",
-        "relay_unregister",
-        "relay_get_tasks",
-        "relay_wait_for_task",
-        "relay_report_task",
-        "relay_submit_review",
-        "relay_ask_decision",
-        "relay_answer_decision",
-        "relay_send_message",
-        "relay_plan_item",
-        "relay_assign_task",
-        "relay_merge_task",
-        "relay_request_resource",
-        "relay_release_resource",
-        "relay_cancel_task",
-        "relay_close_crew",
-        // F1: force-handover.
-        "relay_handover_task",
-        // F8: step progress.
-        "relay_post_step",
-        "relay_limit_pause",
-        // Queue cutover: the claim loop.
-        "relay_claim_next",
-        "relay_claim_task",
-        "relay_claim_review",
-        "relay_checkpoint_task",
-        "relay_release_task",
-        "relay_limit_resume",
-        "relay_get_queue",
     ];
 
     fn tools() -> Vec<Value> {
@@ -2862,10 +2212,10 @@ mod tests {
 
     #[test]
     fn tools_map_to_modules() {
-        assert_eq!(super::tool_module("relay_claim_task"), Some("relay-runs-autonomy"));
+        assert_eq!(super::tool_module("start_run"), Some("runs-planning"));
+        assert_eq!(super::tool_module("recommend_playbook"), Some("runs-planning"));
         assert_eq!(super::tool_module("search"), Some("code-intelligence"));
         assert_eq!(super::tool_module("get_rules"), Some("governance-scopes"));
-        assert_eq!(super::tool_module("relay_bogus_tool"), Some("relay-runs-autonomy"));
         assert_eq!(super::tool_module("definitely_not_a_tool"), None);
     }
 
@@ -2879,22 +2229,19 @@ mod tests {
 
     #[test]
     fn listing_hides_off_module_tools() {
-        use sensei_bootstrap::toggles::{ModuleState, ToggleManifest};
+        use sensei_foundation::toggles::{ModuleState, ToggleManifest};
         let manifest = ToggleManifest {
             release: "v1".to_string(),
-            modules: [(
-                "relay-runs-autonomy".to_string(),
-                ModuleState { state: "off".to_string() },
-            )]
-            .into_iter()
-            .collect(),
+            modules: [("code-intelligence".to_string(), ModuleState { state: "off".to_string() })]
+                .into_iter()
+                .collect(),
         };
         let listed = super::handle_list_tools_with(&manifest);
         let names: Vec<&str> =
             listed["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        assert!(!names.contains(&"relay_claim_task"));
-        assert!(!names.contains(&"start_run"));
-        assert!(names.contains(&"search"));
+        assert!(!names.contains(&"search"));
+        // Another module's tools stay listed.
+        assert!(names.contains(&"start_run"));
     }
     fn tool_named<'a>(ts: &'a [Value], name: &str) -> &'a Value {
         ts.iter()
@@ -3484,7 +2831,7 @@ mod tests {
         // workspace defaults to the resolved repo name (cwd→workspace convention).
         let req = daemon_request_for(
             "start_run",
-            &json!({ "goal": "ship the relay engine" }),
+            &json!({ "goal": "ship the planner" }),
             "/cwd",
             Some("sensei"),
         )
@@ -3492,7 +2839,7 @@ mod tests {
         assert_eq!(req.method, HttpMethod::Post);
         assert_eq!(req.path, "/api/runs");
         let body = req.body.clone().unwrap();
-        assert_eq!(body["goal"], "ship the relay engine");
+        assert_eq!(body["goal"], "ship the planner");
         assert_eq!(body["workspace"], "sensei", "unset workspace defaults to the resolved repo");
         assert!(body.get("plan_ref").is_none(), "no plan_ref key when omitted");
 
@@ -4390,282 +3737,6 @@ mod tests {
         );
     }
 
-    // ── Relay lanes (slice 1, item 2) ───────────────────────────────────────
-    // Phase A pins the shapes; the schemas, arms and sender loop are phase-B
-    // implementation. Tool names carry the `relay_` prefix (no contract fixes
-    // MCP names; the prefix avoids collisions with future unprefixed tools).
-    // Q-marked tests encode a recommendation, not a settled reading.
-
-    const RELAY_TOOLS: &[&str] = &[
-        "relay_register",
-        "relay_heartbeat",
-        "relay_reregister",
-        "relay_unregister",
-        "relay_get_tasks",
-        "relay_wait_for_task",
-        "relay_report_task",
-        "relay_submit_review",
-        "relay_ask_decision",
-        "relay_answer_decision",
-        "relay_send_message",
-        "relay_plan_item",
-        "relay_assign_task",
-        "relay_merge_task",
-        "relay_request_resource",
-        "relay_release_resource",
-        "relay_cancel_task",
-        "relay_close_crew",
-        // F1: force-handover.
-        "relay_handover_task",
-        // F8: step progress.
-        "relay_post_step",
-        "relay_limit_pause",
-        // Queue cutover: the claim loop.
-        "relay_claim_next",
-        "relay_claim_task",
-        "relay_claim_review",
-        "relay_checkpoint_task",
-        "relay_release_task",
-        "relay_limit_resume",
-        "relay_get_queue",
-    ];
-
-    const LANE_ID: &str = "01938931-0000-7000-8000-000000000001";
-    const TOKEN: &str = "tok-test-1";
-
-    fn auth_header(token: &str) -> (String, String) {
-        ("authorization".into(), ["Bearer", token].join(" "))
-    }
-
-    fn lane_args(extra: Value) -> Value {
-        let mut obj = extra.as_object().cloned().unwrap_or_default();
-        obj.insert("lane_id".into(), json!(LANE_ID));
-        obj.insert("lane_token".into(), json!(TOKEN));
-        Value::Object(obj)
-    }
-
-    /// The request carries the token ONLY in the headers — never the path,
-    /// query or body (tokens must not land in access logs).
-    fn assert_token_only_in_headers(req: &DaemonRequest, token: &str) {
-        assert!(!req.path.contains(token), "token in path: {}", req.path);
-        for (k, v) in &req.query {
-            assert!(!k.contains(token) && !v.contains(token), "token in query: {k}={v}");
-        }
-        if let Some(body) = &req.body {
-            assert!(!body.to_string().contains(token), "token in body: {body}");
-        }
-        assert!(req.headers.contains(&auth_header(token)), "no auth header: {req:?}");
-    }
-
-    /// #399: every field the broker caps at 600 chars says so in its own
-    /// parameter description, and `relay_register` says the caps are spelled
-    /// out in the guidance it answers — so an MCP lane learns the cap from the
-    /// catalog, never from a 422.
-    #[test]
-    fn relay_tools_name_the_600_char_cap_on_every_capped_field() {
-        let ts = tools();
-        for (tool, param) in [
-            ("relay_send_message", "text"),
-            ("relay_assign_task", "brief"),
-            ("relay_report_task", "summary"),
-            ("relay_submit_review", "summary"),
-            ("relay_ask_decision", "question"),
-            ("relay_answer_decision", "note"),
-            ("relay_merge_task", "note"),
-            ("relay_handover_task", "note"),
-            ("relay_limit_pause", "note"),
-            ("relay_post_step", "title"),
-            ("relay_post_step", "reason"),
-        ] {
-            let desc = tool_named(&ts, tool)["inputSchema"]["properties"][param]["description"]
-                .as_str()
-                .unwrap_or_else(|| panic!("{tool}.{param} has no description"));
-            assert!(desc.contains("600"), "{tool}.{param} must name the 600-char cap: {desc}");
-        }
-        let register = tool_named(&ts, "relay_register")["description"].as_str().unwrap();
-        assert!(
-            register.contains("600"),
-            "relay_register points a lane at the caps its guidance spells out: {register}"
-        );
-    }
-
-    #[test]
-    fn relay_tools_are_listed() {
-        let tools = handle_list_tools();
-        let names: Vec<&str> =
-            tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        for tool in RELAY_TOOLS {
-            assert!(names.contains(tool), "{tool} is listed");
-        }
-    }
-
-    #[test]
-    fn relay_register_requires_family_only() {
-        // Queue cutover (#402): role defaults to contributor and crew_id to
-        // the single active crew — only the family is required.
-        assert_eq!(missing_required("relay_register", &json!({})), vec!["family"]);
-        assert!(missing_required("relay_register", &json!({"family": "x"})).is_empty());
-        assert!(
-            missing_required("relay_register", &json!({"role": "contributor", "family": "x"}))
-                .is_empty()
-        );
-    }
-
-    // ── Queue cutover (phase 3): the claim loop over MCP ──
-
-    #[test]
-    fn relay_tool_list_names_the_queue_tools() {
-        let ts = tools();
-        for tool in [
-            "relay_claim_next",
-            "relay_claim_task",
-            "relay_claim_review",
-            "relay_checkpoint_task",
-            "relay_release_task",
-            "relay_limit_resume",
-            "relay_get_queue",
-        ] {
-            let missing = missing_required(tool, &json!({}));
-            assert!(
-                missing.starts_with(&["lane_id".to_string(), "lane_token".to_string()]),
-                "{tool} is a lane call: {missing:?}"
-            );
-            assert!(
-                !tool_named(&ts, tool)["description"].as_str().unwrap_or("").is_empty(),
-                "{tool} says what it does"
-            );
-        }
-        for tool in [
-            "relay_claim_task",
-            "relay_claim_review",
-            "relay_checkpoint_task",
-            "relay_release_task",
-        ] {
-            assert_eq!(missing_required(tool, &lane_args(json!({}))), vec!["task_id"], "{tool}");
-        }
-        // A run is the person's to create: not a lane tool.
-        assert!(ts.iter().all(|t| t["name"] != "relay_create_run"));
-        let claim = tool_named(&ts, "relay_claim_next")["description"].as_str().unwrap();
-        assert!(claim.contains("review") && claim.contains("never your own"), "{claim}");
-        let checkpoint = tool_named(&ts, "relay_checkpoint_task");
-        for key in ["current_step", "notes", "steps"] {
-            assert!(
-                checkpoint["inputSchema"]["properties"][key].is_object(),
-                "checkpoint takes {key}"
-            );
-        }
-        let release = tool_named(&ts, "relay_release_task")["inputSchema"]["properties"]["reason"]
-            ["description"]
-            .as_str()
-            .unwrap();
-        assert!(release.contains("600"), "the release reason names the cap: {release}");
-        // The older tools say what the daemon now does.
-        let get_tasks = tool_named(&ts, "relay_get_tasks")["description"].as_str().unwrap();
-        assert!(
-            get_tasks.contains("never starts") && get_tasks.contains("relay_claim_next"),
-            "{get_tasks}"
-        );
-        let report = tool_named(&ts, "relay_report_task")["description"].as_str().unwrap();
-        assert!(
-            report.contains("relay_upstream_deps_unmet") && report.contains("floats"),
-            "{report}"
-        );
-        let review = tool_named(&ts, "relay_submit_review")["description"].as_str().unwrap();
-        assert!(review.contains("gate"), "{review}");
-        let register = tool_named(&ts, "relay_register");
-        assert!(register["inputSchema"]["properties"]["suggested_name"].is_object());
-        assert!(
-            register["inputSchema"]["properties"]["host"].is_object(),
-            "#396: the editor the session runs in"
-        );
-        assert!(
-            register["inputSchema"]["properties"]["role"]["description"]
-                .as_str()
-                .unwrap()
-                .contains("contributor"),
-            "role documents its default"
-        );
-        let wait = tool_named(&ts, "relay_wait_for_task");
-        assert!(wait["inputSchema"]["properties"]["timeout_seconds"].is_object());
-    }
-
-    #[test]
-    fn claim_next_dispatch_posts_with_bearer_and_no_token_in_body() {
-        let req =
-            daemon_request_for("relay_claim_next", &lane_args(json!({})), "/cwd", None).unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/claim_next");
-        assert_eq!(req.body.as_ref().unwrap(), &json!({"lane_id": LANE_ID}));
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn claim_release_checkpoint_dispatch_name_the_task_and_forward_their_fields() {
-        let t = "01938931-0000-7000-8000-0000000000f9";
-        for (tool, op) in [("relay_claim_task", "claim"), ("relay_claim_review", "claim_review")] {
-            let req =
-                daemon_request_for(tool, &lane_args(json!({"task_id": t})), "/cwd", None).unwrap();
-            assert_eq!(req.method, HttpMethod::Post, "{tool}");
-            assert_eq!(req.path, format!("/api/relay/tasks/{t}/{op}"), "{tool}");
-            assert_eq!(req.body.as_ref().unwrap(), &json!({"lane_id": LANE_ID}), "{tool}");
-            assert_token_only_in_headers(&req, TOKEN);
-        }
-        let req = daemon_request_for(
-            "relay_checkpoint_task",
-            &lane_args(json!({
-                "task_id": t, "current_step": "clippy", "notes": "two left",
-                "steps": [{"key": "ddl", "title": "Apply", "state": "done"}],
-            })),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.path, format!("/api/relay/tasks/{t}/checkpoint"));
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["current_step"], "clippy");
-        assert_eq!(body["notes"], "two left");
-        assert_eq!(body["steps"][0]["key"], "ddl");
-        assert!(body.get("reason").is_none(), "absent stays absent");
-        assert_token_only_in_headers(&req, TOKEN);
-        let req = daemon_request_for(
-            "relay_release_task",
-            &lane_args(json!({"task_id": t, "reason": "Blocked on the schema."})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.path, format!("/api/relay/tasks/{t}/release"));
-        assert_eq!(
-            req.body.as_ref().unwrap(),
-            &json!({"lane_id": LANE_ID, "reason": "Blocked on the schema."})
-        );
-        let req = daemon_request_for(
-            "relay_release_task",
-            &lane_args(json!({"task_id": t})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.body.as_ref().unwrap(), &json!({"lane_id": LANE_ID}));
-    }
-
-    #[test]
-    fn limit_resume_and_get_queue_dispatch() {
-        let req =
-            daemon_request_for("relay_limit_resume", &lane_args(json!({})), "/cwd", None).unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/limit_resume");
-        assert_eq!(req.body.as_ref().unwrap(), &json!({"lane_id": LANE_ID}));
-        assert_token_only_in_headers(&req, TOKEN);
-        let req =
-            daemon_request_for("relay_get_queue", &lane_args(json!({})), "/cwd", None).unwrap();
-        assert_eq!(req.method, HttpMethod::Get);
-        assert_eq!(req.path, "/api/relay/queue");
-        assert!(req.query.contains(&("lane_id".to_string(), LANE_ID.to_string())));
-        assert!(req.body.is_none());
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
     fn env(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
@@ -4713,620 +3784,5 @@ mod tests {
         assert_eq!(detect_host(Some("muse"), &env(&[])), None);
         assert_eq!(detect_host(None, &env(&[])), None);
         assert_eq!(detect_host(Some("claude-code"), &env(&[("TERM_PROGRAM", "iTerm.app")])), None);
-    }
-
-    /// #455 5.2: the register body carries what the binary detected, omits it when
-    /// nothing was, and still forwards the self-reported host. A `host_detected`
-    /// the assistant passed itself is never forwarded: only the binary detects.
-    #[test]
-    fn register_body_carries_the_detected_host_beside_the_reported_one() {
-        let args = json!({"family": "claude-code", "host": "cursor"});
-        let req = daemon_request_for(
-            "relay_register",
-            &with_detected_host(&args, Some("zed")),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["host_detected"], "zed");
-        assert_eq!(body["host"], "cursor");
-
-        let req =
-            daemon_request_for("relay_register", &with_detected_host(&args, None), "/cwd", None)
-                .unwrap();
-        let body = req.body.as_ref().unwrap();
-        assert!(body.get("host_detected").is_none(), "nothing detected: the key is omitted");
-        assert_eq!(body["host"], "cursor");
-
-        let forged = json!({"family": "claude-code", "host_detected": "zed"});
-        let req =
-            daemon_request_for("relay_register", &with_detected_host(&forged, None), "/cwd", None)
-                .unwrap();
-        assert!(req.body.as_ref().unwrap().get("host_detected").is_none());
-    }
-
-    #[test]
-    fn register_dispatch_forwards_suggested_name_and_omits_role_when_absent() {
-        let req = daemon_request_for(
-            "relay_register",
-            &json!({"family": "claude-code", "suggested_name": "worker-alpha", "host": "cursor"}),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["suggested_name"], "worker-alpha");
-        assert_eq!(body["host"], "cursor", "#396: the host rides register");
-        assert!(
-            body.get("role").is_none(),
-            "absent stays absent: the daemon defaults to contributor"
-        );
-        assert!(
-            body.get("crew_id").is_none(),
-            "absent stays absent: the daemon joins the active crew"
-        );
-        assert!(req.headers.iter().all(|(k, _)| k != "authorization"), "register mints the token");
-    }
-
-    #[test]
-    fn wait_request_carries_timeout_seconds_when_given() {
-        let req = build_relay_wait_request(LANE_ID, TOKEN, None, Some(30));
-        assert!(
-            req.query.contains(&("timeout_seconds".to_string(), "30".to_string())),
-            "{:?}",
-            req.query
-        );
-        assert!(!req.query.iter().any(|(k, _)| k == "timeout_ms"));
-        // Both given: both ride; the daemon reads timeout_ms first.
-        let req = build_relay_wait_request(LANE_ID, TOKEN, Some(5_000), Some(30));
-        assert!(req.query.contains(&("timeout_ms".to_string(), "5000".to_string())));
-        assert!(req.query.contains(&("timeout_seconds".to_string(), "30".to_string())));
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_lane_calls_require_identity() {
-        for tool in ["relay_heartbeat", "relay_get_tasks", "relay_report_task"] {
-            assert_eq!(
-                missing_required(tool, &json!({})),
-                vec!["lane_id", "lane_token"],
-                "{tool} requires identity"
-            );
-        }
-    }
-
-    #[test]
-    fn relay_register_posts_lane_shape_unauthenticated() {
-        // Register MINTS the token, so it carries no auth header (consistent
-        // with the daemon's localhost trust: tokens bind lane identity, not
-        // machine access).
-        let req = daemon_request_for(
-            "relay_register",
-            &json!({"role": "contributor", "family": "claude-code",
-                    "crew_id": "c1", "capabilities": ["rust"]}),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/register");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["role"], "contributor");
-        assert_eq!(body["family"], "claude-code");
-        assert_eq!(body["crew_id"], "c1");
-        assert_eq!(body["capabilities"], json!(["rust"]));
-        assert!(req.headers.is_empty());
-    }
-
-    #[test]
-    fn relay_heartbeat_posts_with_auth() {
-        let req =
-            daemon_request_for("relay_heartbeat", &lane_args(json!({})), "/cwd", None).unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/heartbeat");
-        assert_eq!(req.body.as_ref().unwrap()["lane_id"], LANE_ID);
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_get_tasks_gets_with_auth() {
-        let req =
-            daemon_request_for("relay_get_tasks", &lane_args(json!({})), "/cwd", None).unwrap();
-        assert_eq!(req.method, HttpMethod::Get);
-        assert_eq!(req.path, "/api/relay/tasks");
-        assert!(req.query.contains(&("lane_id".to_string(), LANE_ID.to_string())));
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_wait_is_inline_for_the_long_hold() {
-        // A hold of up to 50 s needs the binary's longer-timeout client, so
-        // `daemon_request_for` returns None (the infer/embed pattern, Q10).
-        assert!(
-            daemon_request_for("relay_wait_for_task", &lane_args(json!({})), "/cwd", None)
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn relay_wait_builder_shapes_hold_open() {
-        let req = build_relay_wait_request(LANE_ID, TOKEN, Some(5_000), None);
-        assert_eq!(req.method, HttpMethod::Get);
-        assert_eq!(req.path, "/api/relay/tasks/wait");
-        assert!(req.query.contains(&("lane_id".to_string(), LANE_ID.to_string())));
-        assert!(req.query.contains(&("timeout_ms".to_string(), "5000".to_string())));
-        assert_token_only_in_headers(&req, TOKEN);
-        // Omitted → the key is absent (never null-filled); the daemon
-        // applies its default.
-        let req = build_relay_wait_request(LANE_ID, TOKEN, None, None);
-        assert!(!req.query.iter().any(|(k, _)| k == "timeout_ms"));
-        assert!(!req.query.iter().any(|(k, _)| k == "timeout_seconds"));
-    }
-
-    #[test]
-    fn relay_assign_splits_caller_and_assignee() {
-        // Q13 settled: `lane_id` is the calling coordinator, `to_lane` the
-        // assignee; both uuids (Q1 settled).
-        let to_lane = "01938931-0000-7000-8000-000000000002";
-        let req = daemon_request_for(
-            "relay_assign_task",
-            &lane_args(json!({"task_id": "t1", "to_lane": to_lane,
-                              "title": "T", "phase": "tests"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/t1/assign");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["lane_id"], LANE_ID);
-        assert_eq!(body["to_lane"], to_lane);
-        assert_eq!(body["phase"], "tests");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_report_forwards_turn_shape() {
-        let req = daemon_request_for(
-            "relay_report_task",
-            &lane_args(json!({"task_id": "t1", "phase": "impl", "round": 2,
-                              "summary": {"changed": "c", "look_at": "l", "flags": null},
-                              "files": [{"path": "a", "added": 1, "removed": 0}]})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.path, "/api/relay/tasks/t1/report");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["phase"], "impl");
-        assert_eq!(body["round"], 2);
-        assert_eq!(body["summary"]["changed"], "c");
-        assert_eq!(body["files"][0]["path"], "a");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_report_forwards_partial_flag() {
-        // F1: an explicit partial flag rides to the daemon; omitted it
-        // stays absent (never null-filled) and the report is full.
-        let req = daemon_request_for(
-            "relay_report_task",
-            &lane_args(json!({"task_id": "t1", "phase": "impl", "round": 1,
-                              "summary": {"changed": "c"}, "partial": true})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.path, "/api/relay/tasks/t1/report");
-        assert_eq!(req.body.as_ref().unwrap()["partial"].as_bool(), Some(true));
-        let req = daemon_request_for(
-            "relay_report_task",
-            &lane_args(json!({"task_id": "t1", "phase": "impl", "round": 1,
-                              "summary": {"changed": "c"}})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert!(req.body.as_ref().unwrap().get("partial").is_none());
-    }
-
-    #[test]
-    fn relay_post_step_sends_step_with_auth() {
-        // F8: a step update posts lane_id + key/title/state to the steps
-        // route, the token riding the Authorization header only.
-        let req = daemon_request_for(
-            "relay_post_step",
-            &lane_args(
-                json!({"task_id": "t1", "key": "scaffold", "title": "Scaffold", "state": "open"}),
-            ),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/t1/steps");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["lane_id"], LANE_ID);
-        assert_eq!(body["key"], "scaffold");
-        assert_eq!(body["state"], "open");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_handover_posts_with_auth() {
-        // F1: handover posts lane_id + to_lane to the task route, the
-        // token riding the Authorization header only.
-        let req = daemon_request_for(
-            "relay_handover_task",
-            &lane_args(json!({"task_id": "t1", "to_lane": LANE_ID})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/t1/handover");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["lane_id"], LANE_ID);
-        assert_eq!(body["to_lane"], LANE_ID);
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_limit_pause_posts_with_auth() {
-        // Limit exhaustion posts lane_id + scope (+ optional resumes_at /
-        // note) to the pause route, the token on the header only; scope
-        // is required.
-        assert_eq!(missing_required("relay_limit_pause", &lane_args(json!({}))), vec!["scope"]);
-        let req = daemon_request_for(
-            "relay_limit_pause",
-            &lane_args(json!({"scope": "weekly", "resumes_at": "2030-01-01T00:00:00Z"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/limit_pause");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["lane_id"], LANE_ID);
-        assert_eq!(body["scope"], "weekly");
-        assert_eq!(body["resumes_at"], "2030-01-01T00:00:00Z");
-        assert!(body.get("note").is_none());
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_message_requires_to_and_text() {
-        assert_eq!(
-            missing_required("relay_send_message", &lane_args(json!({}))),
-            vec!["to", "text"]
-        );
-        let req = daemon_request_for(
-            "relay_send_message",
-            &lane_args(json!({"to": {"kind": "everyone"}, "text": "hi"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/messages");
-        assert_eq!(req.body.as_ref().unwrap()["text"], "hi");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_lane_surface_daemon_set() {
-        // Q12 settled: lanes omit `surface`; the daemon sets `lane`. The MCP
-        // schema never requires it, and forwards it verbatim when given (the
-        // daemon validates).
-        assert!(
-            missing_required(
-                "relay_send_message",
-                &lane_args(json!({"to": {"kind": "lane", "lane_id": LANE_ID}, "text": "hi"}))
-            )
-            .is_empty()
-        );
-        let req = daemon_request_for(
-            "relay_send_message",
-            &lane_args(json!({"to": {"kind": "everyone"}, "text": "hi", "surface": "desktop"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.body.as_ref().unwrap()["surface"], "desktop");
-        let req = daemon_request_for(
-            "relay_send_message",
-            &lane_args(json!({"to": {"kind": "everyone"}, "text": "hi"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert!(req.body.as_ref().unwrap().get("surface").is_none());
-    }
-
-    #[test]
-    fn relay_register_forwards_crew_mint_fields() {
-        // Q6 settled: a coordinator's mint carries goal/repo_key/workspace_id.
-        let req = daemon_request_for(
-            "relay_register",
-            &json!({"role": "coordinator", "family": "claude-code",
-                    "goal": "Ship it", "repo_key": "github.com/o/r", "workspace_id": "w1"}),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["goal"], "Ship it");
-        assert_eq!(body["repo_key"], "github.com/o/r");
-        assert_eq!(body["workspace_id"], "w1");
-    }
-
-    // ── Part 2: the remaining tools' request shapes ──
-
-    #[test]
-    fn relay_reregister_and_unregister_post_with_auth() {
-        for tool in ["relay_reregister", "relay_unregister"] {
-            let req = daemon_request_for(tool, &lane_args(json!({})), "/cwd", None).unwrap();
-            assert_eq!(req.method, HttpMethod::Post);
-            assert_eq!(req.path, format!("/api/relay/{}", tool.strip_prefix("relay_").unwrap()));
-            assert_eq!(req.body.as_ref().unwrap()["lane_id"], LANE_ID);
-            assert_token_only_in_headers(&req, TOKEN);
-        }
-    }
-
-    #[test]
-    fn relay_submit_review_posts_turn_shape() {
-        let req = daemon_request_for(
-            "relay_submit_review",
-            &lane_args(json!({"task_id": "t1", "verdict": "approved", "summary": "Clean."})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/t1/review");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["verdict"], "approved");
-        assert_eq!(body["summary"], "Clean.");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_ask_posts_decision_shape() {
-        let req = daemon_request_for(
-            "relay_ask_decision",
-            &lane_args(json!({"question": "Where?",
-                              "options": [{"id": "db", "label": "Db"}],
-                              "blocks": ["t1"], "asked_of": "person"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/decisions");
-        assert_eq!(req.body.as_ref().unwrap()["asked_of"], "person");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_answer_posts_to_decision() {
-        let req = daemon_request_for(
-            "relay_answer_decision",
-            &lane_args(json!({"decision_id": "d1", "option": "db"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/decisions/d1/answer");
-        assert_eq!(req.body.as_ref().unwrap()["option"], "db");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_ask_forwards_a_forms_fields_in_the_lanes_order_389() {
-        // Without a layout, the order the lane wrote `properties` in is the
-        // order the form shows; a sorted map would reorder it before the daemon.
-        let args: Value = serde_json::from_str(
-            r#"{"question": "Where?", "asked_of": "person", "response": {"schema": {
-                "type": "object", "properties": {
-                    "target": {"type": "string"}, "count": {"type": "integer"},
-                    "ship": {"type": "boolean"}}}}}"#,
-        )
-        .unwrap();
-        let req = daemon_request_for("relay_ask_decision", &lane_args(args), "/cwd", None).unwrap();
-        let body = req.body.unwrap();
-        let names: Vec<&str> = body["response"]["schema"]["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names, ["target", "count", "ship"]);
-    }
-
-    #[test]
-    fn relay_ask_and_answer_forward_a_form_389() {
-        let response = json!({"schema": {"type": "object",
-            "properties": {"path": {"type": "string"}}, "required": ["path"]}});
-        let req = daemon_request_for(
-            "relay_ask_decision",
-            &lane_args(json!({"question": "Where?", "response": response, "asked_of": "person"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.body.as_ref().unwrap()["response"], response);
-        let req = daemon_request_for(
-            "relay_answer_decision",
-            &lane_args(json!({"decision_id": "d1", "values": {"path": "src/"}})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.body.as_ref().unwrap()["values"], json!({"path": "src/"}));
-        assert!(req.body.as_ref().unwrap().get("option").is_none());
-    }
-
-    #[test]
-    fn relay_plan_posts_item_shape() {
-        let req = daemon_request_for(
-            "relay_plan_item",
-            &lane_args(json!({"title": "T", "phase": "tests", "repo_key": "github.com/o/r"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/plan");
-        assert_eq!(req.body.as_ref().unwrap()["phase"], "tests");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_merge_posts_merge_shape() {
-        let req = daemon_request_for(
-            "relay_merge_task",
-            &lane_args(json!({"task_id": "t1", "commits": ["abc"], "into": "develop"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/t1/merge");
-        assert_eq!(req.body.as_ref().unwrap()["into"], "develop");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_cancel_posts_cancel_shape() {
-        let req = daemon_request_for(
-            "relay_cancel_task",
-            &lane_args(json!({"task_id": "t1"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/tasks/t1/cancel");
-        assert_eq!(req.body.as_ref().unwrap()["lane_id"], LANE_ID);
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_close_posts_close_shape() {
-        let req = daemon_request_for(
-            "relay_close_crew",
-            &lane_args(json!({"crew_id": "c1"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/crews/c1/close");
-        assert_eq!(req.body.as_ref().unwrap()["lane_id"], LANE_ID);
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_cancel_close_require_ids() {
-        assert!(
-            missing_required("relay_cancel_task", &lane_args(json!({})))
-                .contains(&"task_id".to_string())
-        );
-        assert!(
-            missing_required("relay_close_crew", &lane_args(json!({})))
-                .contains(&"crew_id".to_string())
-        );
-    }
-
-    #[test]
-    fn relay_required_args_per_tool() {
-        // to_lane is required: unassigned tasks are plan's, not assign's.
-        assert!(
-            missing_required("relay_assign_task", &lane_args(json!({"task_id": "t1"})))
-                .contains(&"to_lane".to_string())
-        );
-        assert_eq!(
-            missing_required("relay_submit_review", &lane_args(json!({"task_id": "t1"}))),
-            vec!["verdict", "summary"]
-        );
-        // #389: options or response, option or values — the daemon enforces one-of.
-        assert_eq!(
-            missing_required("relay_ask_decision", &lane_args(json!({}))),
-            vec!["question", "asked_of"]
-        );
-        assert_eq!(
-            missing_required("relay_answer_decision", &lane_args(json!({}))),
-            vec!["decision_id"]
-        );
-    }
-
-    #[test]
-    fn relay_existing_tools_unaffected() {
-        // Guard: the phase-B match insertion must not move existing arms.
-        let req = daemon_request_for(
-            "update_phase",
-            &json!({ "phase": "build", "workspace": "torii" }),
-            "/cwd",
-            Some("sensei"),
-        )
-        .unwrap();
-        assert_eq!(req.path, "/api/state/torii");
-        let req = daemon_request_for("search", &json!({ "query": "foo" }), "/cwd", Some("sensei"))
-            .unwrap();
-        assert_eq!(req.path, "/api/mcp/call");
-    }
-
-    #[test]
-    fn relay_resource_tools_are_listed() {
-        let tools = handle_list_tools();
-        let names: Vec<&str> =
-            tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        for tool in ["relay_request_resource", "relay_release_resource"] {
-            assert!(names.contains(&tool), "{tool} is listed");
-        }
-    }
-
-    #[test]
-    fn relay_request_resource_posts_shape() {
-        assert_eq!(
-            missing_required("relay_request_resource", &lane_args(json!({}))),
-            vec!["resource"]
-        );
-        let req = daemon_request_for(
-            "relay_request_resource",
-            &lane_args(json!({"resource": "rust-build"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/resources/request");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["lane_id"], LANE_ID);
-        assert_eq!(body["resource"], "rust-build");
-        assert_token_only_in_headers(&req, TOKEN);
-    }
-
-    #[test]
-    fn relay_release_resource_posts_shape() {
-        assert_eq!(
-            missing_required("relay_release_resource", &lane_args(json!({}))),
-            vec!["resource"]
-        );
-        let req = daemon_request_for(
-            "relay_release_resource",
-            &lane_args(json!({"resource": "rust-build"})),
-            "/cwd",
-            None,
-        )
-        .unwrap();
-        assert_eq!(req.method, HttpMethod::Post);
-        assert_eq!(req.path, "/api/relay/resources/release");
-        let body = req.body.as_ref().unwrap();
-        assert_eq!(body["lane_id"], LANE_ID);
-        assert_eq!(body["resource"], "rust-build");
-        assert_token_only_in_headers(&req, TOKEN);
     }
 }

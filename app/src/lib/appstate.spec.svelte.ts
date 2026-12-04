@@ -15,6 +15,7 @@ const apiMock = {
   tryDeleteConfig: vi.fn().mockResolvedValue({ ok: true, data: undefined }),
   tryListWorkspaces: vi.fn().mockResolvedValue({ ok: true, data: [] }),
   tryGetToggleStates: vi.fn().mockResolvedValue({ ok: true, data: { states: {}, local_overrides: [] } }),
+  tryGetAddons: vi.fn().mockResolvedValue({ ok: true, data: { addons: [] } }),
 };
 
 vi.mock('./api.js', async (importOriginal) => ({
@@ -369,6 +370,23 @@ describe('AppState', () => {
     await state.loadToggleStates();
     expect(state.toggleStates).toEqual({});
     expect(state.toggleLocalOverrides).toEqual([]);
+  });
+
+  // ── loadAddons (relay spec E3) ────────────────────────────────────
+
+  it('loadAddons caches the installed add-ons the nav shows', async () => {
+    const fake = { name: 'fake', module: 'fake', url: 'http://127.0.0.1:7799/', title: 'Fake', glyph: '継' };
+    apiMock.tryGetAddons.mockResolvedValueOnce({ ok: true, data: { addons: [fake] } });
+    await state.loadAddons();
+    expect(state.addons).toEqual([fake]);
+    expect(state.addonsError).toBeNull();
+  });
+
+  it('loadAddons says why when the read fails, never an invented empty list', async () => {
+    apiMock.tryGetAddons.mockResolvedValueOnce({ ok: false, error: { status: 500, message: 'unreadable' } });
+    await state.loadAddons();
+    expect(state.addons).toEqual([]);
+    expect(state.addonsError).toContain('unreadable');
   });
 
   it('reset clears the cached workspace count', async () => {

@@ -220,11 +220,6 @@ impl StreamFrame {
     pub fn id(&self) -> u64 {
         self.id
     }
-
-    /// The crew this frame names, if any — the relay stream's narrowing key.
-    pub fn payload_crew(&self) -> Option<&str> {
-        self.data.get("crew_id").and_then(|v| v.as_str())
-    }
 }
 
 /// Stable error code for a freeform task error string. The watchdog prefix
@@ -238,19 +233,17 @@ fn error_code_for(error: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamKind {
     Scan,
-    Relay,
     Tasks,
 }
 
 /// Per-stream allowlist. `stream` (lag/heartbeat meta) passes everywhere;
-/// the scan socket carries scan entities only — relay traffic stays out.
+/// the scan socket carries scan entities only.
 pub fn allows_entity(kind: StreamKind, entity: &str) -> bool {
     if entity == "stream" {
         return true;
     }
     match kind {
         StreamKind::Scan => matches!(entity, "workspace" | "folder" | "activity" | "assistant"),
-        StreamKind::Relay => StateEvent::is_relay_family(entity),
         StreamKind::Tasks => matches!(
             entity,
             "job"
@@ -481,13 +474,18 @@ mod tests {
     /// action, key, payload — terminals and errors only when set.
     #[test]
     fn frame_serializes_the_uniform_envelope() {
-        let event = sensei_model::model::events::StateEvent::relay("message");
+        let event = sensei_model::model::events::StateEvent::new(
+            sensei_model::model::events::Action::Add,
+            "job",
+            "message".into(),
+            serde_json::json!({ "op": "message" }),
+        );
         let frame = StreamFrame::live(41, event);
         let json = serde_json::to_value(&frame).unwrap();
         assert_eq!(json["v"], 1);
         assert_eq!(json["id"], 41);
         assert!(json["ts"].as_str().unwrap().contains('T'));
-        assert_eq!(json["entity"], "relay");
+        assert_eq!(json["entity"], "job");
         assert_eq!(json["action"], "add");
         assert_eq!(json["key"], "message");
         assert_eq!(json["data"]["op"], "message");
@@ -591,17 +589,15 @@ mod tests {
         assert_eq!(w["data"]["settled"], 5);
     }
 
-    /// The scan socket carries scan entities only — relay traffic stays out.
+    /// The scan socket carries scan entities only.
     #[test]
-    fn scan_allowlist_excludes_relay_traffic() {
+    fn scan_allowlist_carries_scan_entities_only() {
         assert!(allows_entity(StreamKind::Scan, "workspace"));
         assert!(allows_entity(StreamKind::Scan, "folder"));
         assert!(allows_entity(StreamKind::Scan, "activity"));
         assert!(allows_entity(StreamKind::Scan, "assistant"));
         assert!(!allows_entity(StreamKind::Scan, "task"));
         assert!(!allows_entity(StreamKind::Scan, "lane"));
-        assert!(allows_entity(StreamKind::Relay, "task"));
-        assert!(!allows_entity(StreamKind::Relay, "folder"));
     }
 
     /// The ring assigns cursor ids and replays what a reconnect missed;
@@ -624,9 +620,11 @@ mod tests {
     }
 
     fn test_event(entity: &str, key: &str) -> sensei_model::model::events::StateEvent {
-        let mut e = sensei_model::model::events::StateEvent::relay("test");
-        e.entity = entity.to_string();
-        e.key = key.to_string();
-        e
+        sensei_model::model::events::StateEvent::new(
+            sensei_model::model::events::Action::Add,
+            entity,
+            key.to_string(),
+            serde_json::json!({}),
+        )
     }
 }

@@ -32,13 +32,8 @@ test('the last converted reads land', async ({ tauriPage }) => {
   const cards = (await tauriPage.evaluate(`document.querySelectorAll('[data-testid="source-card"]').length`)) as number;
   const know = (await tauriPage.evaluate(`document.querySelectorAll('.text-error').length`)) as number;
 
-  // Relay is the last converted read: the crew and its queue from one view.
-  await navigateTo(tauriPage, `/workspace/${sensei.id}/relay`);
-  await expect.poll(() => tauriPage.evaluate(`!!document.querySelector('[data-screen="relay"]')`), { timeout: 30_000 }).toBe(true);
-  const relay = (await tauriPage.evaluate(errors)) as number;
-
-  console.log(`\n[inspect] learnings active ${shownActive} (daemon ${active}); sources ${cards} (daemon ${sources}); relay errors ${relay}; errors ${[learn, know, relay]}`);
-  expect([learn, know, relay]).toEqual([0, 0, 0]);
+  console.log(`\n[inspect] learnings active ${shownActive} (daemon ${active}); sources ${cards} (daemon ${sources}); errors ${[learn, know]}`);
+  expect([learn, know]).toEqual([0, 0]);
   expect(Number(shownActive)).toBe(active);
   expect(cards).toBe(sources);
 });

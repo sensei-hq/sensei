@@ -5,7 +5,6 @@ pub mod checkers;
 pub mod graph;
 pub mod ids;
 pub mod platforms;
-pub mod process_util;
 pub mod provider;
 pub mod resolver;
 pub mod resolvers;

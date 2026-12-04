@@ -32,7 +32,7 @@ pub fn clear_in(dir: &Path) {
 }
 
 fn dir() -> PathBuf {
-    crate::SenseiConfig::from_env().sensei_dir()
+    sensei_foundation::SenseiConfig::from_env().sensei_dir()
 }
 
 pub fn record(msg: &str) {

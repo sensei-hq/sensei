@@ -120,7 +120,7 @@ pub fn db_mode() -> sensei_bootstrap::DaemonDbMode {
 /// Which mode a FAILED connect means, given whether the target database exists.
 ///
 /// Pure, so the decision is testable without psql — the caller supplies the
-/// answer from `sensei_bootstrap::database::database_exists`. The connect error
+/// answer from `sensei_foundation::database::database_exists`. The connect error
 /// itself cannot decide this: it arrives as a formatted `String`, so reading it
 /// would make the daemon's state machine depend on a Display format.
 ///
@@ -400,7 +400,7 @@ mod tests {
     /// The connect error cannot answer this: it arrives as a formatted String,
     /// so deciding on its text would be a Display-format dependency. The
     /// workspace already owns the real question —
-    /// `sensei_bootstrap::database::database_exists` — and this is the pure
+    /// `sensei_foundation::database::database_exists` — and this is the pure
     /// half, so the decision is testable without psql.
     ///
     /// `None` means the check itself failed, and that maps to `Degraded`: not

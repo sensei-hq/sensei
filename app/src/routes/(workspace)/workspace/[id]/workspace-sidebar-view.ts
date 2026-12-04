@@ -18,9 +18,6 @@ export interface SidebarSection {
 
 /** The workspace window's sections, in nav order. */
 export const SECTIONS: SidebarSection[] = [
-    // Relay took Intake's place (D90): 継 (to pass on) where 門 (the gate) was — the
-    // work still enters here, but it enters as a hand-off to a crew.
-    { id: 'relay', kanji: '継', label: 'Relay', module: 'relay-runs-autonomy' },
     { id: 'overview', kanji: '見', label: 'Overview', module: 'observatory-home' },
     { id: 'metrics', kanji: '計', label: 'Metrics', module: 'metrics-impact' },
     { id: 'sessions', kanji: '録', label: 'Sessions', module: 'sessions-analysis' },

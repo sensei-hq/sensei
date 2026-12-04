@@ -3,7 +3,7 @@
 //! Compiled everywhere so every host runs their tests.
 
 use crate::health::checker::{CheckOutcome, Checker};
-use crate::pg_container::{CONTAINER, Runner, State, state};
+use sensei_foundation::pg_container::{CONTAINER, Runner, State, state};
 use std::path::PathBuf;
 
 /// The Docker CLI, its engine, and the `sensei-pg` container running.
@@ -42,7 +42,7 @@ impl Checker for CredentialsChecker {
         let Some(path) = &self.env_file else {
             return CheckOutcome::failed("no home directory, so ~/.sensei/.env cannot be found");
         };
-        match crate::credentials::missing(path) {
+        match sensei_foundation::credentials::missing(path) {
             None => CheckOutcome::ready_no_version(),
             Some(problem) => CheckOutcome::failed(problem),
         }
@@ -54,7 +54,7 @@ pub struct PosixShellChecker;
 
 impl Checker for PosixShellChecker {
     fn check(&self) -> CheckOutcome {
-        match crate::util::posix_shell() {
+        match sensei_foundation::util::posix_shell() {
             Ok(_) => CheckOutcome::ready_no_version(),
             Err(e) => CheckOutcome::failed(e),
         }
@@ -65,7 +65,7 @@ impl Checker for PosixShellChecker {
 mod tests {
     use super::*;
     use crate::health::types::ComponentStatus;
-    use crate::pg_container::Run;
+    use sensei_foundation::pg_container::Run;
 
     fn ok(stdout: &str) -> Result<Run, String> {
         Ok(Run { ok: true, stdout: stdout.into(), stderr: String::new() })

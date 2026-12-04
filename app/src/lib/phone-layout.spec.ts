@@ -31,7 +31,6 @@ export function wide(match: RegExpMatchArray): boolean {
 const ALLOWED: Record<string, { count: number; why: string }> = {
   'lib/components/sessions/SessionRow.svelte': { count: 1, why: 'to fix: #420 screens slice (update-phone-layout §4)' },
   'lib/components/settings/InstrumentsSection.svelte': { count: 2, why: 'to fix: #420 screens slice (update-phone-layout §4)' },
-  'lib/preview/PreviewComponent.svelte': { count: 2, why: 'dev-only /preview bench chrome (not shipped)' },
   'routes/(config)/+layout.svelte': { count: 1, why: 'to fix: #420 screens slice (update-phone-layout §4)' },
   'routes/(config)/setup/done/+page.svelte': { count: 1, why: 'to fix: #420 screens slice (update-phone-layout §4)' },
   'lib/components/indexer/ScanFull.svelte': { count: 2, why: 'to fix: #420 screens slice (update-phone-layout §4) — moved verbatim from the setup scan route' },

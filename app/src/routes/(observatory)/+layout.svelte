@@ -103,6 +103,7 @@
             onAttention={() => void openSettingsWindow('/settings/dojo')}
             toggleStates={appState.toggleStates}
             localOverrides={appState.toggleLocalOverrides}
+            addons={appState.addons}
         />
 
         <!-- Not a scroller: each screen's body is, and takes focus itself (#245, #293). -->
