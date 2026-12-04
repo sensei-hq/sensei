@@ -637,22 +637,10 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
         });
     }
 
-    // Relay-engine (P3.2): drive daemon-owned autonomous runs. Each tick (15s)
-    // auto-resumes due pauses and enqueues an AdvanceRun per active run. P3.2
-    // only heartbeats + logs housekeeping; the agent spawn/drive is P3.3. DB
-    // errors (incl. a not-yet-deployed runs table) are logged, never fatal.
-    sensei_engine::tasks::advance_run_scheduler::spawn(
-        task_queue.clone(),
-        Arc::new(state.pg.clone()),
-    );
-
-    // Relay-engine (P3.6): the run watchdog. Every 60s it sweeps running/stalled
-    // runs — a stale-heartbeat running run is marked stalled, a stalled run is
-    // bounded-auto-recovered (back to running + AdvanceRun tick), and one past
-    // the recovery cap escalates to crashed. Degrade-never-stop: a hung/dead run
-    // is recovered or surfaced, never left silently wedged. Tolerates a
+    // The run watchdog: on the `watchdog` schedule it marks a running run that
+    // stopped progressing as stalled (surfaced, nudgeable). Tolerates a
     // not-yet-deployed runs table (warn, never fatal).
-    sensei_engine::tasks::watchdog_scheduler::spawn(task_queue.clone(), Arc::new(state.pg.clone()));
+    sensei_engine::tasks::watchdog_scheduler::spawn(Arc::new(state.pg.clone()));
     // Forge-token standing. Cheap (one GET /user per signed-in persona, only when
     // the decision says asking is worth it) and the only thing that turns a
     // silently-dead token into a fact the UI can act on.

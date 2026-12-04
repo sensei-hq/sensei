@@ -1538,12 +1538,9 @@ fn full_catalog() -> Value {
                 ]),
             // ── Run control (P3.8) ───────────────────────────────────────────
             tool("start_run",
-                "Start a daemon-owned autonomous run against a goal. The daemon \
-                 tracks it durably (survives restarts), pauses/auto-resumes on provider limits, and \
-                 recovers from stalls — watch it with `run_status`. Note: whether it actually drives an \
-                 agent depends on the daemon's OFF-by-default drive switch; creating the run is always safe. \
-                 The response includes `track_url` (when a Dōjō is connected) — the auth-gated link to \
-                 watch this run in the Dōjō; surface it to the user as the handoff.",
+                "Start a daemon-owned run against a goal. The daemon records it durably (survives \
+                 restarts) and marks it stalled when it stops progressing — watch it with `run_status`. \
+                 Creating the run is always safe; an installed add-on may drive it.",
                 &[("goal", "string", "What the run should accomplish — the objective it's anchored to")],
                 &[
                     ("workspace",  "string", "Workspace name or UUID the run works in. Defaults to the current workspace."),
@@ -1556,9 +1553,9 @@ fn full_catalog() -> Value {
                 &[],
                 &[("run_id", "string", "A specific run's UUID. Omit to list all active runs.")]),
             tool("pause_run",
-                "Pause a run until a usage/rate limit resets — marks it 'paused' (not stalled) and the \
-                 daemon auto-resumes it at the reset. Call this when you hit (or foresee) a limit so the \
-                 watcher sees a resumable wait, not a stall. Defaults to the active run for the current workspace.",
+                "Pause a run until a usage/rate limit resets — marks it 'paused' (not stalled) with the \
+                 reset time. Call this when you hit (or foresee) a limit so the watcher sees a resumable \
+                 wait, not a stall. Defaults to the active run for the current workspace.",
                 &[("until", "string", "RFC-3339 timestamp when the limit resets (e.g. 2026-07-25T11:30:00-05:00).")],
                 &[
                     ("reason", "string", "Human-readable cause (e.g. 'usage limit', 'weekly cap')."),
@@ -1567,14 +1564,11 @@ fn full_catalog() -> Value {
                 ]),
             // ── Automated-run coordinator contract (AR-3) ────────────────────
             tool("register_plan",
-                "Register an authored plan GRAPH as a daemon-owned run and mirror it to Dōjō (phases → \
-                 tasks, each carrying its assigned agent + model + a spec ref). The daemon validates the \
-                 graph (unique task ids, deps resolve, no cycles), stores it, and authors the phone \
-                 outline from it so the whole plan is watchable before execution. Pass `plan` as a JSON \
-                 string: {\"goal\"?, \"phases\":[{\"title\", \"tasks\":[{\"id\", \"title\", \"agent\"?, \
-                 \"model\"?, \"spec_ref\"?, \"deps\"?:[id], \"summary\"?}]}]}. Returns the run plus \
-                 `track_url` (when a Dōjō is connected) — the auth-gated link to watch the plan/run in the \
-                 Dōjō; surface it to the user as the handoff.",
+                "Register an authored plan GRAPH as a daemon-owned run (phases → tasks, each carrying \
+                 its assigned agent + model + a spec ref). The daemon validates the graph (unique task \
+                 ids, deps resolve, no cycles) and stores it. Pass `plan` as a JSON string: \
+                 {\"goal\"?, \"phases\":[{\"title\", \"tasks\":[{\"id\", \"title\", \"agent\"?, \
+                 \"model\"?, \"spec_ref\"?, \"deps\"?:[id], \"summary\"?}]}]}. Returns the run.",
                 &[
                     ("goal", "string", "The run's objective — a short label; the plan graph carries the detail"),
                     ("plan", "string", "The plan graph as a JSON string (phases → tasks with agent/model/spec_ref/deps)"),

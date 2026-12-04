@@ -33,7 +33,6 @@ use sensei_store::pg_store::{SchedulePatch, StoredSchedule};
 /// A test asserts every worker has one.
 const DESCRIPTIONS: &[(&str, &str)] = &[
     ("activity_prune", "Activity-data GC (after analysis derives insights)"),
-    ("advance_run", "Relay run scheduler — auto-resume due pauses + tick active runs"),
     ("analyzer", "Session/log analyzer — findings, recommendations, learned memories"),
     ("capture_drain", "Capture-spool drain — re-imports hook events dead-lettered to disk"),
     ("contribute", "Dōjō upstream contribute cadence"),
