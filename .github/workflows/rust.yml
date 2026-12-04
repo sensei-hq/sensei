@@ -8,23 +8,16 @@ on:
 permissions:
   contents: read
 
-# NO UNTRUSTED INPUT REACHES A `run:` BLOCK IN THIS FILE. The only `${{ }}` are
-# `github.ref` in the concurrency group (a grouping key, never a shell argument)
-# and the deploy key, which reaches the shell through `env:` inside the
-# core-access action. Anything event-derived must arrive through `env:` and be
-# referenced as "$VAR", quoted.
+# NO UNTRUSTED INPUT REACHES A `run:` BLOCK IN THIS FILE. The only `${{ }}` is
+# `github.ref` in the concurrency group (a grouping key, never a shell argument).
+# Anything event-derived must arrive through `env:` and be referenced as "$VAR",
+# quoted.
 concurrency:
   group: rust-${{ github.ref }}
   cancel-in-progress: true
 
-# THE CORE IS PRIVATE. Every job here compiles sensei-core (a git dependency at the
-# tag Cargo.toml pins), so each loads the read-only deploy key first
-# (.github/actions/core-access). A fork's pull request has no secrets and stops
-# there, by name.
-#
-# NO RUST CACHE in this public repository: Swatinem/rust-cache saves ~/.cargo/git,
-# which holds the core's source, and a fork's pull request can restore a cache the
-# base branch saved. Builds are slower; nothing private sits in a cache.
+# The core (sensei-hq/sensei-core, public, FSL-1.1-ALv2) is a git dependency at the
+# tag Cargo.toml pins; cargo fetches it like any other.
 jobs:
   # Fast and infrastructure-free: a format, lint or guard failure is reported in
   # minutes rather than behind the database suite.
@@ -34,13 +27,11 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
-      - uses: ./.github/actions/core-access
-        with:
-          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
           components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
       - name: Format
         run: cargo fmt --check
       # `--all-targets` so test code is linted too.
@@ -77,13 +68,11 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
-      - uses: ./.github/actions/core-access
-        with:
-          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
           components: clippy
+      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
       - name: Clippy (Windows)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test the no-DB crates (Windows)
@@ -122,16 +111,15 @@ jobs:
         with:
           persist-credentials: false
       # The core at .core too: the test database is built from its schema.
-      - uses: ./.github/actions/core-access
-        with:
-          key: ${{ secrets.CORE_DEPLOY_KEY }}
-          fetch: 'true'
+      - name: Check the core out at .core
+        run: scripts/fetch-core.sh
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
           # The indexer (in the core) places Rust calls through rust-analyzer and
           # reads std's sources; the daemon's scan tests run it.
           components: rust-analyzer, rust-src
+      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
 
       - name: Install psql client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client

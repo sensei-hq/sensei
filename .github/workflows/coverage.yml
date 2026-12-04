@@ -38,10 +38,6 @@ jobs:
           # DeepSource attributes a report to the commit it was taken on; on a
           # pull request that must be the head, not the synthetic merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      # The core is a private git dependency (.github/actions/core-access).
-      - uses: ./.github/actions/core-access
-        with:
-          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
@@ -80,9 +76,6 @@ jobs:
           # DeepSource attributes a report to the commit it was taken on; on a
           # pull request that must be the head, not the synthetic merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: ./.github/actions/core-access
-        with:
-          key: ${{ secrets.CORE_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
         with:
           toolchain: stable
@@ -118,10 +111,8 @@ jobs:
           # pull request that must be the head, not the synthetic merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       # The app's specs read the core's schema (enums the UI mirrors) from .core.
-      - uses: ./.github/actions/core-access
-        with:
-          key: ${{ secrets.CORE_DEPLOY_KEY }}
-          fetch: 'true'
+      - name: Check the core out at .core
+        run: scripts/fetch-core.sh
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # KNOWN ISSUE: app is on vitest ^4 / vite ^8; `--coverage` runs fine locally
       # but crashes on the CI linux runner under rolldown-vite (node:module
