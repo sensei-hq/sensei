@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "sensei-bootstrap"
-version = "0.28.2"
+version = "0.29.0"
 dependencies = [
  "chrono",
  "sensei-foundation",
@@ -4037,7 +4037,7 @@ dependencies = [
 
 [[package]]
 name = "sensei-desktop"
-version = "0.28.2"
+version = "0.29.0"
 dependencies = [
  "chrono",
  "sensei-bootstrap",
