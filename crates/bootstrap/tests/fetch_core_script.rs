@@ -91,5 +91,8 @@ fn clones_the_core_from_the_url_cargo_toml_names() {
 
     let out = isolated(&script(), shell.path()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(shell.path().join(".core/database/design.yaml").is_file(), "the core was not cloned at .core");
+    assert!(
+        shell.path().join(".core/database/design.yaml").is_file(),
+        "the core was not cloned at .core"
+    );
 }

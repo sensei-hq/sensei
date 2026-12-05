@@ -429,7 +429,12 @@ mod tests {
             Duration::ZERO,
         );
         let remedy = human(o);
-        assert!(remedy.message.contains("does not answer on localhost:5432"), "{}", remedy.message);
+        let host = sensei_foundation::config::POSTGRES_HOST;
+        assert!(
+            remedy.message.contains(&format!("does not answer on {host}:5432")),
+            "{}",
+            remedy.message
+        );
         assert!(remedy.message.contains("podman machine stop"), "{}", remedy.message);
         assert!(remedy.script.starts_with("Get-NetTCPConnection -LocalPort 5432"));
     }
