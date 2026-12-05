@@ -295,12 +295,11 @@ jobs:
     uses: ./.github/workflows/windows-installer.yml
 
   # ── GitHub Release (all artifacts) ─────────────────────────────────────────
-  # Published to the PUBLIC, binaries-only repo sensei-hq/sensei-releases, not
-  # to this one: sensei-hq/sensei is private, so its release assets 404 for every
-  # user outside the org and `brew install` could not work (#538). The token is
-  # a fine-grained PAT with Contents: read/write on sensei-releases ONLY.
-  # The notes are a fixed install block, not generated: generated notes would
-  # publish this private repo's commit and PR titles.
+  # Published to sensei-hq/sensei-releases, the binaries-only download host: the
+  # Homebrew formula and cask, the Windows health check and the website all fetch
+  # from there (#538). Issues live on this repository. The token is a
+  # fine-grained PAT with Contents: read/write on sensei-releases ONLY.
+  # The notes are a fixed install block, not generated from commit titles.
   release:
     needs: [build-daemon, build-app, build-app-linux, build-app-windows]
     runs-on: ubuntu-latest
@@ -337,7 +336,7 @@ jobs:
             brew install --cask sensei-hq/tap/senseihq   # desktop app (macOS)
             ```
 
-            Problems? Open an issue: https://github.com/sensei-hq/sensei-releases/issues
+            Source: https://github.com/sensei-hq/sensei · Problems? Open an issue: https://github.com/sensei-hq/sensei/issues
           files: |
             artifacts/*.tar.gz
             artifacts/*.zip
