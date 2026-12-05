@@ -7,13 +7,21 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The core's directory for the repository at `root`. */
+/**
+ * The core's directory for the repository at `root`.
+ * @param {string} root
+ * @returns {string}
+ */
 export function coreDirFor(root) {
 	return existsSync(join(root, 'database')) ? root : join(root, '.core');
 }
 
-/** The core's schema directory for the repository at `root`. A core that is not
- * checked out is an error naming the fix, never a path the caller passes on. */
+/**
+ * The core's schema directory for the repository at `root`. A core that is not
+ * checked out is an error naming the fix, never a path the caller passes on.
+ * @param {string} root
+ * @returns {string}
+ */
 export function schemaDirFor(root) {
 	const dir = join(coreDirFor(root), 'database');
 	if (!existsSync(dir)) {
