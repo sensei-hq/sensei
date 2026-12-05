@@ -105,11 +105,16 @@ mod tests {
         };
         let o = c.check();
         assert!(matches!(o.status, ComponentStatus::Failed));
+        // The address is the platform's POSTGRES_HOST: 127.0.0.1 on Windows, localhost elsewhere.
+        let host = sensei_foundation::config::POSTGRES_HOST;
         assert_eq!(
             o.detail.as_deref(),
             Some(
-                "container sensei-pg is running, but Postgres does not answer on localhost:5432 \
-                 (127.0.0.1:5432 took the connection but did not answer)"
+                format!(
+                    "container sensei-pg is running, but Postgres does not answer on {host}:5432 \
+                     (127.0.0.1:5432 took the connection but did not answer)"
+                )
+                .as_str()
             )
         );
     }

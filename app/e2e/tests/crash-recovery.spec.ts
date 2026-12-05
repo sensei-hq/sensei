@@ -17,10 +17,11 @@
  */
 
 import { execFileSync, execSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coreDirFor, schemaDirFor } from '../../../packages/testing/core-dir.js';
 import { test, expect, type TauriPageLike } from '../fixtures';
 import {
   DAEMON_URL,
@@ -106,8 +107,7 @@ async function spawnE2eDaemon(): Promise<void> {
   const bin = execSync('which senseid', { stdio: 'pipe', encoding: 'utf8' }).trim();
   if (!bin) throw new Error('spawnE2eDaemon: `which senseid` resolved nothing');
   const here = dirname(fileURLToPath(import.meta.url));
-  const ddlDir = join(here, '..', '..', '..', 'database');
-  if (!existsSync(ddlDir)) throw new Error(`spawnE2eDaemon: DDL dir missing: ${ddlDir}`);
+  const ddlDir = schemaDirFor(join(here, '..', '..', '..'));
   // `start` refuses when serve.pid is alive and cleans a stale one, so a
   // SIGKILLed predecessor never blocks us; execFileSync throws loudly on a
   // refusal instead of decaying into a silent 180s health wait.
@@ -212,7 +212,7 @@ test.describe('Crash recovery matrix', () => {
     const projects = join(E2E_HOME, '.claude', 'projects', 'e2e-crash42');
     mkdirSync(projects, { recursive: true });
     const here = dirname(fileURLToPath(import.meta.url));
-    const fixture = join(here, '..', '..', '..', 'crates/transcript/tests/fixtures/transcripts/claude/session-with-tools.jsonl');
+    const fixture = join(coreDirFor(join(here, '..', '..', '..')), 'crates/transcript/tests/fixtures/transcripts/claude/session-with-tools.jsonl');
     for (let i = 0; i < 30; i++) copyFileSync(fixture, join(projects, `e2e-session-${i}.jsonl`));
     // Ingestion is scoped (#125): a session with no row and no cwd under a
     // tracked folder is ignored, and the fixture carries no cwds. Seed the

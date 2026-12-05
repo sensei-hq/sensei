@@ -32,15 +32,15 @@ tokio = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
-dojo-protocol = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-engine = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-foundation = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-indexer = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-logger = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-model = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-store = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-transcript = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
-sensei-transcript-formats = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.28.2" }
+dojo-protocol = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-engine = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-foundation = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-indexer = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-logger = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-model = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-store = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-transcript = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
+sensei-transcript-formats = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.0" }
 
 [profile.release]
 opt-level = 3

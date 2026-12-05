@@ -15,6 +15,8 @@ are marked **BREAKING**.
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-05
+
 ### Added
 
 - **Memory & Knowledge completes its epic (#569): the failure → lesson loop closes.** Memory scopes grow
@@ -62,6 +64,16 @@ are marked **BREAKING**.
   - Every `fix`, and the NOTE line, names the remedy: pass `path`/`branch`/`workspace`, or call
     `use_checkout`/`use_workspace`. A session in a folder of several repositories (no checkout, no workspace) now
     says nothing was searched (`no_checkout`) instead of "unindexed".
+
+### Changed
+
+- **The source is open.** The app, daemon, CLI and MCP server live in
+  [sensei-hq/sensei](https://github.com/sensei-hq/sensei) under MIT; the engine they build on lives in
+  [sensei-hq/sensei-core](https://github.com/sensei-hq/sensei-core) under FSL-1.1-ALv2 (each version becomes
+  Apache-2.0 after two years). Report problems on sensei's Issues. Binaries still download from
+  sensei-releases, and `brew install sensei-hq/tap/sensei` is unchanged.
+- **A `vX.Y.Z-<suffix>` tag publishes a pre-release.** It is flagged as a pre-release, never marked latest, and the
+  Homebrew tap is rendered and checked but not pushed, so `brew` users stay on the last full release.
 
 ### Fixed
 

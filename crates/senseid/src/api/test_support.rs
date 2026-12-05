@@ -11,6 +11,9 @@ use std::sync::Arc;
 pub(crate) fn state_of(
     ctx: &sensei_engine::tasks::executor::TaskContext,
 ) -> crate::api::state::AppState {
+    // As `main` records it at startup: the version the core stamps a
+    // configuration with.
+    sensei_foundation::product::record_version(env!("CARGO_PKG_VERSION")).unwrap();
     let state = Arc::new(crate::api::state::SharedState {
         task_queue: ctx.queue.clone(),
         pg: ctx.pg().clone(),

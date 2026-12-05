@@ -193,7 +193,6 @@ test.describe('Workspace window — chrome', () => {
     ) as Array<{ kanji: string; label: string }>;
 
     const expected = [
-      { kanji: '継', label: 'Relay'        },
       { kanji: '見', label: 'Overview'     },
       { kanji: '計', label: 'Metrics'      },
       { kanji: '録', label: 'Sessions'     },
@@ -308,8 +307,8 @@ test.describe('Workspace window — section pages', () => {
     );
 
     const labels = await tauriPage.evaluate(
-      `Array.from(document.querySelectorAll('[data-component="stat-card"]'))
-        .map(el => el.querySelector('div')?.textContent?.trim())`,
+      `Array.from(document.querySelectorAll('[data-testid^="overview-stat-"]'))
+        .map(el => el.querySelector('[data-stat-card-label]')?.textContent?.trim())`,
     ) as string[];
     expect(labels).toHaveLength(3);
     expect(labels).toContain('Sessions · 7d');

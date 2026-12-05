@@ -1,0 +1,7 @@
+{
+  "name": "@sensei/testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test helpers shared by the desktop app and the dōjō: where the core's files are (core-dir.js) and reads of them (core.ts).",
+  "type": "module"
+}

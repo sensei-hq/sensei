@@ -21,6 +21,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coreDirFor } from '../../../packages/testing/core-dir.js';
 import { test, expect, type TauriPageLike } from '../fixtures';
 import {
   DAEMON_URL,
@@ -239,7 +240,7 @@ test.describe('Operations center matrix', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const repoRoot = join(here, '..', '..', '..');
     copyFileSync(
-      join(repoRoot, 'crates/transcript/tests/fixtures/transcripts/claude/session-with-tools.jsonl'),
+      join(coreDirFor(repoRoot), 'crates/transcript/tests/fixtures/transcripts/claude/session-with-tools.jsonl'),
       join(projects, 'e2e-session.jsonl'),
     );
     const capture = captureSse(`${DAEMON_URL}/api/tasks/progress`);
