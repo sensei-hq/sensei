@@ -83,13 +83,6 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test the no-DB crates (Windows)
         run: cargo test --workspace --exclude senseid --no-fail-fast
-      - name: Test senseid's pure modules (Windows)
-        # Runs even when the step above failed, so one round reports both.
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PYTHON: python
-        run: scripts/senseid-pure-coverage.sh --test-only
       # The desktop app is its own workspace (`app/src-tauri`), so the steps
       # above do not compile it. Its frontend is built first: Tauri embeds
       # `app/build` at compile time, as `release.yml` builds it.

@@ -46,9 +46,9 @@ jobs:
         with:
           tool: cargo-llvm-cov
       # Covers every crate of this repository that tests with NO external infra
-      # (the core's crates are measured in the core). senseid's DB-coupled
-      # suite is excluded here (needs an external sensei_test); its PURE, DB-free
-      # modules are measured separately by the `senseid` job below.
+      # (the core's crates, sensei-engine's pure modules included, are measured
+      # in the core). senseid's suite is excluded here: it needs an external
+      # sensei_test database.
       # llvm-cov emits absolute paths, so strip the workspace prefix to repo-root.
       - name: Rust coverage (no-DB crates)
         run: cargo llvm-cov -p sensei-bootstrap -p sensei-cli -p sensei-mcp --lcov --output-path target/lcov.info
@@ -59,44 +59,6 @@ jobs:
         with:
           key: rust
           file: target/lcov.info
-
-  # senseid's pure (DB-free) modules — language parsers, config adapters, assistant
-  # transcript parsing, ranking/classifiers/plan-graph/etc. Their tests run with NO
-  # Postgres, so we measure them here and report the coverage to DeepSource
-  # (the DB-coupled remainder still needs test-infra work — see the `rust` job note).
-  senseid:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:
-          persist-credentials: false
-          # DeepSource attributes a report to the commit it was taken on; on a
-          # pull request that must be the head, not the synthetic merge commit.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
-        with:
-          toolchain: stable
-          components: llvm-tools-preview
-      - uses: taiki-e/install-action@c44f6b046f1c29ae5918b1e0bfdbb2f1813836fd # v2
-        with:
-          tool: cargo-llvm-cov
-      # Selects the pure modules' tests explicitly (green run, no DB test invoked)
-      # and keeps only their source files in the lcov. The 15-min cap turns a stray
-      # DB test (were one ever pulled in by a name collision) into a visible failure
-      # rather than a silent stall. See scripts/senseid-pure-coverage.sh.
-      - name: senseid pure-module coverage (no DB)
-        timeout-minutes: 15
-        run: scripts/senseid-pure-coverage.sh target/senseid-pure.lcov
-      - name: Normalize paths to repo root
-        run: sed -i "s|^SF:${GITHUB_WORKSPACE}/|SF:|" target/senseid-pure.lcov
-      - name: Report senseid pure coverage to DeepSource
-        uses: ./.github/actions/deepsource-report
-        with:
-          key: rust
-          file: target/senseid-pure.lcov
 
   app:
     runs-on: ubuntu-latest

@@ -1,7 +1,7 @@
 //! The assistant install rows (`sensei.assistant_installs`, #455): detection
 //! and configure keep them current, and a watchdog tick that re-ran configure
 //! re-detects. These need Postgres, so they live here rather than in the pure
-//! `assistants` module (see `scripts/senseid-pure-coverage.sh`).
+//! `assistants` module of sensei-engine (in sensei-core).
 
 use sensei_engine::assistants::watchdog::{TickOutcome, resync_after_tick};
 use sensei_engine::assistants::{AssistantStatus, sync_installs_with};
