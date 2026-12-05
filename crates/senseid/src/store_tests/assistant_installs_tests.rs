@@ -7,6 +7,13 @@ use sensei_engine::assistants::watchdog::{TickOutcome, resync_after_tick};
 use sensei_engine::assistants::{AssistantStatus, sync_installs_with};
 use sensei_store::pg_store::PgStore;
 
+/// The test store, with senseid's version recorded as `main` records it at
+/// startup — the version a configuration is stamped with.
+async fn store() -> PgStore {
+    sensei_foundation::product::record_version(env!("CARGO_PKG_VERSION")).unwrap();
+    PgStore::test_store().await
+}
+
 /// A probe result, as `detect()` gives it: ids and state, no names (the
 /// catalogue owns those).
 fn status(id: &str, installed: bool, configured: bool) -> AssistantStatus {
@@ -47,7 +54,7 @@ async fn configuration_stamp(
 
 #[tokio::test]
 async fn sync_installs_stores_one_row_per_catalogue_tool_and_updates_in_place() {
-    let pg = PgStore::test_store().await;
+    let pg = store().await;
     sqlx_core::query::query("delete from sensei.assistant_installs")
         .execute(pg.pool())
         .await
@@ -100,7 +107,7 @@ async fn sync_installs_stores_one_row_per_catalogue_tool_and_updates_in_place() 
 /// version, and one configured under an older sensei keeps its own.
 #[tokio::test]
 async fn detection_alone_never_stamps_the_configuration() {
-    let pg = PgStore::test_store().await;
+    let pg = store().await;
     sqlx_core::query::query("delete from sensei.assistant_installs")
         .execute(pg.pool())
         .await
@@ -132,7 +139,7 @@ async fn detection_alone_never_stamps_the_configuration() {
 /// time and this sensei version; the rest of the run only observes.
 #[tokio::test]
 async fn configuring_stamps_the_time_and_this_sensei_version() {
-    let pg = PgStore::test_store().await;
+    let pg = store().await;
     sqlx_core::query::query("delete from sensei.assistant_installs")
         .execute(pg.pool())
         .await
@@ -192,7 +199,7 @@ async fn cursor_redetected(pg: &PgStore) -> bool {
 
 #[tokio::test]
 async fn a_tick_that_reran_configure_redetects_the_installs() {
-    let pg = PgStore::test_store().await;
+    let pg = store().await;
     for outcome in [TickOutcome::Resolved, TickOutcome::Suspended] {
         seed_stale_cursor(&pg).await;
         assert_eq!(resync_after_tick(&pg, outcome, "cursor").await, None);
@@ -202,7 +209,7 @@ async fn a_tick_that_reran_configure_redetects_the_installs() {
 
 #[tokio::test]
 async fn a_tick_that_changed_nothing_leaves_the_installs_alone() {
-    let pg = PgStore::test_store().await;
+    let pg = store().await;
     for outcome in [
         TickOutcome::Skipped,
         TickOutcome::Healthy,

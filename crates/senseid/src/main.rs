@@ -76,6 +76,13 @@ const DEFAULT_LOG_FILTER: &str = "senseid=info,sensei_bootstrap=warn,sensei_foun
 async fn main() {
     let cli = Cli::parse();
 
+    // The core stamps "this sensei version" (an assistant's configuration) with
+    // the product's version, which since the split is not the core's own.
+    if let Err(e) = sensei_foundation::product::record_version(env!("CARGO_PKG_VERSION")) {
+        eprintln!("senseid: {e}");
+        std::process::exit(1);
+    }
+
     // `--instance` overrides any SENSEI_INSTANCE inherited from env. Set
     // the env var BEFORE any `SenseiConfig::from_env()` call (which
     // happens immediately below) so every subsequent reader — including
