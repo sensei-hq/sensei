@@ -4028,6 +4028,21 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 
+    /// Full mode answers health at the same two paths degraded mode does, so a
+    /// probe of `/api/health` does not 404 only when the daemon is healthy.
+    #[tokio::test]
+    async fn health_is_served_at_both_paths() {
+        let (app, _) = test_app().await;
+        for path in ["/health", "/api/health"] {
+            let resp = app
+                .clone()
+                .oneshot(local_request().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        }
+    }
+
     #[tokio::test]
     async fn health_check() {
         let (app, _) = test_app().await;
