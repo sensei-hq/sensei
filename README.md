@@ -67,6 +67,10 @@ hooks run under Git for Windows' `sh`.
    sensei creates its Postgres container with these and connects with them. Nothing is generated
    for you, and environment variables of the same names take precedence over the file.
 
+   The container listens on `127.0.0.1:55432`, so a PostgreSQL you already run on 5432 is left
+   alone. To use another port, add `PGPORT=<port>` to the same file. `sensei doctor --fix` moves
+   an existing container to the new port and keeps its data.
+
 3. Download `Sensei_<version>_x64-setup.exe` from the
    [release](https://github.com/sensei-hq/sensei/releases) and run it. The installer is not
    signed, so SmartScreen shows "Windows protected your PC": choose **More info**, then

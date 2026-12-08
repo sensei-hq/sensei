@@ -2,13 +2,16 @@
 //! winget installs (Ollama, Git for Windows), and the database setup behind a
 //! credentials check. Compiled everywhere so every host runs their tests.
 
-use crate::health::checkers::windows::{PortSource, Probe, describe, unreachable_detail};
+use crate::health::checkers::windows::{
+    PortSource, Probe, describe, published, unreachable_detail,
+};
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::resolvers::db_setup::DatabaseResolver;
 use crate::health::types::{ComponentId, Remedy};
 use sensei_foundation::config::SenseiConfig;
 use sensei_foundation::pg_container::{
-    CONTAINER, Runner, State, engine_cli, restart_args, run_args, start_args, state,
+    CONTAINER, Runner, State, bind_conflict, engine_cli, restart_args, rm_args, run_args,
+    start_args, state,
 };
 use sensei_foundation::process_util::{TimedOutcome, output_with_timeout};
 use std::time::Duration;
@@ -17,10 +20,11 @@ use std::time::Duration;
 /// first run included).
 const READY_WAIT: Duration = Duration::from_secs(60);
 
-/// Creates `sensei-pg` when it is missing, starts it when it is stopped, and
-/// restarts it when it runs but Postgres does not answer from the host (its
-/// port forward lost). The engine itself it cannot install or start; those
-/// are remedies.
+/// Creates `sensei-pg` when it is missing, starts it when it is stopped,
+/// recreates it (its volume kept) when it is published anywhere but
+/// `127.0.0.1:<sensei's port>` (sensei-hq/sensei#2), and restarts it when it
+/// runs but Postgres does not answer from the host (its port forward lost).
+/// The engine itself it cannot install or start; those are remedies.
 pub struct DockerPostgresResolver {
     pub run: Runner,
     pub probe: Probe,
@@ -40,8 +44,26 @@ impl Resolver for DockerPostgresResolver {
     }
 
     fn resolve(&self, _targets: &[ComponentId]) -> ResolveOutcome {
+        let port = match (self.port)() {
+            Ok(port) => port,
+            Err(e) => return ResolveOutcome::NeedsHumanAction(port_setting_remedy(&e)),
+        };
         let current = state(self.run);
         match current {
+            State::Running if published(self.run, port).is_err() => {
+                // An engine cannot change a container's ports: remove it and
+                // create it again. The volume keeps the data and the password.
+                // Not without the credentials to create it again with.
+                if let Some(problem) = (self.credentials)() {
+                    return ResolveOutcome::NeedsHumanAction(credentials_remedy(&problem));
+                }
+                if let Err(e) = self.engine(&rm_args()) {
+                    return ResolveOutcome::NeedsHumanAction(container_remedy(&e));
+                }
+                if let Err(e) = (self.create)(port) {
+                    return ResolveOutcome::NeedsHumanAction(engine_failed_remedy(port, &e));
+                }
+            }
             State::Running => {
                 if (self.probe)().is_ok() {
                     return ResolveOutcome::Resolved;
@@ -57,23 +79,28 @@ impl Resolver for DockerPostgresResolver {
             }
             State::Stopped => {
                 if let Err(e) = self.engine(&start_args()) {
-                    return ResolveOutcome::NeedsHumanAction(container_remedy(&e));
+                    return ResolveOutcome::NeedsHumanAction(engine_failed_remedy(port, &e));
                 }
             }
             State::Missing => {
-                if let Some(problem) = credentials_problem() {
+                if let Some(problem) = (self.credentials)() {
                     return ResolveOutcome::NeedsHumanAction(credentials_remedy(&problem));
                 }
-                if let Err(e) = create_container(5432) {
-                    return ResolveOutcome::NeedsHumanAction(container_remedy(&e));
+                if let Err(e) = (self.create)(port) {
+                    return ResolveOutcome::NeedsHumanAction(engine_failed_remedy(port, &e));
                 }
             }
         }
-        wait_until_ready(self.run, self.probe, 5432, READY_WAIT)
+        wait_until_ready(self.run, self.probe, port, READY_WAIT)
     }
 
     fn fallback_remedy(&self) -> Remedy {
-        container_remedy("Postgres is still not answering on port 5432")
+        match (self.port)() {
+            Ok(port) => {
+                container_remedy(&format!("Postgres is still not answering on port {port}"))
+            }
+            Err(e) => port_setting_remedy(&e),
+        }
     }
 }
 
@@ -281,7 +308,43 @@ fn credentials_remedy(problem: &str) -> Remedy {
         message: format!(
             "{problem}. Put two lines in the file — PGUSER=<a user name> and PGPASSWORD=<a password you choose> — then run `sensei doctor --fix` again. The container is created with these, and sensei connects with them."
         ),
-        script: r#"New-Item -ItemType Directory -Force "$HOME\.sensei" | Out-Null; notepad "$HOME\.sensei\.env""#.into(),
+        script: EDIT_ENV_FILE.into(),
+        url: None,
+    }
+}
+
+/// Opens `~/.sensei/.env` for editing, creating its folder first.
+const EDIT_ENV_FILE: &str = r#"New-Item -ItemType Directory -Force "$HOME\.sensei" | Out-Null; notepad "$HOME\.sensei\.env""#;
+
+/// Lists what listens on `port`, and which process it is.
+fn listener_script(port: u16) -> String {
+    format!(
+        "Get-NetTCPConnection -LocalPort {port} -State Listen | Select-Object LocalAddress, OwningProcess"
+    )
+}
+
+fn port_setting_remedy(problem: &str) -> Remedy {
+    Remedy {
+        message: format!(
+            "{problem}. Correct PGPORT in ~/.sensei/.env (or remove it to use sensei's default port), then run `sensei doctor --fix` again."
+        ),
+        script: EDIT_ENV_FILE.into(),
+        url: None,
+    }
+}
+
+/// An engine call that creates or starts the container failed: a host port
+/// another program holds is named, with how to choose another; anything else
+/// is the container's own remedy.
+fn engine_failed_remedy(port: u16, error: &str) -> Remedy {
+    if !bind_conflict(error) {
+        return container_remedy(error);
+    }
+    Remedy {
+        message: format!(
+            "Port {port} on 127.0.0.1 is taken by another program, so the {CONTAINER} container cannot use it ({error}). Stop that program, or choose a free port for sensei: add PGPORT=<port> to ~/.sensei/.env, then run `sensei doctor --fix` again."
+        ),
+        script: listener_script(port),
         url: None,
     }
 }
@@ -289,10 +352,10 @@ fn credentials_remedy(problem: &str) -> Remedy {
 fn port_forward_remedy(port: u16, why: &str) -> Remedy {
     Remedy {
         message: format!(
-            "{}. Restarting the container did not help. Check that no other program holds port 5432, then restart the container engine (Podman: `podman machine stop`, `podman machine start`, `podman restart {CONTAINER}`; Docker Desktop: restart it) and run `sensei doctor --fix` again.",
+            "{}. Restarting the container did not help. Check that no other program holds port {port} (or choose another for sensei with PGPORT=<port> in ~/.sensei/.env), then restart the container engine (Podman: `podman machine stop`, `podman machine start`, `podman restart {CONTAINER}`; Docker Desktop: restart it) and run `sensei doctor --fix` again.",
             unreachable_detail(port, why)
         ),
-        script: "Get-NetTCPConnection -LocalPort 5432 -State Listen | Select-Object LocalAddress, OwningProcess".into(),
+        script: listener_script(port),
         url: None,
     }
 }

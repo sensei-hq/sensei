@@ -60,8 +60,10 @@ pub(crate) fn with_cors(router: axum::Router) -> axum::Router {
 
 /// Why the daemon cannot start when it cannot even say where its database is:
 /// a bad `PGPORT`, or a `~/.sensei/.env` it cannot read.
-fn db_url_startup_error(_error: &str) -> String {
-    todo!("#2")
+fn db_url_startup_error(error: &str) -> String {
+    format!(
+        "[senseid] Cannot start: no database URL ({error}). Correct PGPORT in ~/.sensei/.env or the environment (or remove it for sensei's default port), then start the daemon again."
+    )
 }
 
 fn degraded_startup_message(database_url: &str, error: &str) -> String {

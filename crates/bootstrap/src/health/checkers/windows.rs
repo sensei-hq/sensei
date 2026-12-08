@@ -26,10 +26,19 @@ pub struct DockerPostgresChecker {
 impl Checker for DockerPostgresChecker {
     fn check(&self) -> CheckOutcome {
         match state(self.run) {
-            State::Running => match (self.probe)() {
-                Ok(()) => CheckOutcome::ready_no_version(),
-                Err(e) => CheckOutcome::failed(unreachable_detail(5432, &e)),
-            },
+            State::Running => {
+                let port = match (self.port)() {
+                    Ok(port) => port,
+                    Err(e) => return CheckOutcome::failed(e),
+                };
+                if let Err(e) = published(self.run, port) {
+                    return CheckOutcome::failed(e);
+                }
+                match (self.probe)() {
+                    Ok(()) => CheckOutcome::ready_no_version(),
+                    Err(e) => CheckOutcome::failed(unreachable_detail(port, &e)),
+                }
+            }
             other => CheckOutcome::failed(describe(&other)),
         }
     }
@@ -44,8 +53,20 @@ pub(crate) fn unreachable_detail(port: u16, why: &str) -> String {
 
 /// Whether the container is published on `127.0.0.1:<port>` and nowhere else;
 /// the error says where it is published instead.
-pub(crate) fn published(_run: Runner, _port: u16) -> Result<(), String> {
-    todo!("#2")
+pub(crate) fn published(run: Runner, port: u16) -> Result<(), String> {
+    use sensei_foundation::pg_container::{port_args, published_as};
+    let args = port_args();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let at = match run(&args) {
+        Ok(r) if r.ok && published_as(&r.stdout, port) => return Ok(()),
+        Ok(r) if r.ok && !r.stdout.trim().is_empty() => {
+            r.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(", ")
+        }
+        // `port` exits non-zero when nothing is published.
+        Ok(_) => "no host port".to_string(),
+        Err(e) => return Err(e),
+    };
+    Err(format!("container {CONTAINER} is published on {at}, not 127.0.0.1:{port}"))
 }
 
 /// What a state that is not `Running` means to a person.

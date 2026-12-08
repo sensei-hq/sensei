@@ -23,8 +23,20 @@ pub(crate) fn postgres_port_checker(retry: bool) -> Box<dyn Checker> {
 }
 
 /// [`port`] on `port`, or a check that fails with why there is no port.
-fn postgres_checker_for(_port: Result<u16, String>, _retry: bool) -> Box<dyn Checker> {
-    todo!("#2")
+fn postgres_checker_for(postgres: Result<u16, String>, retry: bool) -> Box<dyn Checker> {
+    match postgres {
+        Ok(p) => port("postgres", p, retry, POSTGRES_PORT_TIMEOUT),
+        Err(e) => Box::new(NoPort(e)),
+    }
+}
+
+/// A port check that cannot run: why there is no port is its failure.
+struct NoPort(String);
+
+impl Checker for NoPort {
+    fn check(&self) -> crate::health::checker::CheckOutcome {
+        crate::health::checker::CheckOutcome::failed(self.0.clone())
+    }
 }
 
 /// A port probe: a quick single attempt on the initial check, a patient one
