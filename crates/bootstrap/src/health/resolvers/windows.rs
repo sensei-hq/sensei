@@ -2,7 +2,7 @@
 //! winget installs (Ollama, Git for Windows), and the database setup behind a
 //! credentials check. Compiled everywhere so every host runs their tests.
 
-use crate::health::checkers::windows::{Probe, describe, unreachable_detail};
+use crate::health::checkers::windows::{PortSource, Probe, describe, unreachable_detail};
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::resolvers::db_setup::DatabaseResolver;
 use crate::health::types::{ComponentId, Remedy};
@@ -24,6 +24,11 @@ const READY_WAIT: Duration = Duration::from_secs(60);
 pub struct DockerPostgresResolver {
     pub run: Runner,
     pub probe: Probe,
+    pub port: PortSource,
+    /// Why the credentials cannot be used, if they cannot ([`credentials_problem`]).
+    pub credentials: fn() -> Option<String>,
+    /// Creates the container on a host port ([`create_container`]).
+    pub create: fn(u16) -> Result<(), String>,
 }
 
 impl Resolver for DockerPostgresResolver {
@@ -59,12 +64,12 @@ impl Resolver for DockerPostgresResolver {
                 if let Some(problem) = credentials_problem() {
                     return ResolveOutcome::NeedsHumanAction(credentials_remedy(&problem));
                 }
-                if let Err(e) = create_container() {
+                if let Err(e) = create_container(5432) {
                     return ResolveOutcome::NeedsHumanAction(container_remedy(&e));
                 }
             }
         }
-        wait_until_ready(self.run, self.probe, READY_WAIT)
+        wait_until_ready(self.run, self.probe, 5432, READY_WAIT)
     }
 
     fn fallback_remedy(&self) -> Remedy {
@@ -88,9 +93,9 @@ impl DockerPostgresResolver {
 /// (`POSTGRES_USER`/`POSTGRES_PASSWORD` from `PGUSER`/`PGPASSWORD`), so the
 /// password is never on a command line. Bounded generously: the first run
 /// pulls the image.
-fn create_container() -> Result<(), String> {
+pub fn create_container(port: u16) -> Result<(), String> {
     let mut cmd = engine_cli()?;
-    cmd.args(run_args());
+    cmd.args(run_args(port));
     for (from, to) in [("PGUSER", "POSTGRES_USER"), ("PGPASSWORD", "POSTGRES_PASSWORD")] {
         let value = sensei_foundation::credentials::current(from)?
             .ok_or_else(|| format!("{from} is not set"))?;
@@ -106,7 +111,7 @@ fn create_container() -> Result<(), String> {
 
 /// Poll until Postgres is ready inside the container AND answers from the
 /// host, or `limit` passes. Which of the two failed decides the remedy.
-fn wait_until_ready(run: Runner, probe: Probe, limit: Duration) -> ResolveOutcome {
+fn wait_until_ready(run: Runner, probe: Probe, port: u16, limit: Duration) -> ResolveOutcome {
     let deadline = std::time::Instant::now() + limit;
     loop {
         let inside = (run)(&["exec", CONTAINER, "pg_isready", "--quiet"]).is_ok_and(|r| r.ok);
@@ -114,7 +119,7 @@ fn wait_until_ready(run: Runner, probe: Probe, limit: Duration) -> ResolveOutcom
         match (inside, from_host) {
             (true, Ok(())) => return ResolveOutcome::Resolved,
             (true, Err(e)) if std::time::Instant::now() >= deadline => {
-                return ResolveOutcome::NeedsHumanAction(port_forward_remedy(&e));
+                return ResolveOutcome::NeedsHumanAction(port_forward_remedy(port, &e));
             }
             (false, _) if std::time::Instant::now() >= deadline => {
                 return ResolveOutcome::NeedsHumanAction(container_remedy(&format!(
@@ -127,7 +132,7 @@ fn wait_until_ready(run: Runner, probe: Probe, limit: Duration) -> ResolveOutcom
     }
 }
 
-fn credentials_problem() -> Option<String> {
+pub fn credentials_problem() -> Option<String> {
     match sensei_foundation::credentials::env_file() {
         Some(path) => sensei_foundation::credentials::missing(&path),
         None => Some("no home directory, so ~/.sensei/.env cannot be found".into()),
@@ -281,11 +286,11 @@ fn credentials_remedy(problem: &str) -> Remedy {
     }
 }
 
-fn port_forward_remedy(why: &str) -> Remedy {
+fn port_forward_remedy(port: u16, why: &str) -> Remedy {
     Remedy {
         message: format!(
             "{}. Restarting the container did not help. Check that no other program holds port 5432, then restart the container engine (Podman: `podman machine stop`, `podman machine start`, `podman restart {CONTAINER}`; Docker Desktop: restart it) and run `sensei doctor --fix` again.",
-            unreachable_detail(why)
+            unreachable_detail(port, why)
         ),
         script: "Get-NetTCPConnection -LocalPort 5432 -State Listen | Select-Object LocalAddress, OwningProcess".into(),
         url: None,
@@ -313,6 +318,17 @@ mod tests {
     fn fail(stderr: &str) -> Result<Run, String> {
         Ok(Run { ok: false, stdout: String::new(), stderr: stderr.into() })
     }
+    /// A resolver on port 55432 with credentials in place, whose creates are
+    /// unexpected unless a test says otherwise.
+    fn resolver(run: Runner, probe: Probe) -> DockerPostgresResolver {
+        DockerPostgresResolver {
+            run,
+            probe,
+            port: || Ok(55432),
+            credentials: || None,
+            create: |p| panic!("unexpected create on {p}"),
+        }
+    }
     fn human(o: ResolveOutcome) -> Remedy {
         match o {
             ResolveOutcome::NeedsHumanAction(r) => r,
@@ -331,63 +347,61 @@ mod tests {
 
     #[test]
     fn a_running_container_needs_nothing() {
-        let r = DockerPostgresResolver {
-            probe: || Ok(()),
-            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
-        };
+        let r = resolver(
+            |a| match a[0] {
+                "ps" => ok("sensei-pg\trunning"),
+                "port" => ok("127.0.0.1:55432"),
+                _ => ok("27"),
+            },
+            || Ok(()),
+        );
         assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
     }
 
     #[test]
     fn a_stopped_container_is_started_and_waited_for() {
-        let r = DockerPostgresResolver {
-            probe: || Ok(()),
-            run: |a| match a {
+        let r = resolver(
+            |a| match a {
                 ["ps", ..] => ok("sensei-pg\texited"),
                 ["start", "sensei-pg"] => ok("sensei-pg"),
                 ["exec", "sensei-pg", "pg_isready", ..] => ok(""),
                 ["--version"] | ["info", ..] => ok("27"),
                 other => panic!("unexpected docker {other:?}"),
             },
-        };
+            || Ok(()),
+        );
         assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
     }
 
     #[test]
     fn a_failed_start_is_a_remedy_carrying_dockers_reason() {
-        let r = DockerPostgresResolver {
-            probe: || Ok(()),
-            run: |a| match a[0] {
+        let r = resolver(
+            |a| match a[0] {
                 "ps" => ok("sensei-pg\texited"),
                 "start" => fail("port is already allocated"),
                 _ => ok("27"),
             },
-        };
+            || Ok(()),
+        );
         let remedy = human(r.resolve(&[]));
         assert!(remedy.message.contains("port is already allocated"), "{}", remedy.message);
     }
 
     #[test]
     fn no_docker_asks_for_docker_desktop() {
-        let r = DockerPostgresResolver {
-            probe: || Ok(()),
-            run: |_| Err("docker not installed".into()),
-        };
+        let r = resolver(|_| Err("docker not installed".into()), || Ok(()));
         assert!(human(r.resolve(&[])).script.contains("Docker.DockerDesktop"));
     }
 
     #[test]
     fn a_stopped_engine_asks_to_start_docker() {
-        let r = DockerPostgresResolver {
-            probe: || Ok(()),
-            run: |a| if a[0] == "info" { fail("no engine") } else { ok("27") },
-        };
+        let r = resolver(|a| if a[0] == "info" { fail("no engine") } else { ok("27") }, || Ok(()));
         assert_eq!(human(r.resolve(&[])).script, "docker desktop start");
     }
 
     #[test]
     fn a_container_that_never_answers_is_a_remedy() {
-        let o = wait_until_ready(|_| fail("no response"), || Ok(()), Duration::ZERO);
+        let o = wait_until_ready(|_| fail("no response"), || Ok(()), 55432, Duration::ZERO);
         assert!(human(o).message.contains("did not accept connections"));
     }
 
@@ -402,11 +416,12 @@ mod tests {
                 if RESTARTED.load(std::sync::atomic::Ordering::SeqCst) {
                     Ok(())
                 } else {
-                    Err("127.0.0.1:5432 took the connection but did not answer".into())
+                    Err("127.0.0.1:55432 took the connection but did not answer".into())
                 }
             },
             run: |a| match a {
                 ["ps", ..] => ok("sensei-pg\trunning"),
+                ["port", ..] => ok("127.0.0.1:55432"),
                 ["restart", "sensei-pg"] => {
                     RESTARTED.store(true, std::sync::atomic::Ordering::SeqCst);
                     ok("sensei-pg")
@@ -415,6 +430,7 @@ mod tests {
                 ["--version"] | ["info"] => ok("27"),
                 other => panic!("unexpected engine call {other:?}"),
             },
+            ..resolver(|_| unreachable!(), || unreachable!())
         };
         assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
         assert!(RESTARTED.load(std::sync::atomic::Ordering::SeqCst));
@@ -425,18 +441,125 @@ mod tests {
     fn ready_inside_but_silent_from_the_host_is_a_port_forward_remedy() {
         let o = wait_until_ready(
             |_| ok(""),
-            || Err("127.0.0.1:5432 took the connection but did not answer".into()),
+            || Err("127.0.0.1:55432 took the connection but did not answer".into()),
+            55432,
             Duration::ZERO,
         );
         let remedy = human(o);
         let host = sensei_foundation::config::POSTGRES_HOST;
         assert!(
-            remedy.message.contains(&format!("does not answer on {host}:5432")),
+            remedy.message.contains(&format!("does not answer on {host}:55432")),
             "{}",
             remedy.message
         );
+        assert!(remedy.message.contains("PGPORT="), "{}", remedy.message);
         assert!(remedy.message.contains("podman machine stop"), "{}", remedy.message);
-        assert!(remedy.script.starts_with("Get-NetTCPConnection -LocalPort 5432"));
+        assert!(remedy.script.starts_with("Get-NetTCPConnection -LocalPort 55432"));
+    }
+
+    static CREATED_ON: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static REMOVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    #[test]
+    fn a_container_on_another_port_is_recreated_on_sensei_s_keeping_its_volume() {
+        let r = DockerPostgresResolver {
+            create: |p| {
+                assert!(REMOVED.load(std::sync::atomic::Ordering::SeqCst), "removed first");
+                CREATED_ON.store(p.into(), std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+            ..resolver(
+                |a| match a {
+                    ["ps", ..] => ok("sensei-pg\trunning"),
+                    ["port", ..] => ok("0.0.0.0:5432\n[::]:5432"),
+                    ["rm", "-f", "sensei-pg"] => {
+                        REMOVED.store(true, std::sync::atomic::Ordering::SeqCst);
+                        ok("sensei-pg")
+                    }
+                    ["exec", "sensei-pg", "pg_isready", ..] => ok(""),
+                    ["--version"] | ["info"] => ok("27"),
+                    other => panic!("unexpected engine call {other:?}"),
+                },
+                || Ok(()),
+            )
+        };
+        assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
+        assert_eq!(CREATED_ON.load(std::sync::atomic::Ordering::SeqCst), 55432);
+    }
+
+    #[test]
+    fn without_credentials_a_container_on_another_port_is_left_in_place() {
+        let r = DockerPostgresResolver {
+            credentials: || Some("database credentials missing: set PGPASSWORD".into()),
+            ..resolver(
+                |a| match a {
+                    ["ps", ..] => ok("sensei-pg\trunning"),
+                    ["port", ..] => ok("0.0.0.0:5432"),
+                    ["--version"] | ["info"] => ok("27"),
+                    other => panic!("unexpected engine call {other:?}"),
+                },
+                || Ok(()),
+            )
+        };
+        let remedy = human(r.resolve(&[]));
+        assert!(remedy.message.contains("set PGPASSWORD"), "{}", remedy.message);
+    }
+
+    #[test]
+    fn a_missing_container_is_created_on_sensei_s_port() {
+        static ON: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let r = DockerPostgresResolver {
+            create: |p| {
+                ON.store(p.into(), std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+            ..resolver(
+                |a| match a {
+                    ["ps", ..] => ok(""),
+                    ["exec", "sensei-pg", "pg_isready", ..] => ok(""),
+                    ["--version"] | ["info"] => ok("27"),
+                    other => panic!("unexpected engine call {other:?}"),
+                },
+                || Ok(()),
+            )
+        };
+        assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
+        assert_eq!(ON.load(std::sync::atomic::Ordering::SeqCst), 55432);
+    }
+
+    #[test]
+    fn a_taken_port_names_it_and_how_to_choose_another() {
+        let r = DockerPostgresResolver {
+            create: |_| Err("Bind for 127.0.0.1:55432 failed: port is already allocated".into()),
+            ..resolver(
+                |a| match a {
+                    ["ps", ..] => ok(""),
+                    ["--version"] | ["info"] => ok("27"),
+                    other => panic!("unexpected engine call {other:?}"),
+                },
+                || Ok(()),
+            )
+        };
+        let remedy = human(r.resolve(&[]));
+        assert!(remedy.message.contains("Port 55432"), "{}", remedy.message);
+        assert!(remedy.message.contains("PGPORT="), "{}", remedy.message);
+        assert!(remedy.message.contains("port is already allocated"), "{}", remedy.message);
+        assert!(
+            remedy.script.starts_with("Get-NetTCPConnection -LocalPort 55432"),
+            "{}",
+            remedy.script
+        );
+    }
+
+    #[test]
+    fn a_bad_pgport_is_a_remedy_naming_it_and_the_file() {
+        let r = DockerPostgresResolver {
+            port: || Err("PGPORT=abc is not a port number (1-65535)".into()),
+            ..resolver(|_| panic!("no engine call with no port"), || Ok(()))
+        };
+        let remedy = human(r.resolve(&[]));
+        assert!(remedy.message.contains("PGPORT=abc is not a port number"), "{}", remedy.message);
+        assert!(remedy.message.contains(".sensei"), "{}", remedy.message);
     }
 
     #[test]

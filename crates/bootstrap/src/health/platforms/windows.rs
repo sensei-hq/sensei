@@ -8,7 +8,7 @@
 //! `checker_for` matches exhaustively, so a new ComponentId will not compile
 //! until it is handled here.
 
-use super::{DAEMON_PORT_TIMEOUT, OLLAMA_PORT_TIMEOUT, POSTGRES_PORT_TIMEOUT, port};
+use super::{DAEMON_PORT_TIMEOUT, OLLAMA_PORT_TIMEOUT, port, postgres_port_checker};
 use crate::health::checker::Checker;
 use crate::health::checkers::binary::BinaryChecker;
 use crate::health::checkers::composite::AndChecker;
@@ -22,10 +22,10 @@ use crate::health::resolvers::daemon_start::DaemonStartResolver;
 use crate::health::resolvers::db_setup::DatabaseResolver;
 use crate::health::resolvers::windows::{
     CredentialedDatabaseResolver, DockerPostgresResolver, OLLAMA_PACKAGE, SenseiWindowsResolver,
-    WingetInstallResolver,
+    WingetInstallResolver, create_container, credentials_problem,
 };
 use crate::health::types::{ComponentId, PackageManagerId, Platform, Remedy};
-use sensei_foundation::config::{OLLAMA_PORT, POSTGRES_PORT, SenseiConfig};
+use sensei_foundation::config::{OLLAMA_PORT, SenseiConfig};
 
 pub struct WindowsProvider;
 
@@ -49,8 +49,9 @@ impl PlatformProvider for WindowsProvider {
                     Box::new(DockerPostgresChecker {
                         run: sensei_foundation::pg_container::docker,
                         probe: sensei_foundation::pg_container::reachable_from_host,
+                        port: sensei_foundation::config::postgres_port,
                     }),
-                    port("postgres", POSTGRES_PORT, retry, POSTGRES_PORT_TIMEOUT),
+                    postgres_port_checker(retry),
                 ],
             }),
             ComponentId::Ollama => port("ollama", OLLAMA_PORT, retry, OLLAMA_PORT_TIMEOUT),
@@ -84,6 +85,9 @@ impl PlatformProvider for WindowsProvider {
             Box::new(DockerPostgresResolver {
                 run: sensei_foundation::pg_container::docker,
                 probe: sensei_foundation::pg_container::reachable_from_host,
+                port: sensei_foundation::config::postgres_port,
+                credentials: credentials_problem,
+                create: create_container,
             }),
             Box::new(WingetInstallResolver {
                 id: "ollama_winget",

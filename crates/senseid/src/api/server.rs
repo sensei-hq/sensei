@@ -58,6 +58,12 @@ pub(crate) fn with_cors(router: axum::Router) -> axum::Router {
     )
 }
 
+/// Why the daemon cannot start when it cannot even say where its database is:
+/// a bad `PGPORT`, or a `~/.sensei/.env` it cannot read.
+fn db_url_startup_error(_error: &str) -> String {
+    todo!("#2")
+}
+
 fn degraded_startup_message(database_url: &str, error: &str) -> String {
     format!(
         "[senseid] Database connection failed after startup retries — daemon staying alive in degraded mode; it will self-heal automatically when the DB becomes reachable.\n  URL: {database_url}\n  Error: {error}\n  Hint: if it does not recover, run `sensei bootstrap` to provision the database."
@@ -166,7 +172,15 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
     };
 
     let cfg = sensei_foundation::SenseiConfig::from_env();
-    let database_url = cfg.db_url.clone();
+    let database_url = match cfg.db_url() {
+        Ok(url) => url,
+        Err(e) => {
+            let msg = db_url_startup_error(&e);
+            eprintln!("{}", msg);
+            write_startup_error(&msg);
+            return Err(std::io::Error::other(e));
+        }
+    };
     // Connect to the DB, retrying briefly so a cold-boot race — the daemon
     // coming up before Postgres accepts connections (both start together as
     // brew/launchd services) — is absorbed and we reach full mode without ever
@@ -992,8 +1006,8 @@ mod bind_host_tests {
 #[cfg(test)]
 mod worker_count_tests {
     use super::{
-        WORKER_DB_RESERVE, WORKER_FLOOR, degraded_startup_message, provisioning_startup_message,
-        resolve_worker_count,
+        WORKER_DB_RESERVE, WORKER_FLOOR, db_url_startup_error, degraded_startup_message,
+        provisioning_startup_message, resolve_worker_count,
     };
 
     /// The cap is derived from the DB pool size, not hardcoded — assert it so a
@@ -1065,6 +1079,13 @@ mod worker_count_tests {
     /// anything.
     ///
     /// MUTATION: put any of the named commands back and this goes red.
+    #[test]
+    fn a_daemon_with_no_database_url_names_the_setting_and_its_file() {
+        let msg = db_url_startup_error("PGPORT=abc is not a port number (1-65535)");
+        assert!(msg.contains("PGPORT=abc is not a port number"), "{msg}");
+        assert!(msg.contains(".sensei"), "names the file to fix: {msg}");
+    }
+
     #[test]
     fn the_degraded_advice_never_proposes_dropping_the_database() {
         let msg = degraded_startup_message("postgres://localhost/sensei", "connection refused");
