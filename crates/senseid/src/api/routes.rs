@@ -92,6 +92,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/addons", get(crate::api::handlers::addons::list))
         // Health
         .route("/health", get(health::health))
+        .route("/api/health", get(health::health))
         .route("/api/watcher/status", get(health::watcher_status))
         .route("/api/watcher/unregister", axum::routing::post(health::watcher_unregister))
         // Scan events (SSE)
