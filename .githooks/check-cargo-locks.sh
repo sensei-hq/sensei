@@ -17,6 +17,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The lockfiles a patch touches.
 LOCKFILES=(Cargo.lock app/src-tauri/Cargo.lock)
 
+# The core's crate names (sensei-core --- the workspace members of the shell
+# have no source line by design and are never flagged).
+CORE_CRATES='^(sensei-engine|sensei-foundation|sensei-indexer|sensei-logger|sensei-model|sensei-store|sensei-transcript|sensei-transcript-formats|dojo-protocol)$'
+
 scan_staged() {
     local hits=0
     for f in "${LOCKFILES[@]}"; do
@@ -29,12 +33,12 @@ scan_staged() {
             hits=$((hits + 1))
             continue
         fi
-        # A [[package]] block naming a sensei-* crate with no source line.
-        if printf '%s' "$blob" | awk '
-            /^\[\[package\]\]/ { if (is_sensei && !has_src) print name; has_src=0; name="" }
-            /^name = "/ { sub(/^name = "/, ""); sub(/"$/, ""); name=$0; is_sensei=(name ~ /^sensei-/) }
+        # A [[package]] block naming a core crate with no source line.
+        if printf '%s' "$blob" | awk -v core="$CORE_CRATES" '
+            /^\[\[package\]\]/ { if (name ~ core && !has_src) print name; has_src=0; name="" }
+            /^name = "/ { sub(/^name = "/, ""); sub(/"$/, ""); name=$0 }
             /^source = "git\+/ { has_src=1 }
-            END { if (is_sensei && !has_src) print name }
+            END { if (name ~ core && !has_src) print name }
         ' | grep -q .; then
             printf '%s: staged %s has a sensei-* package without source = (patched build)\n' "$f" "$f" >&2
             hits=$((hits + 1))
