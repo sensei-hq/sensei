@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 function coreDir(): string {
 	const dir = process.env.SENSEI_CORE_DIR;
-	if (!dir || !existsSync(join(dir, 'database'))) {
+	if (!dir || !existsSync(join(dir, 'database', 'design.yaml'))) {
 		throw new Error(
 			`the core is not at SENSEI_CORE_DIR=${dir ?? '(unset)'}: run scripts/fetch-core.sh to check it out at the pinned tag`
 		);
