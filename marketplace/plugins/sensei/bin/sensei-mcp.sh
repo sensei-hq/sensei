@@ -14,10 +14,15 @@
 # bypassing PATH lookup. The first existing executable wins; the
 # final `exec sensei-mcp "$@"` is a last-ditch PATH fallback so a
 # manually-relocated install still works.
+#
+# On Windows, Claude Code runs this under Git Bash; the installer puts
+# sensei-mcp.exe in %LOCALAPPDATA%\Sensei\bin. LOCALAPPDATA is unset
+# elsewhere, so that candidate drops out of the list.
 
 set -e
 
 for candidate in \
+  ${LOCALAPPDATA:+"$LOCALAPPDATA/Sensei/bin/sensei-mcp.exe"} \
   /opt/homebrew/bin/sensei-mcp \
   /opt/homebrew/opt/sensei/bin/sensei-mcp \
   /usr/local/bin/sensei-mcp \
