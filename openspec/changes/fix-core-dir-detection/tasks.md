@@ -1,0 +1,18 @@
+# Tasks: fix-core-dir-detection
+
+## 1. Red: pin the rule
+
+- [x] 1.1 Extend `app/e2e/lib/schema-dir.spec.ts` so the "is the core" case writes `database/design.yaml` before asserting self-resolution, and add a stray case (tmp root with `database/` and no marker, plus `.core/database/design.yaml`) asserting `coreDirFor` returns `.core` and `schemaDirFor` returns `.core/database`; run `env -u SENSEI_CORE_DIR bun run test:unit e2e/lib/schema-dir.spec.ts` from `app/` and confirm the new cases fail against the current helper.
+- [x] 1.1b Add a bare-`.core` case to `app/e2e/lib/schema-dir.spec.ts` (tmp root with `.core/database/` but no `.core/database/design.yaml`) asserting `schemaDirFor` throws `/fetch-core/`; run the same command and confirm the case fails against the current helper (which returns the bare dir).
+- [x] 1.2 In a scratch copy (`cp -a` of the `sensei` tree to `/tmp/shell-marker-check`, then `mkdir -p database` with no marker, `rm -rf .core` and any `database/design.yaml`), `cd /tmp/shell-marker-check` and run `bash scripts/fetch-core.sh` with `CORE_DIR` unset and confirm exit 0 plus stdout containing `fetch-core: .core is sensei-core at` (a fetch attempt), where the current guard prints `fetch-core: this checkout is the core` and exits 0 without creating `.core`. The clone leg needs network and read access; if unavailable, halt for a human instead of asserting a fetch.
+
+## 2. Green: agree on the marker
+
+- [x] 2.1 Change `coreDirFor` in `packages/testing/core-dir.js` to test `existsSync(join(root, 'database', 'design.yaml'))` and require the marker in both `schemaDirFor` branches (self and `.core`), keeping the exported names and the `fetch-core` error text unchanged; run `env -u SENSEI_CORE_DIR bun run test:unit e2e/lib/schema-dir.spec.ts` from `app/` and confirm it passes (including the 1.1b bare-`.core` case).
+- [x] 2.2 Mirror the marker check in `scripts/fetch-core.sh` (both the self-check and the `CORE_DIR` validation) with a comment naming `core-dir.js` as the sibling rule; re-run task 1.2's scratch check in `/tmp/shell-marker-check` with `CORE_DIR=../sensei-core` (sibling assumed present; the link leg is the offline fallback) and confirm exit 0 plus stdout containing `fetch-core: .core →` and `.core` is a symlink to the sibling. (Run before the link in 2.3: the current script short-circuits on the stray folder, so linking first would silently skip.)
+- [x] 2.3 Link the pinned core and align `core.ts`: from the `sensei/` repo root run `CORE_DIR=../sensei-core make fetch-core` (assumes the sibling `sensei-core` checkout exists; offline fallback is `CORE_DIR` already set to the sibling), confirm exit 0 and `.core` resolves; then align `packages/testing/core.ts` `coreDir()` to require `database/design.yaml` under `SENSEI_CORE_DIR` (keeping the env override and error text).
+- [x] 2.4 Re-run the three specs named in requirement R3 from `app/` with `env -u SENSEI_CORE_DIR` (so a stale export cannot mask the fix; `vitest.config.ts` uses `??=`): `bun run test:unit e2e/lib/schema-dir.spec.ts`, `bun run test:unit src/lib/components/settings/workspaces-section-state.spec.svelte.ts`, `bun run test:unit 'src/routes/(workspace)/workspace/[id]/integrations/integrations-state.spec.svelte.ts'`, after task 2.3's link. Confirm all pass. The remove-`.core` clone leg is external (network + read access to the pinned URL): halt for a human if the clone is impossible instead of claiming clone coverage.
+
+## 3. Verify
+
+- [x] 3.1 Run the full gates (`cargo fmt --check`, `cargo clippy --all-targets`, `make test-fast`, `bun run check` in `app/`) and confirm zero failures; record the results for the PR.
