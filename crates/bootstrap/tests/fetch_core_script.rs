@@ -41,6 +41,7 @@ fn core_dir_links_a_local_core_checkout_as_dot_core() {
     let shell = shell();
     let core = tempfile::tempdir().unwrap();
     std::fs::create_dir(core.path().join("database")).unwrap();
+    std::fs::write(core.path().join("database/design.yaml"), "project: core\n").unwrap();
 
     let out = isolated(&script(), shell.path()).env("CORE_DIR", core.path()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
