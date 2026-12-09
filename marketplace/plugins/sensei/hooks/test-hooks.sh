@@ -339,6 +339,32 @@ wait "$FAKE_PID" 2>/dev/null || true
 assert_true "a daemon outage is retried, not remembered as an answer" \
   "$([ "$(wc -c < "$COUNT_FILE" | tr -d ' ')" = "1" ] && echo true || echo false)"
 
+# ── MCP launcher (bin/sensei-mcp.sh) ─────────────────────────────────────────
+
+# Claude Code on Windows runs a command string through Git Bash, which reads the
+# backslashes of a substituted ${CLAUDE_PLUGIN_ROOT} as escapes. The script path
+# must reach bash as an argument, never inside the command string.
+assert_true "the MCP server is started as bash with the launcher as its argument" \
+  "$(python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))["mcpServers"]["sensei"]
+print("true" if s.get("command") == "bash" and s.get("args") == ["${CLAUDE_PLUGIN_ROOT}/bin/sensei-mcp.sh"] else "false")
+' "$PLUGIN_ROOT/.claude-plugin/plugin.json")"
+
+# The Windows installer puts sensei-mcp.exe in %LOCALAPPDATA%\Sensei\bin; the
+# launcher runs it from there, passing arguments and stdin through.
+LAUNCH_DIR="$TEMP_HOME/localappdata"
+mkdir -p "$LAUNCH_DIR/Sensei/bin"
+cat > "$LAUNCH_DIR/Sensei/bin/sensei-mcp.exe" <<'STUB'
+#!/usr/bin/env bash
+printf 'args=%s stdin=%s' "$*" "$(cat)"
+STUB
+chmod +x "$LAUNCH_DIR/Sensei/bin/sensei-mcp.exe"
+LAUNCH_OUT=$(printf 'ping' | HOME="$TEMP_HOME" LOCALAPPDATA="$LAUNCH_DIR" \
+  bash "$PLUGIN_ROOT/bin/sensei-mcp.sh" --flag 2>/dev/null || true)
+assert_true "the launcher runs sensei-mcp.exe from the Windows install folder" \
+  "$([ "$LAUNCH_OUT" = "args=--flag stdin=ping" ] && echo true || echo false)"
+
 # ── Cleanup ──────────────────────────────────────────────────────────────────
 
 rm -rf "$TEMP_HOME"
