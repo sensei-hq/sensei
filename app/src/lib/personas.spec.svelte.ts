@@ -190,6 +190,28 @@ describe('PersonaList.load', () => {
     expect(list.loaded).toBe(true);
   });
 
+  // Reads overlap: the screen's read on open, the minute's tick, the re-read after
+  // an action. An older read that answers last must not overwrite a newer one.
+  it('keeps the newest read when an older one answers after it', async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    const list = new PersonaList({
+      fetchPersonas: vi.fn(() => new Promise((resolve) => answers.push(resolve as (v: unknown) => void))) as never,
+      startSignIn: vi.fn(async () => null),
+      approveKeychain: vi.fn(async () => null),
+      openAuth: vi.fn(async () => {}),
+      makeDefault: vi.fn(async () => null),
+      now: () => NOW
+    });
+    const older = list.load();
+    const newer = list.load();
+    answers[1]({ personas: [live] });
+    await newer;
+    answers[0](null);
+    await older;
+    expect(list.identities.map((p) => p.label)).toEqual([live.label]);
+    expect(list.error).toBeNull();
+  });
+
   it('is NOT loaded before the first read resolves', async () => {
     const { list } = harness(LIST);
     expect(list.loaded).toBe(false);

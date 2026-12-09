@@ -7,18 +7,19 @@
 #
 # The URL and tag are the ones Cargo.toml's core dependencies name, so the Rust build
 # and the specs always read the same core. In the core itself (a checkout holding
-# database/) there is nothing to fetch.
+# database/design.yaml) there is nothing to fetch; the marker is the same one
+# packages/testing/core-dir.js checks — a stray database/ is not the core.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-if [[ -d database ]]; then
+if [[ -f database/design.yaml ]]; then
   echo "fetch-core: this checkout is the core; nothing to fetch."
   exit 0
 fi
 
 if [[ -n ${CORE_DIR:-} ]]; then
-  if [[ ! -d $CORE_DIR/database ]]; then
-    echo "fetch-core: CORE_DIR=$CORE_DIR holds no database/; it is not a core checkout" >&2
+  if [[ ! -f $CORE_DIR/database/design.yaml ]]; then
+    echo "fetch-core: CORE_DIR=$CORE_DIR holds no database/design.yaml; it is not a core checkout" >&2
     exit 1
   fi
   if [[ -e .core && ! -L .core ]]; then

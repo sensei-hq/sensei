@@ -1,0 +1,28 @@
+version: '0.5'
+
+# Long-running dev processes — `process-compose up`.
+# The daemon deploys the schema from the core checkout at .core
+# (`make fetch-core CORE_DIR=../sensei-core` links yours).
+
+processes:
+  daemon:
+    description: senseid daemon on :7744 (debug build)
+    # The core checkout's own DDL, not the published release's: a branch's schema
+    # changes deploy on start, and the boot upgrade never reverts them.
+    command: SENSEI_DDL_DIR="$PWD/.core/database" cargo run -p senseid
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: 7744
+        path: /health
+      period_seconds: 2
+      # The first run compiles the daemon — allow up to ~10 minutes.
+      failure_threshold: 300
+
+  desktop:
+    description: Desktop app (tauri dev + Vite HMR on :5173)
+    working_dir: ./app
+    command: bun install && make -C .. app-dev
+    depends_on:
+      daemon:
+        condition: process_healthy

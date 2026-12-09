@@ -12,10 +12,10 @@
 //! IMPORTANT: `checker_for` uses exhaustive `match id { ... }` (no `_ =>`).
 //! Adding a new ComponentId is a compile error here until handled.
 
-use super::{DAEMON_PORT_TIMEOUT, OLLAMA_PORT_TIMEOUT, POSTGRES_PORT_TIMEOUT, port};
+use super::{DAEMON_PORT_TIMEOUT, OLLAMA_PORT_TIMEOUT, port, postgres_port_checker};
 use crate::health::checker::Checker;
 use crate::health::checkers::{AndChecker, BinaryChecker, PostgresDatabaseChecker};
-use sensei_foundation::config::{OLLAMA_PORT, POSTGRES_PORT, SenseiConfig};
+use sensei_foundation::config::{OLLAMA_PORT, SenseiConfig};
 // Note: Ollama deliberately uses *only* PortChecker (not AndChecker over the
 // CLI binary too). Sensei talks to Ollama via HTTP on `OLLAMA_PORT`; the
 // `ollama` CLI on PATH is incidental. This matters when Ollama is installed
@@ -49,7 +49,7 @@ impl PlatformProvider for MacOSProvider {
             ComponentId::Postgres => Box::new(AndChecker {
                 checkers: vec![
                     Box::new(BinaryChecker::with_version("pg_isready", "--version")),
-                    port("postgres", POSTGRES_PORT, retry, POSTGRES_PORT_TIMEOUT),
+                    postgres_port_checker(retry),
                 ],
             }),
             ComponentId::Ollama => port("ollama", OLLAMA_PORT, retry, OLLAMA_PORT_TIMEOUT),

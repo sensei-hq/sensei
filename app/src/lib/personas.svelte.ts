@@ -155,6 +155,9 @@ export class PersonaList {
    *  each start it, and one going away must not stop it for the other. */
   #viewers = 0;
   #deps: PersonaListDeps;
+  /** Which read is the newest: reads overlap (open, tick, after an action), and
+   *  an older one that answers last must not overwrite a newer answer. */
+  #reads = 0;
 
   /** Whether THIS window re-authorizes on its own (the main window; the layout
    *  sets it). One window, or a renewal would open two browser tabs. */
@@ -289,7 +292,9 @@ export class PersonaList {
   }
 
   async load(): Promise<void> {
+    const read = ++this.#reads;
     const res = await this.#deps.fetchPersonas().catch(() => null);
+    if (read !== this.#reads) return;
     this.now = this.#clock();
     if (!res) {
       // Deliberately NOT an empty list: "you have no identities" invites a

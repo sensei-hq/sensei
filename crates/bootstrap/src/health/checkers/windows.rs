@@ -10,31 +10,63 @@ use std::path::PathBuf;
 /// ([`sensei_foundation::pg_container::reachable_from_host`] in production).
 pub type Probe = fn() -> Result<(), String>;
 
+/// sensei's Postgres port ([`sensei_foundation::config::postgres_port`] in
+/// production): `PGPORT`, else 55432 on Windows (sensei-hq/sensei#2).
+pub type PortSource = fn() -> Result<u16, String>;
+
 /// The container engine, the `sensei-pg` container running, and Postgres
 /// answering from the host — a running container whose published port is not
 /// forwarded leaves the daemon waiting on a connection that never answers.
 pub struct DockerPostgresChecker {
     pub run: Runner,
     pub probe: Probe,
+    pub port: PortSource,
 }
 
 impl Checker for DockerPostgresChecker {
     fn check(&self) -> CheckOutcome {
         match state(self.run) {
-            State::Running => match (self.probe)() {
-                Ok(()) => CheckOutcome::ready_no_version(),
-                Err(e) => CheckOutcome::failed(unreachable_detail(&e)),
-            },
+            State::Running => {
+                let port = match (self.port)() {
+                    Ok(port) => port,
+                    Err(e) => return CheckOutcome::failed(e),
+                };
+                if let Err(e) = published(self.run, port) {
+                    return CheckOutcome::failed(e);
+                }
+                match (self.probe)() {
+                    Ok(()) => CheckOutcome::ready_no_version(),
+                    Err(e) => CheckOutcome::failed(unreachable_detail(port, &e)),
+                }
+            }
             other => CheckOutcome::failed(describe(&other)),
         }
     }
 }
 
-pub(crate) fn unreachable_detail(why: &str) -> String {
-    use sensei_foundation::config::{POSTGRES_HOST, POSTGRES_PORT};
+pub(crate) fn unreachable_detail(port: u16, why: &str) -> String {
+    use sensei_foundation::config::POSTGRES_HOST;
     format!(
-        "container {CONTAINER} is running, but Postgres does not answer on {POSTGRES_HOST}:{POSTGRES_PORT} ({why})"
+        "container {CONTAINER} is running, but Postgres does not answer on {POSTGRES_HOST}:{port} ({why})"
     )
+}
+
+/// Whether the container is published on `127.0.0.1:<port>` and nowhere else;
+/// the error says where it is published instead.
+pub(crate) fn published(run: Runner, port: u16) -> Result<(), String> {
+    use sensei_foundation::pg_container::{port_args, published_as};
+    let args = port_args();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let at = match run(&args) {
+        Ok(r) if r.ok && published_as(&r.stdout, port) => return Ok(()),
+        Ok(r) if r.ok && !r.stdout.trim().is_empty() => {
+            r.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(", ")
+        }
+        // `port` exits non-zero when nothing is published.
+        Ok(_) => "no host port".to_string(),
+        Err(e) => return Err(e),
+    };
+    Err(format!("container {CONTAINER} is published on {at}, not 127.0.0.1:{port}"))
 }
 
 /// What a state that is not `Running` means to a person.
@@ -91,8 +123,13 @@ mod tests {
     #[test]
     fn a_running_container_is_ready() {
         let c = DockerPostgresChecker {
+            port: || Ok(55432),
             probe: || Ok(()),
-            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
+            run: |a| match a[0] {
+                "ps" => ok("sensei-pg\trunning"),
+                "port" => ok("127.0.0.1:55432"),
+                _ => ok("27"),
+            },
         };
         assert!(matches!(c.check().status, ComponentStatus::Ready));
     }
@@ -100,8 +137,13 @@ mod tests {
     #[test]
     fn a_running_container_postgres_does_not_answer_from_fails_naming_the_address() {
         let c = DockerPostgresChecker {
-            probe: || Err("127.0.0.1:5432 took the connection but did not answer".into()),
-            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
+            port: || Ok(55432),
+            probe: || Err("127.0.0.1:55432 took the connection but did not answer".into()),
+            run: |a| match a[0] {
+                "ps" => ok("sensei-pg\trunning"),
+                "port" => ok("127.0.0.1:55432"),
+                _ => ok("27"),
+            },
         };
         let o = c.check();
         assert!(matches!(o.status, ComponentStatus::Failed));
@@ -111,8 +153,8 @@ mod tests {
             o.detail.as_deref(),
             Some(
                 format!(
-                    "container sensei-pg is running, but Postgres does not answer on {host}:5432 \
-                     (127.0.0.1:5432 took the connection but did not answer)"
+                    "container sensei-pg is running, but Postgres does not answer on {host}:55432 \
+                     (127.0.0.1:55432 took the connection but did not answer)"
                 )
                 .as_str()
             )
@@ -120,8 +162,61 @@ mod tests {
     }
 
     #[test]
+    fn a_running_container_on_another_port_fails_naming_where_it_is() {
+        let c = DockerPostgresChecker {
+            port: || Ok(55432),
+            probe: || Ok(()),
+            run: |a| match a[0] {
+                "ps" => ok("sensei-pg\trunning"),
+                "port" => ok("0.0.0.0:5432\n[::]:5432"),
+                _ => ok("27"),
+            },
+        };
+        let o = c.check();
+        assert!(matches!(o.status, ComponentStatus::Failed));
+        assert_eq!(
+            o.detail.as_deref(),
+            Some(
+                "container sensei-pg is published on 0.0.0.0:5432, [::]:5432, not 127.0.0.1:55432"
+            )
+        );
+    }
+
+    #[test]
+    fn a_running_container_published_on_no_port_fails() {
+        let c = DockerPostgresChecker {
+            port: || Ok(55432),
+            probe: || Ok(()),
+            run: |a| match a[0] {
+                "ps" => ok("sensei-pg\trunning"),
+                "port" => Ok(Run {
+                    ok: false,
+                    stdout: String::new(),
+                    stderr: "no public port '5432/tcp' published for sensei-pg".into(),
+                }),
+                _ => ok("27"),
+            },
+        };
+        assert_eq!(
+            c.check().detail.as_deref(),
+            Some("container sensei-pg is published on no host port, not 127.0.0.1:55432")
+        );
+    }
+
+    #[test]
+    fn a_bad_pgport_fails_naming_it() {
+        let c = DockerPostgresChecker {
+            port: || Err("PGPORT=abc is not a port number (1-65535)".into()),
+            probe: || Ok(()),
+            run: |a| if a[0] == "ps" { ok("sensei-pg\trunning") } else { ok("27") },
+        };
+        assert_eq!(c.check().detail.as_deref(), Some("PGPORT=abc is not a port number (1-65535)"));
+    }
+
+    #[test]
     fn a_stopped_container_fails_naming_it() {
         let c = DockerPostgresChecker {
+            port: || Ok(55432),
             probe: || Ok(()),
             run: |a| if a[0] == "ps" { ok("sensei-pg\texited") } else { ok("27") },
         };
@@ -133,6 +228,7 @@ mod tests {
     #[test]
     fn docker_down_fails_on_docker_not_the_container() {
         let c = DockerPostgresChecker {
+            port: || Ok(55432),
             probe: || Ok(()),
             run: |a| match a[0] {
                 "info" => {
@@ -150,6 +246,7 @@ mod tests {
     #[test]
     fn no_docker_fails_naming_docker() {
         let c = DockerPostgresChecker {
+            port: || Ok(55432),
             probe: || Ok(()),
             run: |_| Err("neither docker nor podman is installed".into()),
         };
