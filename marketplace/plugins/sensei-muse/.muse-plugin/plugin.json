@@ -389,8 +389,7 @@
         "id": "sensei",
         "transport": "stdio",
         "command": [
-          "sh",
-          "bin/sensei-mcp.sh"
+          "sensei-mcp"
         ]
       }
     ],
