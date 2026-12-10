@@ -3,6 +3,7 @@
 //! Compiled everywhere so every host runs their tests.
 
 use crate::health::checker::{CheckOutcome, Checker};
+use sensei_foundation::host_login::{HostLoginError, host_login_probe};
 use sensei_foundation::pg_container::{CONTAINER, Runner, State, state};
 use std::path::PathBuf;
 
@@ -78,6 +79,34 @@ pub(crate) fn describe(state: &State) -> String {
         State::Missing => format!("container {CONTAINER} does not exist"),
         State::Stopped => format!("container {CONTAINER} is stopped"),
         State::Unknown(e) => format!("the container engine could not report on {CONTAINER}: {e}"),
+    }
+}
+
+/// The daemon's host login: TCP to the published port with the environment
+/// credentials (`select 1`). Fails where the container's trusted checks pass
+/// but the password no longer matches `~/.sensei/.env` (#7).
+pub struct HostLoginChecker {
+    pub db_name: String,
+    pub probe: fn(&str) -> Result<(), HostLoginError>,
+}
+
+impl HostLoginChecker {
+    pub fn new(db_name: String) -> Self {
+        Self { db_name, probe: host_login_probe }
+    }
+}
+
+impl Checker for HostLoginChecker {
+    fn check(&self) -> CheckOutcome {
+        match (self.probe)(&self.db_name) {
+            Ok(()) => CheckOutcome::ready_no_version(),
+            Err(HostLoginError::PasswordAuth(msg)) => CheckOutcome::failed(format!(
+                "the database host login was rejected ({msg}); the password is fixed when the data volume is first created — sensei doctor --fix shows the reset."
+            )),
+            Err(HostLoginError::Other(msg)) => {
+                CheckOutcome::failed(format!("the database host login failed ({msg})"))
+            }
+        }
     }
 }
 
@@ -254,6 +283,39 @@ mod tests {
             c.check().detail.as_deref(),
             Some("no container engine is installed (neither docker nor podman is installed)")
         );
+    }
+
+    // #7: a wrong-password host login fails naming Postgres's error.
+    #[test]
+    fn host_login_password_auth_fails_naming_pg() {
+        let c = HostLoginChecker {
+            db_name: "sensei_test".into(),
+            probe: |_| {
+                Err(HostLoginError::PasswordAuth(
+                    "password authentication failed for user \"sensei\"".into(),
+                ))
+            },
+        };
+        let o = c.check();
+        assert!(matches!(o.status, ComponentStatus::Failed));
+        assert!(o.detail.unwrap().contains("password authentication failed"));
+    }
+
+    #[test]
+    fn host_login_other_fails_raw() {
+        let c = HostLoginChecker {
+            db_name: "sensei_test".into(),
+            probe: |_| Err(HostLoginError::Other("connection refused".into())),
+        };
+        let o = c.check();
+        assert!(matches!(o.status, ComponentStatus::Failed));
+        assert!(o.detail.unwrap().contains("connection refused"));
+    }
+
+    #[test]
+    fn host_login_ready() {
+        let c = HostLoginChecker { db_name: "sensei_test".into(), probe: |_| Ok(()) };
+        assert!(matches!(c.check().status, ComponentStatus::Ready));
     }
 
     #[test]

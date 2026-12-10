@@ -15,6 +15,24 @@ are marked **BREAKING**.
 
 ## [Unreleased]
 
+## [0.29.2] — 2026-12-10
+
+### Fixed
+
+- **Startup failures name their cause and the next step** (#7, #8, #9, #6). The database check
+  logs in as the daemon's host role and fails with Postgres's own error, with an `ALTER ROLE`
+  reset remedy on Windows; database remedies follow the failing step (authentication first, no
+  host `createdb` on Windows); `sensei doctor` prints the daemon's degraded message instead of a
+  bare 503; and the pre-commit hook refuses a staged lockfile that lost the core's sources.
+- **The daemon no longer floods the dōjō's Supabase project.** One idle install wrote ~1,000 log
+  lines an hour to the cloud dōjō, enough to exceed Supabase's free log allowance. Three causes,
+  three fixes (core `core-v0.29.3`): a persona's dōjō session is reused until its last minute
+  instead of refreshed before every call (each refresh was five log lines and a dead
+  `auth.refresh_tokens` row); the sync registers your repositories only when the offer changed
+  (a new clone, a joined or left team, or once a day) instead of every cycle; and rules and
+  artifacts are pulled from the dōjō hourly instead of every 5 minutes. A repository that becomes
+  mappable on the dōjō side now maps within a day.
+
 ## [0.29.0] — 2026-12-05
 
 ### Added

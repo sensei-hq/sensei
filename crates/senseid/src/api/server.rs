@@ -862,8 +862,12 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
         });
     }
 
-    // Federation: poll registered Dōjō rules sources for applicable rule deltas.
-    sensei_engine::tasks::federation_pull::run_pull_loop(state.pg.clone(), 300);
+    // Federation: poll registered Dōjō rules sources for applicable rule deltas,
+    // hourly. Every 5 minutes was ~1,150 dōjō pulls a day, each several Supabase
+    // log lines, for rules that change a few times a week (2026-12-09); a source
+    // can still be pulled on demand (`POST /api/knowledge/sources/{id}/sync`).
+    const FEDERATION_PULL_SECS: u64 = 3600;
+    sensei_engine::tasks::federation_pull::run_pull_loop(state.pg.clone(), FEDERATION_PULL_SECS);
 
     // Dōjō upstream contribute cadence (R1): the upstream twin of the pull loop
     // above. On the user's configured cadence (PAUSED by default) it PREPARES an

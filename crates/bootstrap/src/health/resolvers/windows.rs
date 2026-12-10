@@ -9,6 +9,7 @@ use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::resolvers::db_setup::DatabaseResolver;
 use crate::health::types::{ComponentId, Remedy};
 use sensei_foundation::config::SenseiConfig;
+use sensei_foundation::host_login::HostLoginError;
 use sensei_foundation::pg_container::{
     CONTAINER, Runner, State, bind_conflict, engine_cli, restart_args, rm_args, run_args,
     start_args, state,
@@ -166,9 +167,19 @@ pub fn credentials_problem() -> Option<String> {
     }
 }
 
-/// Postgres's `DatabaseResolver`, once the credentials it connects with exist.
+/// Postgres's `DatabaseResolver`, once the credentials it connects with
+/// exist. After them it verifies the daemon's host login (#7): `probe`
+/// is `fn(&str) -> Result<(), HostLoginError>`-shaped (`host_login_probe`);
+/// tests stub it.
 pub struct CredentialedDatabaseResolver {
     pub inner: DatabaseResolver,
+    pub probe: fn(&str) -> Result<(), HostLoginError>,
+}
+
+impl CredentialedDatabaseResolver {
+    fn probe_login(&self) -> Result<(), HostLoginError> {
+        (self.probe)(&self.inner.db_name)
+    }
 }
 
 impl Resolver for CredentialedDatabaseResolver {
@@ -181,11 +192,37 @@ impl Resolver for CredentialedDatabaseResolver {
     fn resolve(&self, targets: &[ComponentId]) -> ResolveOutcome {
         match credentials_problem() {
             Some(problem) => ResolveOutcome::NeedsHumanAction(credentials_remedy(&problem)),
-            None => self.inner.resolve(targets),
+            None => match self.probe_login() {
+                Ok(()) => self.inner.resolve(targets),
+                Err(HostLoginError::PasswordAuth(msg)) => {
+                    ResolveOutcome::NeedsHumanAction(host_login_remedy(msg))
+                }
+                Err(HostLoginError::Other(msg)) => ResolveOutcome::NeedsHumanAction(Remedy {
+                    message: format!("The database host login failed ({msg})."),
+                    script: "sensei doctor --fix".to_string(),
+                    url: None,
+                }),
+            },
         }
     }
     fn fallback_remedy(&self) -> Remedy {
-        self.inner.fallback_remedy()
+        match self.probe_login() {
+            Err(HostLoginError::PasswordAuth(msg)) => host_login_remedy(msg),
+            _ => self.inner.fallback_remedy(),
+        }
+    }
+}
+
+/// The password-reset remedy for a host-login auth failure: the password is
+/// fixed at volume creation, so the role is reset through the trusted
+/// in-container path (#7).
+fn host_login_remedy(msg: String) -> Remedy {
+    Remedy {
+        message: format!(
+            "The database host login failed ({msg}). The password is fixed when the data volume is first created; reset the role to the PGUSER/PGPASSWORD in ~/.sensei/.env, then run `sensei doctor --fix` again."
+        ),
+        script: "docker exec -e PGPASSWORD=$env:PGPASSWORD sensei-pg psql -U $env:PGUSER -c \"ALTER ROLE $env:PGUSER WITH PASSWORD '$env:PGPASSWORD'\"".to_string(),
+        url: None,
     }
 }
 
