@@ -395,9 +395,19 @@ marketplace-push:
 # clean       — target/ (both workspaces) and the app's build output.
 # clean-cache — prune rustc incremental caches, keeping the 5 newest per crate.
 
+# A target/ may be a symlink to a build volume. Plain `cargo clean` deletes the link,
+# and the next build lands back on the main disk; cleaning the folder it names removes
+# that folder, and a build through a dangling link fails. So clean the folder, then
+# put it back empty. Cargo refuses a folder it never built into (no CACHEDIR.TAG).
 clean:
-	cargo clean
-	@if [ -d app/src-tauri/target ]; then (cd app/src-tauri && cargo clean); fi
+	@for t in target app/src-tauri/target; do \
+	  ws=$$(dirname $$t); \
+	  if [ -L $$t ]; then \
+	    d=$$(readlink $$t); \
+	    if [ -f "$$d/CACHEDIR.TAG" ]; then cargo clean --manifest-path $$ws/Cargo.toml --target-dir "$$d" || exit 1; fi; \
+	    mkdir -p "$$d"; \
+	  elif [ -d $$t ]; then cargo clean --manifest-path $$ws/Cargo.toml || exit 1; fi; \
+	done
 	rm -rf app/.svelte-kit app/build
 
 clean-cache:
