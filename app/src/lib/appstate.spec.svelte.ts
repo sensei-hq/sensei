@@ -23,6 +23,12 @@ vi.mock('./api.js', async (importOriginal) => ({
   senseiApi: () => apiMock,
 }));
 
+// `load()` resolves the daemon port from the Tauri host — answer with the
+// default so these specs exercise config logic, not the port query.
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn().mockResolvedValue(7744),
+}));
+
 // Mock fetch for reset()
 vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
 

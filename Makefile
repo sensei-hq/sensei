@@ -160,7 +160,10 @@ app-dev:
 	cd app && cargo build --manifest-path src-tauri/Cargo.toml && bunx tauri dev
 
 # The debug bundle with the e2e-testing feature (the Playwright IPC socket).
-app-e2e-build: install-debug app-e2e-bundle
+# The daemon binaries come from crates-debug (target/debug) and resolve by
+# PATH in the harness — never the brew prefix (#14): no install-debug
+# overlay, which stomped the user's prod binaries.
+app-e2e-build: crates-debug app-e2e-bundle
 
 # The e2e bundle alone, leaving the installed daemon as it is: reinstalling
 # senseid changes its cdhash, and the Keychain revokes "Always Allow" with it.
@@ -261,25 +264,21 @@ reset-e2e-db:
 reset ?= true
 test-app-e2e: app-e2e-build
 	$(if $(filter true,$(reset)),$(MAKE) reset-e2e-db)
-	cd app && trap 'pkill -f "instance e2e" 2>/dev/null; brew services start sensei >/dev/null 2>&1 || true' EXIT INT TERM; bun run test:e2e
+	cd app && trap 'pkill -f "instance e2e" 2>/dev/null || true' EXIT INT TERM; bun run test:e2e
 
 # Cold start: the health page resolves postgres, ollama and the daemon itself.
 _e2e-cold-pre:
-	@echo "[e2e-cold] Setup: drop sensei_e2e + stop all three services"
+	@echo "[e2e-cold] Setup: drop sensei_e2e + stop postgres + ollama (prod sensei keeps running on 7744)"
 	-brew services start postgresql@17
 	@sleep 2
 	-dropdb --if-exists sensei_e2e
 	-brew services stop postgresql@17
 	-brew services stop ollama
-	-brew services stop sensei
-	-pkill -x senseid
-	@sleep 1
 
 _e2e-cold-post:
-	@echo "[e2e-cold] Teardown: restart services (including user's brew sensei)"
+	@echo "[e2e-cold] Teardown: restart postgres + ollama (prod sensei was never stopped)"
 	-brew services start postgresql@17
 	-brew services start ollama
-	-brew services start sensei
 
 test-app-e2e-cold: app-e2e-build _e2e-cold-pre
 	@cd app && bun run test:e2e:cold ; \

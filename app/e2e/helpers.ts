@@ -7,7 +7,7 @@ import { expect, type TauriPageLike } from './fixtures';
  * `sensei` install is never touched.
  */
 
-import { execSync, spawn, type ChildProcess } from 'child_process';
+import { execFileSync, execSync, spawn, type ChildProcess } from 'child_process';
 import { existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = parseInt(process.env.SENSEI_PORT ?? '7744', 10);
+const PORT = parseInt(process.env.SENSEI_PORT ?? '7746', 10);
 const BIN = process.env.SENSEID_BIN ?? '../target/debug/senseid';
 const LOCAL_FOLDER = (process.env.LOCAL_FOLDER ?? '~/Developer').replace('~', process.env.HOME ?? '');
 
@@ -25,6 +25,37 @@ export { PORT, LOCAL_FOLDER };
 
 /** Base URL for daemon API. */
 export const DAEMON_URL = `http://127.0.0.1:${PORT}`;
+
+/** The e2e daemon's URL (instance-derived scratch port — never prod 7744). */
+export const E2E_DAEMON_URL = DAEMON_URL;
+
+/**
+ * #14 guard: fail the run unless the daemon on the scratch port is the e2e
+ * instance AND the PATH-resolved senseid is the workspace debug copy, never
+ * the brew-prefix /opt/homebrew/bin/senseid. Called by globalSetup before
+ * any test runs; the e2e-isolation spec re-asserts the live state.
+ */
+export async function assertE2eIsolation(): Promise<void> {
+  let health: { dbName?: string };
+  try {
+    const resp = await fetch(`${E2E_DAEMON_URL}/health`);
+    health = (await resp.json()) as { dbName?: string };
+  } catch (e) {
+    throw new Error(`e2e-isolation: no daemon answering on ${E2E_DAEMON_URL}: ${String(e)}`);
+  }
+  if (health.dbName !== 'sensei_e2e') {
+    throw new Error(`e2e-isolation: daemon on ${E2E_DAEMON_URL} reports dbName=${health.dbName ?? '(none)'} — wrong database, refusing to run against prod`);
+  }
+  let bin: string;
+  try {
+    bin = execFileSync('which', ['senseid'], { encoding: 'utf8' }).trim();
+  } catch {
+    throw new Error('e2e-isolation: no senseid on PATH (run `make crates-debug` first)');
+  }
+  if (bin.startsWith('/opt/homebrew/bin/senseid')) {
+    throw new Error(`e2e-isolation: senseid resolves to the brew-prefix copy (${bin}) — the run would execute the prod binary`);
+  }
+}
 
 /** Resolve senseid binary path relative to apps/desktop. */
 function resolveBin(): string {

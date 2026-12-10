@@ -34,7 +34,7 @@ vi.mock('./api.js', async (importOriginal) => ({
 }));
 
 vi.mock('./appstate.svelte.js', () => ({
-    appState: { port: 7745 },
+    appState: { port: 7746 },
 }));
 
 describe('memoryState', () => {
