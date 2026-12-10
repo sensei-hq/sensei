@@ -80,6 +80,11 @@ async function waitForPort(port: number, timeoutMs: number): Promise<void> {
 }
 
 export default async function globalSetup(): Promise<void> {
+  // The isolation guard runs `which senseid` in THIS process, so the
+  // workspace debug dir must lead this process's PATH too — not only the
+  // spawned app's env — or the guard sees the brew-prefix prod copy (#14).
+  process.env.PATH = `${DEBUG_DIR}:${process.env.PATH ?? ''}`;
+
   if (!existsSync(APP_BINARY)) {
     throw new Error(
       `Sensei.app debug bundle not found at ${APP_BINARY}.\n` +
