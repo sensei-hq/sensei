@@ -310,6 +310,24 @@ struct AbandonedTask {
     last_at: String,
 }
 
+/// What to show when the watchdog request fails: the daemon's degraded-mode
+/// explanation when the body carries it (`reason: "db_unavailable"`), else
+/// the status and the body. A bare `503` would read as a connection problem
+/// when the database is the cause the daemon already named (#9).
+fn watchdog_error_message(status: reqwest::StatusCode, body: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Degraded {
+        reason: String,
+        message: String,
+    }
+    if let Ok(d) = serde_json::from_str::<Degraded>(body)
+        && d.reason == "db_unavailable"
+    {
+        return d.message;
+    }
+    format!("{status}: {body}")
+}
+
 /// Render the tasks the watchdog abandoned (#188). An abandonment is a warning,
 /// not a failure: it makes "slow" visible before it is "missing". Returns exit
 /// pressure 1 only when the daemon could not answer — an unread count is not a
@@ -323,18 +341,41 @@ fn print_watchdog_section() -> i32 {
     let read = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()
-        .and_then(|c| c.get(&url).send())
-        .and_then(|r| r.error_for_status())
-        .and_then(|r| r.json::<Abandonments>());
+        .and_then(|c| c.get(&url).send());
     match read {
-        Ok(a) => {
-            let lines = abandonment_lines(&a);
-            let glyph = if a.by_day.is_empty() { green("✓") } else { yellow("⚠") };
-            println!("  {} {}", glyph, lines[0]);
-            for line in &lines[1..] {
-                println!("    {}", dim(line));
+        Ok(r) if r.status().is_success() => match r.json::<Abandonments>() {
+            Ok(a) => {
+                let lines = abandonment_lines(&a);
+                let glyph = if a.by_day.is_empty() { green("✓") } else { yellow("⚠") };
+                println!("  {} {}", glyph, lines[0]);
+                for line in &lines[1..] {
+                    println!("    {}", dim(line));
+                }
+                0
             }
-            0
+            Err(e) => {
+                println!("  {} {}", red("✗"), dim(&format!("cannot read abandonments: {e}")));
+                1
+            }
+        },
+        Ok(r) => {
+            let status = r.status();
+            let body = match r.text() {
+                Ok(body) => body,
+                Err(e) => {
+                    println!("  {} {}", red("✗"), dim(&format!("cannot read abandonments: {e}")));
+                    return 1;
+                }
+            };
+            println!(
+                "  {} {}",
+                red("✗"),
+                dim(&format!(
+                    "cannot read abandonments: {}",
+                    watchdog_error_message(status, &body)
+                ))
+            );
+            1
         }
         Err(e) => {
             println!("  {} {}", red("✗"), dim(&format!("cannot read abandonments: {e}")));
@@ -498,6 +539,25 @@ mod tests {
 
     fn status(engine: Engine, missing: Vec<Cause>) -> EngineStatus {
         EngineStatus { engine, missing }
+    }
+
+    /// #9: a degraded 503 body renders as the daemon's message, not the status.
+    #[test]
+    fn degraded_503_renders_the_daemon_message() {
+        let body = r#"{"reason":"db_unavailable","message":"password authentication failed for user \"sensei\""}"#;
+        assert_eq!(
+            watchdog_error_message(reqwest::StatusCode::SERVICE_UNAVAILABLE, body),
+            "password authentication failed for user \"sensei\""
+        );
+    }
+
+    /// #9: any other body renders as status plus body.
+    #[test]
+    fn other_bodies_render_as_status_plus_body() {
+        let body = r#"{"error":"not found"}"#;
+        let msg = watchdog_error_message(reqwest::StatusCode::NOT_FOUND, body);
+        assert!(msg.contains("404"), "{msg}");
+        assert!(msg.contains(body), "{msg}");
     }
 
     /// #188: the doctor shows what the watchdog abandoned — a total, the

@@ -100,8 +100,13 @@ assert_json "no stdin returns {}" "$output" \
 output=$(run_hook "forward-stop.sh" '{"hook_event_name":"Stop","session_id":"abc"}')
 assert_json "with stdin returns {}" "$output" \
   "import sys,json; d=json.load(sys.stdin); assert d == {}"
-sleep 0.3
+# Poll for the async fallback write: a fixed sleep flakes under parallel
+# `make test-fast` load when the hook's background POST hasn't returned yet.
 fallback="$TEMP_HOME/.sensei/events.jsonl"
+for _ in $(seq 1 30); do
+  [ -s "$fallback" ] && break
+  sleep 0.1
+done
 if [ -f "$fallback" ] && [ -s "$fallback" ]; then
   assert_true "fallback written when daemon unreachable" "true"
   if command -v jq >/dev/null 2>&1; then

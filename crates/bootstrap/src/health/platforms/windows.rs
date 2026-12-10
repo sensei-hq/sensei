@@ -14,7 +14,7 @@ use crate::health::checkers::binary::BinaryChecker;
 use crate::health::checkers::composite::AndChecker;
 use crate::health::checkers::postgres_db::PostgresDatabaseChecker;
 use crate::health::checkers::windows::{
-    CredentialsChecker, DockerPostgresChecker, PosixShellChecker,
+    CredentialsChecker, DockerPostgresChecker, HostLoginChecker, PosixShellChecker,
 };
 use crate::health::provider::PlatformProvider;
 use crate::health::resolver::Resolver;
@@ -26,6 +26,7 @@ use crate::health::resolvers::windows::{
 };
 use crate::health::types::{ComponentId, PackageManagerId, Platform, Remedy};
 use sensei_foundation::config::{OLLAMA_PORT, SenseiConfig};
+use sensei_foundation::host_login::host_login_probe;
 
 pub struct WindowsProvider;
 
@@ -72,6 +73,7 @@ impl PlatformProvider for WindowsProvider {
                         env_file: sensei_foundation::credentials::env_file(),
                     }),
                     Box::new(PostgresDatabaseChecker { db_name: SenseiConfig::from_env().db_name }),
+                    Box::new(HostLoginChecker::new(SenseiConfig::from_env().db_name)),
                 ],
             }),
             ComponentId::Daemon => {
@@ -98,6 +100,7 @@ impl PlatformProvider for WindowsProvider {
             Box::new(SenseiWindowsResolver),
             Box::new(CredentialedDatabaseResolver {
                 inner: DatabaseResolver { db_name: SenseiConfig::from_env().db_name },
+                probe: host_login_probe,
             }),
             Box::new(DaemonStartResolver),
         ]

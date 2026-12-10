@@ -177,9 +177,9 @@ app-check:
 # test      — everything; the crates' DB tests clone the lane's template database
 #             (`make test-template` builds it from the core's schema).
 
-test-fast: check-no-fabrication check-doc-links check-brew-tokens check-tap-render check-leak-guard test-crates-fast test-app-unit test-plugin
+test-fast: check-no-fabrication check-doc-links check-brew-tokens check-tap-render check-leak-guard check-cargo-locks test-crates-fast test-app-unit test-plugin
 
-test: check-no-fabrication check-doc-links check-brew-tokens check-tap-render check-leak-guard test-crates app-check test-app-unit test-plugin
+test: check-no-fabrication check-doc-links check-brew-tokens check-tap-render check-leak-guard check-cargo-locks test-crates app-check test-app-unit test-plugin
 
 test-crates-fast:
 	cargo test -p sensei-bootstrap
@@ -194,7 +194,7 @@ test-app-unit:
 
 # A failed read surfaces as an error, never a plausible value: a ratchet over
 # failure-mask shapes (scripts/fabrication-baseline.json only goes down).
-.PHONY: check-no-fabrication check-doc-links check-brew-tokens check-tap-render check-leak-guard
+.PHONY: check-no-fabrication check-doc-links check-brew-tokens check-tap-render check-leak-guard check-cargo-locks
 check-no-fabrication:
 	@python3 scripts/check-no-fabrication.py --test >/dev/null || python3 scripts/check-no-fabrication.py --test
 	@python3 scripts/check-no-fabrication.py
@@ -214,6 +214,10 @@ check-tap-render:
 
 check-leak-guard:
 	@bash .githooks/check-no-leaks.sh --test >/dev/null || bash .githooks/check-no-leaks.sh --test
+
+# A staged Cargo.lock that lost the core's git sources (local [patch]) fails.
+check-cargo-locks:
+	@bash .githooks/check-cargo-locks.sh --test >/dev/null || bash .githooks/check-cargo-locks.sh --test
 
 # The plugin validated the way Claude Code reads it, then its tests. Skipped,
 # loudly, without the `claude` (or `muse`) CLI.
