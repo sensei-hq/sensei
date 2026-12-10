@@ -26,16 +26,33 @@ impl Resolver for DatabaseResolver {
     fn resolve(&self, _targets: &[ComponentId]) -> ResolveOutcome {
         match database::setup(&self.db_name, APP_VERSION) {
             Ok(()) => ResolveOutcome::Resolved,
-            Err(e) => ResolveOutcome::NeedsHumanAction(db_failed_remedy(&self.db_name, e)),
+            Err(e) => {
+                ResolveOutcome::NeedsHumanAction(db_failed_remedy(&self.db_name, e, cfg!(windows)))
+            }
         }
     }
 
     fn fallback_remedy(&self) -> Remedy {
-        db_failed_remedy(&self.db_name, "post-resolve check still failing".to_string())
+        db_failed_remedy(
+            &self.db_name,
+            "post-resolve check still failing".to_string(),
+            cfg!(windows),
+        )
     }
 }
 
-fn db_failed_remedy(db_name: &str, detail: String) -> Remedy {
+fn db_failed_remedy(db_name: &str, detail: String, windows: bool) -> Remedy {
+    // Password-auth failure (checked first: a deploy-wrapped auth error still
+    // lands here) points at the host login (#7), never at database creation.
+    if detail.contains("password authentication failed") {
+        return Remedy {
+            message: format!(
+                "The database setup could not log in from the host ({detail}). The password is fixed when the data volume is first created; reset the role to the PGUSER/PGPASSWORD in ~/.sensei/.env, then run `sensei doctor --fix` again."
+            ),
+            script: host_login_reset_script(),
+            url: None,
+        };
+    }
     // The "X not installed" message comes from `sensei_foundation::util::command_for`
     // and means the resolver couldn't find one of psql / createdb /
     // pg_isready in PATH or the EXTRA_BIN_DIRS fallback (Homebrew
@@ -67,6 +84,39 @@ fn db_failed_remedy(db_name: &str, detail: String) -> Remedy {
             url: None,
         };
     }
+    // Deploy step (every `dbd …` error): the only step that connects from
+    // the host. It is a host-login problem until proven otherwise (#8).
+    if detail.contains("dbd ") {
+        return Remedy {
+            message: format!(
+                "The schema deploy failed ({detail}). The deploy connects from the host — check the host login (PGPORT + PGUSER/PGPASSWORD from ~/.sensei/.env) first, then run `sensei doctor --fix` again."
+            ),
+            script: "sensei doctor --fix".to_string(),
+            url: None,
+        };
+    }
+    // Create step on Windows: the tools live in the container, so a host
+    // `createdb` cannot run there. Re-run the resolver instead (#8).
+    if windows && detail.contains("createdb ") {
+        return Remedy {
+            message: format!(
+                "Creating the database failed in the container ({detail}). The volume data is untouched; run `sensei doctor --fix` again to retry."
+            ),
+            script: "sensei doctor --fix".to_string(),
+            url: None,
+        };
+    }
+    // Check step (or anything else unclassified): keep the manual create on
+    // every OS but Windows, where no host `createdb` exists (#8).
+    if windows {
+        return Remedy {
+            message: format!(
+                "Couldn't set up the database automatically ({detail}). Make sure the sensei-pg container is running, then run `sensei doctor --fix` again."
+            ),
+            script: "sensei doctor --fix".to_string(),
+            url: None,
+        };
+    }
     Remedy {
         message: format!(
             "Couldn't set up the database automatically ({detail}). Make sure PostgreSQL is running, then create the database manually. The pgvector extension and schema are deployed by `dbd` on the next run."
@@ -74,6 +124,12 @@ fn db_failed_remedy(db_name: &str, detail: String) -> Remedy {
         script: format!("createdb {db_name}"),
         url: None,
     }
+}
+
+/// Reset the database role's password to the `.env` value, through the
+/// trusted in-container path (the container's own socket, not the port).
+fn host_login_reset_script() -> String {
+    "docker exec -e PGPASSWORD=$env:PGPASSWORD sensei-pg psql -U $env:PGUSER -c \"ALTER ROLE $env:PGUSER WITH PASSWORD '$env:PGPASSWORD'\"".to_string()
 }
 
 #[cfg(test)]
@@ -94,7 +150,7 @@ mod tests {
 
     #[test]
     fn failed_remedy_uses_db_name_in_script() {
-        let r = db_failed_remedy("sensei_test", "bang".to_string());
+        let r = db_failed_remedy("sensei_test", "bang".to_string(), false);
         assert_eq!(r.script, "createdb sensei_test");
         assert!(r.message.contains("bang"));
         assert!(
@@ -110,7 +166,7 @@ mod tests {
             DETAIL:  Could not open extension control file \
             \"/home/linuxbrew/.linuxbrew/opt/postgresql@17/share/postgresql@17/extension/vector.control\": \
             No such file or directory.";
-        let r = db_failed_remedy("sensei", detail.to_string());
+        let r = db_failed_remedy("sensei", detail.to_string(), false);
         assert_eq!(r.script, "brew install pgvector");
         assert!(r.message.contains("pgvector"));
         assert!(!r.script.contains("createdb"));
@@ -124,6 +180,54 @@ mod tests {
     #[test]
     fn fallback_remedy_carries_db_name_and_manual_script() {
         let r = DatabaseResolver { db_name: "sensei_test".to_string() }.fallback_remedy();
+        if cfg!(windows) {
+            // No host `createdb` exists on Windows (#8): every remedy retries.
+            assert_eq!(r.script, "sensei doctor --fix");
+        } else {
+            assert_eq!(r.script, "createdb sensei_test");
+        }
+    }
+
+    // #8: password-auth failures (even wrapped in a deploy error) point at
+    // the host login with the reset path, never at database creation.
+    #[test]
+    fn failed_remedy_for_password_auth_points_at_host_login() {
+        let r = db_failed_remedy(
+            "sensei_test",
+            "dbd database connection failed: password authentication failed for user \"sensei\""
+                .to_string(),
+            true,
+        );
+        assert!(!r.script.contains("createdb"), "{}", r.script);
+        assert!(r.script.contains("ALTER ROLE"), "{}", r.script);
+        assert!(r.message.contains("host"), "{}", r.message);
+    }
+
+    // #8: deploy-step failures on Windows point at the host login.
+    #[test]
+    fn failed_remedy_for_deploy_points_at_host_login_on_windows() {
+        let r = db_failed_remedy(
+            "sensei_test",
+            "dbd reconcile failed: connection reset".to_string(),
+            true,
+        );
+        assert!(!r.script.contains("createdb"), "{}", r.script);
+        assert!(r.message.contains("host login"), "{}", r.message);
+    }
+
+    // #8: create-step failures on Windows never suggest a host createdb.
+    #[test]
+    fn failed_remedy_for_create_on_windows_never_suggests_host_createdb() {
+        let r =
+            db_failed_remedy("sensei_test", "createdb sensei_test failed: boom".to_string(), true);
+        assert!(!r.script.contains("createdb"), "{}", r.script);
+        assert_eq!(r.script, "sensei doctor --fix");
+    }
+
+    // #8: off Windows the manual create remains for the check step.
+    #[test]
+    fn failed_remedy_off_windows_keeps_manual_create() {
+        let r = db_failed_remedy("sensei_test", "bang".to_string(), false);
         assert_eq!(r.script, "createdb sensei_test");
     }
 
@@ -136,7 +240,7 @@ mod tests {
         // it succeeds, and the resolver still fails next pass. The
         // remedy should instead point at the actual cause — link or
         // install postgresql so the daemon can see it.
-        let r = db_failed_remedy("sensei_test", "psql not installed".to_string());
+        let r = db_failed_remedy("sensei_test", "psql not installed".to_string(), false);
         assert!(r.script.contains("brew install postgresql"));
         assert!(r.script.contains("brew link"));
         assert!(r.message.contains("not visible to the daemon"));

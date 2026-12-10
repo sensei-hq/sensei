@@ -6,6 +6,10 @@ set -euo pipefail
 # check-no-leaks.sh for the incident that motivated it.
 "$(dirname "$0")/check-no-leaks.sh"
 
+# Lockfile guard next: both are instant staged-content scans. A local [patch]
+# build rewrites Cargo.lock without the core's git sources (#6).
+"$(dirname "$0")/check-cargo-locks.sh"
+
 # Fast unit tests — no external dependencies required.
 # Full test suite (needs PostgreSQL): make test
 echo "Pre-commit: running fast unit tests..."
