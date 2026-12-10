@@ -8,7 +8,7 @@
     {
       "name": "sensei",
       "description": "AI development intelligence — mindset-driven agents, code graph, session telemetry",
-      "version": "0.29.1",
+      "version": "0.29.2",
       "author": {
         "name": "sensei-hq"
       },
@@ -18,7 +18,7 @@
     {
       "name": "sensei-muse",
       "description": "AI development intelligence for Muse — native skills, commands, hooks, reminders, MCP",
-      "version": "0.29.1",
+      "version": "0.29.2",
       "author": {
         "name": "sensei-hq"
       },
