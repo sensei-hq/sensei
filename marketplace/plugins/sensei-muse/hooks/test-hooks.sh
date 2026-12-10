@@ -169,6 +169,15 @@ assert_json "returns valid JSON" "$output" \
   "import sys,json; d=json.load(sys.stdin); assert 'additional_context' in d"
 rm -f "$fallback"
 
+# ── MCP server command ────────────────────────────────────────────────────────
+echo "=== mcp server command ==="
+assert_true "the MCP server is started as sensei-mcp, with no launcher script" \
+  "$(python3 -c '
+import json, sys
+s = [m for m in json.load(open(sys.argv[1]))["capabilities"]["mcpServers"] if m["id"] == "sensei"][0]
+print("true" if s.get("command") == ["sensei-mcp"] else "false")
+' "$SCRIPT_DIR/../.muse-plugin/plugin.json")"
+
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = "0" ]

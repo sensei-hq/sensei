@@ -224,6 +224,7 @@ check-cargo-locks:
 SENSEI_PLUGIN := marketplace/plugins/sensei
 SENSEI_MUSE_PLUGIN := marketplace/plugins/sensei-muse
 test-plugin:
+	@bash $(SENSEI_PLUGIN)/hooks/test-hooks.sh
 	@if ! command -v claude >/dev/null 2>&1; then \
 		echo "  SKIPPED plugin tests — no claude CLI on PATH"; \
 	else \

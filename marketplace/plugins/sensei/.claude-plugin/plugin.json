@@ -17,7 +17,7 @@
   ],
   "mcpServers": {
     "sensei": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/sensei-mcp.sh"
+      "command": "sensei-mcp"
     }
   },
   "userConfig": {
