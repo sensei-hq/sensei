@@ -339,6 +339,18 @@ wait "$FAKE_PID" 2>/dev/null || true
 assert_true "a daemon outage is retried, not remembered as an answer" \
   "$([ "$(wc -c < "$COUNT_FILE" | tr -d ' ')" = "1" ] && echo true || echo false)"
 
+# ── MCP server command ───────────────────────────────────────────────────────
+
+# The MCP server is the installed sensei-mcp binary, found on PATH — no shell
+# launcher, so nothing passes a substituted ${CLAUDE_PLUGIN_ROOT} through Git
+# Bash on Windows, where its backslashes were read as escapes.
+assert_true "the MCP server is started as sensei-mcp, with no launcher script" \
+  "$(python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))["mcpServers"]["sensei"]
+print("true" if s.get("command") == "sensei-mcp" and not s.get("args") else "false")
+' "$PLUGIN_ROOT/.claude-plugin/plugin.json")"
+
 # ── Cleanup ──────────────────────────────────────────────────────────────────
 
 rm -rf "$TEMP_HOME"
