@@ -88,7 +88,7 @@
 </script>
 
 <div
-    class="w-full h-screen flex flex-col bg-paper-soft text-ink overflow-hidden"
+    class="w-full h-full flex flex-col bg-paper-soft text-ink overflow-hidden"
 >
     <div class="drag-region h-8 shrink-0"></div>
 

@@ -89,7 +89,7 @@
     afterNavigate(() => railDrawer.navigated());
 </script>
 
-<div class="w-full h-screen flex flex-col bg-paper-soft text-ink overflow-hidden" use:shortcuts={commands}>
+<div class="w-full h-full flex flex-col bg-paper-soft text-ink overflow-hidden" use:shortcuts={commands}>
     <!-- Below md the Rail is a drawer; its menu sits in the window's drag strip (#420). -->
     <div class="drag-region h-8 shrink-0 flex items-center px-2"><RailMenuButton /></div>
 

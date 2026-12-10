@@ -76,10 +76,11 @@
     const openIdentities = () => void openSettingsWindow("/settings/dojo");
 
     // Expose appState + healthState on window for E2E test helpers (dev builds
-    // only). Tests inject daemon config via `__sensei_state__.appState.config`
-    // and can drive the boot gate via `__sensei_state__.healthState.status` to
-    // exercise the boot gate (e.g. the fresh-window workspace gate).
-    if (import.meta.env.DEV && typeof window !== "undefined") {
+    // and the e2e-testing build only). Tests inject daemon config via
+    // `__sensei_state__.appState.config` and can drive the boot gate via
+    // `__sensei_state__.healthState.status` to exercise the boot gate (e.g.
+    // the fresh-window workspace gate).
+    if ((import.meta.env.DEV || (window as { __SENSEI_E2E__?: boolean }).__SENSEI_E2E__) && typeof window !== "undefined") {
         (window as { __sensei_state__?: unknown }).__sensei_state__ = { appState, healthState };
     }
 
@@ -179,9 +180,11 @@
     <button type="button" data-open-operations onclick={() => goto("/operations")}>Open Operations</button>
 {/snippet}
 
-{#if banner}<Banner bleed {...banner} data-daemon-banner />{/if}
-{#if duties.announcesIdentities}
-    <AlertList position="bottom-right" />
-{/if}
-{@render children()}
-<ScanProgress variant="band" />
+<div class="h-dvh flex flex-col">
+    <div class="shrink-0">{#if banner}<Banner bleed {...banner} data-daemon-banner />{/if}</div>
+    {#if duties.announcesIdentities}
+        <AlertList position="bottom-right" />
+    {/if}
+    <div class="min-h-0 flex-1 overflow-hidden">{@render children()}</div>
+    <ScanProgress variant="band" />
+</div>
