@@ -29,7 +29,7 @@
 
 <!-- The settings window's shell: the overlay titlebar's drag strip, then the
      settings sidebar and page (settings/+layout.svelte). -->
-<div class="w-full h-screen flex flex-col bg-paper-soft text-ink overflow-hidden" data-component="settings-window">
+<div class="w-full h-full flex flex-col bg-paper-soft text-ink overflow-hidden" data-component="settings-window">
     <div class="drag-region h-8 shrink-0"></div>
     <div class="flex-1 min-h-0">
         {@render children()}
