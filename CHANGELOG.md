@@ -15,6 +15,17 @@ are marked **BREAKING**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The daemon no longer floods the dōjō's Supabase project.** One idle install wrote ~1,000 log
+  lines an hour to the cloud dōjō, enough to exceed Supabase's free log allowance. Three causes,
+  three fixes (core `core-v0.29.3`): a persona's dōjō session is reused until its last minute
+  instead of refreshed before every call (each refresh was five log lines and a dead
+  `auth.refresh_tokens` row); the sync registers your repositories only when the offer changed
+  (a new clone, a joined or left team, or once a day) instead of every cycle; and rules and
+  artifacts are pulled from the dōjō hourly instead of every 5 minutes. A repository that becomes
+  mappable on the dōjō side now maps within a day.
+
 ## [0.29.0] — 2026-12-05
 
 ### Added
