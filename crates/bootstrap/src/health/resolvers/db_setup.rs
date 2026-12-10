@@ -180,7 +180,12 @@ mod tests {
     #[test]
     fn fallback_remedy_carries_db_name_and_manual_script() {
         let r = DatabaseResolver { db_name: "sensei_test".to_string() }.fallback_remedy();
-        assert_eq!(r.script, "createdb sensei_test");
+        if cfg!(windows) {
+            // No host `createdb` exists on Windows (#8): every remedy retries.
+            assert_eq!(r.script, "sensei doctor --fix");
+        } else {
+            assert_eq!(r.script, "createdb sensei_test");
+        }
     }
 
     // #8: password-auth failures (even wrapped in a deploy error) point at
