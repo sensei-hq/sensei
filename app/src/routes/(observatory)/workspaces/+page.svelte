@@ -5,6 +5,7 @@
   import { Toggle } from '@rokkit/ui';
   import type { ProxyItem } from '@rokkit/states';
   import { openWorkspaceWindow } from '$lib/stores/windows.svelte.js';
+  import { healthState } from '$lib/health-state.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import { ShellScreen } from '@sensei/ui';
   import { railIcon } from '../observatory-nav';
@@ -133,7 +134,7 @@
   mark={{ kanji: '場', icon: railIcon('/workspaces') }}
   title="All the places you work."
   context="Workspaces"
-  description="⌘K to jump"
+  description={healthState.platform === 'macos' ? '⌘K to jump' : 'Ctrl+K to jump'}
   search={false}
   filters={filterBand}
   data-screen="workspaces"
