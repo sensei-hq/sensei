@@ -170,6 +170,11 @@ test.describe('Workspace window — chrome', () => {
     ) as string;
     expect(Boolean(sidebarName && sidebarName.length > 0)).toBe(true);
 
+    // #11: the window must render the workspace, not a duplicate of the
+    // Workspaces list. The negative half is the probe: on the dev bundle this
+    // passes, which points at the Linux prod asset-protocol deep path.
+    await expect(tauriPage.locator('[data-screen="workspaces"]')).toHaveCount(0);
+
     // FTR is demoted into the Health readout at the foot of the sidebar.
     await expect(tauriPage.locator('[data-component="workspace-health"]')).toBeVisible();
     const healthText = await tauriPage.evaluate(

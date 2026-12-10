@@ -33,7 +33,7 @@
     afterNavigate(() => railDrawer.navigated());
 </script>
 
-<div data-component="workspace-shell" class="flex flex-col h-screen overflow-hidden bg-paper-soft text-ink">
+<div data-component="workspace-shell" class="flex flex-col h-full overflow-hidden bg-paper-soft text-ink">
     <!-- Titlebar / drag region. Left inset (`titlebar-inset`, app.css) clears the
          macOS overlay traffic lights that float top-left, so the workspace name is
          never hidden behind them; with a native title bar it is a normal gutter. `data-tauri-drag-region` is Tauri's drag mechanism; it needs
