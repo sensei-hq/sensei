@@ -351,9 +351,15 @@ pub(crate) async fn add_solution_repo(
 
 pub(crate) async fn remove_solution_repo(
     State(state): State<AppState>,
-    Path((_id, repo_id)): Path<(String, String)>,
+    Path((id, repo_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    // Clear folder-workspace association by setting props to remove workspace link
+    // Membership lives in `sensei.repositories_in_workspaces` since #211 —
+    // `folders.workspace_id` no longer exists, so the props write this
+    // handler used to make (`{"workspace_id": null}`) removed nothing while
+    // returning ok (#36). Resolve the PATH workspace (never "the repo's
+    // workspace, whichever it is"), then unlink exactly that pair.
+    let workspace_id = resolve_workspace_uuid(&state, &id).await?.ok_or(StatusCode::NOT_FOUND)?;
+
     let folder = state
         .pg
         .get_repo_by_name(&repo_id)
@@ -363,13 +369,15 @@ pub(crate) async fn remove_solution_repo(
     let folder_id =
         sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    // Clear the workspace association by setting workspace_id to null via props
-    state
+    let removed = state
         .pg
-        .set_folder_props(&folder_id, &serde_json::json!({"workspace_id": null}))
+        .unlink_workspace_repository_for_folder(&folder_id, &workspace_id)
         .await
-        .map(|_| Json(serde_json::json!({"ok": true})))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if !removed {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(Json(serde_json::json!({"ok": true})))
 }
 
 pub(crate) async fn add_solution_tag(
@@ -1568,7 +1576,11 @@ mod tests {
             remove_solution_repo(State(state.clone()), Path((w.to_string(), name.clone()))).await;
         assert!(first.is_ok(), "first delete removes: {first:?}");
         let second = remove_solution_repo(State(state.clone()), Path((w.to_string(), name))).await;
-        assert_eq!(second.err(), Some(StatusCode::NOT_FOUND), "a repeat delete is a 404, not a 200");
+        assert_eq!(
+            second.err(),
+            Some(StatusCode::NOT_FOUND),
+            "a repeat delete is a 404, not a 200"
+        );
 
         cleanup(&state.pg, folder, Some(repo), &[w]).await;
     }
@@ -1659,7 +1671,7 @@ mod tests {
     async fn remove_solution_repo_unattributed_folder_404s() {
         let Some(state) = make_state().await else { return };
         let uniq = uuid::Uuid::new_v4().simple().to_string();
-        let (w, folder, name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+        let (w, folder, _name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
         let stray_name = format!("unattr-{uniq}");
         let stray = sensei_store::pg_store::test_support::create_test_folder_unattributed(
             &state.pg,
