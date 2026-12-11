@@ -18,6 +18,8 @@
 
 import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { resolve } from 'path';
+import { fileURLToPath } from 'url';
 import { homedir } from 'os';
 import { join } from 'path';
 
@@ -116,8 +118,12 @@ export function seedCursorMcpServer(key: string, command = '/usr/bin/true'): voi
   writeFileSync(join(dir, 'mcp.json'), JSON.stringify({ mcpServers: { [key]: { command, args: [] } } }));
 }
 
-/** The sensei-mcp the e2e daemon ships with (`make install-debug` overlays the brew prefix). */
-export const SENSEI_MCP_BIN = '/opt/homebrew/bin/sensei-mcp';
+const E2E_DIR = resolve(fileURLToPath(import.meta.url), '..');
+const REPO_ROOT = resolve(E2E_DIR, '../..');
+
+/** The sensei-mcp the e2e daemon ships with — the workspace debug build
+ *  (`crates-debug`), never the brew-prefix copy (#14). */
+export const SENSEI_MCP_BIN = join(REPO_ROOT, 'target', 'debug', 'sensei-mcp');
 
 /** Declare sensei's own MCP for Cursor in the isolated home, as `sensei init` writes it — the
  *  e2e home has no assistant configured with sensei until a spec does this. */

@@ -4,16 +4,19 @@
  * Building binaries is the Makefile's job:
  *   make test-app-e2e
  *     ├── app-e2e-build
- *     │     ├── install-debug   (builds + overlays senseid/sensei/sensei-mcp into brew prefix)
+ *     │     ├── crates-debug    (builds senseid/sensei/sensei-mcp into target/debug)
  *     │     └── tauri build --debug --features e2e-testing
  *     └── bun run test:e2e      (runs Playwright → this file)
  *
  * Here we only:
- *   • stop any running daemon and clean stale sockets
+ *   • clean stale sockets (the prod daemon keeps running — the e2e daemon
+ *     binds the instance-derived 7746, so there is nothing to stop)
  *   • launch the e2e-built Sensei.app with SENSEI_INSTANCE=e2e so the
  *     daemon talks to a throwaway `sensei_e2e` DB in `~/.sensei-e2e/`
- *     instead of the user's real `sensei` DB
+ *     instead of the user's real `sensei` DB on 7744 (the e2e daemon
+ *     binds 7746, so both can run at once)
  *   • wait for the Tauri IPC socket and the daemon port
+ *   • assert isolation (e2e DB + debug-dir senseid) before any test runs
  *
  * Running `bun run test:e2e` directly (without `make test-app-e2e`) assumes
  * the binaries and the bundle are already current. If they're not, the
@@ -25,6 +28,7 @@ import { createConnection } from 'net';
 import { resolve, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isolatedHomeEnv } from './isolated-home';
+import { assertE2eIsolation } from './helpers';
 import { schemaDirFor } from '../../packages/testing/core-dir.js';
 
 /** The daemon's `/health` payload — the fields this setup reads. */
@@ -44,7 +48,10 @@ const SOCKET = '/tmp/tauri-playwright.sock';
 /** Where the spawned .app's stdout+stderr go. Truncated per run. */
 const APP_LOG = '/tmp/sensei-e2e-app.log';
 const PID_FILE = '/tmp/sensei-e2e-pid';
-const DAEMON_PORT = 7744;
+// The workspace debug dir: where `crates-debug` puts the fresh senseid the
+// app resolves by PATH (never /opt/homebrew/bin/senseid).
+const DEBUG_DIR = join(APP_REPO, '..', 'target', 'debug');
+const DAEMON_PORT = parseInt(process.env.SENSEI_PORT ?? '7746', 10);
 const INSTANCE  = 'e2e';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -72,15 +79,12 @@ async function waitForPort(port: number, timeoutMs: number): Promise<void> {
   throw new Error(`Port ${port} did not open within ${timeoutMs}ms`);
 }
 
-/** Stop the brew-managed sensei service so launchd can't race-respawn a
- *  prod-DB daemon between our pkill and the Tauri shell bringing up its
- *  own instance-tagged one. Restored in globalTeardown. */
-function stopBrewSensei(): void {
-  try { execFileSync('/opt/homebrew/bin/brew', ['services', 'stop', 'sensei'], { stdio: 'ignore' }); }
-  catch { /* brew may be elsewhere, or service may not exist */ }
-}
-
 export default async function globalSetup(): Promise<void> {
+  // The isolation guard runs `which senseid` in THIS process, so the
+  // workspace debug dir must lead this process's PATH too — not only the
+  // spawned app's env — or the guard sees the brew-prefix prod copy (#14).
+  process.env.PATH = `${DEBUG_DIR}:${process.env.PATH ?? ''}`;
+
   if (!existsSync(APP_BINARY)) {
     throw new Error(
       `Sensei.app debug bundle not found at ${APP_BINARY}.\n` +
@@ -88,19 +92,9 @@ export default async function globalSetup(): Promise<void> {
     );
   }
 
-  // 1. Stop the brew service FIRST. launchd's keep-alive policy will
-  //    otherwise auto-respawn the prod daemon between our pkill below
-  //    and the Tauri shell coming up with SENSEI_INSTANCE=e2e — leaving
-  //    the .app talking to a prod-DB daemon that doesn't know it's
-  //    supposed to be isolated. globalTeardown restores it.
-  console.log('[globalSetup] Stopping brew sensei service (race-prevention)...');
-  stopBrewSensei();
-
-  // 2. Kill any senseid that survived the brew stop (e.g. a manual spawn).
-  try { execFileSync('/usr/bin/pkill', ['-x', 'senseid'], { stdio: 'ignore' }); } catch { /* not running */ }
-  await sleep(500);
-
-  // 3. Remove stale socket from any previous run.
+  // 1. Remove stale socket from any previous run. The prod daemon keeps
+  //    running: the e2e daemon binds the instance-derived 7746 with its
+  //    own DB, so there is no port race and nothing to stop (sensei #14).
   try { unlinkSync(SOCKET); } catch { /* did not exist */ }
 
   // 4. Spawn the .app with SENSEI_INSTANCE=e2e so the daemon resolves DB
@@ -114,7 +108,7 @@ export default async function globalSetup(): Promise<void> {
   //    globalSetup-cold; without it, tests exercising new columns 500 on a
   //    "column does not exist" from the stale bundled schema.
   // stdio went to 'ignore', and that is why a failed boot left NOTHING to read.
-  // When the daemon does not bind :7744 the only artifact is the timeout below;
+  // When the daemon does not bind the scratch port the only artifact is the timeout below;
   // the app's own stdout/stderr — bootstrap's health resolution, the daemon
   // spawn, any panic — was discarded. Capture it so a startup failure can be
   // diagnosed from the log rather than re-run with a debugger attached.
@@ -124,6 +118,10 @@ export default async function globalSetup(): Promise<void> {
     stdio: ['ignore', appLog, appLog],
     env: {
       ...process.env,
+      // The workspace debug dir FIRST on PATH: the app resolves senseid by
+      // PATH lookup (bootstrap's which_binary), so the fresh debug copy
+      // wins and /opt/homebrew/bin/senseid is never consulted (#14).
+      PATH: `${DEBUG_DIR}:${process.env.PATH ?? ''}`,
       SENSEI_DDL_DIR: schemaDirFor(join(APP_REPO, '..')),
       // SENSEI_INSTANCE=e2e also makes the daemon skip the in-process llama.cpp
       // model (gateway_init.rs) — a warming model would peg it and stall
@@ -168,25 +166,15 @@ export default async function globalSetup(): Promise<void> {
     throw e;
   }
 
-  // 5. Authoritative DB-isolation check — fetch /health from the daemon
-  //    actually bound to the port and confirm it's on the expected
-  //    sensei_<instance> DB. If anything raced us (launchd, a stray
-  //    senseid spawn, a misconfigured Tauri build), the wrong daemon
-  //    is on the port and we must NOT proceed — the tests would write
-  //    to the prod DB and corrupt the user's data.
-  const expectedDb = `sensei_${INSTANCE}`;
-  // Authoritative DB-isolation check via /health — loopback-only daemon,
-  // same URL pattern as DAEMON_URL elsewhere in e2e/helpers.ts.
-  const { DAEMON_URL } = await import('./helpers.js');
-  const health: DaemonHealth = await fetch(`${DAEMON_URL}/health`).then(r => r.json());
-  if (health.dbName !== expectedDb) {
-    throw new Error(
-      `[globalSetup] DB ISOLATION CHECK FAILED. ` +
-      `Daemon on port ${DAEMON_PORT} is connected to "${health.dbName}", ` +
-      `expected "${expectedDb}". Refusing to run tests against the wrong DB.`,
-    );
-  }
-  console.log(`[globalSetup] Daemon DB verified: ${health.dbName}`);
+  // 5. Authoritative isolation check (shared with the e2e-isolation spec):
+  //    the daemon on the scratch port must be the e2e instance (sensei_e2e),
+  //    and the PATH-resolved senseid must be the debug copy, never the
+  //    brew-prefix /opt/homebrew/bin/senseid. If anything raced us (launchd,
+  //    a stray senseid spawn, a misconfigured Tauri build), the wrong daemon
+  //    is on the port and we must NOT proceed — the tests would write to
+  //    the prod DB and corrupt the user's data.
+  await assertE2eIsolation();
+  console.log(`[globalSetup] Isolation verified (daemon port ${DAEMON_PORT}, db sensei_${INSTANCE})`);
 
   // 6. WAIT FOR READY, NOT JUST FOR BOUND. A listening port says the daemon
   //    exists; it says nothing about whether the app can render anything.
@@ -207,14 +195,14 @@ export default async function globalSetup(): Promise<void> {
   //    reporting through the tests that then fail on it, with the component
   //    statuses named, rather than one opaque globalSetup error.
   const readyDeadline = Date.now() + 180_000;
-  let last: DaemonHealth | null = health;
+  let last: DaemonHealth | null = null;
   while (Date.now() < readyDeadline) {
     if (last?.status === 'ok') {
       console.log('[globalSetup] Daemon health is ok — tests may begin.');
       return;
     }
     await sleep(2_000);
-    last = await fetch(`${DAEMON_URL}/health`).then(r => r.json()).catch(() => null);
+    last = await fetch(`http://127.0.0.1:${DAEMON_PORT}/health`).then(r => r.json()).catch(() => null);
   }
   const notReady = (last?.components ?? [])
     .filter((c: { status: string }) => c.status !== 'ready')
