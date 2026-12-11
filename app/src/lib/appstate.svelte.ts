@@ -4,6 +4,7 @@
  * The health gate (`sensei:health` in sessionStorage) is owned by HealthState.
  */
 import type { PanelState } from '@rokkit/app';
+import { invoke } from '@tauri-apps/api/core';
 import { failureReason, senseiApi, type AddonNav } from './api.js';
 import { hasTauri } from './bootstrap.js';
 import { healthState } from './health-state.svelte.js';
@@ -71,9 +72,10 @@ function readViews(raw: string | undefined): { views: Record<string, PanelState>
 }
 
 export class AppState {
-  /** Daemon port. Build-time constant — see DEFAULT_PORT above for why
-   *  this is not a runtime $state and not read from localStorage. */
-  readonly port = DEFAULT_PORT;
+  /** Daemon port. Starts at DEFAULT_PORT; `load()` replaces it with the
+   * Tauri `get_daemon_port` value — the instance-derived port from Rust —
+   * so the e2e instance talks to its own daemon, never prod's 7744. */
+  port = $state(DEFAULT_PORT);
   config = $state<Record<string, string>>({});
   loaded = $state(false);
   /** Why the last config read failed, or null. The config keeps its last good value. */
@@ -304,6 +306,18 @@ export class AppState {
     // Browser (no Tauri) → skip daemon calls and fall through to defaults.
     if (!hasTauri()) {
       this.config = {};
+      this.loaded = true;
+      return;
+    }
+
+    // The port follows the instance (Rust-side SenseiConfig). Ask the
+    // Tauri host rather than assuming 7744. A failed port read surfaces
+    // through configError (D83): silently dialing the default port could
+    // land on prod's 7744 while this instance's daemon is on 7746.
+    try {
+      this.port = await invoke<number>('get_daemon_port');
+    } catch (e) {
+      this.configError = `The daemon port could not be read: ${e instanceof Error ? e.message : 'unknown error'}`;
       this.loaded = true;
       return;
     }

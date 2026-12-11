@@ -1,0 +1,23 @@
+# Design: separate-e2e-run
+
+## Root causes (verified by reading the harness, 2026-12-10)
+
+1. **Prod daemon stopped.** `globalSetup.ts` (`stopBrewSensei()` + `pkill -x senseid`) and `globalTeardown.ts`'s restore step. Reason given in comments: launchd could respawn the prod daemon between pkill and the Tauri spawn, leaving the app on a prod-DB daemon. With a scratch port + instance DB, the race is gone — nothing to stop.
+2. **Prod port bound.** `SenseiConfig::daemon_port` is always 7744 (core change `instance-daemon-port` derives 7746 for `e2e`). The harness's `DAEMON_PORT = 7744` constant and `helpers.ts`'s `PORT = env SENSEI_PORT ?? 7744` must move with it.
+3. **Prod binary overwritten.** `app-e2e-build` depends on `install-debug`, which stops the service, kills senseid, and copies debug binaries over `/opt/homebrew/bin/{senseid,sensei,sensei-mcp}`. The app resolves senseid by PATH (`which_binary("senseid")`), so prepending the workspace debug dir (`target/debug` built by `crates-debug`) to the harness-spawned app's PATH achieves the same fresh binary with zero contact with the brew prefix.
+4. **The frontend still dials prod 7744.** `DEFAULT_PORT = 7744` (`app/src/lib/daemon-port.ts`); `appState.port` is a `readonly` build-time constant; the `sensei:port` localStorage override was removed and `setAppPort` has zero callers; the Rust `get_daemon_port()` command (`sensei_foundation::daemon_port()` → instance-derived) is registered but orphaned (the TS `getDaemonPort` side was deleted in the 2026-05-15 audit cleanup). Without this, the e2e UI reads and writes the PROD database even when the harness binds 7746. The harness dbName guard does not cover the UI's own fetch.
+
+## Fix shapes
+
+- **Setup:** delete `stopBrewSensei()` + the `pkill -x senseid` step from `globalSetup.ts` and `globalSetup-cold.ts` (cold shares the `e2e` instance and the same disruption); delete the `brew services start` restore from `globalTeardown.ts` AND the Makefile `test-app-e2e` trap's `brew services start sensei`. Keep the stale-socket removal and the PID-file child lifecycle. Teardown must stop ONLY the e2e daemon: POST `http://127.0.0.1:7746/stop` (the daemon's own stop endpoint, already used by `helpers.ts`) before killing the app PID — otherwise the self-daemonised 7746 daemon leaks (the PID file holds the app pid, not the daemon pid).
+- **Port:** `globalSetup.ts` and `helpers.ts` read `parseInt(process.env.SENSEI_PORT ?? '7746', 10)` — the same env name `helpers.ts` already honors, default moved to the core e2e port.
+- **Binary:** in `globalSetup.ts`/`globalSetup-cold.ts` spawn env, prepend `join(APP_REPO, '..', 'target', 'debug')` (`APP_REPO` is `app/` — the repo-root target dir is its parent) to PATH. The spawned app then resolves senseid from the debug dir; `/opt/homebrew/bin/senseid` is never consulted for e2e. `app-e2e-build` becomes `crates-debug` + `app-e2e-bundle` (drop `install-debug` — the overlay is what stomped the prod prefix). `install-debug` itself stays for manual dev use. `isolated-home.ts`'s `SENSEI_MCP_BIN = '/opt/homebrew/bin/sensei-mcp'` points at the stale brew copy after the overlay goes — it becomes the debug-dir `sensei-mcp` (also built by `crates-debug`). Out of scope: `crash-recovery.spec.ts`'s own `which senseid` spawn (named, deliberately left).
+- **Frontend (PF-1):** `appState.port` becomes `$state` (`DEFAULT_PORT` until boot read), initialized from the Tauri `get_daemon_port` invoke at app load (Tauri only; browser/dev keeps the default). Red/green: a unit test mounts AppState with a stubbed invoke returning 7746 and asserts `appState.port` is 7746 before/after the boot read; pre-fix the field is `readonly` and the invoke uncalled (test fails).
+- **Guard:** after the existing `/health` dbName check (`sensei_e2e`), add named failures for: (a) the daemon answering is not on 7746 (implicit — the check fetches the scratch port), (b) PATH-resolved senseid (`execFileSync('which', ['senseid'])` + trim, same resolution the app performs) is `/opt/homebrew/bin/senseid` → throw `e2e-isolation: senseid resolves to the brew-prefix copy, refusing to run against prod`; (c) `which` finds nothing → throw `e2e-isolation: no senseid on PATH (run make crates-debug first)`.
+
+## Non-goals
+
+- No change to the inspect harness (prod DB by design).
+- No change to `install-debug` (manual dev still uses it) or the release install path.
+- No change to the daemon, bootstrap, or config code (companion core change owns the port derivation).
+- No CI change: no workflow runs e2e today, so there is no CI parity to preserve — the local/CI convergence claim is removed from the proposal/spec. (Running e2e in CI is a separate follow-up.)
