@@ -1,6 +1,6 @@
 ---
 organization: Sensei HQ
-workspace: sensei
+workspace: Sensei
 role: product
 tagline: Development intelligence for AI-assisted coding
 summary: Sensei watches coding sessions, learns your team's patterns and conventions, and feeds that knowledge back to the AI assistant so it gets things right the first time.
