@@ -267,10 +267,19 @@ pub(crate) async fn mcp_call_tool(
             // this workspace actually pins (02b S9). Absent, the latest is served
             // and no caveat is invented — there is no pin to miss.
             let folder = params["folder"].as_str().filter(|s| !s.is_empty());
-            let docs = state.pg.get_library_docs(name, component, folder).await.map_err(|e| {
-                tracing::warn!(error = %e, name, "mcp get_lib_docs: get_library_docs failed");
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            let docs = match state.pg.get_library_docs(name, component, folder).await {
+                Ok(docs) => docs,
+                Err(e) => {
+                    tracing::warn!(error = %e, name, "mcp get_lib_docs: get_library_docs failed");
+                    // In-band (#44): the tool channel agents read carries the
+                    // remedy (ambiguity names its ecosystems) instead of a bare 500.
+                    return Ok(Json(serde_json::json!({
+                        "library": name,
+                        "component": component,
+                        "error": e.to_string(),
+                    })));
+                }
+            };
             let pages = docs.pages;
             if pages.is_empty() {
                 serde_json::json!({
@@ -742,6 +751,70 @@ mod tests {
     /// hardcoded name list — and a denylist could not do this job anyway,
     /// because `new` is plumbing on `Vec::new()` and meaningful on
     /// `PgStore::new()`, which share a bare name.
+    /// **MCP AMBIGUITY IS IN-BAND (#44).** `get_lib_docs` on a name two `get_lib_docs` on a name two
+    /// ecosystems share answers `{"error": …}` naming both — the tool
+    /// result channel agents read — not a bare 500.
+    #[tokio::test]
+    async fn mcp_get_lib_docs_names_ambiguous_ecosystems() {
+        use std::sync::Arc;
+        let pg = match sensei_store::pg_store::PgStore::connect_test().await {
+            Ok(pg) => pg,
+            Err(_) => return,
+        };
+        let state: crate::api::state::AppState = Arc::new(crate::api::state::SharedState {
+            task_queue: Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
+            pg,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
+            event_tx: {
+                let (tx, _) = tokio::sync::broadcast::channel(16);
+                tx
+            },
+            breaker: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
+            provisioning: None,
+            diagrams: Arc::new(crate::api::diagram_cache::DiagramCache::new(
+                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
+            )),
+            trackers: Default::default(),
+            streams: crate::api::stream::StreamHub::new(),
+        });
+        let name = format!("_test:shared-{}", uuid::Uuid::new_v4().simple());
+        let mut ids = Vec::new();
+        for ecosystem in ["cargo", "npm"] {
+            ids.push(
+                state
+                    .pg
+                    .upsert_library(&sensei_store::pg_store::LibraryRow {
+                        name: &name,
+                        ecosystem,
+                        version: Some("1.0"),
+                        description: None,
+                        source_type: None,
+                        base_url: None,
+                    })
+                    .await
+                    .unwrap(),
+            );
+        }
+        let res = mcp_call_tool(
+            State(state.clone()),
+            Json(serde_json::json!({
+                "tool": "get_lib_docs",
+                "params": { "name": name },
+            })),
+        )
+        .await;
+        for id in ids {
+            let _ = sqlx_core::query::query("DELETE FROM sensei.libraries WHERE id = $1")
+                .bind(id)
+                .execute(state.pg.pool())
+                .await;
+        }
+        let Json(body) = res.expect("in-band answer, not Err(500)");
+        let msg = body["error"].as_str().expect("in-band error names the remedy");
+        assert!(msg.contains("cargo") && msg.contains("npm"), "{msg}");
+    }
+
     #[test]
     fn library_calls_are_partitioned_out_of_the_dependency_list() {
         let hit = |name: &str, loc: &str| serde_json::json!({ "name": name, "locality": loc });

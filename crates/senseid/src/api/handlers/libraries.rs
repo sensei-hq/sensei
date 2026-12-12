@@ -1,10 +1,23 @@
+use crate::api::handlers::err;
 use crate::api::state::AppState;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
+use sensei_store::pg_store::LibraryLookupError;
 use serde::Deserialize;
+
+/// Map a library lookup failure to its HTTP shape (#44): ambiguity is a
+/// client error with a remedy (409, ecosystems named); a lookup failure
+/// is ours (500). One mapping — four call sites must not drift apart.
+fn lookup_error(e: LibraryLookupError) -> (StatusCode, Json<serde_json::Value>) {
+    let status = match &e {
+        LibraryLookupError::Ambiguous { .. } => StatusCode::CONFLICT,
+        LibraryLookupError::Db(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    err(status, e.to_string())
+}
 
 #[derive(Deserialize)]
 pub(crate) struct LibsQuery {
@@ -206,7 +219,7 @@ pub(crate) async fn get_lib_docs(
     State(state): State<AppState>,
     Path(name): Path<String>,
     Query(q): Query<LibDocsQuery>,
-) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, Json<serde_json::Value>)> {
     // Return the library's DOC PAGES (optionally one component), mirroring the MCP
     // get_lib_docs — was returning bare library metadata and ignoring `component`.
     state
@@ -214,7 +227,7 @@ pub(crate) async fn get_lib_docs(
         .get_library_pages(&name, q.component.as_deref().filter(|s| !s.is_empty()))
         .await
         .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(lookup_error)
 }
 
 // ── Library capabilities (workstream D) — skills/agents a library provides ──
@@ -223,40 +236,26 @@ pub(crate) async fn get_lib_docs(
 pub(crate) async fn list_library_skills(
     State(state): State<AppState>,
     Path(name): Path<String>,
-) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
-    state
-        .pg
-        .list_library_skills(&name)
-        .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, Json<serde_json::Value>)> {
+    state.pg.list_library_skills(&name).await.map(Json).map_err(lookup_error)
 }
 
 /// GET /api/libs/{name}/skills/{focus} — one skill by topic. 404 on genuine miss.
 pub(crate) async fn get_library_skill(
     State(state): State<AppState>,
     Path((name, focus)): Path<(String, String)>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    state
-        .pg
-        .get_library_skill(&name, &focus)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    state.pg.get_library_skill(&name, &focus).await.map_err(lookup_error)?.map(Json).ok_or_else(
+        || err(StatusCode::NOT_FOUND, format!("no skill '{focus}' in library '{name}'")),
+    )
 }
 
 /// GET /api/libs/{name}/agents — review agents the library provides.
 pub(crate) async fn list_library_agents(
     State(state): State<AppState>,
     Path(name): Path<String>,
-) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
-    state
-        .pg
-        .list_library_agents(&name)
-        .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, Json<serde_json::Value>)> {
+    state.pg.list_library_agents(&name).await.map(Json).map_err(lookup_error)
 }
 
 #[derive(Deserialize)]
@@ -299,4 +298,108 @@ pub(crate) async fn get_dep_versions(
         }
     }
     Ok(Json(serde_json::json!(deps)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    async fn make_state() -> Option<AppState> {
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
+        Some(Arc::new(crate::api::state::SharedState {
+            task_queue: Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
+            pg,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
+            event_tx: {
+                let (tx, _) = tokio::sync::broadcast::channel(16);
+                tx
+            },
+            breaker: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
+            provisioning: None,
+            diagrams: Arc::new(crate::api::diagram_cache::DiagramCache::new(
+                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
+            )),
+            trackers: Default::default(),
+            streams: crate::api::stream::StreamHub::new(),
+        }))
+    }
+
+    /// Two libraries sharing one bare name in two ecosystems (core
+    /// libraries_tests.rs:654 template): returns (name, ids).
+    async fn seed_ambiguous(state: &AppState) -> (String, Vec<uuid::Uuid>) {
+        let name = format!("_test:shared-{}", uuid::Uuid::new_v4().simple());
+        let mut ids = Vec::new();
+        for ecosystem in ["cargo", "npm"] {
+            ids.push(
+                state
+                    .pg
+                    .upsert_library(&sensei_store::pg_store::LibraryRow {
+                        name: &name,
+                        ecosystem,
+                        version: Some("1.0"),
+                        description: None,
+                        source_type: None,
+                        base_url: None,
+                    })
+                    .await
+                    .unwrap(),
+            );
+        }
+        (name, ids)
+    }
+
+    async fn cleanup_ambiguous(state: &AppState, ids: Vec<uuid::Uuid>) {
+        for id in ids {
+            let _ = sqlx_core::query::query("DELETE FROM sensei.libraries WHERE id = $1")
+                .bind(id)
+                .execute(state.pg.pool())
+                .await;
+        }
+    }
+
+    /// **AN AMBIGUOUS NAME IS A 409 WITH THE REMEDY (#44).** Two
+    /// ecosystems hold the name; the answer names both and the
+    /// qualified form — never a bare 500.
+    #[tokio::test]
+    async fn an_ambiguous_bare_name_is_409_with_ecosystems() {
+        let Some(state) = make_state().await else { return };
+        let (name, ids) = seed_ambiguous(&state).await;
+        let res = get_lib_docs(
+            State(state.clone()),
+            Path(name.clone()),
+            Query(LibDocsQuery { q: None, component: None }),
+        )
+        .await;
+        cleanup_ambiguous(&state, ids).await;
+        let (status, Json(body)) = res.unwrap_err();
+        assert_eq!(status, StatusCode::CONFLICT);
+        let msg = body["error"].as_str().expect("error body");
+        assert!(msg.contains("cargo") && msg.contains("npm") && msg.contains("cargo:"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn a_qualified_name_resolves() {
+        let Some(state) = make_state().await else { return };
+        let (name, ids) = seed_ambiguous(&state).await;
+        let res = get_lib_docs(
+            State(state.clone()),
+            Path(format!("cargo:{name}")),
+            Query(LibDocsQuery { q: None, component: None }),
+        )
+        .await;
+        cleanup_ambiguous(&state, ids).await;
+        assert!(res.is_ok(), "qualified form resolves: {res:?}");
+    }
+
+    #[tokio::test]
+    async fn a_genuine_miss_skill_still_404s() {
+        let Some(state) = make_state().await else { return };
+        let missing = format!("_test:no-such-{}", uuid::Uuid::new_v4().simple());
+        let res =
+            get_library_skill(State(state.clone()), Path((missing, "no-such-focus".into()))).await;
+        let (status, _) = res.unwrap_err();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
 }
