@@ -74,3 +74,7 @@ crates/senseid/src/api/resilience.rs	R3	Err(e) => {	NOT-A-DEFAULT	Err(e) => — 
 crates/senseid/src/api/server.rs	R3	Err(_) => false,	GENUINE-EMPTY	Err(_) => — poisoned watcher -> not watching	audit 2026-11-03 App. C	2026-11-03
 app/src/routes/(workspace)/workspace/[id]/integrations/integrations-state.svelte.ts	T2	} catch {	PARSE-DEFAULT	catch {} — boardHost: text that is not a URL yet has no host; it only decides whether the form asks to confirm one, and the daemon validates the URL	tracker-gitlab review 2026-11-09	2026-11-09
 app/src/lib/wizard-state.svelte.ts	T3	const absorbed = res.data.absorbed ?? [];	GENUINE-EMPTY	?? [] — old-daemon compat: daemons before consolidation omit absorbed and never absorb, so missing ≡ empty	consolidation impl r1, for reviewer	2026-11-21
+app/src/lib/setup/loaders.ts	T3	skillCount: l.skillCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12
+app/src/lib/setup/loaders.ts	T3	agentCount: l.agentCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12
+app/src/lib/wizard-state.svelte.ts	T3	skillCount: l.skillCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12
+app/src/lib/wizard-state.svelte.ts	T3	agentCount: l.agentCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12

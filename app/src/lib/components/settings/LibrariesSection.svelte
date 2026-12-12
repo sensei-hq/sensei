@@ -10,7 +10,18 @@
 
   const libs = $derived(wizardState.libraries.libs);
   const detectedCount = $derived(libs.length);
-  const wrappedCount = $derived(libs.filter(l => l.enabled).length);
+  // What sensei HOLDS per the payload (#46) — pages, skills, agents summed
+  // over the listed libraries; zero segments omitted.
+  const held = $derived.by(() => {
+    const pages = libs.reduce((n, l) => n + (l.pageCount ?? 0), 0);
+    const skills = libs.reduce((n, l) => n + (l.skillCount ?? 0), 0);
+    const agents = libs.reduce((n, l) => n + (l.agentCount ?? 0), 0);
+    const parts: string[] = [];
+    if (pages > 0) parts.push(`${pages.toLocaleString()} ${pages === 1 ? 'page' : 'pages'}`);
+    if (skills > 0) parts.push(`${skills.toLocaleString()} ${skills === 1 ? 'skill' : 'skills'}`);
+    if (agents > 0) parts.push(`${agents.toLocaleString()} ${agents === 1 ? 'agent' : 'agents'}`);
+    return parts.length > 0 ? `${parts.join(' · ')} held` : 'nothing held yet';
+  });
 
   onMount(() => read.run(() => wizardState.refreshLibraries()));
 </script>
@@ -40,12 +51,12 @@
         {detectedCount} detected
       </span>
       <span class="font-mono py-1 px-2 text-xs text-on-success-soft bg-success-soft border border-success rounded-sm">
-        {wrappedCount} will be wrapped
+        {held}
       </span>
     </div>
 
     <div class="text-xs uppercase tracking-wider text-ink-mute mb-2">
-      Detected · sensei will wrap
+      Detected
     </div>
 
     <div class="flex flex-col bg-paper-mute border border-paper-edge rounded-md overflow-hidden">

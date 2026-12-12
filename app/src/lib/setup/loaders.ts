@@ -91,6 +91,8 @@ export function mapLibraries(libs: LibEntry[], config: Record<string, unknown>):
     version: l.version ?? null,
     description: l.description ?? null,
     pageCount: l.pageCount ?? 0,
+    skillCount: l.skillCount ?? 0,
+    agentCount: l.agentCount ?? 0,
     repos: l.repos ?? [],
     repoCount: l.repoCount ?? (l.repos?.length ?? 0),
     // Enabled when on the wrapped list, OR a new lib that hasn't been
