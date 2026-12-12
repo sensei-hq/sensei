@@ -10,7 +10,7 @@
 class Sensei < Formula
   desc "AI development intelligence — CLI, daemon, and MCP server"
   homepage "https://sensei-hq.com/sensei"
-  version "0.29.4"
+  version "0.29.5"
 
   # Release archives built by GitHub Actions (release.yml).
   # Each tarball contains a single directory named after the artifact

@@ -1,6 +1,6 @@
 [package]
 name = "senseid"
-version = "0.29.4"
+version = "0.29.5"
 edition = "2024"
 description = "Sensei indexer daemon — graph-based code intelligence"
 
