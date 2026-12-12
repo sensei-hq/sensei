@@ -300,3 +300,113 @@ pub(crate) async fn get_dep_versions(
     }
     Ok(Json(serde_json::json!(deps)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    async fn make_state() -> Option<AppState> {
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
+        Some(Arc::new(crate::api::state::SharedState {
+            task_queue: Arc::new(sensei_engine::tasks::queue::TaskQueue::new()),
+            pg,
+            gateway: sensei_engine::gateway_setup::init::init_gateway_test().await,
+            event_tx: {
+                let (tx, _) = tokio::sync::broadcast::channel(16);
+                tx
+            },
+            breaker: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
+            provisioning: None,
+            diagrams: Arc::new(crate::api::diagram_cache::DiagramCache::new(
+                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
+            )),
+            trackers: Default::default(),
+            streams: crate::api::stream::StreamHub::new(),
+        }))
+    }
+
+    /// Two libraries sharing one bare name in two ecosystems (core
+    /// libraries_tests.rs:654 template): returns (name, ids).
+    async fn seed_ambiguous(state: &AppState) -> (String, Vec<uuid::Uuid>) {
+        let name = format!("_test:shared-{}", uuid::Uuid::new_v4().simple());
+        let mut ids = Vec::new();
+        for ecosystem in ["cargo", "npm"] {
+            ids.push(
+                state
+                    .pg
+                    .upsert_library(&sensei_store::pg_store::LibraryRow {
+                        name: &name,
+                        ecosystem,
+                        version: Some("1.0"),
+                        description: None,
+                        source_type: None,
+                        base_url: None,
+                    })
+                    .await
+                    .unwrap(),
+            );
+        }
+        (name, ids)
+    }
+
+    async fn cleanup_ambiguous(state: &AppState, ids: Vec<uuid::Uuid>) {
+        for id in ids {
+            let _ = sqlx_core::query::query("DELETE FROM sensei.libraries WHERE id = $1")
+                .bind(id)
+                .execute(state.pg.pool())
+                .await;
+        }
+    }
+
+    /// **AN AMBIGUOUS NAME IS A 409 WITH THE REMEDY (#44).** Two
+    /// ecosystems hold the name; the answer names both and the
+    /// qualified form — never a bare 500.
+    #[tokio::test]
+    async fn an_ambiguous_bare_name_is_409_with_ecosystems() {
+        let Some(state) = make_state().await else { return };
+        let (name, ids) = seed_ambiguous(&state).await;
+        let res = get_lib_docs(
+            State(state.clone()),
+            Path(name.clone()),
+            Query(LibDocsQuery { q: None, component: None }),
+        )
+        .await;
+        cleanup_ambiguous(&state, ids).await;
+        let (status, Json(body)) = res.unwrap_err();
+        assert_eq!(status, StatusCode::CONFLICT);
+        let msg = body["error"].as_str().expect("error body");
+        assert!(
+            msg.contains("cargo") && msg.contains("npm") && msg.contains("cargo:"),
+            "{msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_qualified_name_resolves() {
+        let Some(state) = make_state().await else { return };
+        let (name, ids) = seed_ambiguous(&state).await;
+        let res = get_lib_docs(
+            State(state.clone()),
+            Path(format!("cargo:{name}")),
+            Query(LibDocsQuery { q: None, component: None }),
+        )
+        .await;
+        cleanup_ambiguous(&state, ids).await;
+        assert!(res.is_ok(), "qualified form resolves: {res:?}");
+    }
+
+    #[tokio::test]
+    async fn a_genuine_miss_skill_still_404s() {
+        let Some(state) = make_state().await else { return };
+        let missing = format!("_test:no-such-{}", uuid::Uuid::new_v4().simple());
+        let res = get_library_skill(
+            State(state.clone()),
+            Path((missing, "no-such-focus".into())),
+        )
+        .await;
+        let (status, _) = res.unwrap_err();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+}
