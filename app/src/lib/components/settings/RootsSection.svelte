@@ -1,9 +1,12 @@
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import { Notice, failureNotice } from '@sensei/ui';
     import { Button } from '@rokkit/ui';
+    import type { StreamFrame } from '@sensei/state';
     import { wizardState } from "$lib/wizard-state.svelte.js";
     import { senseiApi } from "$lib/api.js";
     import { appState } from "$lib/appstate.svelte.js";
+    import { EventManager } from "$lib/events.js";
     import { RootExclusions } from "./root-exclusions.svelte.js";
     import { RootRemoval } from "./root-removal.svelte.js";
 
@@ -29,8 +32,24 @@
 
     async function startRemoval(id: string) {
         openFor = null;
+        removal?.dispose();
         removingFor = id;
-        removal = new RootRemoval(id, senseiApi(appState.port));
+        // A fresh stream per removal panel (#45), torn down by the
+        // controller's dispose — unsubscribe plus destroy, the
+        // watchAssistantEvents shape. Subscribing at construction opens
+        // the socket here, at panel open — long before any click can
+        // POST the prune whose frames it must catch.
+        const events = new EventManager<StreamFrame>(
+            `http://127.0.0.1:${appState.port}/api/scan/events`,
+            (data) => JSON.parse(data),
+        );
+        removal = new RootRemoval(id, senseiApi(appState.port), (handler) => {
+            const unsubscribe = events.subscribe(handler);
+            return () => {
+                unsubscribe();
+                events.destroy();
+            };
+        });
         await removal.open();
     }
 
@@ -39,12 +58,16 @@
         await removal.decide(decision);
         if (removal.outcome === "removed") {
             wizardState.roots.roots = roots.filter((r) => r.id !== id);
+            removal.dispose();
         } else if (removal.outcome === "kept") {
             wizardState.roots.roots = roots.map((r) =>
                 r.id === id ? { ...r, status: "paused" as const } : r,
             );
+            removal.dispose();
         }
     }
+
+    onDestroy(() => removal?.dispose());
 
     // ── Exclusions ────────────────────────────────────────────────────────────
     // The store, the endpoint and the watcher check all existed; nothing reached
@@ -189,6 +212,11 @@
                             {removal.message}
                         </p>
                     {/if}
+                    {#if removal.removing}
+                        <p class="text-xs text-ink-mute m-0" data-testid="root-removal-progress">
+                            Removing…
+                        </p>
+                    {/if}
 
                     {#if removal.loaded && removal.outcome === null}
                         <p class="text-xs text-ink-mute m-0" data-testid="root-removal-question">
@@ -232,6 +260,7 @@
                                 style="outline"
                                 size="sm"
                                 onclick={() => {
+                                    removal?.dispose();
                                     removingFor = null;
                                     removal = null;
                                 }}

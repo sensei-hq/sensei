@@ -4,6 +4,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{Json, Sse, sse::Event},
 };
+use sensei_model::model::events::{Action, StateEvent};
 use serde::Deserialize;
 
 // ── Repos CRUD ──────────────────────────────────────────────────────────────
@@ -591,7 +592,9 @@ pub(crate) async fn update_watch_root(
 
     let mut pruned = sensei_store::pg_store::PruneReport::default();
     if let Some(new_list) = body.excluded.as_ref() {
-        pruned = set_root_exclusions(&state, &uuid, &root_path, &old_excluded, new_list).await?;
+        pruned = set_root_exclusions(&state, &uuid, &root_path, &old_excluded, new_list)
+            .await
+            .map_err(|(code, _)| code)?;
     }
 
     // `prunedFolders` stays for the existing reader; `pruned` is the whole report.
@@ -619,7 +622,7 @@ async fn set_root_exclusions(
     root_path: &str,
     old_excluded: &[String],
     new_list: &[String],
-) -> Result<sensei_store::pg_store::PruneReport, StatusCode> {
+) -> Result<sensei_store::pg_store::PruneReport, (StatusCode, String)> {
     let mut pruned = sensei_store::pg_store::PruneReport::default();
     for entry in new_list.iter().filter(|e| !old_excluded.contains(*e)) {
         // The SAME resolver the live watcher is registered with, so a stored
@@ -628,7 +631,7 @@ async fn set_root_exclusions(
         let prefix = sensei_store::pg_store::folders::resolve_exclusion(root_path, entry);
         let r = state.pg.prune_repository_root(&prefix).await.map_err(|e| {
             tracing::error!(error = %e, entry, "set_root_exclusions: prune failed");
-            StatusCode::INTERNAL_SERVER_ERROR
+            (StatusCode::INTERNAL_SERVER_ERROR, e)
         })?;
         pruned.folders += r.folders;
         pruned.repositories += r.repositories;
@@ -652,7 +655,7 @@ async fn set_root_exclusions(
         .pg
         .root_exclusion_prefixes(root_path)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let w_mutex =
         sensei_engine::watcher::root_watcher::RootWatcher::instance(state.task_queue.clone());
     match w_mutex.lock() {
@@ -691,6 +694,51 @@ pub(crate) async fn prune_path(
     prune_and_exclude(&state, &path).await.map(Json)
 }
 
+/// Bracket the one prune transaction with progress frames (#45): started
+/// before it, a terminal frame after — done with the counts, or failed with
+/// the error. The HTTP response stays the authority on the outcome; a lost
+/// frame changes nothing. Send failures are ignored: a broadcast with no
+/// receivers is not an error.
+fn emit_prune_started(state: &AppState, root_id: &uuid::Uuid, path: &str) {
+    let _ = state.event_tx.send(StateEvent::new(
+        Action::Update,
+        "watch_root",
+        root_id.to_string(),
+        serde_json::json!({ "phase": "pruning", "path": path }),
+    ));
+}
+
+fn emit_prune_done(
+    state: &AppState,
+    root_id: &uuid::Uuid,
+    pruned: &sensei_store::pg_store::PruneReport,
+) {
+    let _ = state.event_tx.send(
+        StateEvent::new(
+            Action::Update,
+            "watch_root",
+            root_id.to_string(),
+            serde_json::json!({
+                "phase": "pruned",
+                "pruned": serde_json::to_value(pruned).unwrap_or(serde_json::Value::Null),
+            }),
+        )
+        .done(),
+    );
+}
+
+fn emit_prune_failed(state: &AppState, root_id: &uuid::Uuid, error: &str) {
+    let _ = state.event_tx.send(
+        StateEvent::new(
+            Action::Update,
+            "watch_root",
+            root_id.to_string(),
+            serde_json::json!({ "phase": "prune-failed" }),
+        )
+        .failed("prune-failed", error),
+    );
+}
+
 /// The prune behind both `POST /api/scan/prune` and the per-repository
 /// exclude. One path, so the two cannot disagree about what removing means.
 async fn prune_and_exclude(state: &AppState, path: &str) -> Result<serde_json::Value, StatusCode> {
@@ -711,27 +759,46 @@ async fn prune_and_exclude(state: &AppState, path: &str) -> Result<serde_json::V
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    let pruned = if old.contains(&entry) {
-        // Already excluded: nothing to add, but whatever is still indexed under
-        // it is pruned all the same — an exclusion added before the pruner
-        // existed left its repositories behind.
-        state.pg.prune_repository_root(path).await.map_err(|e| {
-            tracing::error!(error = %e, path, "prune_and_exclude: prune failed");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?
-    } else {
-        let mut new = old.clone();
-        new.push(entry.clone());
-        let new_json = serde_json::Value::Array(
-            new.iter().map(|s| serde_json::Value::String(s.clone())).collect(),
-        );
-        state.pg.update_watch_root(&root_id, None, Some(&new_json)).await.map_err(|e| {
-            tracing::error!(error = %e, %root_id, "prune_and_exclude: exclusion write failed");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-        set_root_exclusions(state, &root_id, &root_path, &old, &new).await?
-    };
-    Ok(serde_json::json!({ "ok": true, "rootId": root_id, "excluded": entry, "pruned": pruned }))
+    // Events bracket the prune itself (#45): the refusal checks above and
+    // the exclusion write below are pre-prune and emit nothing, so a screen
+    // never shows "Removing…" for a request refused outright.
+    let result: Result<sensei_store::pg_store::PruneReport, (StatusCode, String)> =
+        if old.contains(&entry) {
+            // Already excluded: nothing to add, but whatever is still indexed
+            // under it is pruned all the same — an exclusion added before the
+            // pruner existed left its repositories behind.
+            emit_prune_started(state, &root_id, path);
+            state.pg.prune_repository_root(path).await.map_err(|e| {
+                tracing::error!(error = %e, path, "prune_and_exclude: prune failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, e)
+            })
+        } else {
+            let mut new = old.clone();
+            new.push(entry.clone());
+            let new_json = serde_json::Value::Array(
+                new.iter().map(|s| serde_json::Value::String(s.clone())).collect(),
+            );
+            // The exclusion write precedes the prune: failing here refuses
+            // BEFORE anything prunes, so it emits no frame.
+            if let Err(e) = state.pg.update_watch_root(&root_id, None, Some(&new_json)).await {
+                tracing::error!(error = %e, %root_id, "prune_and_exclude: exclusion write failed");
+                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+            emit_prune_started(state, &root_id, path);
+            set_root_exclusions(state, &root_id, &root_path, &old, &new).await
+        };
+    match result {
+        Ok(pruned) => {
+            emit_prune_done(state, &root_id, &pruned);
+            Ok(
+                serde_json::json!({ "ok": true, "rootId": root_id, "excluded": entry, "pruned": pruned }),
+            )
+        }
+        Err((code, e)) => {
+            emit_prune_failed(state, &root_id, &e);
+            Err(code)
+        }
+    }
 }
 
 /// GET /api/scan/roots/{id}/repositories — what stops syncing if this root is
@@ -805,15 +872,31 @@ pub(crate) async fn delete_watch_root(
         })?;
         serde_json::json!({ "ok": true, "kept": true })
     } else {
-        let pruned = state.pg.prune_repository_root(&path).await.map_err(|e| {
-            tracing::error!(error = %e, %uuid, "delete_watch_root: prune failed");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-        state.pg.remove_watch_root(&uuid).await.map_err(|e| {
-            tracing::error!("delete_watch_root: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-        serde_json::json!({ "ok": true, "kept": false, "pruned": pruned })
+        // Done only after BOTH the prune and the row removal succeed; a
+        // failure in either step fails the bracket (#45).
+        emit_prune_started(&state, &uuid, &path);
+        let result = async {
+            let pruned = state.pg.prune_repository_root(&path).await.map_err(|e| {
+                tracing::error!(error = %e, %uuid, "delete_watch_root: prune failed");
+                e
+            })?;
+            state.pg.remove_watch_root(&uuid).await.map_err(|e| {
+                tracing::error!("delete_watch_root: {}", e);
+                e
+            })?;
+            Ok::<sensei_store::pg_store::PruneReport, String>(pruned)
+        }
+        .await;
+        match result {
+            Ok(pruned) => {
+                emit_prune_done(&state, &uuid, &pruned);
+                serde_json::json!({ "ok": true, "kept": false, "pruned": pruned })
+            }
+            Err(e) => {
+                emit_prune_failed(&state, &uuid, &e);
+                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        }
     };
 
     unwatch_root(&state, &path);
@@ -1172,5 +1255,129 @@ mod folder_patch_tests {
         for body in [json!({}), json!({"rol": "backend"}), json!({"role": 3}), json!([])] {
             assert!(parse_folder_patch(&body).is_err(), "{body} must be refused");
         }
+    }
+}
+
+/// Root-removal progress (#45): a prune BRACKETS one store transaction with
+/// broadcast frames — started before it, a terminal frame after — so the
+/// settings screen can show live "Removing…" state instead of a frozen panel.
+/// The events name the root (`watch_root`, key = root id); the terminal
+/// success frame carries the prune counts. Both entry points stream:
+/// `prune_path` (per-repository) and `delete_watch_root` (remove).
+/// DB-backed like the other handler tests: `make_state` panics without the
+/// test database.
+#[cfg(test)]
+mod prune_event_tests {
+    use super::*;
+    use axum::Json;
+    use axum::extract::{Path, Query, State};
+    use sensei_model::model::events::StateEvent;
+    use tokio::sync::broadcast;
+    use tokio::time::{Duration, timeout};
+
+    /// A watch root with one seeded repository folder under it, at a unique
+    /// throwaway path. Returns (root id, root path, repo path).
+    async fn seed_root_with_repo(
+        state: &crate::api::state::AppState,
+    ) -> (uuid::Uuid, String, String) {
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let base = format!("/_test/prune/{uid}");
+        let watch = state
+            .pg
+            .add_watch_root(&base, &format!("prune-{uid}"), &serde_json::json!([]))
+            .await
+            .expect("seed watch root");
+        let repo = format!("{base}/repo");
+        sensei_store::pg_store::test_support::seed_repo_folder(
+            &state.pg,
+            &watch,
+            &format!("repo-{uid}"),
+            &repo,
+        )
+        .await
+        .expect("seed repo folder");
+        (watch, base, repo)
+    }
+
+    /// The `watch_root` frames for `root_id`, from a receiver subscribed
+    /// BEFORE the handler ran (broadcast has no replay), until the terminal
+    /// frame or a quiet channel. Other entities' frames are skipped.
+    async fn collect_prune_frames(
+        rx: &mut broadcast::Receiver<StateEvent>,
+        root_id: uuid::Uuid,
+    ) -> Vec<StateEvent> {
+        let mut frames = Vec::new();
+        for _ in 0..200 {
+            match timeout(Duration::from_secs(5), rx.recv()).await {
+                Ok(Ok(frame))
+                    if frame.entity == "watch_root" && frame.key == root_id.to_string() =>
+                {
+                    let terminal = frame.done;
+                    frames.push(frame);
+                    if terminal {
+                        break;
+                    }
+                }
+                Ok(Ok(_)) => continue,
+                Ok(Err(broadcast::error::RecvError::Lagged(_))) => continue,
+                Ok(Err(_)) | Err(_) => break,
+            }
+        }
+        frames
+    }
+
+    fn assert_prune_bracket(frames: &[StateEvent], root_id: uuid::Uuid) {
+        assert_eq!(frames.len(), 2, "started + terminal frames, got {frames:?}");
+        let (started, finished) = (&frames[0], &frames[1]);
+        assert_eq!(started.data["phase"], "pruning", "first frame announces the prune");
+        assert!(!started.done, "the started frame is not terminal");
+        assert_eq!(finished.data["phase"], "pruned");
+        assert!(finished.done, "the terminal frame carries done");
+        assert!(finished.error.is_none(), "a success frame carries no error");
+        let folders = finished.data["pruned"]["folders"].as_u64().unwrap_or(0);
+        assert!(folders >= 1, "the terminal frame carries the prune counts: {finished:?}");
+        assert_eq!(started.key, root_id.to_string());
+        assert_eq!(finished.key, root_id.to_string());
+    }
+
+    #[tokio::test]
+    async fn pruning_a_repository_broadcasts_started_then_done() {
+        let state = crate::api::test_support::make_state().await;
+        let (watch, _base, repo) = seed_root_with_repo(&state).await;
+        let mut rx = state.event_tx.subscribe();
+
+        let res = prune_path(State(state.clone()), Json(PruneBody { path: repo }))
+            .await
+            .expect("prune succeeds");
+        assert_eq!(res.0["ok"], true);
+
+        let frames = collect_prune_frames(&mut rx, watch).await;
+        assert_prune_bracket(&frames, watch);
+        let _ = state.pg.remove_watch_root(&watch).await;
+    }
+
+    #[tokio::test]
+    async fn removing_a_root_broadcasts_started_then_done_after_the_row_goes() {
+        let state = crate::api::test_support::make_state().await;
+        let (watch, base, _repo) = seed_root_with_repo(&state).await;
+        let mut rx = state.event_tx.subscribe();
+
+        let res = delete_watch_root(
+            State(state.clone()),
+            Path(watch.to_string()),
+            Query(RemoveRootQuery { repositories: Some("remove".to_string()) }),
+        )
+        .await
+        .expect("root removal succeeds");
+        assert_eq!(res.0["kept"], false);
+
+        let frames = collect_prune_frames(&mut rx, watch).await;
+        assert_prune_bracket(&frames, watch);
+        assert_eq!(frames[0].data["path"], base, "the started frame names the root path");
+        // Done fires only after BOTH the prune and the row removal succeed.
+        assert!(
+            state.pg.get_watch_root(&watch).await.expect("read root").is_none(),
+            "the root row is gone by the time the done frame lands"
+        );
     }
 }

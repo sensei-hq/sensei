@@ -77,6 +77,8 @@ export interface DaemonLibEntry {
   version: string | null;
   description: string | null;
   pageCount: number;
+  skillCount: number;
+  agentCount: number;
   repos: string[];
   repoCount: number;
   enabled: boolean;

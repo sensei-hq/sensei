@@ -65,6 +65,7 @@ export function mockLibEntry(overrides: Partial<DaemonLibEntry> = {}): DaemonLib
   return {
     id: 'svelte', name: 'svelte', ecosystem: 'npm', version: '5.0.0',
     description: 'Cybernetically enhanced web apps', pageCount: 0,
+    skillCount: 0, agentCount: 0,
     repos: ['app'], repoCount: 1, enabled: true,
     ...overrides,
   };

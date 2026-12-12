@@ -243,7 +243,9 @@ pub fn allows_entity(kind: StreamKind, entity: &str) -> bool {
         return true;
     }
     match kind {
-        StreamKind::Scan => matches!(entity, "workspace" | "folder" | "activity" | "assistant"),
+        StreamKind::Scan => {
+            matches!(entity, "workspace" | "folder" | "activity" | "assistant" | "watch_root")
+        }
         StreamKind::Tasks => matches!(
             entity,
             "job"
@@ -596,6 +598,7 @@ mod tests {
         assert!(allows_entity(StreamKind::Scan, "folder"));
         assert!(allows_entity(StreamKind::Scan, "activity"));
         assert!(allows_entity(StreamKind::Scan, "assistant"));
+        assert!(allows_entity(StreamKind::Scan, "watch_root"));
         assert!(!allows_entity(StreamKind::Scan, "task"));
         assert!(!allows_entity(StreamKind::Scan, "lane"));
     }

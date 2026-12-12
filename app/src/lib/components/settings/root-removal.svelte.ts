@@ -19,6 +19,7 @@
 // not quietly bring back what was just removed. The message says so, because
 // the old "exclude" removed a repository for exactly one scan.
 
+import type { StreamFrame } from '@sensei/state';
 import type { ApiResult } from '$lib/api.js';
 import type {
   PruneReport,
@@ -27,6 +28,11 @@ import type {
   RootRemovalResult,
   RootRepository,
 } from '$lib/types.js';
+
+/** Subscribe to daemon stream frames; returns the unsubscribe. The seam
+ *  RootsSection wires to the scan stream (#45) — injected so this controller
+ *  stays testable with a fake, like `api` above. */
+export type RootRemovalSubscribe = (handler: (frame: StreamFrame) => void) => () => void;
 
 export interface RootRemovalApi {
   tryGetRootRepositories: (id: string) => Promise<ApiResult<RootRepository[]>>;
@@ -62,19 +68,47 @@ function failureText(error: { status: number; message: string }): string {
 export class RootRemoval {
   #id: string;
   #api: RootRemovalApi;
+  #unsubscribe: (() => void) | null = null;
 
   repositories = $state<RootRepository[]>([]);
   loaded = $state(false);
   busy = $state(false);
+  /** Live prune progress from the scan stream (#45): true between the
+   *  daemon's pruning frame and its terminal frame (or the HTTP response
+   *  landing, whichever comes first). Drives ONLY the "Removing…" line —
+   *  message and failure stay response-driven. */
+  removing = $state(false);
   failure = $state<string | null>(null);
   message = $state<string | null>(null);
   /** What the root removal did, once it has. `null` until then — and after a
    *  failure, so the screen keeps the root. */
   outcome = $state<'kept' | 'removed' | null>(null);
 
-  constructor(rootId: string, api: RootRemovalApi) {
+  constructor(rootId: string, api: RootRemovalApi, subscribe?: RootRemovalSubscribe) {
     this.#id = rootId;
     this.#api = api;
+    if (subscribe) {
+      this.#unsubscribe = subscribe((frame) => this.#onPruneFrame(frame));
+    }
+  }
+
+  /** A frame for THIS root: `pruning` raises the indicator, any terminal
+   *  frame (done or failed — both set `done`) lowers it. Other roots'
+   *  frames are not ours to act on. */
+  #onPruneFrame(frame: StreamFrame) {
+    if (frame.entity !== 'watch_root' || frame.key !== this.#id) return;
+    if (frame.done) {
+      this.removing = false;
+    } else if (frame.data.phase === 'pruning') {
+      this.removing = true;
+    }
+  }
+
+  /** Unsubscribe from the stream. The owner calls this on cancel,
+   *  completion and unmount. */
+  dispose() {
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
   }
 
   /** A decision needs the list it is about. */
@@ -104,6 +138,10 @@ export class RootRemoval {
     this.failure = null;
     const res = await this.#api.tryRemoveWatchRoot(this.#id, decision);
     this.busy = false;
+    // The response is authoritative: clear the live indicator even if the
+    // terminal frame never arrived (a lost frame must not stick "Removing…"
+    // beside a success message).
+    this.removing = false;
     if (!res.ok) {
       this.failure = failureText(res.error);
       return;
@@ -122,6 +160,7 @@ export class RootRemoval {
     this.failure = null;
     const res = await this.#api.tryPruneRepository(path);
     this.busy = false;
+    this.removing = false;
     if (!res.ok) {
       this.failure = failureText(res.error);
       return;
