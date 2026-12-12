@@ -351,9 +351,15 @@ pub(crate) async fn add_solution_repo(
 
 pub(crate) async fn remove_solution_repo(
     State(state): State<AppState>,
-    Path((_id, repo_id)): Path<(String, String)>,
+    Path((id, repo_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    // Clear folder-workspace association by setting props to remove workspace link
+    // Membership lives in `sensei.repositories_in_workspaces` since #211 —
+    // `folders.workspace_id` no longer exists, so the props write this
+    // handler used to make (`{"workspace_id": null}`) removed nothing while
+    // returning ok (#36). Resolve the PATH workspace (never "the repo's
+    // workspace, whichever it is"), then unlink exactly that pair.
+    let workspace_id = resolve_workspace_uuid(&state, &id).await?.ok_or(StatusCode::NOT_FOUND)?;
+
     let folder = state
         .pg
         .get_repo_by_name(&repo_id)
@@ -363,13 +369,15 @@ pub(crate) async fn remove_solution_repo(
     let folder_id =
         sensei_model::util::json_uuid(&folder["id"]).ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    // Clear the workspace association by setting workspace_id to null via props
-    state
+    let removed = state
         .pg
-        .set_folder_props(&folder_id, &serde_json::json!({"workspace_id": null}))
+        .unlink_workspace_repository_for_folder(&folder_id, &workspace_id)
         .await
-        .map(|_| Json(serde_json::json!({"ok": true})))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if !removed {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(Json(serde_json::json!({"ok": true})))
 }
 
 pub(crate) async fn add_solution_tag(
@@ -1452,4 +1460,239 @@ pub(crate) async fn get_insights(
         "patterns": patterns,
         "corrections": corrections,
     })))
+}
+
+// ── remove_solution_repo tests (#36) ────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::remove_solution_repo;
+    use crate::api::state::SharedState;
+    use axum::extract::{Path, State};
+    use axum::http::StatusCode;
+    use std::sync::Arc;
+
+    /// Same construction as sessions.rs tests: the remove path touches only
+    /// `state.pg`, so this transfers verbatim.
+    async fn make_state() -> Option<super::AppState> {
+        let queue = Arc::new(sensei_engine::tasks::queue::TaskQueue::new());
+        let gateway = sensei_engine::gateway_setup::init::init_gateway_test().await;
+        let pg = sensei_store::pg_store::PgStore::connect_test().await.ok()?;
+        Some(Arc::new(SharedState {
+            task_queue: queue,
+            pg,
+            gateway,
+            event_tx: {
+                let (tx, _) = tokio::sync::broadcast::channel(16);
+                tx
+            },
+            breaker: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            toggles: std::sync::Arc::new(sensei_engine::toggles::ToggleState::all_on_for_tests()),
+            provisioning: None,
+            diagrams: std::sync::Arc::new(crate::api::diagram_cache::DiagramCache::new(
+                crate::api::diagram_cache::DIAGRAM_CACHE_ENTRIES,
+            )),
+            trackers: Default::default(),
+            streams: crate::api::stream::StreamHub::new(),
+        }))
+    }
+
+    type Pg = sensei_store::pg_store::PgStore;
+
+    /// (W, folder, folder_name, repository) — W and the folder come from
+    /// `create_test_workspace_and_folder` (which pre-links W↔repo as manual);
+    /// the caller adds any further memberships it needs.
+    async fn seed(pg: &Pg, suffix: &str) -> (uuid::Uuid, uuid::Uuid, String, uuid::Uuid) {
+        let (ws, folder) =
+            sensei_store::pg_store::test_support::create_test_workspace_and_folder(pg, suffix)
+                .await;
+        let (repo,): (uuid::Uuid,) =
+            sqlx_core::query_as::query_as("SELECT repository_id FROM sensei.folders WHERE id = $1")
+                .bind(folder)
+                .fetch_one(pg.pool())
+                .await
+                .unwrap();
+        (ws, folder, suffix.to_string(), repo)
+    }
+
+    async fn membership_count(pg: &Pg, ws: &uuid::Uuid, repo: &uuid::Uuid) -> i64 {
+        let (n,): (i64,) = sqlx_core::query_as::query_as(
+            "SELECT count(*) FROM sensei.repositories_in_workspaces \
+             WHERE workspace_id = $1 AND repository_id = $2",
+        )
+        .bind(ws)
+        .bind(repo)
+        .fetch_one(pg.pool())
+        .await
+        .unwrap();
+        n
+    }
+
+    async fn cleanup(pg: &Pg, folder: uuid::Uuid, repo: Option<uuid::Uuid>, wss: &[uuid::Uuid]) {
+        for w in wss {
+            pg.delete_workspace(w).await.ok();
+        }
+        sqlx_core::query::query("DELETE FROM sensei.folders WHERE id = $1")
+            .bind(folder)
+            .execute(pg.pool())
+            .await
+            .ok();
+        if let Some(r) = repo {
+            sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
+                .bind(r)
+                .execute(pg.pool())
+                .await
+                .ok();
+        }
+    }
+
+    #[tokio::test]
+    async fn remove_solution_repo_removes_membership() {
+        let Some(state) = make_state().await else { return };
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let (w, folder, name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+        let w2 = state.pg.create_workspace(&format!("unlink2-{uniq}"), None, None).await.unwrap();
+        state.pg.link_workspace_repository(&w2, &repo).await.unwrap();
+
+        let res = remove_solution_repo(State(state.clone()), Path((w.to_string(), name))).await;
+        assert!(res.is_ok(), "removal succeeds: {res:?}");
+        assert_eq!(membership_count(&state.pg, &w, &repo).await, 0, "(W, repo) row deleted");
+        assert_eq!(
+            membership_count(&state.pg, &w2, &repo).await,
+            1,
+            "the other workspace's membership is untouched"
+        );
+
+        cleanup(&state.pg, folder, Some(repo), &[w, w2]).await;
+    }
+
+    #[tokio::test]
+    async fn remove_solution_repo_second_delete_404s() {
+        let Some(state) = make_state().await else { return };
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let (w, folder, name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+
+        let first =
+            remove_solution_repo(State(state.clone()), Path((w.to_string(), name.clone()))).await;
+        assert!(first.is_ok(), "first delete removes: {first:?}");
+        let second = remove_solution_repo(State(state.clone()), Path((w.to_string(), name))).await;
+        assert_eq!(
+            second.err(),
+            Some(StatusCode::NOT_FOUND),
+            "a repeat delete is a 404, not a 200"
+        );
+
+        cleanup(&state.pg, folder, Some(repo), &[w]).await;
+    }
+
+    #[tokio::test]
+    async fn remove_solution_repo_wrong_workspace_404s_and_preserves() {
+        let Some(state) = make_state().await else { return };
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let (w, folder, name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+        let w3 = state.pg.create_workspace(&format!("unlink3-{uniq}"), None, None).await.unwrap();
+
+        let res = remove_solution_repo(State(state.clone()), Path((w3.to_string(), name))).await;
+        assert_eq!(res.err(), Some(StatusCode::NOT_FOUND), "repo is not a member of W3");
+        assert_eq!(
+            membership_count(&state.pg, &w, &repo).await,
+            1,
+            "the W membership survives a delete addressed to W3"
+        );
+
+        cleanup(&state.pg, folder, Some(repo), &[w, w3]).await;
+    }
+
+    #[tokio::test]
+    async fn remove_solution_repo_unknowns_404() {
+        let Some(state) = make_state().await else { return };
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let (w, folder, name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+
+        // Unknown workspace (UUID form) with the REAL folder name.
+        let res = remove_solution_repo(
+            State(state.clone()),
+            Path((uuid::Uuid::new_v4().to_string(), name.clone())),
+        )
+        .await;
+        assert_eq!(res.err(), Some(StatusCode::NOT_FOUND), "unknown UUID workspace");
+
+        // Unknown workspace (name form) with the real folder name.
+        let res = remove_solution_repo(
+            State(state.clone()),
+            Path((format!("no-such-ws-{uniq}"), name.clone())),
+        )
+        .await;
+        assert_eq!(res.err(), Some(StatusCode::NOT_FOUND), "unknown named workspace");
+
+        // Real workspace, unknown repo name.
+        let res = remove_solution_repo(
+            State(state.clone()),
+            Path((w.to_string(), format!("no-such-repo-{uniq}"))),
+        )
+        .await;
+        assert_eq!(res.err(), Some(StatusCode::NOT_FOUND), "unknown repo name");
+
+        assert_eq!(membership_count(&state.pg, &w, &repo).await, 1, "nothing was removed");
+        cleanup(&state.pg, folder, Some(repo), &[w]).await;
+    }
+
+    #[tokio::test]
+    async fn remove_solution_repo_writes_no_props() {
+        let Some(state) = make_state().await else { return };
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let (w, folder, name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+        // Distinctive props to snapshot (seed already wrote role via
+        // create_test_workspace_and_folder; add a label).
+        state.pg.set_folder_workspace(&folder, &w, "root", Some("lbl")).await.unwrap();
+        let (before,): (serde_json::Value,) =
+            sqlx_core::query_as::query_as("SELECT props FROM sensei.folders WHERE id = $1")
+                .bind(folder)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+
+        let res = remove_solution_repo(State(state.clone()), Path((w.to_string(), name))).await;
+        assert!(res.is_ok(), "removal succeeds: {res:?}");
+
+        let (after,): (serde_json::Value,) =
+            sqlx_core::query_as::query_as("SELECT props FROM sensei.folders WHERE id = $1")
+                .bind(folder)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+        assert_eq!(after, before, "removal must not write folders.props");
+        assert!(after.get("workspace_id").is_none(), "no workspace_id key may appear");
+
+        cleanup(&state.pg, folder, Some(repo), &[w]).await;
+    }
+
+    #[tokio::test]
+    async fn remove_solution_repo_unattributed_folder_404s() {
+        let Some(state) = make_state().await else { return };
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let (w, folder, _name, repo) = seed(&state.pg, &format!("unlink{uniq}")).await;
+        let stray_name = format!("unattr-{uniq}");
+        let stray = sensei_store::pg_store::test_support::create_test_folder_unattributed(
+            &state.pg,
+            &stray_name,
+        )
+        .await;
+
+        let res =
+            remove_solution_repo(State(state.clone()), Path((w.to_string(), stray_name))).await;
+        assert_eq!(
+            res.err(),
+            Some(StatusCode::NOT_FOUND),
+            "a folder with no repository has no membership to remove"
+        );
+        assert_eq!(
+            membership_count(&state.pg, &w, &repo).await,
+            1,
+            "the real membership is intact"
+        );
+
+        cleanup(&state.pg, stray, None, &[]).await;
+        cleanup(&state.pg, folder, Some(repo), &[w]).await;
+    }
 }
