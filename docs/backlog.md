@@ -37,8 +37,8 @@ burndown wave order. Cross-repo references are plain repo paths.
 | 8 | Epics umbrella — 21 numbers, descriptions lost in split | sensei #49 |
 | 9 | Full re-index | core #23 |
 | 10 | #275 SCIP engines (Java/Python/C#) | core #24 |
-| Baseline | Unwatched repositories read as `behind` | core #25 |
-| Baseline | Ambiguous library name → bare 500 (type as 409) | sensei #44 |
+| Baseline | Unwatched repositories read as `behind` | shipped core-v0.29.9 (`not_watched`) |
+| Baseline | Ambiguous library name → bare 500 (type as 409) | shipped v0.29.7 (409; core-v0.29.9 typed error) |
 | Baseline | `dbd reconcile` misses function-body drift (external: dbd) | core #27 |
 | UI walk 3 | Root-removal progress streaming | sensei #45 |
 | UI walk 4 | Libraries "sensei will wrap" copy | sensei #46 |
