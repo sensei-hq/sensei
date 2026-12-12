@@ -1,10 +1,16 @@
-# Checkpoint — Batch 5 shipped (v0.29.5), next: audit toward 0
+# Checkpoint — Batch 6 shipped (sensei v0.29.6, core-v0.29.8)
 
-- Batch 5 done: core-v0.29.7 (PR #15) + sensei v0.29.5 (PR #39/#40).
-  Core #14 closed; sensei #36 closed. Shipped bundle verified 0.29.5.
-- Batches 1–5 all shipped. Next command: open-issues audit
-  (`gh issue list` both repos), triage #11/#15/#16/#17–#26, pick Batch 6 pair.
-- Known: local full e2e flakes under load 30+ (CI is the gate); Windows
-  rust-cache post-run can stall after all real steps pass (merge allowed).
-- Open questions: #11 needs Linux prod build to verify; #15 umbrella
-  blocked by #11; #16 may already be finished by Batch 2 guard.
+- Archive reconcile done: sensei #18 closed (docs/backlog.md index,
+  still-true filed as sensei #41–#54 + core #16–#28); core #5 closed
+  (archive-defect-fixes: #592/#587/#584/#582/#590 fixed, #591/#586
+  verified fixed, #589/#583 superseded, #588 → core #28).
+- Releases: core-v0.29.8 (develop ecc20042), sensei v0.29.6
+  (PR #55 merged; bundle verified 0.29.6 in /Applications).
+- Open now: sensei 24 (incl. #11 Linux probe, #15 umbrella, #17,
+  #19–#23 epics, #24, #25, new #41–#54); core 14 (#4 + #16–#28).
+- Next: Batch 7 candidates by burndown ranking — sensei #24 suite
+  dedup (quick), #44 ambiguous-lib 409 (small), core #25
+  unwatched-behind (small), core #17 markdown adapter, #19/#20/
+  #21/#22 epics. #11 still needs a Linux prod build.
+- Known: local suites flake under load 30+ (CI gate; rerun passes);
+  Builds volume filled once — stale dirs pruned, 16G free.
