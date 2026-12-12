@@ -267,10 +267,19 @@ pub(crate) async fn mcp_call_tool(
             // this workspace actually pins (02b S9). Absent, the latest is served
             // and no caveat is invented — there is no pin to miss.
             let folder = params["folder"].as_str().filter(|s| !s.is_empty());
-            let docs = state.pg.get_library_docs(name, component, folder).await.map_err(|e| {
-                tracing::warn!(error = %e, name, "mcp get_lib_docs: get_library_docs failed");
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            let docs = match state.pg.get_library_docs(name, component, folder).await {
+                Ok(docs) => docs,
+                Err(e) => {
+                    tracing::warn!(error = %e, name, "mcp get_lib_docs: get_library_docs failed");
+                    // In-band (#44): the tool channel agents read carries the
+                    // remedy (ambiguity names its ecosystems) instead of a bare 500.
+                    return Ok(Json(serde_json::json!({
+                        "library": name,
+                        "component": component,
+                        "error": e.to_string(),
+                    })));
+                }
+            };
             let pages = docs.pages;
             if pages.is_empty() {
                 serde_json::json!({
