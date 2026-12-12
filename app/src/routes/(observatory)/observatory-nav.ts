@@ -47,6 +47,7 @@ export type NavEntry = NavLink | NavGroup | NavSeparator;
 
 export interface NavOptions {
   /** Focus mode collapses the rail to anchors + "Needs you". */
+  focus?: boolean;
   /** Live workspace count for the Workspaces badge (from `appState.workspaceCount`). */
   workspaceCount?: number;
   /** Installed add-ons with a UI (relay spec E3); none → no Add-ons group. */
@@ -76,14 +77,14 @@ const link = (
  * decision). Dōjō connections sit in Review (reached periodically) — the entry
  * point for pairing with an employer/client/community Dōjō.
  *
- * There was an All|Focus toggle that hid Review and Settings. It is gone: the
- * rail is short enough that hiding half of it bought little, and the rokkit
- * Toggle it used has a dark-mode contrast bug in the `zen-sumi` style (the
- * hover/focus rule is not guarded against `[data-selected]`, and is more
- * specific, so focusing the chosen segment erases its own highlight).
+ * The All|Focus toggle that hides Review and Settings was removed while
+ * rokkit's zen-sumi toggle style let hover/focus erase the selected
+ * segment's fill. Rokkit 1.16.1 restates the selected fill for
+ * selected+hover/focus at higher specificity, so the toggle is
+ * restored (#42).
  */
 export function buildNavItems(
-  { workspaceCount, addons = [] }: NavOptions = {},
+  { workspaceCount, addons = [], focus = false }: NavOptions = {},
   states: Record<string, boolean> = {},
 ): NavEntry[] {
   const entries: NavEntry[] = [
@@ -127,8 +128,8 @@ export function buildNavItems(
     });
   }
 
-  {
-    // Review & diagnostics — reached periodically.
+  if (!focus) {
+    // Review & diagnostics — reached periodically, hidden in Focus.
     entries.push({
       text: "Review",
       children: [
