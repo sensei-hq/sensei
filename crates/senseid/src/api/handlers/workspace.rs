@@ -1174,3 +1174,125 @@ mod folder_patch_tests {
         }
     }
 }
+
+/// Root-removal progress (#45): a prune BRACKETS one store transaction with
+/// broadcast frames — started before it, a terminal frame after — so the
+/// settings screen can show live "Removing…" state instead of a frozen panel.
+/// The events name the root (`watch_root`, key = root id); the terminal
+/// success frame carries the prune counts. Both entry points stream:
+/// `prune_path` (per-repository) and `delete_watch_root` (remove).
+/// DB-backed like the other handler tests: `make_state` panics without the
+/// test database.
+#[cfg(test)]
+mod prune_event_tests {
+    use super::*;
+    use axum::extract::{Path, Query, State};
+    use axum::Json;
+    use sensei_model::model::events::StateEvent;
+    use tokio::sync::broadcast;
+    use tokio::time::{timeout, Duration};
+
+    /// A watch root with one seeded repository folder under it, at a unique
+    /// throwaway path. Returns (root id, root path, repo path).
+    async fn seed_root_with_repo(
+        state: &crate::api::state::AppState,
+    ) -> (uuid::Uuid, String, String) {
+        let uid = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let base = format!("/_test/prune/{uid}");
+        let watch = state
+            .pg
+            .add_watch_root(&base, &format!("prune-{uid}"), &serde_json::json!([]))
+            .await
+            .expect("seed watch root");
+        let repo = format!("{base}/repo");
+        sensei_store::pg_store::test_support::seed_repo_folder(
+            &state.pg,
+            &watch,
+            &format!("repo-{uid}"),
+            &repo,
+        )
+        .await
+        .expect("seed repo folder");
+        (watch, base, repo)
+    }
+
+    /// The `watch_root` frames for `root_id`, from a receiver subscribed
+    /// BEFORE the handler ran (broadcast has no replay), until the terminal
+    /// frame or a quiet channel. Other entities' frames are skipped.
+    async fn collect_prune_frames(
+        rx: &mut broadcast::Receiver<StateEvent>,
+        root_id: uuid::Uuid,
+    ) -> Vec<StateEvent> {
+        let mut frames = Vec::new();
+        for _ in 0..200 {
+            match timeout(Duration::from_secs(5), rx.recv()).await {
+                Ok(Ok(frame))
+                    if frame.entity == "watch_root" && frame.key == root_id.to_string() =>
+                {
+                    let terminal = frame.done;
+                    frames.push(frame);
+                    if terminal {
+                        break;
+                    }
+                }
+                Ok(Ok(_)) => continue,
+                Ok(Err(broadcast::error::RecvError::Lagged(_))) => continue,
+                Ok(Err(_)) | Err(_) => break,
+            }
+        }
+        frames
+    }
+
+    fn assert_prune_bracket(frames: &[StateEvent], root_id: uuid::Uuid) {
+        assert_eq!(frames.len(), 2, "started + terminal frames, got {frames:?}");
+        let (started, finished) = (&frames[0], &frames[1]);
+        assert_eq!(started.data["phase"], "pruning", "first frame announces the prune");
+        assert!(!started.done, "the started frame is not terminal");
+        assert_eq!(finished.data["phase"], "pruned");
+        assert!(finished.done, "the terminal frame carries done");
+        assert!(finished.error.is_none(), "a success frame carries no error");
+        let folders = finished.data["pruned"]["folders"].as_u64().unwrap_or(0);
+        assert!(folders >= 1, "the terminal frame carries the prune counts: {finished:?}");
+        assert_eq!(started.key, root_id.to_string());
+        assert_eq!(finished.key, root_id.to_string());
+    }
+
+    #[tokio::test]
+    async fn pruning_a_repository_broadcasts_started_then_done() {
+        let state = crate::api::test_support::make_state().await;
+        let (watch, _base, repo) = seed_root_with_repo(&state).await;
+        let mut rx = state.event_tx.subscribe();
+
+        prune_path(State(state.clone()), Json(PruneBody { path: repo }))
+            .await
+            .expect("prune succeeds");
+
+        let frames = collect_prune_frames(&mut rx, watch).await;
+        assert_prune_bracket(&frames, watch);
+        let _ = state.pg.remove_watch_root(&watch).await;
+    }
+
+    #[tokio::test]
+    async fn removing_a_root_broadcasts_started_then_done_after_the_row_goes() {
+        let state = crate::api::test_support::make_state().await;
+        let (watch, base, _repo) = seed_root_with_repo(&state).await;
+        let mut rx = state.event_tx.subscribe();
+
+        delete_watch_root(
+            State(state.clone()),
+            Path(watch.to_string()),
+            Query(RemoveRootQuery { repositories: Some("remove".to_string()) }),
+        )
+        .await
+        .expect("root removal succeeds");
+
+        let frames = collect_prune_frames(&mut rx, watch).await;
+        assert_prune_bracket(&frames, watch);
+        assert_eq!(frames[0].data["path"], base, "the started frame names the root path");
+        // Done fires only after BOTH the prune and the row removal succeed.
+        assert!(
+            state.pg.get_watch_root(&watch).await.expect("read root").is_none(),
+            "the root row is gone by the time the done frame lands"
+        );
+    }
+}

@@ -7,6 +7,7 @@
 // rather than assume it.
 
 import { describe, expect, it } from 'vitest';
+import type { StreamFrame } from '@sensei/state';
 import { RootRemoval, describePrune, type RootRemovalApi } from './root-removal.svelte.js';
 import type { PruneReport, RootRepository } from '$lib/types.js';
 
@@ -126,6 +127,84 @@ describe('RootRemoval', () => {
     await r.pruneRepository('/r/a');
     expect(r.repositories).toEqual(repos);
     expect(r.failure).toContain('500');
+  });
+});
+
+// #45: events drive ONLY the live `removing` indicator. The awaited HTTP
+// response remains the source of the final message/failure, and its landing
+// clears `removing` even if no terminal frame ever arrives.
+describe('RootRemoval live progress (#45)', () => {
+  // A fake subscription capturing the handler — the seam RootsSection wires
+  // to the scan stream in production. Frames are the daemon's StreamFrame.
+  function fakeSubscribe() {
+    let handler: ((frame: StreamFrame) => void) | null = null;
+    let unsubscribed = false;
+    const subscribe = (h: (frame: StreamFrame) => void) => {
+      handler = h;
+      return () => {
+        unsubscribed = true;
+      };
+    };
+    const emit = (over: Partial<StreamFrame>) =>
+      handler?.({
+        v: 1,
+        id: 1,
+        ts: '',
+        entity: 'watch_root',
+        action: 'update',
+        key: 'r1',
+        data: { phase: 'pruning', path: '/r/a' },
+        ...over,
+      });
+    return {
+      subscribe,
+      emit,
+      get unsubscribed() {
+        return unsubscribed;
+      },
+    };
+  }
+
+  it('events drive the removing indicator', () => {
+    const { a } = api();
+    const sub = fakeSubscribe();
+    const r = new RootRemoval('r1', a, sub.subscribe);
+    expect(r.removing).toBe(false);
+    sub.emit({ data: { phase: 'pruning', path: '/r/a' } });
+    expect(r.removing).toBe(true);
+    sub.emit({ data: { phase: 'pruned', pruned: report() }, done: true });
+    expect(r.removing).toBe(false);
+  });
+
+  it('frames for another root do not move this indicator', () => {
+    const { a } = api();
+    const sub = fakeSubscribe();
+    const r = new RootRemoval('r1', a, sub.subscribe);
+    sub.emit({ key: 'someone-else', data: { phase: 'pruning', path: '/r/a' } });
+    expect(r.removing).toBe(false);
+  });
+
+  it('the response landing clears removing even if no terminal frame arrives', async () => {
+    const sub = fakeSubscribe();
+    const { a } = api({
+      tryRemoveWatchRoot: async () => {
+        sub.emit({ data: { phase: 'pruning', path: '/r' } });
+        return { ok: true, data: { ok: true, kept: false, pruned: report() } };
+      },
+    });
+    const r = new RootRemoval('r1', a, sub.subscribe);
+    await r.open();
+    await r.decide('remove');
+    expect(r.outcome).toBe('removed');
+    expect(r.removing).toBe(false);
+  });
+
+  it('dispose unsubscribes', () => {
+    const { a } = api();
+    const sub = fakeSubscribe();
+    const r = new RootRemoval('r1', a, sub.subscribe);
+    r.dispose();
+    expect(sub.unsubscribed).toBe(true);
   });
 });
 
