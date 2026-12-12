@@ -1,13 +1,10 @@
-# Checkpoint — Batch 5 in flight (core shipped, sensei merging)
+# Checkpoint — Batch 5 shipped (v0.29.5), next: audit toward 0
 
-- Core #14 shipped: PR #15 merged, core-v0.29.7 released (tag pushed),
-  issue closed. Scan-derived membership provenance + atomic reconcile +
-  unlink primitives; store 621 / engine 2050 green locally.
-- Sensei #36: PR #39 merged to develop (DELETE unlinks junction row,
-  404 matrix, no props write; core pin 0.29.7). CI all green.
-- Remaining: `make bump v=patch` on develop → PR develop→main → merge →
-  `make release` → verify shipped artifact (version + doctor) → close #36.
-- Known: local full e2e suite flakes under load 30+ (unchanged from
-  Batch 4; CI is the gate). Doctor watchdog may time out under load.
-- Open issues after Batch 5: sensei #11 (Linux prod probe), #15, #16,
-  #17–#26 — triage toward 0 next.
+- Batch 5 done: core-v0.29.7 (PR #15) + sensei v0.29.5 (PR #39/#40).
+  Core #14 closed; sensei #36 closed. Shipped bundle verified 0.29.5.
+- Batches 1–5 all shipped. Next command: open-issues audit
+  (`gh issue list` both repos), triage #11/#15/#16/#17–#26, pick Batch 6 pair.
+- Known: local full e2e flakes under load 30+ (CI is the gate); Windows
+  rust-cache post-run can stall after all real steps pass (merge allowed).
+- Open questions: #11 needs Linux prod build to verify; #15 umbrella
+  blocked by #11; #16 may already be finished by Batch 2 guard.
