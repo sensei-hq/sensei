@@ -1346,9 +1346,10 @@ mod prune_event_tests {
         let (watch, _base, repo) = seed_root_with_repo(&state).await;
         let mut rx = state.event_tx.subscribe();
 
-        prune_path(State(state.clone()), Json(PruneBody { path: repo }))
+        let res = prune_path(State(state.clone()), Json(PruneBody { path: repo }))
             .await
             .expect("prune succeeds");
+        assert_eq!(res.0["ok"], true);
 
         let frames = collect_prune_frames(&mut rx, watch).await;
         assert_prune_bracket(&frames, watch);
@@ -1361,13 +1362,14 @@ mod prune_event_tests {
         let (watch, base, _repo) = seed_root_with_repo(&state).await;
         let mut rx = state.event_tx.subscribe();
 
-        delete_watch_root(
+        let res = delete_watch_root(
             State(state.clone()),
             Path(watch.to_string()),
             Query(RemoveRootQuery { repositories: Some("remove".to_string()) }),
         )
         .await
         .expect("root removal succeeds");
+        assert_eq!(res.0["kept"], false);
 
         let frames = collect_prune_frames(&mut rx, watch).await;
         assert_prune_bracket(&frames, watch);
