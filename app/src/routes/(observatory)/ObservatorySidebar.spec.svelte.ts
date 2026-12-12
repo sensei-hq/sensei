@@ -43,6 +43,22 @@ describe("ObservatorySidebar", () => {
     expect(t).toContain("Review");
   });
 
+  // #42: the All|Focus toggle is back (rokkit fixed the zen-sumi
+  // selected+hover specificity in 1.16.1). Focus hides Review; All restores.
+  it("the All|Focus toggle hides Review in Focus", () => {
+    const { container } = mount("/");
+    expect(container.textContent ?? "").toContain("Review");
+    const focusBtn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Focus",
+    );
+    expect(focusBtn, "a Focus option renders").toBeTruthy();
+    focusBtn!.click();
+    flushSync();
+    const t = container.textContent ?? "";
+    expect(t).not.toContain("Review");
+    expect(t).toContain("Needs you");
+  });
+
   it('marks the active route with aria-current="page"', () => {
     const { container } = mount("/workspaces");
     const active = container.querySelector('[aria-current="page"]');
