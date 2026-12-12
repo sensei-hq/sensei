@@ -1,13 +1,13 @@
-# Checkpoint — Batch 4 (e2e isolation, #14)
+# Checkpoint — Batch 5 in flight (core shipped, sensei merging)
 
-- Slice: `fix/separate-e2e-run` → PR #35 → `develop` (synced c09f3dc3a).
-- Done: frontend port via `get_daemon_port` invoke + D83 `configError`
-  surfacing; harness isolation (7746, isolated HOME, PATH guard);
-  3551 unit green, fabrication clean, svelte-check 0, PR CI green
-  (pre-sync); isolation spec 3/3 green locally.
-- Remaining: CI on synced commit → merge #35 → `make bump v=patch`
-  → PR to `main` → `make release` → verify shipped artifact → close #14.
-- Known: full local e2e suite times out under load 30+ (prod daemon
-  ~400% CPU); flake is environmental, not the diff (CI green).
-- Next command: `gh pr checks 35` (expect all green), then
-  `gh pr merge 35 --merge` (user approved option A).
+- Core #14 shipped: PR #15 merged, core-v0.29.7 released (tag pushed),
+  issue closed. Scan-derived membership provenance + atomic reconcile +
+  unlink primitives; store 621 / engine 2050 green locally.
+- Sensei #36: PR #39 merged to develop (DELETE unlinks junction row,
+  404 matrix, no props write; core pin 0.29.7). CI all green.
+- Remaining: `make bump v=patch` on develop → PR develop→main → merge →
+  `make release` → verify shipped artifact (version + doctor) → close #36.
+- Known: local full e2e suite flakes under load 30+ (unchanged from
+  Batch 4; CI is the gate). Doctor watchdog may time out under load.
+- Open issues after Batch 5: sensei #11 (Linux prod probe), #15, #16,
+  #17–#26 — triage toward 0 next.
