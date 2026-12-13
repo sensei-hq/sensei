@@ -44,7 +44,7 @@ burndown wave order. Cross-repo references are plain repo paths.
 | UI walk 3 | Root-removal progress streaming | shipped v0.29.8 (#45) |
 | UI walk 4 | Libraries "sensei will wrap" copy | shipped v0.29.8 (#46) |
 | UI walk 9 | Svelte component indexed as a symbol | shipped core-v0.29.10 (#26) |
-| Archive | #583 Playwright kernel (describe or drop) | sensei #48 |
+| Archive | #583 Playwright kernel (describe or drop) | closed undescribable v0.29.12 (#48) |
 | Archive | #588 common bar B1–B9 harness (spec 28) | core #28 |
 | Gaps | G-FUN-1 CI/DORA puller | sensei #50 |
 | Gaps | G-FUN-2 shared-tracker dedup | sensei #51 |
