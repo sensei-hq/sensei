@@ -40,9 +40,9 @@ burndown wave order. Cross-repo references are plain repo paths.
 | Baseline | Unwatched repositories read as `behind` | shipped core-v0.29.9 (`not_watched`) |
 | Baseline | Ambiguous library name → bare 500 (type as 409) | shipped v0.29.7 (409; core-v0.29.9 typed error) |
 | Baseline | `dbd reconcile` misses function-body drift (external: dbd) | core #27 |
-| UI walk 3 | Root-removal progress streaming | sensei #45 |
-| UI walk 4 | Libraries "sensei will wrap" copy | sensei #46 |
-| UI walk 9 | Svelte component indexed as a symbol | core #26 |
+| UI walk 3 | Root-removal progress streaming | shipped v0.29.8 (#45) |
+| UI walk 4 | Libraries "sensei will wrap" copy | shipped v0.29.8 (#46) |
+| UI walk 9 | Svelte component indexed as a symbol | shipped core-v0.29.10 (#26) |
 | Archive | #583 Playwright kernel (describe or drop) | sensei #48 |
 | Archive | #588 common bar B1–B9 harness (spec 28) | core #28 |
 | Gaps | G-FUN-1 CI/DORA puller | sensei #50 |

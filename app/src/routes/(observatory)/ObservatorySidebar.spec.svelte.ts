@@ -43,6 +43,22 @@ describe("ObservatorySidebar", () => {
     expect(t).toContain("Review");
   });
 
+  // #42: the All|Focus toggle is back (rokkit fixed the zen-sumi
+  // selected+hover specificity in 1.16.1). Focus hides Review; All restores.
+  it("the All|Focus toggle hides Review in Focus", () => {
+    const { container } = mount("/");
+    expect(container.textContent ?? "").toContain("Review");
+    const focusBtn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Focus",
+    );
+    expect(focusBtn, "a Focus option renders").toBeTruthy();
+    focusBtn!.click();
+    flushSync();
+    const t = container.textContent ?? "";
+    expect(t).not.toContain("Review");
+    expect(t).toContain("Needs you");
+  });
+
   it('marks the active route with aria-current="page"', () => {
     const { container } = mount("/workspaces");
     const active = container.querySelector('[aria-current="page"]');
@@ -56,18 +72,13 @@ describe("ObservatorySidebar", () => {
     ).toBe("/workspaces");
   });
 
-  it("has no All|Focus control, and always shows the whole rail", () => {
-    // The toggle is gone. It hid Review and Settings, which bought little on a
-    // rail this short, and the rokkit Toggle it used has a dark-mode contrast
-    // bug in the `zen-sumi` style: the hover/focus rule is not guarded against
-    // `[data-selected]` and is MORE specific than the selected rule, so
-    // focusing the chosen segment replaced its `primary`/`on-primary` pair with
-    // `paper-mute`/`ink-soft` — muted on muted, invisible in dark mode.
-    //
-    // Asserted rather than merely deleted, so the control cannot creep back
-    // without this failing.
+  it("defaults to All: the toggle is present and the whole rail shows (#42)", () => {
+    // The toggle was deleted while rokkit's zen-sumi style let hover/focus
+    // erase the selected fill (see observatory-nav.ts). Rokkit 1.16.1
+    // restates the selected fill for selected+hover/focus, so the control
+    // is restored — defaulting to All, the whole rail.
     const { container } = mount("/");
-    expect(container.querySelectorAll("[data-toggle-option]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-toggle-option]")).toHaveLength(2);
 
     const t = container.textContent ?? "";
     for (const label of ["Review", "Settings", "Sessions", "Insights", "Workspaces"]) {

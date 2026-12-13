@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Toggle } from '@rokkit/ui';
     import { Eyebrow, Rail, Wordmark } from '$lib/components';
     import ScanProgress from '$lib/components/indexer/ScanProgress.svelte';
     import { buildNavItems, resolveActiveHref } from './observatory-nav';
@@ -28,7 +29,18 @@
     }
     let { port, pathname, workspaceCount, glyphs = 'kanji', attention = null, onAttention, toggleStates = {}, localOverrides = [], addons = [] }: Props = $props();
 
-    const items = $derived(buildNavItems({ workspaceCount, addons }, toggleStates));
+    // All|Focus segmented control (#42): Focus collapses the rail to
+    // anchors + "Needs you". Ephemeral by design (pre-removal behaviour);
+    // lives in the header chrome, never inside a List group header —
+    // rokkit disables non-collapsible group headers, so a Toggle there
+    // would be inert.
+    let focus = $state(false);
+    const RAIL_MODES = [
+        { label: 'All', value: false },
+        { label: 'Focus', value: true },
+    ];
+
+    const items = $derived(buildNavItems({ workspaceCount, addons, focus }, toggleStates));
     const activeHref = $derived(resolveActiveHref(pathname));
 </script>
 
@@ -37,8 +49,10 @@
         <div class="px-1">
             <Wordmark />
         </div>
-        <div class="px-2">
+        <div class="flex items-center gap-2 px-2">
             <Eyebrow>Observatory</Eyebrow>
+            <span class="flex-1"></span>
+            <Toggle options={RAIL_MODES} bind:value={focus} size="sm" />
         </div>
     {/snippet}
     {#snippet footer()}

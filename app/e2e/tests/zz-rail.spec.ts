@@ -17,9 +17,9 @@ test.describe('rail + new screens', () => {
   test('capture the rail and the three new screens', async ({ tauriPage }) => {
     mkdirSync(DIR, { recursive: true });
 
-    // Observatory root → the whole rail. There is no longer an All|Focus
-    // toggle to capture a second state for: it was dropped, so the rail has
-    // one appearance.
+    // Observatory root → the whole rail in its default (All) state. The
+    // restored All|Focus toggle (#42) defaults to All, so the capture
+    // needs no second state.
     await navigateTo(tauriPage, '/');
     await settle();
     await shot(tauriPage, `${DIR}/rail.png`);

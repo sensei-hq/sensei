@@ -51,6 +51,24 @@ describe("buildNavItems", () => {
     expect(prefIdx).toBeGreaterThan(sepIdx);
   });
 
+  // #42: Focus mode (the restored All|Focus toggle) collapses the rail to
+  // anchors + "Needs you" (+ Add-ons when present): Review, the separator
+  // and Settings drop. Default keeps the full rail.
+  it("drops Review, the separator and Settings in Focus", () => {
+    const entries = buildNavItems({ focus: true });
+    expect(groups(entries).map((g) => g.text)).toEqual(["Needs you"]);
+    expect(entries.some((e) => "type" in e && e.type === "separator")).toBe(false);
+    expect(byHref(entries, "/settings")).toBeUndefined();
+    expect(byHref(entries, "/operations")).toBeUndefined(); // a Review child
+    expect(byHref(entries, "/")).toBeDefined(); // Today anchor stays
+    expect(byHref(entries, "/insights")).toBeDefined(); // Needs you stays
+  });
+
+  it("keeps the full rail by default and with focus off", () => {
+    expect(groups(buildNavItems()).map((g) => g.text)).toContain("Review");
+    expect(groups(buildNavItems({ focus: false })).map((g) => g.text)).toContain("Review");
+  });
+
   // #245: the rules-sources screen existed with no way to reach it — the rail
   // rebuild dropped its entry. It sits with the dōjō entries in Review.
   it("reaches the knowledge sources screen from Review", () => {
