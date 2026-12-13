@@ -32,7 +32,7 @@ burndown wave order. Cross-repo references are plain repo paths.
 | 5 | #281 Zed threads >64MB streaming parse | shipped core-v0.29.11 (#19) |
 | 5 | #342 library site discovery (`.well-known`) | core #21 |
 | 5 | #258 schema `module` field (pin target struct first) | core #20 |
-| 5 | #123 leftovers: WebKit e2e project; B4 reviewer copies (user's call) | sensei #47 |
+| 5 | #123 leftovers: WebKit e2e project (not-applicable); B4 copies (none exist) | shipped v0.29.13 (#47) |
 | 6 | Undescribed cluster #147 #148 #174 #192 #229 #272 | core #22 |
 | 7 | Confidence chain #159/#160/#158 + M-7/M-8/M-9 | sensei #22 |
 | 8 | Epics umbrella — 21 numbers, descriptions lost in split | sensei #49 |

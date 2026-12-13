@@ -1,16 +1,18 @@
 # Checkpoint (current)
 
-**Slice:** Batch 11 shipped — sensei v0.29.11 + core-v0.29.13. Closed: sensei #41, core #17.
+**Slice:** Batch 12 shipped — sensei v0.29.12 + core-v0.29.14. Closed: core #29, sensei #48.
+Also filed: builds-volume feature, sensei #61 (deferred until backlog clears; spec in openspec/changes/builds-volume).
 
 **Done (both repos, pushed):**
-- Core: markdown adapter flip (#17) — `lang/markdown.rs` is the production doc producer (Doc/Section/Rationale + Mentions, persist-time sole-definition/module settlement); router doc arm narrowed to rst|adoc|txt. core-v0.29.13 pushed; parity tests green through v2 (two assertions moved to v2 semantics: section line_start carries the heading line, removed headings demote to stubs).
-- Sensei: dead-code closeout (#41) — sparkline.ts + TabBar.svelte deleted (steps 1–2 already evidenced: Switch/ChartCanvas/MetricSparkline are rokkit wrappers/hosts). Pin core-v0.29.13, zero fallout. PR #60 merged; v0.29.11 published; bundle verified 0.29.11 in /Applications.
-- Gates: core clippy/fmt/test-fast clean; make test green except documented timing-flaky watcher test (passes standalone).
+- Core: post-scan resolver for inferred-schema refs (#29) — unplaced refs recorded in `schema_pending_refs`, settled at the terminal barrier same-folder-only, never guessed. core-v0.29.14 pushed.
+- Sensei: #583 Playwright kernel closed undescribable with audit inventory (#48). Pin core-v0.29.14. PR #62 merged; v0.29.12 published; bundle verified 0.29.12.
+- Gates: store 622 green; clippy/fmt/test-fast clean; full make test green except two load flakes (watcher timing documented; dojo_sync passes standalone).
+- Builds volume: all workspaces relinked after release cargo cleans (`link-build-dir`); use `reclaim-space`, never plain `cargo clean` in a repo.
 
-**Remaining:** next burndown batch toward 0 open issues. Biggest open items: core #29 (#192 remainder), community decision (core #16), Linux keychain/headless (core #18, product decision), epics. Sensei #11 still needs a Linux prod build.
+**Remaining:** burndown continues toward 0 open issues (sensei #61 now queued deferred behind it). Next candidates: core #27 (dbd external), #16 (Leiden/Louvain decision), #18 (product decision), sensei #25/#47 audits.
 
-**Next command:** pick the next batch from `docs/backlog.md`; baseline first, then red tests.
+**Next command:** pick Batch 13 pair from `docs/backlog.md`; baseline first, then red tests.
 
 **Open:** website PR #42 merge + deploy; core hosted CI; fixed-name asset aliases (offered).
 
-**Known broken:** nothing known. Watch-out: `test-crates-fast` excludes the big suites in both repos — run full package suites at gates.
+**Known broken:** nothing known. Watch-out: `test-crates-fast` excludes the big suites in both repos — run full package suites at gates; the release Makefile's `cargo clean` unlinks sensei targets (relink after release).
