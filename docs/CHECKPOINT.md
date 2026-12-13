@@ -1,13 +1,13 @@
 # Checkpoint (current)
 
-**Slice:** Batch 9 shipped — sensei v0.29.9 + core-v0.29.11. Closed: sensei #42; core #19.
+**Slice:** Batch 10 shipped — sensei v0.29.10 + core-v0.29.12. Closed: sensei #49, core #22. Open: core #29 filed (#192 remainder).
 
 **Done (sensei develop, pushed):**
-- Sensei: All|Focus rail toggle restored (#42) — rokkit 1.16.1 zen-sumi restates the selected fill for selected+hover/focus, so the deletion workaround is removed. Red `24b720790`, green `c00524afb`, PR #58 merged, v0.29.9 published (8 assets, tap updated; bundle verified 0.29.9).
-- Core: Zed threads stream from zstd into typed values; the 16MiB whole-blob reject is gone (256MiB bomb guard remains). core-v0.29.11 shipped same batch.
-- Gates: transcript 118 passed, observatory specs 42 passed, `make test-fast` (both repos), app-check 0 errors, clippy/fmt clean.
+- Sensei: Wave 8 epics dispositioned (#49) — all 21 numbers carry evidence-backed verdicts in `docs/backlog.md` (16 shipped, 3 tracked, 2 undescribable, none still-true). PR #59 merged; v0.29.10 published (8 assets; bundle verified 0.29.10).
+- Core: Wave 6 cluster dispositioned (#22) in the burndown — #147/#148/#174 shipped, #229 superseded by S8 design, #272 undescribable, #192 still-true and filed precisely as core #29. core-v0.29.12 shipped same batch.
+- Gates: `make test-fast` green in both repos (doc-links over edited docs).
 
-**Remaining:** next burndown batch toward 0 open issues. Sensei #11 still needs a Linux production build (blocks umbrella #15). Epics sensei #19–#23, core #4 remain open.
+**Remaining:** next burndown batch toward 0 open issues. Biggest open items: markdown adapter (core #17, needs routing design), rokkit-first screens sweep (sensei #41, needs scoping audit), epics. Sensei #11 still needs a Linux prod build.
 
 **Next command:** pick the next batch from `docs/backlog.md`; baseline first, then red tests.
 
