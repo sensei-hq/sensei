@@ -1,13 +1,13 @@
 # Checkpoint (current)
 
-**Slice:** Batch 10 shipped — sensei v0.29.10 + core-v0.29.12. Closed: sensei #49, core #22. Open: core #29 filed (#192 remainder).
+**Slice:** Batch 11 shipped — sensei v0.29.11 + core-v0.29.13. Closed: sensei #41, core #17.
 
-**Done (sensei develop, pushed):**
-- Sensei: Wave 8 epics dispositioned (#49) — all 21 numbers carry evidence-backed verdicts in `docs/backlog.md` (16 shipped, 3 tracked, 2 undescribable, none still-true). PR #59 merged; v0.29.10 published (8 assets; bundle verified 0.29.10).
-- Core: Wave 6 cluster dispositioned (#22) in the burndown — #147/#148/#174 shipped, #229 superseded by S8 design, #272 undescribable, #192 still-true and filed precisely as core #29. core-v0.29.12 shipped same batch.
-- Gates: `make test-fast` green in both repos (doc-links over edited docs).
+**Done (both repos, pushed):**
+- Core: markdown adapter flip (#17) — `lang/markdown.rs` is the production doc producer (Doc/Section/Rationale + Mentions, persist-time sole-definition/module settlement); router doc arm narrowed to rst|adoc|txt. core-v0.29.13 pushed; parity tests green through v2 (two assertions moved to v2 semantics: section line_start carries the heading line, removed headings demote to stubs).
+- Sensei: dead-code closeout (#41) — sparkline.ts + TabBar.svelte deleted (steps 1–2 already evidenced: Switch/ChartCanvas/MetricSparkline are rokkit wrappers/hosts). Pin core-v0.29.13, zero fallout. PR #60 merged; v0.29.11 published; bundle verified 0.29.11 in /Applications.
+- Gates: core clippy/fmt/test-fast clean; make test green except documented timing-flaky watcher test (passes standalone).
 
-**Remaining:** next burndown batch toward 0 open issues. Biggest open items: markdown adapter (core #17, needs routing design), rokkit-first screens sweep (sensei #41, needs scoping audit), epics. Sensei #11 still needs a Linux prod build.
+**Remaining:** next burndown batch toward 0 open issues. Biggest open items: core #29 (#192 remainder), community decision (core #16), Linux keychain/headless (core #18, product decision), epics. Sensei #11 still needs a Linux prod build.
 
 **Next command:** pick the next batch from `docs/backlog.md`; baseline first, then red tests.
 
