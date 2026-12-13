@@ -1,12 +1,11 @@
 # Checkpoint (current)
 
-**Slice:** Batch 8 shipped — sensei v0.29.8 + core-v0.29.10. Closed: sensei #45, #46; core #26.
+**Slice:** Batch 9 shipped — sensei v0.29.9 + core-v0.29.11. Closed: sensei #42; core #19.
 
 **Done (sensei develop, pushed):**
-- `84d6c0136` red pins + core-v0.29.10 pin; `20e043457` daemon prune-progress broadcasts (#45); `502d4be4b` app Removing indicator + held libraries summary (#45/#46); `501d61559` clippy fix in tests.
-- PR #57 merged to main; `make release` shipped v0.29.8 (8 assets on sensei-releases, tap updated). Bundle verified: installed app + `sensei --version` = 0.29.8.
-- Gates: senseid 555 passed, `make test-fast`, app-check 0 errors, clippy `-D warnings`, fmt clean.
-- Core companion shipped earlier same batch: core-v0.29.10 (Svelte component symbol #26 + walker builtin-owner fix).
+- Sensei: All|Focus rail toggle restored (#42) — rokkit 1.16.1 zen-sumi restates the selected fill for selected+hover/focus, so the deletion workaround is removed. Red `24b720790`, green `c00524afb`, PR #58 merged, v0.29.9 published (8 assets, tap updated; bundle verified 0.29.9).
+- Core: Zed threads stream from zstd into typed values; the 16MiB whole-blob reject is gone (256MiB bomb guard remains). core-v0.29.11 shipped same batch.
+- Gates: transcript 118 passed, observatory specs 42 passed, `make test-fast` (both repos), app-check 0 errors, clippy/fmt clean.
 
 **Remaining:** next burndown batch toward 0 open issues. Sensei #11 still needs a Linux production build (blocks umbrella #15). Epics sensei #19–#23, core #4 remain open.
 
@@ -14,4 +13,4 @@
 
 **Open:** website PR #42 merge + deploy; core hosted CI; fixed-name asset aliases (offered).
 
-**Known broken:** nothing known. Note: `test-crates-fast` excludes sensei-indexer/sensei-store in core and senseid in sensei — run the full package suites at gates; that gap hid one walker regression through Batch 7.
+**Known broken:** nothing known. Watch-out: `test-crates-fast` excludes the big suites in both repos — run full package suites at gates.

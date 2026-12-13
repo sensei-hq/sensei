@@ -23,12 +23,12 @@ burndown wave order. Cross-repo references are plain repo paths.
 | 0 | #240 production metrics push not yet observed; #301 sign-in→sync live proof | sensei #19 |
 | 0 | #184 (= archive #582) `sync_status` producer | core #5 — fixed by core `archive-defect-fixes` (core-v0.29.8) |
 | 3 | #293 steps 2–3: rokkit-first screens, dead code | sensei #41 |
-| 3 | #139 rokkit Toggle focus guard workaround (also UI walk 2) | sensei #42 |
+| 3 | #139 rokkit Toggle focus guard workaround (also UI walk 2) | shipped v0.29.9 (#42) |
 | 3 | #292 markdown adapter for indexer v2 (doc drift) | core #17 |
 | 3 | #149 communities: Leiden/Louvain decision | core #16 |
 | 3 | #199 Linux keychain tests + headless decision | core #18 |
 | 3 | #284 blank-capture closure (user signing step) | sensei #43 |
-| 5 | #281 Zed threads >64MB streaming parse | core #19 |
+| 5 | #281 Zed threads >64MB streaming parse | shipped core-v0.29.11 (#19) |
 | 5 | #342 library site discovery (`.well-known`) | core #21 |
 | 5 | #258 schema `module` field (pin target struct first) | core #20 |
 | 5 | #123 leftovers: WebKit e2e project; B4 reviewer copies (user's call) | sensei #47 |
