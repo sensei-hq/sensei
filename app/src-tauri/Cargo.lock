@@ -4022,10 +4022,10 @@ dependencies = [
 
 [[package]]
 name = "sensei-bootstrap"
-version = "0.29.9"
+version = "0.29.10"
 dependencies = [
  "chrono",
- "sensei-foundation 0.29.11",
+ "sensei-foundation 0.29.12",
  "serde",
  "serde_json",
  "sysinfo",
@@ -4037,7 +4037,7 @@ dependencies = [
 
 [[package]]
 name = "sensei-desktop"
-version = "0.29.9"
+version = "0.29.10"
 dependencies = [
  "chrono",
  "sensei-bootstrap",
@@ -4075,8 +4075,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-foundation"
-version = "0.29.11"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.11#30f9016c6f5c65bc34112d176df3ce0dd4838839"
+version = "0.29.12"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.12#03239563cb45ee55a00b12882d1244b24079f6bb"
 dependencies = [
  "base64 0.22.1",
  "chrono",

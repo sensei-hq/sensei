@@ -23,12 +23,12 @@ burndown wave order. Cross-repo references are plain repo paths.
 | 0 | #240 production metrics push not yet observed; #301 sign-in→sync live proof | sensei #19 |
 | 0 | #184 (= archive #582) `sync_status` producer | core #5 — fixed by core `archive-defect-fixes` (core-v0.29.8) |
 | 3 | #293 steps 2–3: rokkit-first screens, dead code | sensei #41 |
-| 3 | #139 rokkit Toggle focus guard workaround (also UI walk 2) | sensei #42 |
+| 3 | #139 rokkit Toggle focus guard workaround (also UI walk 2) | shipped v0.29.9 (#42) |
 | 3 | #292 markdown adapter for indexer v2 (doc drift) | core #17 |
 | 3 | #149 communities: Leiden/Louvain decision | core #16 |
 | 3 | #199 Linux keychain tests + headless decision | core #18 |
 | 3 | #284 blank-capture closure (user signing step) | sensei #43 |
-| 5 | #281 Zed threads >64MB streaming parse | core #19 |
+| 5 | #281 Zed threads >64MB streaming parse | shipped core-v0.29.11 (#19) |
 | 5 | #342 library site discovery (`.well-known`) | core #21 |
 | 5 | #258 schema `module` field (pin target struct first) | core #20 |
 | 5 | #123 leftovers: WebKit e2e project; B4 reviewer copies (user's call) | sensei #47 |
@@ -54,6 +54,37 @@ burndown wave order. Cross-repo references are plain repo paths.
 Wave 8 numbers verbatim (burndown:346): #43, #44, #45, #46, #47,
 #81, #91, #102, #105, #108, #111, #114, #115, #121, #122, #131, #239,
 #241, #266, #268, #39. Struck in the burndown as shipped: #116, #119.
+
+### Wave 8 disposition (sensei #49, 2026-12-12)
+
+Method: git history in both repos, burndown/backlog indices,
+code today. Verdicts: shipped (evidence) | tracked (pointer) |
+undescribable (empty search recorded). None still-true — no
+replacement issues filed.
+
+| # | What it was | Verdict | Evidence |
+|---|---|---|---|
+| #39 | Project-logs diagnostics surface (Rev-2 analysis) | shipped | Logs screen over GET /api/logs (b77ecd220); named in 3d2a407c7 |
+| #43 | Blank-capture closure | tracked | sensei #43 (open; needs a user signing step) |
+| #44 | Ambiguous library name → 409 with remedy | shipped | v0.29.7 (Batch 7) |
+| #45 | Root-removal progress streaming | shipped | v0.29.8 (Batch 8) |
+| #46 | Libraries "sensei will wrap" copy | shipped | v0.29.8 (Batch 8) |
+| #47 | Leftovers: WebKit e2e project; B4 reviewer copies | tracked | sensei #47 (open; user's call) |
+| #81 | Website /sensei refresh (Dōjō section held) | tracked | website repo PR #42 (open) |
+| #91 | Dōjō governance authoring surface | shipped | T2 spec f4000c5fd; #90–97 batch 2961b330; F4 #114 lineage |
+| #102 | PgStore sessions + events CRUD | shipped | 9bd7930bd |
+| #105 | F3 rich run detail from federated segments | shipped | 3797bb3f8 |
+| #108 | Code-graph idempotency (D1–D6) + FQN symbol-table rebuild | shipped | a0e0fbdc (merge, Phases 1–7) |
+| #111 | PgStore index_errors CRUD | shipped | 6d54ffdde |
+| #114 | F4 project constitution wire shape + preview + federation | shipped | fbf6c0f8b and siblings |
+| #115 | F5 personal contributions (`/you/contributions` + adopt) | shipped | 3156f0b08 |
+| #121 | Memories/evidence/links, recommendations, communities, reasoning-traces CRUD cluster | shipped | 085300498 |
+| #122 | Same CRUD cluster; dbd 0.27.3 adoption | shipped | 085300498; 0bc77f6e6 |
+| #131 | Same CRUD cluster | shipped | 085300498 |
+| #239 | No description survives anywhere | undescribable | Searches recorded: git log `--grep` for `#239` / `(#239)` / `239` in both repos plus docs grep — only the umbrella lists |
+| #241 | Sign-in describes the product, not fixture numbers | shipped | caa22dee5; checkpoint 442ccd515 ("done") |
+| #266 | No description survives anywhere | undescribable | Searches recorded: git log `--grep` for `#266` / `(#266)` / `266` in both repos plus docs grep — only the umbrella lists |
+| #268 | Repo diagrams / schema ER lens in the dōjō (slices 1–6) | shipped | f4ad22d47 (slice 6, gates green) |
 
 ## Existing opens (dispositioned, unchanged)
 
