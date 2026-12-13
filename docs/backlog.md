@@ -28,6 +28,7 @@ burndown wave order. Cross-repo references are plain repo paths.
 | 3 | #149 communities: Leiden/Louvain decision | core #16 |
 | 3 | #199 Linux keychain tests + headless decision | core #18 |
 | 3 | #284 blank-capture closure (user signing step) | sensei #43 |
+| deferred | Builds volume as a senseid feature (isolated build dirs, linking, reclaim) — after backlog clears | sensei #61 |
 | 5 | #281 Zed threads >64MB streaming parse | shipped core-v0.29.11 (#19) |
 | 5 | #342 library site discovery (`.well-known`) | core #21 |
 | 5 | #258 schema `module` field (pin target struct first) | core #20 |
