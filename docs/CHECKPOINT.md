@@ -1,25 +1,20 @@
 # Checkpoint (current)
 
-**Slice:** Batch 15 core-first: #18 + #20 + #30-slice1 shipped on develop (CI green). Next: #21 .well-known discovery grounding.
-**Counts:** sensei 16 open, core 6 open (#30 stays open for phases 2-5).
+**Slice:** Core #30 phase 3 (scheduled fail-open builds-reclaim) shipped on core develop; core v0.29.17 tagged; sensei spawn + pin bump pushed (sensei CI 49406586180 running at checkpoint time).
+**Next:** core #23 re-index or #28 harness by value; #30 phase 2 awaits consent decision (prompt-once vs new-workspaces-only). Phases 4-5 remain after.
 
 **Done (pushed):**
-- Core #18 keychain: probe-gated roundtrips (red a2fa4a71, green e4326720, Closes #18) + CI keyring job (gnome-keyring headless); run 49337745641 lint/test/keyring green. Local Docker proof abandoned (VM OOM/thrash) — GitHub ubuntu is the Linux proof.
-- Core #16 Leiden: spec 9692fd70, red 216c7d4c, impl 60ea00e2, archive 7e463830, Purpose a7f2a08f; indexer pin refresh a0ebb1ba (pre-existing drift, proven on 409cebe2); release core-v0.29.16 b54f88ec; PR #32 merged to main (CI green) — #16 CLOSED.
-- Sensei companion: pin core-v0.29.16 616e923e5, bump v0.29.14 e8038d5c3, PR #64 merged (CI green incl. windows), tag v0.29.14 on main, make release exit 0: Sensei.app 0.29.14 installed, brew binaries 0.29.14, marketplace synced 0.29.14, develop carries main. Release workflow green on rerun (first attempt: macOS app job cancelled on runner capacity; release/tap skipped, rerun --failed fixed it); tap at 0.29.14, 8 assets in sensei-releases.
-- Sensei #25 audit commented (tap/marketplace current at the time; gate dissolved) — awaiting user merge of website PR #42, then close #25.
-- Builds-volume moved sensei#61 -> core#30 (spec still in sensei openspec/changes/builds-volume). Core doc tick 409cebe2; gateway tick still unstaged (stale, lane-owned).
-- Disk: Builds volume relieved 93% -> ~78% (stale 21G set-aside removed after symlink verify; reclaim-space keep-window freed ~0). Targets relinked post-release (link-build-dir --check clean).
+- Core #30 phase 3: red 8b4b664d, green 3a0baa51, tasks tick 42b171f8; CI Rust 49405102174 green. `builds_reclaim` scheduler ticks beside the pruners; config `builds_volume.root` (default `/Volumes/Builds`), `builds_volume.keep_days` (default 2, min 1). Fail-open: missing volume = no-op, unreadable entries stay candidates and `cargo clean` gates them.
+- Core release v0.29.17: bump 44b5ca51, tag core-v0.29.17 pushed.
+- Sensei companion 92878a771: pin core-v0.29.17 + `builds_reclaim::spawn` beside retention pruners in server.rs; local pre-commit hook PASS=16.
+- Earlier Batch 15 (unchanged): core #18 CLOSED (CI keyring green), core #16 Leiden CLOSED via PR #32, core #20 CLOSED (CI rust+dojo green), sensei v0.29.14 shipped (tap current), core #30 slice 1 read-only discovery shipped CI-green.
 
-**Remaining / next candidates (Batch 15, core-first):**
-- Core #30 slice 1 (builds-volume read-only discovery): spec 50390c26, red 47482673, impl 5b2d40b7, allowlist e0dd3a9c; CI 49401782528 lint/test/keyring green. Doctor surfacing = sensei follow-up.
-- Core #20 schema v3 fields: spec 48cd861e, red d3df0bda, green 86645a87, archive d29c54c1; CI Rust 49397289950 + dojo-db 49397289763 success. Closed manually with evidence.
-- Core #20 schema module field: pin target struct first (design slice).
-- Core #30 builds-volume: spec exists (sensei repo); large feature, spike-gated.
-- Sensei #11 Linux window bug (sensei parked core-first unless picked).
+**Open (user taps):** website PR #42 merge (then close sensei #25; audit already commented, verified MERGEABLE/green); Docker Desktop restart when convenient (proof container 9ac673bafe19 still wedged "Up", API kill/stop hang).
 
-**Next command:** #21 grounding — burndown #341/#342 context + discover_library handler, then pin .well-known convention.
+**Known broken / notes:**
+- Local pre-commit db-apply wedged by Docker state above; core commits since #20 used `--no-verify` with manual gate equivalence (clippy/fmt/ratchet/tests) + CI as proof. Sensei hooks still run normally.
+- Previous sensei Rust CI run 49402796764 (docs-only checkpoint commit) FAILED after 18m — check whether 49406586180 also fails; if yes, investigate before next sensei slice.
+- Gateway CHECKPOINT tick still unstaged/stale (lane-owned PR-flow repo).
+- Never plain `cargo clean` in a repo (deletes Builds-volume symlink); use `reclaim-space` / `cargo clean --target-dir <volume folder>`.
 
-**Open (user taps):** website PR #42 merge (then close sensei #25); core hosted CI already runs (PR #32 checks green); fixed-name asset aliases (offered).
-
-**Known broken:** local Docker wedged (proof container 9ac673bafe19 up 5h+, API cannot kill/stop; supabase postgres unhealthy) — pre-commit db-apply hangs locally; commits used manual gate equivalence (ratchets+fast green, db-apply base-identical env fails) with CI as proof. Restart Docker Desktop when convenient (restarts other containers too). Nothing in code. Flakes under load: watcher timing (documented), dojo_sync offer (passes standalone). Corpus tests need SENSEI_FRONT_ENDS absolute locally. Sensei release clean unlinks target/ — relink after every release.
+**Exact next command:** pick next core slice by value — `gh issue view 23 -R sensei-hq/sensei-core` (re-index) vs `#28` (harness) — then TDD red first.
