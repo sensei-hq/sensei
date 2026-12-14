@@ -1,20 +1,23 @@
 # Checkpoint (current)
 
-**Slice:** Batch 14: core #16 Leiden shipped on develop + sensei #25 audit. Next: release ride-along or Batch 15.
-**Counts:** sensei 16 open, core 9 open (#16 auto-closes at release merge to main; builds-volume moved sensei#61 -> core#30, 2026-12-14).
+**Slice:** Batch 14 shipped end-to-end (core v0.29.16 + sensei v0.29.14). Next: Batch 15 core-first (user direction).
+**Counts:** sensei 16 open, core 8 open (#16 closed by core PR #32 merge; builds-volume now core#30).
 
 **Done (pushed):**
-- Core #16 Leiden (user decision 2026-12-13): spec 9692fd70, red tests 216c7d4c, impl 60ea00e2 (Closes #16), archive 7e463830, spec Purpose a7f2a08f — all on core develop, pushed. Deterministic in-house Leiden (local moving/refinement/aggregation, modularity) over weighted deduplicated adjacency; D4 invariants unchanged. graph_scan_end_to_end now asserts community membership stability instead of exact rank id (verified: membership {compute,helper,lib} intact, rank 3->4 after section split).
-- Sensei #25 audit comment posted (issuecomment-7698763697): tap 0.29.13 current, marketplace 0.29.13 both sides, docs_match_code gate nonexistent in all three repos (premise dissolved post-split), website PR #42 OPEN/MERGEABLE/checks green — merge stays user's tap.
-- Core doc tick 409cebe2 (resume cleanup). Gateway tick NOT committed: stale (predates #160 PR #191 merge), gateway lands via PRs, lane owns refresh — left unstaged as found.
+- Core #16 Leiden: spec 9692fd70, red 216c7d4c, impl 60ea00e2, archive 7e463830, Purpose a7f2a08f; indexer pin refresh a0ebb1ba (pre-existing drift, proven on 409cebe2); release core-v0.29.16 b54f88ec; PR #32 merged to main (CI green) — #16 CLOSED.
+- Sensei companion: pin core-v0.29.16 616e923e5, bump v0.29.14 e8038d5c3, PR #64 merged (CI green incl. windows), tag v0.29.14 on main, make release exit 0: Sensei.app 0.29.14 installed, brew binaries 0.29.14, marketplace synced 0.29.14, develop carries main. Release workflow (assets+tap) queued at checkpoint time.
+- Sensei #25 audit commented (tap/marketplace current at the time; gate dissolved) — awaiting user merge of website PR #42, then close #25.
+- Builds-volume moved sensei#61 -> core#30 (spec still in sensei openspec/changes/builds-volume). Core doc tick 409cebe2; gateway tick still unstaged (stale, lane-owned).
+- Disk: Builds volume relieved 93% -> ~78% (stale 21G set-aside removed after symlink verify; reclaim-space keep-window freed ~0). Targets relinked post-release (link-build-dir --check clean).
 
-**Remaining / next candidates:**
-- Release ride-along: core patch (+ sensei companion) lands #16 on main; or Batch 15: core #18 Linux keychain decision, sensei #11 Linux window bug.
-- Website PR #42 merge + deploy (user tap), then close sensei #25.
-- Builds-volume feature moved to core#30 (was sensei#61); spec still in sensei openspec/changes/builds-volume.
+**Remaining / next candidates (Batch 15, core-first):**
+- Core #18 Linux keychain: ignored tests + headless product decision first.
+- Core #20 schema module field: pin target struct first (design slice).
+- Core #30 builds-volume: spec exists (sensei repo); large feature, spike-gated.
+- Sensei #11 Linux window bug (sensei parked core-first unless picked).
 
-**Next command:** user picks next core slice (release ride-along / #18 / #30); sensei parked core-first.
+**Next command:** user picks Batch 15 core slice.
 
-**Open (user taps):** website PR #42 merge; core hosted CI; fixed-name asset aliases (offered).
+**Open (user taps):** website PR #42 merge (then close sensei #25); core hosted CI already runs (PR #32 checks green); fixed-name asset aliases (offered).
 
-**Known broken:** nothing in code. Flakes under load: watcher timing test (documented), dojo_sync offer test (passes standalone, verified 2026-12-14). Builds volume 91% full (13Gi avail; gateway target 42G, live lane — reclaim-space, never plain cargo clean in repo). Corpus tests need SENSEI_FRONT_ENDS as an absolute path locally.
+**Known broken:** nothing in code. Flakes under load: watcher timing (documented), dojo_sync offer (passes standalone). Corpus tests need SENSEI_FRONT_ENDS absolute locally. Sensei release clean unlinks target/ — relink after every release.
