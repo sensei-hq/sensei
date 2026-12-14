@@ -5,7 +5,7 @@
 
 **Done (pushed):**
 - Core #16 Leiden: spec 9692fd70, red 216c7d4c, impl 60ea00e2, archive 7e463830, Purpose a7f2a08f; indexer pin refresh a0ebb1ba (pre-existing drift, proven on 409cebe2); release core-v0.29.16 b54f88ec; PR #32 merged to main (CI green) — #16 CLOSED.
-- Sensei companion: pin core-v0.29.16 616e923e5, bump v0.29.14 e8038d5c3, PR #64 merged (CI green incl. windows), tag v0.29.14 on main, make release exit 0: Sensei.app 0.29.14 installed, brew binaries 0.29.14, marketplace synced 0.29.14, develop carries main. Release workflow (assets+tap) queued at checkpoint time.
+- Sensei companion: pin core-v0.29.16 616e923e5, bump v0.29.14 e8038d5c3, PR #64 merged (CI green incl. windows), tag v0.29.14 on main, make release exit 0: Sensei.app 0.29.14 installed, brew binaries 0.29.14, marketplace synced 0.29.14, develop carries main. Release workflow green on rerun (first attempt: macOS app job cancelled on runner capacity; release/tap skipped, rerun --failed fixed it); tap at 0.29.14, 8 assets in sensei-releases.
 - Sensei #25 audit commented (tap/marketplace current at the time; gate dissolved) — awaiting user merge of website PR #42, then close #25.
 - Builds-volume moved sensei#61 -> core#30 (spec still in sensei openspec/changes/builds-volume). Core doc tick 409cebe2; gateway tick still unstaged (stale, lane-owned).
 - Disk: Builds volume relieved 93% -> ~78% (stale 21G set-aside removed after symlink verify; reclaim-space keep-window freed ~0). Targets relinked post-release (link-build-dir --check clean).
