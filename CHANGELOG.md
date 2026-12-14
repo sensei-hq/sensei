@@ -15,6 +15,17 @@ are marked **BREAKING**.
 
 ## [Unreleased]
 
+## [0.29.14] — 2026-12-14
+
+### Changed
+
+- **Community detection is Leiden** (core `core-v0.29.16`, core #16).
+  The engine now partitions code graphs with deterministic Leiden
+  (local moving, refinement, aggregation) over weighted edges
+  instead of label propagation, so dense cores no longer collapse
+  into giant communities. Node ids, membership rules, and rank-id
+  assignment are unchanged.
+
 ## [0.29.2] — 2026-12-10
 
 ### Fixed
