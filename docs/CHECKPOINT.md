@@ -1,17 +1,23 @@
 # Checkpoint (current)
 
-**Slice:** Batch 13 shipped — sensei v0.29.13 + core-v0.29.15. Closed: core #27 (external → dbd#124), sensei #47.
-Deferred queue: builds-volume feature, sensei #61 (after backlog clears).
+**Slice:** Batch 13 shipped + post-batch cleanup. Next: Batch 14 toward 0 open issues.
+**Counts:** sensei 17 open (incl. deferred #61 builds-volume), core 8 open. dbd#124 filed (external fix pending upstream).
 
-**Done (both repos, pushed):**
-- Core: #27 verified still present in dbd (diff = tables+enums only; plan blind; reapply masks), filed precisely as sensei-hq/dbd#124, #27 closed pointing there. core-v0.29.15 pushed (docs-only release).
-- Sensei: #47 dispositioned — WebKit project not-applicable (Tauri-socket harness; WKWebView covered via tauri/cold modes); B4 copies premise dissolved (no local copies of the ported five exist anywhere; distinct repo-local agents retained, referenced by core docs). Pin core-v0.29.15. PR #63 merged; v0.29.13 published; bundle verified 0.29.13; targets relinked after release.
-- Gates: workspace check clean; CI all green (app/lint/rust/test/windows ×2).
+**Done (pushed, both repos):**
+- Batch 13: core-v0.29.15 (#27 closed → dbd#124: reconcile diff = tables+enums only, body drift invisible in plan/report); sensei v0.29.13, PR #63 merged, bundle verified 0.29.13 (#47 closed: WebKit not-applicable; B4 copies premise dissolved).
+- Post-batch (user-directed): duplicated local agent set deleted in both repos (8 files each: adversarial, done-gate, kavach×2, rokkit×2, spec-doc, wrong-gate-hunter). Generic sensei plugin agents retained. Sensei a8e3285c1, core d0640c55.
+- dbd pin verified latest: tag v0.27.10 pinned in sensei-core Cargo.toml:26 and sensei Cargo.toml:21; dbd HEAD 3 untagged commits (docs/security).
+- Builds volume: all 13 workspaces linked to /Volumes/Builds (link-build-dir --check clean); reclaim via reclaim-space (never plain cargo clean in repo — NULLs symlink); relink after each sensei release (Makefile cargo clean unlinks). Convention saved to personal memory.
 
-**Remaining:** burndown toward 0 open issues. Next candidates: core #16 (Leiden decision — needs structured ask or implementation batch), #18 (product decision), sensei #25 (sync audit; PR #42 merge is user's).
+**Remaining / next batch candidates:**
+- Core #16 Leiden/Louvain decision — needs structured user ask first, then implementation batch.
+- Core #18 Linux keychain tests + headless decision (product call).
+- Sensei #25 sync audit (gate green checkable; website PR #42 merge is user's tap).
+- Residue (optional): core docs still name deleted local agents (agent-execution.md etc.) — cleanup pass if wanted.
+- Deferred by decision: builds-volume feature (sensei #61, spec in openspec/changes/builds-volume) — after backlog clears.
 
-**Next command:** pick Batch 14 pair from `docs/backlog.md`; baseline first, then red tests.
+**Next command:** pick Batch 14 pair; for core #16 ask the Leiden question before spec.
 
-**Open:** website PR #42 merge + deploy (user's tap); core hosted CI; fixed-name asset aliases (offered).
+**Open (user taps):** website PR #42 merge + deploy; core hosted CI; fixed-name asset aliases (offered).
 
-**Known broken:** nothing known. Watch-outs: release Makefile cargo clean unlinks sensei targets (relink after release); watcher/dojo_sync tests flaky under load.
+**Known broken:** nothing. Flakes under load: watcher timing test (documented), dojo_sync offer test (passes standalone). test-crates-fast excludes big suites — run full suites at gates.
