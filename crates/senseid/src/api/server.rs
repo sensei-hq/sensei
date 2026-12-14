@@ -701,6 +701,10 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     sensei_engine::tasks::activity_pruner::spawn(Arc::new(state.pg.clone()));
     // Git-history retention (#224) — the only thing that deletes a commit.
     sensei_engine::tasks::git_history_pruner::spawn(Arc::new(state.pg.clone()));
+    // Builds-volume reclaim (sensei-core #30 phase 3): fails open when there
+    // is no builds volume on this machine; removes only stale `.stale-*`
+    // set-asides past `builds_volume.keep_days`.
+    sensei_engine::tasks::builds_reclaim::spawn(Arc::new(state.pg.clone()));
 
     // Capture-spool drain: hook events that failed to reach the daemon (daemon
     // down, or a POST slower than the hook's 2s budget) are dead-lettered to
