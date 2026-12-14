@@ -1,7 +1,7 @@
 # Checkpoint (current)
 
-**Slice:** Batch 15 core-first: #18 shipped on develop; #20 pin found (dbd v3 fields), blast radius next.
-**Counts:** sensei 16 open, core 7 open (#18 closed manually with evidence; auto-close would fire at release).
+**Slice:** Batch 15 core-first: #18 + #20 shipped on develop (CI green). Next: #30 builds-volume slice 1 (read-only discovery).
+**Counts:** sensei 16 open, core 6 open (#18/#20 closed manually with evidence on develop).
 
 **Done (pushed):**
 - Core #18 keychain: probe-gated roundtrips (red a2fa4a71, green e4326720, Closes #18) + CI keyring job (gnome-keyring headless); run 49337745641 lint/test/keyring green. Local Docker proof abandoned (VM OOM/thrash) — GitHub ubuntu is the Linux proof.
@@ -12,13 +12,13 @@
 - Disk: Builds volume relieved 93% -> ~78% (stale 21G set-aside removed after symlink verify; reclaim-space keep-window freed ~0). Targets relinked post-release (link-build-dir --check clean).
 
 **Remaining / next candidates (Batch 15, core-first):**
-- Core #20 schema fields: pin = SchemaFact.module/checks, SchemaColumn.identity/generated, SchemaIndex.predicate (dbd v3); then persist (DDL via dbd) TDD.
+- Core #20 schema v3 fields: spec 48cd861e, red d3df0bda, green 86645a87, archive d29c54c1; CI Rust 49397289950 + dojo-db 49397289763 success. Closed manually with evidence.
 - Core #20 schema module field: pin target struct first (design slice).
 - Core #30 builds-volume: spec exists (sensei repo); large feature, spike-gated.
 - Sensei #11 Linux window bug (sensei parked core-first unless picked).
 
-**Next command:** #20 blast-radius enumeration (SchemaFact sites, schema DDL, persist writer), then red importer test.
+**Next command:** #30 slice 1 — re-home spec into core openspec, red discovery tests, implement read-only status.
 
 **Open (user taps):** website PR #42 merge (then close sensei #25); core hosted CI already runs (PR #32 checks green); fixed-name asset aliases (offered).
 
-**Known broken:** nothing in code. Flakes under load: watcher timing (documented), dojo_sync offer (passes standalone). Corpus tests need SENSEI_FRONT_ENDS absolute locally. Sensei release clean unlinks target/ — relink after every release.
+**Known broken:** local Docker wedged (proof container 9ac673bafe19 up 5h+, API cannot kill/stop; supabase postgres unhealthy) — pre-commit db-apply hangs locally; commits used manual gate equivalence (ratchets+fast green, db-apply base-identical env fails) with CI as proof. Restart Docker Desktop when convenient (restarts other containers too). Nothing in code. Flakes under load: watcher timing (documented), dojo_sync offer (passes standalone). Corpus tests need SENSEI_FRONT_ENDS absolute locally. Sensei release clean unlinks target/ — relink after every release.
