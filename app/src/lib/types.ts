@@ -1960,7 +1960,11 @@ export type TrackerMetric =
   | 'worked_minutes'
   | 'execution_hours'
   | 'lead_hours'
-  | 'cost_per_prompt_cycle';
+  | 'cost_per_prompt_cycle'
+  | 'analyze_minutes'
+  | 'plan_minutes'
+  | 'execute_minutes'
+  | 'review_minutes';
 
 /** One mapped field (W7): `metric` is written into the tracker field `field_ref`. */
 export interface TrackerFieldMapping {
