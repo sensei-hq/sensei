@@ -444,6 +444,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/assistants/health", get(config::assistants_health))
         .route("/api/assistants/auth", get(config::assistants_auth))
         .route("/api/assistants/auth-mode", post(config::set_assistant_auth_mode))
+        .route("/api/cost/report", get(config::cost_report))
         .route("/api/assistants/resolve", post(config::assistants_resolve))
         // Installer — hooks, skills, commands, install/remove
         .route("/api/install", post(config::install_all))
@@ -8266,12 +8267,8 @@ mod tests {
         let pg = &state.pg;
         let prev_modes = pg.get_config("assistants.auth_modes").await.unwrap();
         let prev_plan = pg.get_config("cost.subscription").await.unwrap();
-        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#)
-            .await
-            .unwrap();
-        pg.set_config("cost.subscription", r#"{"amount":200,"period":"monthly"}"#)
-            .await
-            .unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#).await.unwrap();
+        pg.set_config("cost.subscription", r#"{"amount":200,"period":"monthly"}"#).await.unwrap();
 
         let seed = |acp: &'static str, tin: i64, tout: i64, days_ago: i64| {
             let pool = pg.pool().clone();

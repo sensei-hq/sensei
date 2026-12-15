@@ -1,6 +1,6 @@
 use crate::api::state::AppState;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
@@ -360,6 +360,61 @@ pub(crate) async fn assistants_auth(
         }));
     }
     Ok(Json(serde_json::json!({ "assistants": assistants })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CostReportQuery {
+    #[serde(rename = "windowDays")]
+    pub window_days: Option<u32>,
+}
+
+/// GET /api/cost/report — recorded assistant usage split by credential
+/// kind over a trailing window (openspec assistant-auth-modes): the
+/// subscription side carries the configured plan's allocated fee, the
+/// api-key side tokens only. Usage is recorded by family
+/// (`sessions.acp_id`); a family's kind is its directly configured
+/// mode, else its members' explicit modes via `family_mode`.
+pub(crate) async fn cost_report(
+    State(state): State<AppState>,
+    Query(query): Query<CostReportQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    use sensei_engine::auth_mode::{AuthMode, family_mode, parse_auth_modes};
+    use sensei_engine::cost::{
+        COST_WINDOW_DAYS, SUBSCRIPTION_CONFIG_KEY, Subscription, split_cost_by_kind,
+    };
+    use sensei_store::pg_store::AUTH_MODES_CONFIG_KEY;
+
+    let err =
+        |e: String| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e })));
+    let window_days = query.window_days.unwrap_or(COST_WINDOW_DAYS).max(1);
+    let totals = state.pg.assistant_token_totals(window_days).await.map_err(err)?;
+    let raw_modes = state.pg.get_config(AUTH_MODES_CONFIG_KEY).await.map_err(err)?;
+    let modes = parse_auth_modes(raw_modes.as_deref());
+    // Family → member trait ids, for surfaces recorded by family name.
+    let families = tokio::task::spawn_blocking(sensei_engine::assistants::detect_families)
+        .await
+        .map_err(|e| err(format!("assistant probe failed: {e}")))?;
+
+    let surfaces: Vec<(String, AuthMode, i64)> = totals
+        .into_iter()
+        .map(|(acp_id, tokens)| {
+            let mode = match modes.get(&acp_id) {
+                Some(mode) => *mode,
+                None => families
+                    .iter()
+                    .find(|f| f.family == acp_id)
+                    .map(|f| {
+                        let members: Vec<String> = f.members.iter().map(|m| m.id.clone()).collect();
+                        family_mode(&modes, &members)
+                    })
+                    .unwrap_or(AuthMode::ApiKey),
+            };
+            (acp_id, mode, tokens)
+        })
+        .collect();
+    let plan_raw = state.pg.get_config(SUBSCRIPTION_CONFIG_KEY).await.map_err(err)?;
+    let plan = Subscription::parse(plan_raw.as_deref());
+    Ok(Json(serde_json::json!(split_cost_by_kind(&surfaces, plan.as_ref(), window_days))))
 }
 
 #[derive(Deserialize)]
