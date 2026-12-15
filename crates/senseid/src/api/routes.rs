@@ -8257,4 +8257,68 @@ mod tests {
         assert_eq!(stored.unwrap(), "tok-kind");
         assert_eq!(bad_status, StatusCode::BAD_REQUEST);
     }
+
+    // ── Cost split by credential kind (phase 5) ─────────────────────
+
+    #[tokio::test]
+    async fn cost_report_splits_tokens_by_credential_kind() {
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let prev_modes = pg.get_config("assistants.auth_modes").await.unwrap();
+        let prev_plan = pg.get_config("cost.subscription").await.unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#)
+            .await
+            .unwrap();
+        pg.set_config("cost.subscription", r#"{"amount":200,"period":"monthly"}"#)
+            .await
+            .unwrap();
+
+        let seed = |acp: &'static str, tin: i64, tout: i64, days_ago: i64| {
+            let pool = pg.pool().clone();
+            async move {
+                let row: (uuid::Uuid,) = sqlx_core::query_as::query_as(
+                    "INSERT INTO activity.sessions (acp_id, tokens_in, tokens_out, started_at)
+                     VALUES ($1, $2, $3, now() - ($4 || ' days')::interval) RETURNING id",
+                )
+                .bind(acp)
+                .bind(tin)
+                .bind(tout)
+                .bind(days_ago.to_string())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                row.0
+            }
+        };
+        let claude_id = seed("claude", 700, 300, 1).await;
+        let muse_id = seed("muse", 400, 100, 1).await;
+        let old_id = seed("claude", 9000, 9000, 90).await;
+
+        let (status, json) = req(app, "GET", "/api/cost/report?windowDays=30", None).await;
+
+        for id in [claude_id, muse_id, old_id] {
+            sqlx_core::query::query("DELETE FROM activity.sessions WHERE id = $1")
+                .bind(id)
+                .execute(pg.pool())
+                .await
+                .unwrap();
+        }
+        match prev_modes {
+            Some(v) => pg.set_config("assistants.auth_modes", &v).await.unwrap(),
+            None => pg.delete_config("assistants.auth_modes").await.unwrap(),
+        }
+        match prev_plan {
+            Some(v) => pg.set_config("cost.subscription", &v).await.unwrap(),
+            None => pg.delete_config("cost.subscription").await.unwrap(),
+        }
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["subscription_tokens"], 1000, "claude in-window tokens only: {json}");
+        assert_eq!(json["api_key_tokens"], 500, "muse tokens: {json}");
+        let allocated = json["subscription_allocated"].as_f64().expect("plan figure present");
+        assert!((allocated - 200.0).abs() < 3.0, "≈ one month fee: {allocated}");
+        let surfaces = json["surfaces"].as_array().expect("per-surface breakdown");
+        let claude = surfaces.iter().find(|s| s["surface"] == "claude").expect("claude listed");
+        assert_eq!(claude["mode"], "subscription");
+    }
 }
