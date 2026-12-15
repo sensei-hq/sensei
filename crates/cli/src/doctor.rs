@@ -82,10 +82,12 @@ pub fn run(fix: bool) -> i32 {
     let capture_pressure = print_capture_section(fix);
     let engines_pressure = print_engines_section(fix);
     let watchdog_pressure = print_watchdog_section();
+    let builds_pressure = print_builds_section(fix);
     if terminal.status == HealthStatus::Ok
         && capture_pressure == 0
         && engines_pressure == 0
         && watchdog_pressure == 0
+        && builds_pressure == 0
     {
         0
     } else {
@@ -446,6 +448,89 @@ fn print_engines_section(fix: bool) -> i32 {
         println!("{}", dim("Run `sensei doctor --fix` to install them."));
     }
     pressure
+}
+
+// ── Builds volume section ───────────────────────────────────────────────────
+
+/// The builds-volume setup step (#30): report whether the configured
+/// volume exists; with `--fix`, offer the one approved creation
+/// (sudo diskutil on the boot container, explained first, confirmed
+/// by the user). Afterwards the daemon links silently and the user
+/// opts out per-folder via exclusions — no further prompts.
+///
+/// A missing volume is a warning, not a failure: declining the
+/// volume is a legitimate state (the daemon ticks stay no-ops).
+/// Exit pressure 1 only when an approved creation attempt fails.
+fn print_builds_section(fix: bool) -> i32 {
+    use sensei_foundation::build_volume;
+
+    println!();
+    println!("{}", bold("Builds volume"));
+    let root = build_volume::configured_root();
+    if build_volume::exists(&root) {
+        println!("  {} {}", green("✓"), dim(&format!("{} ready", root.display())));
+        return 0;
+    }
+    println!("  {} {}", yellow("⚠"), dim(&format!("{} missing", root.display())));
+    if !fix {
+        println!("{}", dim("    Rust build output stays on the main volume until it exists."));
+        println!("{}", dim("    Run `sensei doctor --fix` to create it: a one-time approval,"));
+        println!(
+            "{}",
+            dim("    after which linking is silent (opt out any time via folder exclusions).")
+        );
+        return 0;
+    }
+
+    let container = match build_volume::boot_container() {
+        Ok(c) => c,
+        Err(e) => {
+            println!("    {} {}", red("✗"), dim(&e));
+            return 1;
+        }
+    };
+    let Some(name) = build_volume::volume_name(&root) else {
+        println!(
+            "    {} {}",
+            red("✗"),
+            dim(&format!("cannot derive a volume name from {}", root.display()))
+        );
+        return 1;
+    };
+    let free_note = match container.free_bytes {
+        Some(bytes) => format!(" ({:.1} GB free)", bytes as f64 / 1_000_000_000.0),
+        None => String::new(),
+    };
+    println!(
+        "{}",
+        dim(&format!(
+            "    Creates APFS volume {name} on container {}{}: build output moves",
+            container.container, free_note
+        ))
+    );
+    println!("{}", dim("    off the main volume. sudo will ask for your password."));
+    if !crate::confirm("Create it now?", false) {
+        println!("    {}", dim("skipped — nothing created"));
+        return 0;
+    }
+    match build_volume::create_volume(&container.container, &name) {
+        Ok(()) if build_volume::exists(&root) => {
+            println!("  {} {}", green("✓"), dim(&format!("{} created", root.display())));
+            0
+        }
+        Ok(()) => {
+            println!(
+                "    {} {}",
+                red("✗"),
+                dim(&format!("volume created but {} is still not a directory", root.display()))
+            );
+            1
+        }
+        Err(e) => {
+            println!("    {} {}", red("✗"), dim(&e));
+            1
+        }
+    }
 }
 
 /// Exit-code pressure from the engines: 1 if any is not ready, else 0.
