@@ -67,6 +67,19 @@ enum Commands {
         persona: Option<String>,
     },
 
+    /// Assistant/gateway auth modes: list current modes, or transition one
+    /// surface between api-key and subscription (`router:<id>` /
+    /// `assistant:<id>`). No arguments lists every surface's mode.
+    AuthMode {
+        /// Surface to transition, e.g. `router:anthropic` or `assistant:claude-code`.
+        surface: Option<String>,
+        /// Target mode: `subscription` or `api-key`.
+        mode: Option<String>,
+        /// Optional reason recorded with the transition.
+        #[arg(long)]
+        reason: Option<String>,
+    },
+
     /// Initialize sensei — sets up MCP, commands, skills, agents, mindsets
     Init {
         /// Scope: user (global ~/.claude/) or project (repo .claude/)
@@ -272,19 +285,6 @@ enum TranscriptCommands {
     /// design (tool I/O, thinking, record boundaries and the uuid chain are
     /// unrecoverable); every line is marked `sensei_regenerated` and ingest
     /// skips marked lines, so an export can never degrade the rows it came from.
-    /// Assistant/gateway auth modes: list current modes, or transition one
-    /// surface between api-key and subscription (`router:<id>` /
-    /// `assistant:<id>`). No arguments lists every surface's mode.
-    AuthMode {
-        /// Surface to transition, e.g. `router:anthropic` or `assistant:claude-code`.
-        surface: Option<String>,
-        /// Target mode: `subscription` or `api-key`.
-        mode: Option<String>,
-        /// Optional reason recorded with the transition.
-        #[arg(long)]
-        reason: Option<String>,
-    },
-
     Export {
         /// Session ids to export.
         sessions: Vec<String>,

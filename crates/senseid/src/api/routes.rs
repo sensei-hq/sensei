@@ -109,6 +109,7 @@ pub fn create_router(state: AppState) -> Router {
             "/api/gateway/routers/{id}/key",
             post(gateway_routers::set_router_key).delete(gateway_routers::clear_router_key),
         )
+        .route("/api/gateway/routers/{id}/auth-mode", post(gateway_routers::set_router_auth_mode))
         .route("/api/gateway/models", get(gateway_routers::list_all_models))
         .route("/api/gateway/chains", get(gateway_chains::list_chains))
         .route("/api/gateway/chains/{id}/role", put(gateway_chains::set_chain_role))
@@ -441,6 +442,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/assistants/upgrade", post(config::assistant_upgrade))
         .route("/api/assistants/remove", post(config::assistant_remove))
         .route("/api/assistants/health", get(config::assistants_health))
+        .route("/api/assistants/auth", get(config::assistants_auth))
+        .route("/api/assistants/auth-mode", post(config::set_assistant_auth_mode))
         .route("/api/assistants/resolve", post(config::assistants_resolve))
         // Installer — hooks, skills, commands, install/remove
         .route("/api/install", post(config::install_all))
@@ -7973,9 +7976,7 @@ mod tests {
         let (app, state) = test_app().await;
         let pg = &state.pg;
         let prev_config = pg.get_config("assistants.auth_modes").await.unwrap();
-        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#)
-            .await
-            .unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#).await.unwrap();
         let seeded = pg
             .apply_auth_transition(sensei_store::pg_store::AuthTransitionWrite {
                 surface_kind: "assistant",
@@ -7988,7 +7989,7 @@ mod tests {
             .await
             .unwrap();
 
-        let (status, json) = req(app.clone(), "GET", "/api/assistants/auth", None).await;
+        let (_status, json) = req(app.clone(), "GET", "/api/assistants/auth", None).await;
         let claude = json["assistants"]
             .as_array()
             .unwrap()
@@ -8003,9 +8004,7 @@ mod tests {
         assert!(claude["checks"].is_array());
 
         // Drift: config edited behind the transition service's back.
-        pg.set_config("assistants.auth_modes", r#"{"claude-code":"api_key"}"#)
-            .await
-            .unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"api_key"}"#).await.unwrap();
         let (status, json) = req(app, "GET", "/api/assistants/auth", None).await;
         let claude = json["assistants"]
             .as_array()
@@ -8113,8 +8112,12 @@ mod tests {
         let (app, state) = test_app().await;
         let pg = &state.pg;
         let start = pg.router_auth_type("anthropic").await.unwrap().unwrap();
-        sensei_engine::gateway_keys::set_key_for_mode("anthropic", AuthMode::Subscription, "tok-sub")
-            .unwrap();
+        sensei_engine::gateway_keys::set_key_for_mode(
+            "anthropic",
+            AuthMode::Subscription,
+            "tok-sub",
+        )
+        .unwrap();
 
         let (status, json) = req(
             app.clone(),
@@ -8133,13 +8136,11 @@ mod tests {
         .await;
 
         // Back to api_key resolves iff a legacy/env credential exists.
-        let api_ok = sensei_engine::gateway_keys::key_standing_for_mode(
-            "anthropic",
-            AuthMode::ApiKey,
-        )
-        .usable("anthropic")
-        .is_some()
-            || std::env::var("ANTHROPIC_API_KEY").is_ok();
+        let api_ok =
+            sensei_engine::gateway_keys::key_standing_for_mode("anthropic", AuthMode::ApiKey)
+                .usable("anthropic")
+                .is_some()
+                || std::env::var("ANTHROPIC_API_KEY").is_ok();
         let (status3, json3) = req(
             app.clone(),
             "POST",
@@ -8241,10 +8242,8 @@ mod tests {
             Some(serde_json::json!({ "key": "tok-kind", "kind": "subscription" })),
         )
         .await;
-        let stored = sensei_engine::gateway_keys::get_key_for_mode(
-            "openai",
-            AuthMode::Subscription,
-        );
+        let stored =
+            sensei_engine::gateway_keys::get_key_for_mode("openai", AuthMode::Subscription);
         let (bad_status, _) = req(
             app,
             "POST",

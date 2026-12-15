@@ -83,11 +83,13 @@ pub fn run(fix: bool) -> i32 {
     let engines_pressure = print_engines_section(fix);
     let watchdog_pressure = print_watchdog_section();
     let builds_pressure = print_builds_section(fix);
+    let auth_pressure = print_auth_section();
     if terminal.status == HealthStatus::Ok
         && capture_pressure == 0
         && engines_pressure == 0
         && watchdog_pressure == 0
         && builds_pressure == 0
+        && auth_pressure == 0
     {
         0
     } else {
@@ -413,6 +415,89 @@ fn abandonment_lines(a: &Abandonments) -> Vec<String> {
 
 /// Render the Indexing engines section — the compilers the indexer places call
 /// edges with. With `fix`, the engines that are not ready are installed first.
+/// The auth section's lines and exit pressure from the daemon's two
+/// auth payloads: one line per assistant (mode, drift, each failing
+/// check with its detail) and one per router (its configured kind).
+/// Pressure 1 when any check fails — a shadowed subscription login —
+/// or any assistant's config has drifted from its latest transition.
+fn render_auth_lines(
+    assistants: &serde_json::Value,
+    routers: &serde_json::Value,
+) -> (Vec<String>, i32) {
+    let mut lines = Vec::new();
+    let mut pressure = 0;
+    if let Some(list) = assistants["assistants"].as_array() {
+        for a in list {
+            let id = a["id"].as_str().unwrap_or("?");
+            let mode = a["mode"].as_str().unwrap_or("?");
+            lines.push(format!("{id}  {mode}"));
+            if a["drift"].as_bool() == Some(true) {
+                pressure = 1;
+                let to = a["last_transition"]["to_mode"].as_str().unwrap_or("?");
+                lines.push(format!(
+                    "{id}  drift: configured {mode} but the last committed transition went to {to}"
+                ));
+            }
+            if let Some(checks) = a["checks"].as_array() {
+                for c in checks {
+                    if c["status"].as_str() == Some("fail") {
+                        pressure = 1;
+                        lines.push(format!(
+                            "{id}  ✗ {}: {}",
+                            c["label"].as_str().unwrap_or("?"),
+                            c["detail"].as_str().unwrap_or("(no detail)")
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(list) = routers["routers"].as_array() {
+        for r in list {
+            lines.push(format!(
+                "{}  {}",
+                r["id"].as_str().unwrap_or("?"),
+                r["auth_mode"].as_str().unwrap_or("?")
+            ));
+        }
+    }
+    (lines, pressure)
+}
+
+/// The Assistant auth section: every surface's credential kind, with
+/// shadowed logins and config drift as pressure. Pressure 1 only when
+/// the daemon could not answer — an unread state is not a clean one.
+fn print_auth_section() -> i32 {
+    let cfg = SenseiConfig::from_env();
+    let base = format!("http://127.0.0.1:{}", cfg.daemon_port);
+    println!();
+    println!("{}", bold("Assistant auth"));
+    let client =
+        reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(5)).build();
+    let read = |path: &str| -> Result<serde_json::Value, String> {
+        let client = client.as_ref().map_err(|e| e.to_string())?;
+        let resp = client.get(format!("{base}{path}")).send().map_err(|e| e.to_string())?;
+        if resp.status().is_success() {
+            resp.json().map_err(|e| e.to_string())
+        } else {
+            Err(format!("daemon answered {}", resp.status()))
+        }
+    };
+    match (read("/api/assistants/auth"), read("/api/gateway/routers")) {
+        (Ok(assistants), Ok(routers)) => {
+            let (lines, pressure) = render_auth_lines(&assistants, &routers);
+            for line in &lines {
+                println!("  {line}");
+            }
+            pressure
+        }
+        (Err(why), _) | (_, Err(why)) => {
+            println!("  {} {}", red("✗"), dim(&format!("cannot read auth state: {why}")));
+            1
+        }
+    }
+}
+
 /// Returns extra exit-code pressure: 1 if any engine is still not ready.
 fn print_engines_section(fix: bool) -> i32 {
     println!();
@@ -708,7 +793,8 @@ mod tests {
                 }
             ]
         });
-        let (lines, pressure) = render_auth_lines(&assistants, &serde_json::json!({ "routers": [] }));
+        let (lines, pressure) =
+            render_auth_lines(&assistants, &serde_json::json!({ "routers": [] }));
         assert_eq!(pressure, 1);
         let joined = lines.join("\n");
         assert!(joined.contains("claude-code"), "{joined}");
