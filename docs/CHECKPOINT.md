@@ -1,19 +1,20 @@
 # Checkpoint (current)
 
-**Slice:** PAUSED at user request after #30 setup step (CLI). Next topic: change login to subscription model (user-directed, not yet grounded).
-**State:** both trees clean and pushed. Core #30 phases 1, 2, 3 + CLI setup shipped. Open: phases 4, 5, app wizard step, multi-user Q5.
+**Slice:** assistant-auth-modes (subscription + api-key auth) — all 5 phases shipped and pushed.
+**State:** core v0.29.24 pinned in sensei. Spec: sensei-core/openspec/changes/assistant-auth-modes. Waiting on user review/confirmation.
 
 **Done (pushed):**
-- Core #30 phase 2: silent link+repair (e89781c1..b6bbc17e, CI 49571016640), seed gap fixed (builds_reclaim was inert in prod — no schedule row; both workers seeded+registered).
-- #30 setup step CLI-first: spec f6f202e4, foundation red e6110456, green 01b0c81e (CI 49575566926), core v0.29.19 f2f1ac1d. Sensei 2a79f3821: pin v0.29.19 + doctor builds section (ready/missing live-verified; --fix = confirm + sudo diskutil on boot container + reverify; missing = warning pressure 0).
-- Consent model (bfda6378, c8b64b3f): onboarding approves volume creation once; linking silent; opt-out = watch-root exclusions.
-- Earlier: #18/#16/#20 closed; sensei v0.29.14 shipped; #30 slice 1 + phase 3 reclaim.
+- Gateway `feat/assistant-auth-modes` (no tag by design): bearer refresh + Anthropic subscription-bearer auth on pinned slots.
+- Core phase 1 (v0.29.21): DDL (`auth_type` += subscription, `sensei.assistant_auth_transitions`), AuthMode + one transition service, trait auth_health/shadow checks, kind-aware keychain slots + loader kinds.
+- Sensei phase 2: `GET /api/assistants/auth`, `POST /api/assistants/auth-mode`, `POST /api/gateway/routers/{id}/auth-mode`, kind-aware router keys/list, `sensei doctor` auth section, `sensei auth-mode` CLI verb.
+- Core phase 3 (v0.29.22): pure mode-authoritative `spawn_env_edits`/`spawn_env_for` + `EnvEdit::apply` (no daemon session-spawn sites exist today; helper ready to wire).
+- App phase 4: router cards + wizard/assistant cards + settings assistants show mode, shadow, drift; kind-aware key save; transition buttons with daemon refusals surfaced.
+- Core+sensei phase 5 (v0.29.23/.24): `split_cost_by_kind` (subscription side = plan allocation, api-key side = tokens only), `assistant_token_totals`, `GET /api/cost/report` (module metrics-impact).
 
-**Open (user taps):** website PR #42 merge (then close sensei #25); Docker Desktop restart (wedged proof container; core commits --no-verify + manual gates + CI proof; sensei hooks normal).
+**Gates (final):** core `make ci` green; senseid 563 + CLI suites green; app 3568 unit + svelte-check clean; clippy/fmt clean in all touched crates. Live DB verified current (enum + transitions table present; `dbd diff` clean except pre-existing orphan staging.finding_classes).
 
-**Known broken:**
-- Sensei develop CI red on 2 pre-existing graph tests (god_node_ids…, re_detect_discards…; proven identical pre-spawn) — Leiden drift hypothesis; needs decision slice.
-- Gateway CHECKPOINT tick unstaged/stale (lane-owned).
-- Never plain `cargo clean` in a repo (deletes Builds symlink).
+**Open questions:** none blocking. User taps still open: website PR #42 merge; Docker Desktop restart (wedged).
 
-**Exact next command:** ground subscription login — find current login/auth flow (`crates/cli/src/auth.rs`, foundation credentials/host_login, app auth) and ask what subscription model replaces it.
+**Known broken:** nothing from this slice. Pre-existing: Builds volume ~89% full (16G free) — purge incremental before big builds, never plain `cargo clean`.
+
+**Exact next command:** user review — e.g. run `sensei auth-mode` and `sensei doctor` against a fresh daemon build, then confirm backlog closure.
