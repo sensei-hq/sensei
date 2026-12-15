@@ -948,14 +948,34 @@ export function senseiApi(port: number) {
     tryListGatewayRouters: () =>
       tryGet<{ routers: import('./setup/contracts').DaemonRouter[] }>('/api/gateway/routers'),
 
-    setGatewayRouterKey: (id: string, key: string) =>
+    setGatewayRouterKey: (id: string, key: string, kind?: string) =>
       tryPost<{ ok: boolean; configured: boolean }>(
         `/api/gateway/routers/${enc(id)}/key`,
-        { key },
+        kind ? { key, kind } : { key },
       ),
 
     clearGatewayRouterKey: (id: string) =>
       tryDelete(`/api/gateway/routers/${enc(id)}/key`),
+
+    /** Transition one router's credential kind (openspec
+     *  assistant-auth-modes). A refusal (409) arrives as an error
+     *  result whose message names the remedy. */
+    setGatewayRouterAuthMode: (id: string, mode: string, reason?: string) =>
+      tryPost<import('./setup/contracts').DaemonAuthTransitionReply>(
+        `/api/gateway/routers/${enc(id)}/auth-mode`,
+        { mode, reason: reason ?? null },
+      ),
+
+    /** Every assistant's auth mode, drift, and auth-health checks. */
+    tryListAssistantAuth: () =>
+      tryGet<{ assistants: import('./setup/contracts').DaemonAssistantAuth[] }>('/api/assistants/auth'),
+
+    /** Transition one assistant's credential kind. */
+    setAssistantAuthMode: (assistantId: string, mode: string, reason?: string) =>
+      tryPost<import('./setup/contracts').DaemonAuthTransitionReply>(
+        '/api/assistants/auth-mode',
+        { assistant_id: assistantId, mode, reason: reason ?? null },
+      ),
 
     // Model Assignments — chains carry an optional `role` column; a
     // chain-with-a-role IS the role assignment. Utility chains

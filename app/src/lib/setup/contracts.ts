@@ -110,6 +110,49 @@ export interface DaemonRouter {
   configured: boolean | null;
   /** Why the key could not be read; `null` otherwise. */
   key_error?: string | null;
+  /** Configured credential kind (openspec assistant-auth-modes); absent
+   *  on a daemon predating the field — read as `api_key`. */
+  auth_mode?: string;
+}
+
+/** One credential flow a surface bills: pay-as-you-go key, or the
+ *  provider's subscription login/bearer credential. */
+export type AuthMode = 'api_key' | 'subscription';
+
+/** One committed transition, as the daemon reports it. */
+export interface DaemonAuthTransition {
+  from_mode: string;
+  to_mode: string;
+  actor: string;
+  reason: string | null;
+  created_at: string;
+}
+
+/** One auth-health check for an assistant's configured mode. */
+export interface DaemonAuthCheck {
+  id: string;
+  label: string;
+  status: 'ok' | 'warn' | 'fail' | 'unknown';
+  detail: string | null;
+}
+
+/** One assistant's auth standing (`GET /api/assistants/auth`). */
+export interface DaemonAssistantAuth {
+  id: string;
+  mode: string;
+  drift: boolean;
+  since: string | null;
+  last_transition: DaemonAuthTransition | null;
+  checks: DaemonAuthCheck[];
+}
+
+/** What a mode-transition POST answered: committed, already so, or —
+ *  on a refused transition — carried in the error result instead. */
+export interface DaemonAuthTransitionReply {
+  outcome: 'committed' | 'noop';
+  from?: string;
+  to?: string;
+  mode?: string;
 }
 
 /** One entry in a fallback chain's ordered model list. `routerName` is
@@ -186,6 +229,11 @@ export interface WizardLoadData {
   routers: DaemonRouter[] | null;
   /** Why the routers could not be read; `null` when they were. */
   routersError?: string | null;
+  /** Every assistant's auth standing (openspec assistant-auth-modes);
+   *  `null` when the read failed — the cards then show no auth state. */
+  assistantAuth: DaemonAssistantAuth[] | null;
+  /** Why the assistant auth standing could not be read; `null` when it was. */
+  assistantAuthError?: string | null;
 }
 
 // ── Knowledge plane (Phase 0) ─────────────────────────────────────────

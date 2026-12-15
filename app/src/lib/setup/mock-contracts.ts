@@ -88,6 +88,7 @@ export function mockRouter(overrides: Partial<DaemonRouter> = {}): DaemonRouter 
     capabilities: ['text_chat', 'text_embed', 'image_generate'],
     needs_key: true,
     configured: false,
+    auth_mode: 'api_key',
     ...overrides,
   };
 }
@@ -126,6 +127,7 @@ export function mockWizardLoadData(overrides: Partial<WizardLoadData> = {}): Wiz
     libraries: { total: 1, libs: [mockLibEntry()] },
     mcps: [mockMcpEntry()],
     routers: [mockRouter()],
+    assistantAuth: [],
     ...overrides,
   };
 }
