@@ -1,20 +1,19 @@
 # Checkpoint (current)
 
-**Slice:** Core #30 phase 2 (silent link-on-register + repair) shipped: core develop green, core v0.29.18 tagged, sensei spawn 199134e56 pushed. Consent model fully resolved (onboarding approval covers new + existing targets; opt-out = watch-root exclusions).
-**Next:** core #23 re-index or #28 harness by value; #30 phase 4 (doctor/health surfacing, sensei) or phase 5 after. Sensei develop still red on 2 pre-existing graph tests — fix or accept before next sensei slice.
+**Slice:** PAUSED at user request after #30 setup step (CLI). Next topic: change login to subscription model (user-directed, not yet grounded).
+**State:** both trees clean and pushed. Core #30 phases 1, 2, 3 + CLI setup shipped. Open: phases 4, 5, app wizard step, multi-user Q5.
 
 **Done (pushed):**
-- Core #30 phase 2: spec e8f688ea, red a7161dbc, green e89781c1, registry bcf25c1f + sortedness b6bbc17e; CI Rust 49571016640 success (two fix rounds: seed-coverage + sortedness), dōjō DB 49568577928 success. `apply_link` mirrors link-build-dir (set-aside `.stale-<stamp>`, move, CACHEDIR.TAG, symlink, git exclude, tmutil); `builds_link` tick silent-links unlinked, repairs, recreates missing folders, skips excluded (fail-closed per root).
-- Seed gap found+fixed: `builds_reclaim` had no schedule row and was not in SCHEDULABLE, so the phase 3 spawn never ran in production. Both builds workers now seeded daily in schedules.jsonl + registered; rows land via the schedules import on deployed DBs.
-- Core release v0.29.18: bump dfe0abf7, tag core-v0.29.18 pushed.
-- Sensei companion 199134e56: pin core-v0.29.18 + `builds_link::spawn` beside reclaim spawn; pre-commit hook PASS; cargo check senseid clean.
-- Earlier (unchanged): #18/#16/#20 closed, sensei v0.29.14 shipped, #30 slice 1 + phase 3 shipped (now seed-fixed).
+- Core #30 phase 2: silent link+repair (e89781c1..b6bbc17e, CI 49571016640), seed gap fixed (builds_reclaim was inert in prod — no schedule row; both workers seeded+registered).
+- #30 setup step CLI-first: spec f6f202e4, foundation red e6110456, green 01b0c81e (CI 49575566926), core v0.29.19 f2f1ac1d. Sensei 2a79f3821: pin v0.29.19 + doctor builds section (ready/missing live-verified; --fix = confirm + sudo diskutil on boot container + reverify; missing = warning pressure 0).
+- Consent model (bfda6378, c8b64b3f): onboarding approves volume creation once; linking silent; opt-out = watch-root exclusions.
+- Earlier: #18/#16/#20 closed; sensei v0.29.14 shipped; #30 slice 1 + phase 3 reclaim.
 
-**Open (user taps):** website PR #42 merge (then close sensei #25); Docker Desktop restart (proof container 9ac673bafe19 wedged; local db-apply hook unreliable — core commits use --no-verify + manual gates + CI proof; sensei hooks normal).
+**Open (user taps):** website PR #42 merge (then close sensei #25); Docker Desktop restart (wedged proof container; core commits --no-verify + manual gates + CI proof; sensei hooks normal).
 
 **Known broken:**
-- Sensei develop CI red on 2 senseid graph tests, proven pre-existing (identical on 5b4b58fa6 pre-spawn and d67e877cd): `god_node_ids_rank_by_adjacency_not_by_a_stored_column`, `re_detect_discards_a_description_whose_cluster_changed`. Hypothesis: Leiden drift vs Louvain-era expectations — needs test-vs-core decision slice.
-- Gateway CHECKPOINT tick still unstaged/stale (lane-owned).
-- Never plain `cargo clean` in a repo (deletes Builds-volume symlink); use `reclaim-space` / `cargo clean --target-dir <volume folder>`.
+- Sensei develop CI red on 2 pre-existing graph tests (god_node_ids…, re_detect_discards…; proven identical pre-spawn) — Leiden drift hypothesis; needs decision slice.
+- Gateway CHECKPOINT tick unstaged/stale (lane-owned).
+- Never plain `cargo clean` in a repo (deletes Builds symlink).
 
-**Exact next command:** pick by value — `gh issue view 23 -R sensei-hq/sensei-core` vs `#28` vs sensei graph-test fix — then TDD red first.
+**Exact next command:** ground subscription login — find current login/auth flow (`crates/cli/src/auth.rs`, foundation credentials/host_login, app auth) and ask what subscription model replaces it.
