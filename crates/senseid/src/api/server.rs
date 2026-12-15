@@ -398,27 +398,30 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
     // Table-driven gateway config (#76): load routers/models/chains from the
     // `gateway.*` tables. A load error is logged and degrades to the in-code
     // baseline rather than failing daemon startup.
-    let db_config =
+    let (db_config, router_kinds) =
         match sensei_engine::gateway_setup::config_loader::load_gateway_config(&pg).await {
-            Ok(Some(cfg)) => {
-                tracing::info!(
-                    "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
-                    cfg.routers.len(),
-                    cfg.models.len(),
-                    cfg.chains.len()
-                );
-                Some(cfg)
-            }
-            Ok(None) => {
-                tracing::info!("Gateway: no chains in DB — falling back to baseline config");
-                None
-            }
+            Ok(loaded) => match loaded.config {
+                Some(cfg) => {
+                    tracing::info!(
+                        "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
+                        cfg.routers.len(),
+                        cfg.models.len(),
+                        cfg.chains.len()
+                    );
+                    (Some(cfg), loaded.router_kinds)
+                }
+                None => {
+                    tracing::info!("Gateway: no chains in DB — falling back to baseline config");
+                    (None, loaded.router_kinds)
+                }
+            },
             Err(e) => {
                 tracing::warn!("Gateway: failed to load table-driven config ({e}); using baseline");
-                None
+                (None, std::collections::HashMap::new())
             }
         };
-    let (gateway, provisioning) = sensei_engine::gateway_setup::init::init_gateway(db_config).await;
+    let (gateway, provisioning) =
+        sensei_engine::gateway_setup::init::init_gateway(db_config, &router_kinds).await;
 
     // One toggle-config read at boot. A read FAILURE is not absence: it is
     // said (warn) and the manifest stands for that layer — never a silent
