@@ -9,6 +9,7 @@ use sensei_foundation::{
 };
 
 mod auth;
+mod auth_mode;
 mod doctor;
 mod managed;
 mod release;
@@ -271,6 +272,19 @@ enum TranscriptCommands {
     /// design (tool I/O, thinking, record boundaries and the uuid chain are
     /// unrecoverable); every line is marked `sensei_regenerated` and ingest
     /// skips marked lines, so an export can never degrade the rows it came from.
+    /// Assistant/gateway auth modes: list current modes, or transition one
+    /// surface between api-key and subscription (`router:<id>` /
+    /// `assistant:<id>`). No arguments lists every surface's mode.
+    AuthMode {
+        /// Surface to transition, e.g. `router:anthropic` or `assistant:claude-code`.
+        surface: Option<String>,
+        /// Target mode: `subscription` or `api-key`.
+        mode: Option<String>,
+        /// Optional reason recorded with the transition.
+        #[arg(long)]
+        reason: Option<String>,
+    },
+
     Export {
         /// Session ids to export.
         sessions: Vec<String>,
@@ -323,6 +337,21 @@ fn main() -> ExitCode {
             // No subcommand and no --upgrade → show help rather than erroring.
             let _ = <Cli as clap::CommandFactory>::command().print_help();
             println!();
+        }
+        Some(Commands::AuthMode { surface, mode, reason }) => {
+            let code = match (surface.as_deref(), mode.as_deref()) {
+                (None, None) => auth_mode::run_list(),
+                (Some(surface), Some(mode)) => {
+                    auth_mode::run_transition(surface, mode, reason.as_deref())
+                }
+                _ => {
+                    eprintln!(
+                        "usage: sensei auth-mode [router:<id>|assistant:<id> <subscription|api-key>] [--reason <text>]"
+                    );
+                    2
+                }
+            };
+            std::process::exit(code);
         }
         Some(Commands::Auth { action, persona }) => {
             let act = match action.as_str() {

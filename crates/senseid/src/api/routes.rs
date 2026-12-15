@@ -7965,4 +7965,297 @@ mod tests {
         )
         .await;
     }
+
+    // ── Assistant auth modes (openspec assistant-auth-modes) ──────────
+
+    #[tokio::test]
+    async fn assistants_auth_endpoint_reports_modes_since_and_drift() {
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let prev_config = pg.get_config("assistants.auth_modes").await.unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#)
+            .await
+            .unwrap();
+        let seeded = pg
+            .apply_auth_transition(sensei_store::pg_store::AuthTransitionWrite {
+                surface_kind: "assistant",
+                surface_id: "claude-code",
+                from_mode: "api_key",
+                to_mode: "subscription",
+                actor: "user",
+                reason: None,
+            })
+            .await
+            .unwrap();
+
+        let (status, json) = req(app.clone(), "GET", "/api/assistants/auth", None).await;
+        let claude = json["assistants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "claude-code")
+            .expect("claude-code listed")
+            .clone();
+        assert_eq!(claude["mode"], "subscription");
+        assert_eq!(claude["drift"], false, "config and latest history agree");
+        assert!(claude["since"].is_string(), "since carries the transition time");
+        assert_eq!(claude["last_transition"]["to_mode"], "subscription");
+        assert!(claude["checks"].is_array());
+
+        // Drift: config edited behind the transition service's back.
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"api_key"}"#)
+            .await
+            .unwrap();
+        let (status, json) = req(app, "GET", "/api/assistants/auth", None).await;
+        let claude = json["assistants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "claude-code")
+            .expect("claude-code listed")
+            .clone();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(claude["drift"], true, "config disagrees with the latest history row");
+
+        sqlx_core::query::query("DELETE FROM sensei.assistant_auth_transitions WHERE id = $1")
+            .bind(seeded.id)
+            .execute(pg.pool())
+            .await
+            .unwrap();
+        match prev_config {
+            Some(v) => pg.set_config("assistants.auth_modes", &v).await.unwrap(),
+            None => pg.delete_config("assistants.auth_modes").await.unwrap(),
+        }
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn assistant_auth_mode_rejects_unknown_assistant_and_bad_mode() {
+        let (app, _) = test_app().await;
+        let (status, _) = req(
+            app.clone(),
+            "POST",
+            "/api/assistants/auth-mode",
+            Some(serde_json::json!({ "assistant_id": "no-such", "mode": "subscription" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = req(
+            app,
+            "POST",
+            "/api/assistants/auth-mode",
+            Some(serde_json::json!({ "assistant_id": "claude-code", "mode": "bogus" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn assistant_auth_mode_commits_when_subscription_login_present() {
+        // HOME sandbox (foundation home_dir reads $HOME first): a fake
+        // ~/.claude/.credentials.json makes claude-code's probe fire.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+        std::fs::write(dir.path().join(".claude/.credentials.json"), "{}").unwrap();
+        let prev_home = std::env::var_os("HOME");
+        unsafe { std::env::set_var("HOME", dir.path()) };
+
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let prev_config = pg.get_config("assistants.auth_modes").await.unwrap();
+        pg.set_config("assistants.auth_modes", "{}").await.unwrap();
+        let (status, json) = req(
+            app,
+            "POST",
+            "/api/assistants/auth-mode",
+            Some(
+                serde_json::json!({ "assistant_id": "claude-code", "mode": "subscription", "reason": "auth-test" }),
+            ),
+        )
+        .await;
+        let latest = pg.latest_auth_transition("assistant", "claude-code").await.unwrap();
+        match prev_home {
+            Some(v) => unsafe { std::env::set_var("HOME", v) },
+            None => unsafe { std::env::remove_var("HOME") },
+        }
+        if let Some(row) = &latest {
+            sqlx_core::query::query("DELETE FROM sensei.assistant_auth_transitions WHERE id = $1")
+                .bind(row.id)
+                .execute(pg.pool())
+                .await
+                .unwrap();
+        }
+        match prev_config {
+            Some(v) => pg.set_config("assistants.auth_modes", &v).await.unwrap(),
+            None => pg.delete_config("assistants.auth_modes").await.unwrap(),
+        }
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["outcome"], "committed");
+        assert_eq!(json["to"], "subscription");
+        let row = latest.expect("the committed transition is in history");
+        assert_eq!(row.reason.as_deref(), Some("auth-test"));
+    }
+
+    fn keychain_kind_available() -> bool {
+        use sensei_engine::auth_mode::AuthMode;
+        sensei_engine::gateway_keys::set_key_for_mode("anthropic", AuthMode::Subscription, "probe")
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn router_auth_mode_transitions_both_ways_and_refuses_without_credential() {
+        if !keychain_kind_available() {
+            return; // headless CI without a keyring: nothing to transition with
+        }
+        use sensei_engine::auth_mode::AuthMode;
+
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let start = pg.router_auth_type("anthropic").await.unwrap().unwrap();
+        sensei_engine::gateway_keys::set_key_for_mode("anthropic", AuthMode::Subscription, "tok-sub")
+            .unwrap();
+
+        let (status, json) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/anthropic/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+        let after_sub = pg.router_auth_type("anthropic").await.unwrap();
+        let (status2, json2) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/anthropic/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+
+        // Back to api_key resolves iff a legacy/env credential exists.
+        let api_ok = sensei_engine::gateway_keys::key_standing_for_mode(
+            "anthropic",
+            AuthMode::ApiKey,
+        )
+        .usable("anthropic")
+        .is_some()
+            || std::env::var("ANTHROPIC_API_KEY").is_ok();
+        let (status3, json3) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/anthropic/auth-mode",
+            Some(serde_json::json!({ "mode": "api_key" })),
+        )
+        .await;
+        let after_back = pg.router_auth_type("anthropic").await.unwrap();
+
+        let (status404, _) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/no-such-router/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+
+        // Restore the seeded state before asserting.
+        if after_back.as_deref() != Some(start.as_str()) {
+            let cur = AuthMode::parse_db(after_back.as_deref().unwrap_or("api_key"))
+                .unwrap_or(AuthMode::ApiKey);
+            pg.apply_auth_transition(sensei_store::pg_store::AuthTransitionWrite {
+                surface_kind: "router",
+                surface_id: "anthropic",
+                from_mode: cur.as_db(),
+                to_mode: start.as_str(),
+                actor: "test-cleanup",
+                reason: None,
+            })
+            .await
+            .unwrap();
+        }
+        sensei_engine::gateway_keys::delete_key_for_mode("anthropic", AuthMode::Subscription)
+            .unwrap();
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["outcome"], "committed");
+        assert_eq!(after_sub.as_deref(), Some("subscription"));
+        assert_eq!(status2, StatusCode::OK, "{json2}");
+        assert_eq!(json2["outcome"], "noop", "same-mode transition is a no-op");
+        if api_ok {
+            assert_eq!(status3, StatusCode::OK, "{json3}");
+            assert_eq!(json3["outcome"], "committed");
+            assert_eq!(after_back.as_deref(), Some("api_key"));
+        } else {
+            assert_eq!(status3, StatusCode::CONFLICT, "{json3}");
+            assert_eq!(
+                after_back.as_deref(),
+                Some("subscription"),
+                "a refused transition leaves the mode unchanged"
+            );
+        }
+        assert_eq!(status404, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn router_auth_mode_refuses_unsupported_subscription_adapter() {
+        if !keychain_kind_available() {
+            return;
+        }
+        use sensei_engine::auth_mode::AuthMode;
+
+        let (app, _) = test_app().await;
+        sensei_engine::gateway_keys::set_key_for_mode("nvidia", AuthMode::Subscription, "tok-sub")
+            .unwrap();
+        let (status, json) = req(
+            app,
+            "POST",
+            "/api/gateway/routers/nvidia/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+        sensei_engine::gateway_keys::delete_key_for_mode("nvidia", AuthMode::Subscription).unwrap();
+        assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    }
+
+    #[tokio::test]
+    async fn routers_list_carries_auth_mode() {
+        let (app, _) = test_app().await;
+        let (status, json) = req(app, "GET", "/api/gateway/routers", None).await;
+        assert_eq!(status, StatusCode::OK);
+        for r in json["routers"].as_array().unwrap() {
+            assert!(r["auth_mode"].is_string(), "router {} lacks auth_mode", r["id"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn set_router_key_with_kind_stores_in_kind_slot() {
+        if !keychain_kind_available() {
+            return;
+        }
+        use sensei_engine::auth_mode::AuthMode;
+
+        let (app, _) = test_app().await;
+        let (status, json) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/openai/key",
+            Some(serde_json::json!({ "key": "tok-kind", "kind": "subscription" })),
+        )
+        .await;
+        let stored = sensei_engine::gateway_keys::get_key_for_mode(
+            "openai",
+            AuthMode::Subscription,
+        );
+        let (bad_status, _) = req(
+            app,
+            "POST",
+            "/api/gateway/routers/openai/key",
+            Some(serde_json::json!({ "key": "tok-kind", "kind": "bogus" })),
+        )
+        .await;
+        sensei_engine::gateway_keys::delete_key_for_mode("openai", AuthMode::Subscription).unwrap();
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(stored.unwrap(), "tok-kind");
+        assert_eq!(bad_status, StatusCode::BAD_REQUEST);
+    }
 }

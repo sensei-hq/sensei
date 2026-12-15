@@ -689,6 +689,59 @@ mod tests {
     }
 
     #[test]
+    fn auth_section_renders_shadow_and_drift_as_pressure() {
+        let assistants = serde_json::json!({
+            "assistants": [
+                {
+                    "id": "claude-code", "mode": "subscription", "drift": false,
+                    "since": "2026-12-15T00:00:00Z", "last_transition": null,
+                    "checks": [
+                        { "id": "auth.subscription-login", "label": "subscription login detected", "status": "ok", "detail": null },
+                        { "id": "auth.shadow", "label": "subscription not shadowed by api key", "status": "fail", "detail": "ANTHROPIC_API_KEY is set in the daemon environment and shadows the subscription login" }
+                    ]
+                },
+                {
+                    "id": "muse", "mode": "api_key", "drift": true,
+                    "since": "2026-12-10T00:00:00Z",
+                    "last_transition": { "from_mode": "api_key", "to_mode": "subscription", "actor": "user" },
+                    "checks": []
+                }
+            ]
+        });
+        let (lines, pressure) = render_auth_lines(&assistants, &serde_json::json!({ "routers": [] }));
+        assert_eq!(pressure, 1);
+        let joined = lines.join("\n");
+        assert!(joined.contains("claude-code"), "{joined}");
+        assert!(joined.contains("ANTHROPIC_API_KEY"), "the shadow names its variable: {joined}");
+        assert!(joined.contains("drift"), "the drift is named: {joined}");
+    }
+
+    #[test]
+    fn auth_section_clean_is_no_pressure() {
+        let assistants = serde_json::json!({
+            "assistants": [
+                {
+                    "id": "claude-code", "mode": "subscription", "drift": false,
+                    "since": null, "last_transition": null,
+                    "checks": [
+                        { "id": "auth.subscription-login", "label": "subscription login detected", "status": "ok", "detail": null }
+                    ]
+                }
+            ]
+        });
+        let routers = serde_json::json!({
+            "routers": [
+                { "id": "anthropic", "auth_mode": "subscription", "configured": true }
+            ]
+        });
+        let (lines, pressure) = render_auth_lines(&assistants, &routers);
+        assert_eq!(pressure, 0);
+        let joined = lines.join("\n");
+        assert!(joined.contains("anthropic"), "{joined}");
+        assert!(joined.contains("subscription"), "{joined}");
+    }
+
+    #[test]
     fn one_engine_missing_fails_the_doctor() {
         let one_missing =
             [status(Engine::Rust, vec![]), status(Engine::TypeScript, vec![Cause::NodeMissing])];
