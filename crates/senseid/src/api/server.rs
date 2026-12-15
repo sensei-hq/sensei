@@ -705,6 +705,10 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // is no builds volume on this machine; removes only stale `.stale-*`
     // set-asides past `builds_volume.keep_days`.
     sensei_engine::tasks::builds_reclaim::spawn(Arc::new(state.pg.clone()));
+    // Builds-volume linking (sensei-core #30 phase 2): silently links new
+    // workspaces and repairs broken links once the volume exists; opted
+    // out per watch-root exclusions. Never creates the volume.
+    sensei_engine::tasks::builds_link::spawn(Arc::new(state.pg.clone()));
 
     // Capture-spool drain: hook events that failed to reach the daemon (daemon
     // down, or a POST slower than the hook's 2s budget) are dead-lettered to
