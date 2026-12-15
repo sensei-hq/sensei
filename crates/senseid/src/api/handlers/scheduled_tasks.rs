@@ -34,6 +34,14 @@ use sensei_store::pg_store::{SchedulePatch, StoredSchedule};
 const DESCRIPTIONS: &[(&str, &str)] = &[
     ("activity_prune", "Activity-data GC (after analysis derives insights)"),
     ("analyzer", "Session/log analyzer — findings, recommendations, learned memories"),
+    (
+        "builds_link",
+        "Builds-volume linking — links new workspaces' target/ onto the Builds volume and repairs broken links (once the volume exists)",
+    ),
+    (
+        "builds_reclaim",
+        "Builds-volume reclaim — scheduled cleanup of stale build caches on the Builds volume",
+    ),
     ("capture_drain", "Capture-spool drain — re-imports hook events dead-lettered to disk"),
     ("contribute", "Dōjō upstream contribute cadence"),
     (
