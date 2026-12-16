@@ -1,0 +1,220 @@
+//! Builds-volume status (sensei-core #30) — read-only.
+//!
+//! `GET /api/builds` reports the whole arrangement: the volume, every
+//! registered workspace's linked state, the volume's own folders, and
+//! the dry-run reclaim plan (what `reclaim-space` would clear; the
+//! scheduled apply lives in `sensei_engine::tasks::builds_reclaim`).
+//! The workspace-health response carries the same section scoped to
+//! that workspace's folders. All discovery is
+//! `sensei_engine::builds_volume`; this module gathers the daemon's
+//! roots/config and shapes the JSON.
+
+use std::path::{Path, PathBuf};
+
+use axum::{extract::State, http::StatusCode, response::Json};
+use sensei_engine::builds_volume::{self, LinkState};
+
+use crate::api::state::AppState;
+
+const ROOT_KEY: &str = "builds_volume.root";
+const KEEP_DAYS_KEY: &str = "builds_volume.keep_days";
+
+/// `$HOME/Developer` — `link-build-dir`'s name root, whatever root
+/// discovery started from.
+fn name_root() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Developer")
+}
+
+/// Every registered watch root's path — the daemon's own workspace
+/// list, never a second hand-maintained one.
+async fn registered_roots(state: &AppState) -> Result<Vec<PathBuf>, StatusCode> {
+    let rows = state.pg.list_watch_roots_to_sync().await.map_err(|e| {
+        tracing::error!(error = %e, "builds status: watch roots failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    Ok(rows.into_iter().filter_map(|r| r["path"].as_str().map(PathBuf::from)).collect())
+}
+
+fn workspace_json(status: &builds_volume::WorkspaceStatus) -> serde_json::Value {
+    let (kind, detail) = match &status.state {
+        LinkState::Linked => ("linked", serde_json::Value::Null),
+        LinkState::OtherLink(target) => ("other_link", serde_json::json!(target)),
+        LinkState::Tracked => ("tracked", serde_json::Value::Null),
+        LinkState::Unlinked { size_bytes } => {
+            ("unlinked", serde_json::json!({ "size_bytes": size_bytes }))
+        }
+    };
+    serde_json::json!({
+        "workspace": status.workspace,
+        "volume_folder": status.volume_folder,
+        "state": { "kind": kind, "detail": detail },
+    })
+}
+
+/// Apparent size of a tree, for the volume-folder listing. Unreadable
+/// entries count zero — a permissions hole must not fail a report.
+fn dir_size(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&p) else { continue };
+        for entry in rd.flatten() {
+            match entry.metadata() {
+                Ok(m) if m.is_dir() => stack.push(entry.path()),
+                Ok(m) => total += m.len(),
+                Err(_) => {}
+            }
+        }
+    }
+    total
+}
+
+/// Top-level cargo-tagged folders on the volume, `.stale-*` copies
+/// marked — the reclaim input at a glance.
+fn volume_folders(volume: &Path) -> Vec<serde_json::Value> {
+    let Ok(rd) = std::fs::read_dir(volume) else { return Vec::new() };
+    let mut out: Vec<serde_json::Value> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && std::fs::read_to_string(p.join("CACHEDIR.TAG"))
+                    .is_ok_and(|t| t.contains("cargo"))
+        })
+        .map(|path| {
+            let stale = path.file_name().is_some_and(|n| n.to_string_lossy().contains(".stale-"));
+            serde_json::json!({
+                "path": path,
+                "stale": stale,
+                "size_bytes": dir_size(&path),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    out
+}
+
+/// The report over explicit roots + volume (the spawn_blocking body).
+fn report(
+    roots: Vec<PathBuf>,
+    root_config: Option<String>,
+    keep_config: Option<String>,
+) -> serde_json::Value {
+    let volume = builds_volume::resolve_volume_root(root_config);
+    let keep_days = builds_volume::effective_keep_days(keep_config);
+
+    let mut workspace_paths: Vec<PathBuf> = Vec::new();
+    for r in &roots {
+        for ws in builds_volume::discover_workspaces(r) {
+            if !workspace_paths.contains(&ws) {
+                workspace_paths.push(ws);
+            }
+        }
+    }
+    workspace_paths.sort();
+    let name_root = name_root();
+    let workspaces: Vec<serde_json::Value> = workspace_paths
+        .iter()
+        .map(|ws| workspace_json(&builds_volume::workspace_status(ws, &volume, &name_root)))
+        .collect();
+
+    let folders = if volume.is_dir() { volume_folders(&volume) } else { Vec::new() };
+
+    let mut scan_roots = vec![volume.clone()];
+    for r in &roots {
+        if !scan_roots.contains(r) {
+            scan_roots.push(r.clone());
+        }
+    }
+    let candidates =
+        builds_volume::reclaim_candidates(&scan_roots, keep_days, std::time::SystemTime::now());
+    let reclaimable_bytes: u64 = candidates.iter().map(|c| c.size_bytes).sum();
+
+    serde_json::json!({
+        "volume": volume,
+        "volume_exists": volume.is_dir(),
+        "workspaces": workspaces,
+        "volume_folders": folders,
+        "reclaim_candidates": candidates.iter().map(|c| serde_json::json!({
+            "path": c.path,
+            "size_bytes": c.size_bytes,
+            "stale_copy": c.stale_copy,
+        })).collect::<Vec<_>>(),
+        "reclaimable_bytes": reclaimable_bytes,
+        "keep_days": keep_days,
+    })
+}
+
+/// `GET /api/builds` — the full read-only builds-volume report.
+pub(crate) async fn builds_status(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let roots = registered_roots(&state).await?;
+    let root_config = state.pg.get_config(ROOT_KEY).await.map_err(|e| {
+        tracing::error!(error = %e, "builds status: root config failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let keep_config = state.pg.get_config(KEEP_DAYS_KEY).await.map_err(|e| {
+        tracing::error!(error = %e, "builds status: keep-days config failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let report = tokio::task::spawn_blocking(move || report(roots, root_config, keep_config))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "builds report task panicked");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    Ok(Json(report))
+}
+
+/// The builds section for one workspace's health response: linked
+/// state for that workspace's repo-root folders. Fail-open — a
+/// folder-list failure yields an empty section, never a failed
+/// health response (the section is diagnostic; the health numbers
+/// are the payload).
+pub(crate) async fn workspace_builds_section(
+    state: &AppState,
+    workspace_id: &uuid::Uuid,
+) -> serde_json::Value {
+    let folders = match state.pg.list_root_folders_by_workspace(workspace_id).await {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::warn!(error = %e, "workspace builds section: folder list failed");
+            return serde_json::json!({ "workspaces": [], "volume": null });
+        }
+    };
+    let roots: Vec<PathBuf> = folders
+        .into_iter()
+        .filter_map(|f| f["abs_path"].as_str().or_else(|| f["path"].as_str()).map(PathBuf::from))
+        .collect();
+    let root_config = match state.pg.get_config(ROOT_KEY).await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(error = %e, "workspace builds section: root config failed");
+            return serde_json::json!({ "workspaces": [], "volume": null, "error": e.to_string() });
+        }
+    };
+    tokio::task::spawn_blocking(move || {
+        let volume = builds_volume::resolve_volume_root(root_config);
+        let name_root = name_root();
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut workspaces = Vec::new();
+        for r in &roots {
+            for ws in builds_volume::discover_workspaces(r) {
+                if seen.contains(&ws) {
+                    continue;
+                }
+                seen.push(ws.clone());
+                workspaces.push(workspace_json(&builds_volume::workspace_status(
+                    &ws, &volume, &name_root,
+                )));
+            }
+        }
+        serde_json::json!({ "volume": volume, "workspaces": workspaces })
+    })
+    .await
+    .unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "workspace builds section task panicked");
+        serde_json::json!({ "workspaces": [], "volume": null })
+    })
+}

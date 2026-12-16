@@ -1,5 +1,6 @@
 pub(crate) mod addons;
 pub(crate) mod auth;
+pub(crate) mod builds;
 pub(crate) mod checker;
 pub(crate) mod codebase;
 pub(crate) mod config;

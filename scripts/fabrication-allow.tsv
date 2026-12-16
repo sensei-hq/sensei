@@ -77,3 +77,5 @@ app/src/lib/setup/loaders.ts	T3	skillCount: l.skillCount ?? 0,	PARSE-DEFAULT	?? 
 app/src/lib/setup/loaders.ts	T3	agentCount: l.agentCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12
 app/src/lib/wizard-state.svelte.ts	T3	skillCount: l.skillCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12
 app/src/lib/wizard-state.svelte.ts	T3	agentCount: l.agentCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-12-12 Batch 8 (#46)	2026-12-12
+crates/senseid/src/api/handlers/builds.rs	R6	let Ok(rd) = std::fs::read_dir(&p) else { continue };	GENUINE-EMPTY	unreadable subdir contributes zero to a diagnostic size; volume_exists is reported separately	issue #30 surfacing	2026-12-15
+crates/senseid/src/api/handlers/builds.rs	R6	let Ok(rd) = std::fs::read_dir(volume) else { return Vec::new() };	GENUINE-EMPTY	missing volume lists no folders; volume_exists=false in the same payload	issue #30 surfacing	2026-12-15

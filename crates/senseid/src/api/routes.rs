@@ -7,6 +7,7 @@ use axum::{
 
 use crate::api::state::AppState;
 
+use crate::api::handlers::builds;
 use crate::api::handlers::checker;
 use crate::api::handlers::codebase;
 use crate::api::handlers::config;
@@ -300,6 +301,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/index", post(workspace::index_repo))
         .route("/api/index/status", get(workspace::task_status))
         .route("/api/index/doctor", get(workspace::index_doctor))
+        // Builds volume (issue #30): read-only linked-state report + dry-run reclaim plan.
+        .route("/api/builds", get(builds::builds_status))
         // Same stream as /api/tasks/progress, under the older name the app still
         // uses. One handler, two routes — it was previously two byte-identical
         // handler functions, which is a drift waiting to happen.
@@ -4975,6 +4978,27 @@ mod tests {
         assert!(json["nested_standalone"].is_number());
         assert!(json["duplicate_name_workspaces"].is_number());
         assert!(json["samples"].is_object());
+    }
+
+    #[tokio::test]
+    async fn builds_endpoint_returns_readonly_status_report() {
+        // Pin an empty volume via config so the report never walks the real one.
+        let vol = tempfile::tempdir().unwrap();
+        let (app, state) = test_app().await;
+        state.pg.set_config("builds_volume.root", &vol.path().to_string_lossy()).await.unwrap();
+        let resp = app
+            .oneshot(local_request().uri("/api/builds").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["volume"], vol.path().to_string_lossy().as_ref(), "{json}");
+        assert_eq!(json["volume_exists"], true, "{json}");
+        assert!(json["workspaces"].is_array(), "{json}");
+        assert!(json["volume_folders"].is_array(), "{json}");
+        assert!(json["reclaim_candidates"].is_array(), "{json}");
+        assert!(json["reclaimable_bytes"].is_number(), "{json}");
     }
 
     #[tokio::test]
