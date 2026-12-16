@@ -708,6 +708,15 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     // is no builds volume on this machine; removes only stale `.stale-*`
     // set-asides past `builds_volume.keep_days`.
     sensei_engine::tasks::builds_reclaim::spawn(Arc::new(state.pg.clone()));
+    // Builds-volume report warm-up (#30): the cold report walks the
+    // volume's folder sizes (minutes on a populated volume); compute it
+    // at boot so the first /api/builds call serves the cache.
+    {
+        let warm_state = state.clone();
+        tokio::spawn(async move {
+            crate::api::handlers::builds::warm(warm_state).await;
+        });
+    }
     // Builds-volume linking (sensei-core #30 phase 2): silently links new
     // workspaces and repairs broken links once the volume exists; opted
     // out per watch-root exclusions. Never creates the volume.

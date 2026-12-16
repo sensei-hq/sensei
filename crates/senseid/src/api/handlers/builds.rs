@@ -145,11 +145,25 @@ fn report(
     })
 }
 
-/// `GET /api/builds` — the full read-only builds-volume report.
-pub(crate) async fn builds_status(
-    State(state): State<AppState>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let roots = registered_roots(&state).await?;
+/// How long a computed report stays servable. The walk it summarizes
+/// (volume folder sizes, reclaim scan) took ~2.5 minutes cold on the
+/// reference machine — a doctor surface must not pay that per call.
+/// Stale-by-≤TTL is the honest trade: linked state changes on human
+/// timescales, and the boot warm-up below hides the first compute.
+const REPORT_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+
+static REPORT_CACHE: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>> =
+    std::sync::Mutex::new(None);
+
+/// Compute (or reuse) the full report. Shared by the endpoint and the
+/// boot warm-up so the cache fills before anyone asks.
+async fn cached_report(state: &AppState) -> Result<serde_json::Value, StatusCode> {
+    if let Some((at, value)) = REPORT_CACHE.lock().unwrap().as_ref()
+        && at.elapsed() < REPORT_TTL
+    {
+        return Ok(value.clone());
+    }
+    let roots = registered_roots(state).await?;
     let root_config = state.pg.get_config(ROOT_KEY).await.map_err(|e| {
         tracing::error!(error = %e, "builds status: root config failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -158,13 +172,31 @@ pub(crate) async fn builds_status(
         tracing::error!(error = %e, "builds status: keep-days config failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    let report = tokio::task::spawn_blocking(move || report(roots, root_config, keep_config))
+    let computed = tokio::task::spawn_blocking(move || report(roots, root_config, keep_config))
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "builds report task panicked");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    Ok(Json(report))
+    *REPORT_CACHE.lock().unwrap() = Some((std::time::Instant::now(), computed.clone()));
+    Ok(computed)
+}
+
+/// Warm the report cache at boot (spawned beside the housekeeping
+/// loops): the cold walk runs before the first doctor call, not
+/// during it. Fail-open — a warm-up failure just means the first
+/// request pays the compute.
+pub(crate) async fn warm(state: AppState) {
+    if let Err(e) = cached_report(&state).await {
+        tracing::warn!(status = %e, "builds report warm-up failed; first request will compute");
+    }
+}
+
+/// `GET /api/builds` — the full read-only builds-volume report.
+pub(crate) async fn builds_status(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    Ok(Json(cached_report(&state).await?))
 }
 
 /// The builds section for one workspace's health response: linked
