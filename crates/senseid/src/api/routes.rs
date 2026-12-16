@@ -4999,6 +4999,11 @@ mod tests {
         assert!(json["volume_folders"].is_array(), "{json}");
         assert!(json["reclaim_candidates"].is_array(), "{json}");
         assert!(json["reclaimable_bytes"].is_number(), "{json}");
+        // Phase-4 opt-ins default off; sections exist either way.
+        assert_eq!(json["node_modules_opted_in"], false, "{json}");
+        assert!(json["node_modules"].is_array(), "{json}");
+        assert_eq!(json["jvm_target_opted_in"], false, "{json}");
+        assert!(json["jvm_targets"].is_array(), "{json}");
     }
 
     #[tokio::test]

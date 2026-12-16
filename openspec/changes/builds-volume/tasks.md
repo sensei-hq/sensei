@@ -32,9 +32,18 @@ build-volume status anywhere.
 
 ## 4. Ecosystems + parallel work
 
-- [ ] 4.1 Spike-gated opt-in per ecosystem (node_modules, bin/obj,
-  JVM target, .venv) with kill-tests.
+- [x] 4.1 Spike-gated opt-in per ecosystem (node_modules, bin/obj,
+  JVM target, .venv) with kill-tests. (2026-12-16 spikes: bun
+  node_modules PASS → opt-in `builds_volume.link_node_modules`,
+  gated to bun lockfiles; pnpm FAIL (deletes target, dangling link)
+  → never offered; Maven target PASS → opt-in
+  `builds_volume.link_jvm_target`, gated to pom.xml; Gradle present
+  but unspiked → not offered; dotnet toolchain absent → blocked;
+  .venv excluded by design (shim paths bake the location).)
 - [ ] 4.2 Worktree/transient build folders + lifecycle reclaim.
+  (Per-worktree naming exists by full-path folders; reclaim covers
+  tagged transient caches. Open: run-scoped transient folders with
+  TTL — depth-review Q7.)
 
 ## Gates
 

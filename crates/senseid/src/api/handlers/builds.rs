@@ -18,6 +18,8 @@ use crate::api::state::AppState;
 
 const ROOT_KEY: &str = "builds_volume.root";
 const KEEP_DAYS_KEY: &str = "builds_volume.keep_days";
+const NODE_MODULES_KEY: &str = "builds_volume.link_node_modules";
+const JVM_TARGET_KEY: &str = "builds_volume.link_jvm_target";
 
 /// `$HOME/Developer` — `link-build-dir`'s name root, whatever root
 /// discovery started from.
@@ -95,10 +97,25 @@ fn volume_folders(volume: &Path) -> Vec<serde_json::Value> {
 }
 
 /// The report over explicit roots + volume (the spawn_blocking body).
+fn optin_dir_json(
+    kind: &str,
+    detail: serde_json::Value,
+    package: &Path,
+    volume_folder: &Path,
+) -> serde_json::Value {
+    serde_json::json!({
+        "package": package,
+        "volume_folder": volume_folder,
+        "state": { "kind": kind, "detail": detail },
+    })
+}
+
 fn report(
     roots: Vec<PathBuf>,
     root_config: Option<String>,
     keep_config: Option<String>,
+    node_modules_config: Option<String>,
+    jvm_target_config: Option<String>,
 ) -> serde_json::Value {
     let volume = builds_volume::resolve_volume_root(root_config);
     let keep_days = builds_volume::effective_keep_days(keep_config);
@@ -130,10 +147,73 @@ fn report(
         builds_volume::reclaim_candidates(&scan_roots, keep_days, std::time::SystemTime::now());
     let reclaimable_bytes: u64 = candidates.iter().map(|c| c.size_bytes).sum();
 
+    // Phase-4 opt-in ecosystems (#30): reported whether or not the
+    // user opted in — the doctor view should show what linking would
+    // touch, and the flags say whether the tick will do it.
+    let node_modules_opted_in = builds_volume::node_modules_opted_in(node_modules_config);
+    let mut nm_packages: Vec<PathBuf> = Vec::new();
+    for r in &roots {
+        for p in builds_volume::discover_bun_packages(r) {
+            if !nm_packages.contains(&p) {
+                nm_packages.push(p);
+            }
+        }
+    }
+    nm_packages.sort();
+    let node_modules: Vec<serde_json::Value> = nm_packages
+        .iter()
+        .map(|pkg| {
+            let st = builds_volume::node_modules_status(pkg, &volume, &name_root);
+            let (kind, detail) = match &st.state {
+                builds_volume::NodeModulesState::Linked => ("linked", serde_json::Value::Null),
+                builds_volume::NodeModulesState::OtherLink(t) => {
+                    ("other_link", serde_json::json!(t))
+                }
+                builds_volume::NodeModulesState::Tracked => ("tracked", serde_json::Value::Null),
+                builds_volume::NodeModulesState::Unlinked { size_bytes } => {
+                    ("unlinked", serde_json::json!({ "size_bytes": size_bytes }))
+                }
+                builds_volume::NodeModulesState::Absent => ("absent", serde_json::Value::Null),
+            };
+            optin_dir_json(kind, detail, pkg, &st.volume_folder)
+        })
+        .collect();
+
+    let jvm_target_opted_in = builds_volume::jvm_target_opted_in(jvm_target_config);
+    let mut jvm_packages: Vec<PathBuf> = Vec::new();
+    for r in &roots {
+        for p in builds_volume::discover_maven_projects(r) {
+            if !jvm_packages.contains(&p) {
+                jvm_packages.push(p);
+            }
+        }
+    }
+    jvm_packages.sort();
+    let jvm_targets: Vec<serde_json::Value> = jvm_packages
+        .iter()
+        .map(|pkg| {
+            let st = builds_volume::jvm_target_status(pkg, &volume, &name_root);
+            let (kind, detail) = match &st.state {
+                builds_volume::JvmTargetState::Linked => ("linked", serde_json::Value::Null),
+                builds_volume::JvmTargetState::OtherLink(t) => ("other_link", serde_json::json!(t)),
+                builds_volume::JvmTargetState::Tracked => ("tracked", serde_json::Value::Null),
+                builds_volume::JvmTargetState::Unlinked { size_bytes } => {
+                    ("unlinked", serde_json::json!({ "size_bytes": size_bytes }))
+                }
+                builds_volume::JvmTargetState::Absent => ("absent", serde_json::Value::Null),
+            };
+            optin_dir_json(kind, detail, pkg, &st.volume_folder)
+        })
+        .collect();
+
     serde_json::json!({
         "volume": volume,
         "volume_exists": volume.is_dir(),
         "workspaces": workspaces,
+        "node_modules_opted_in": node_modules_opted_in,
+        "node_modules": node_modules,
+        "jvm_target_opted_in": jvm_target_opted_in,
+        "jvm_targets": jvm_targets,
         "volume_folders": folders,
         "reclaim_candidates": candidates.iter().map(|c| serde_json::json!({
             "path": c.path,
@@ -190,12 +270,22 @@ async fn compute_and_store(state: &AppState) -> Result<serde_json::Value, Status
         tracing::error!(error = %e, "builds status: keep-days config failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    let computed = tokio::task::spawn_blocking(move || report(roots, root_config, keep_config))
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "builds report task panicked");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let node_modules_config = state.pg.get_config(NODE_MODULES_KEY).await.map_err(|e| {
+        tracing::error!(error = %e, "builds status: node_modules config failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let jvm_target_config = state.pg.get_config(JVM_TARGET_KEY).await.map_err(|e| {
+        tracing::error!(error = %e, "builds status: jvm target config failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let computed = tokio::task::spawn_blocking(move || {
+        report(roots, root_config, keep_config, node_modules_config, jvm_target_config)
+    })
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "builds report task panicked");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     *REPORT_CACHE.lock().unwrap() = Some((std::time::Instant::now(), computed.clone()));
     Ok(computed)
 }
