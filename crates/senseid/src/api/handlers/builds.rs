@@ -145,24 +145,42 @@ fn report(
     })
 }
 
-/// How long a computed report stays servable. The walk it summarizes
-/// (volume folder sizes, reclaim scan) took ~2.5 minutes cold on the
-/// reference machine — a doctor surface must not pay that per call.
-/// Stale-by-≤TTL is the honest trade: linked state changes on human
-/// timescales, and the boot warm-up below hides the first compute.
-const REPORT_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long a computed report stays servable without a refresh
+/// attempt. The walk it summarizes (volume folder sizes, reclaim
+/// scan) took ~2.5 minutes cold on the reference machine — longer
+/// than any sane TTL — so expiry does NOT block: a stale report is
+/// served immediately while one refresh runs in the background
+/// (stale-while-revalidate). Linked state changes on human
+/// timescales; the boot warm-up hides the first compute.
+const REPORT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 static REPORT_CACHE: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>> =
     std::sync::Mutex::new(None);
+static REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Compute (or reuse) the full report. Shared by the endpoint and the
 /// boot warm-up so the cache fills before anyone asks.
 async fn cached_report(state: &AppState) -> Result<serde_json::Value, StatusCode> {
-    if let Some((at, value)) = REPORT_CACHE.lock().unwrap().as_ref()
-        && at.elapsed() < REPORT_TTL
     {
-        return Ok(value.clone());
+        let cache = REPORT_CACHE.lock().unwrap();
+        if let Some((at, value)) = cache.as_ref() {
+            if at.elapsed() >= REPORT_TTL
+                && !REFRESHING.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                // Serve stale now; refresh behind the response.
+                let state = state.clone();
+                tokio::spawn(async move {
+                    let _ = compute_and_store(&state).await;
+                    REFRESHING.store(false, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+            return Ok(value.clone());
+        }
     }
+    compute_and_store(state).await
+}
+
+async fn compute_and_store(state: &AppState) -> Result<serde_json::Value, StatusCode> {
     let roots = registered_roots(state).await?;
     let root_config = state.pg.get_config(ROOT_KEY).await.map_err(|e| {
         tracing::error!(error = %e, "builds status: root config failed");
