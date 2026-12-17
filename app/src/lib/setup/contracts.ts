@@ -62,6 +62,16 @@ export interface DaemonWorkspaceFolder {
   abs_path: string;
   kind: string;
   role: string | null;
+  /** Canonical `sensei.repositories.id` for git/subtree roots (#19 2.1);
+   *  null until the scan registers the repository. */
+  repository_id?: string | null;
+}
+
+/** One canonical repository as the membership picker lists it (#19 2.1). */
+export interface CanonicalRepository {
+  id: string;
+  repo_key: string;
+  name: string;
 }
 
 /** A detected library — what `GET /api/libs` actually returns now. The

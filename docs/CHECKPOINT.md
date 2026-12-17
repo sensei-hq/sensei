@@ -18,10 +18,11 @@ verified on the 13:58 dojo pass ({main}, {develop},
 1.6 detach; 1.2 teams reads; 1.3 connect; 1.4 clone-on-sync.
 
 **Remaining:**
-- 2.1 backend DONE (core v0.29.38: precedence+unlink, IssueRef
-  production; sensei link/unlink/issue-refs endpoints). App UI
-  next (remove/add/merge controls), then 2.2 group-together,
-  2.3 dojo suggestions (surface TBD).
+- 2.1 DONE (core v0.29.40; sensei endpoints + Settings ·
+  Workspaces remove/add/merge controls, state tests green,
+  app typecheck clean for touched files).
+- 2.2 group-together disk reorganization next; 2.3 dojo-side
+  suggestions (surface TBD).
 - Deferred: live clone path unit-tested only (12/12 local).
 - Phase 2 (separate approval): app workspace UI, group-together,
   dojo-side suggestions.

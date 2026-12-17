@@ -164,6 +164,10 @@ pub fn create_router(state: AppState) -> Router {
             get(observatory::workspace_issue_refs),
         )
         .route(
+            "/api/workspaces/{id}/candidate-repositories",
+            get(observatory::candidate_repositories),
+        )
+        .route(
             "/api/workspaces/{id}",
             get(observatory::get_solution)
                 .put(observatory::update_solution)
@@ -2595,6 +2599,25 @@ mod tests {
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["linked"], false, "re-linking is a no-op, not a duplicate");
 
+        let (st, body) = req(
+            app.clone(),
+            "GET",
+            &format!("/api/workspaces/{ws}/candidate-repositories"),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let candidate_ids: Vec<&str> = body["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert!(
+            !candidate_ids.contains(&rid.to_string().as_str()),
+            "a linked repository is not offered as a candidate again: {body}"
+        );
+
         let (st, body) =
             req(app.clone(), "GET", &format!("/api/workspaces/{ws}/issue-refs"), None).await;
         assert_eq!(st, StatusCode::OK, "{body}");
@@ -2609,6 +2632,25 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["removed"], true, "{body}");
+
+        let (st, body) = req(
+            app.clone(),
+            "GET",
+            &format!("/api/workspaces/{ws}/candidate-repositories"),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let candidate_ids: Vec<&str> = body["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert!(
+            candidate_ids.contains(&rid.to_string().as_str()),
+            "an unlinked repository is offered as a candidate again: {body}"
+        );
 
         let (st, body) = req(
             app.clone(),

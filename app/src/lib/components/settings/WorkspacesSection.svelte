@@ -20,6 +20,9 @@
 
   let { state, api }: { state: WorkspacesSectionState; api: WorkspacesApi } = $props();
 
+  // Membership arm/open state lives on the section state (its `state`
+  // prop name here would collide with the `$state` rune).
+
   // Each role with its mark, kanji or icon (#133), so the picker shows the mark it applies.
   const glyphs = $derived(glyphMode(appState.config));
   const roleItems = $derived(roleOptions(glyphs));
@@ -71,10 +74,104 @@
               value={repo.role ?? ''}
               onchange={(v) => state.setRole(api, repo.id, v as string)}
             />
+            {#if state.confirmRemoveId === repo.id}
+              <button
+                type="button"
+                class="text-xs text-red-600 hover:text-red-700 px-1 whitespace-nowrap"
+                data-confirm-remove={repo.name}
+                onclick={() => {
+                  void state.removeRepository(api, workspace.id, repo.id);
+                  state.confirmRemoveId = null;
+                }}
+              >
+                Confirm remove
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="text-xs text-ink-mute hover:text-ink px-1 whitespace-nowrap"
+                data-remove-repo={repo.name}
+                title="Remove this repository from the workspace (it stays on disk)"
+                aria-label={`Remove ${repo.name} from ${workspace.name}`}
+                onclick={() => (state.confirmRemoveId = repo.id)}
+              >
+                Remove
+              </button>
+            {/if}
           </div>
         {/each}
       </div>
     {/if}
+
+    <div class="flex flex-wrap items-center gap-2 mt-3">
+      <button
+        type="button"
+        class="text-xs text-ink-soft hover:text-ink"
+        data-add-repo-toggle={workspace.id}
+        onclick={() => {
+          state.addOpenForId = state.addOpenForId === workspace.id ? null : workspace.id;
+          if (state.addOpenForId === workspace.id) void state.loadCandidates(api, workspace.id);
+        }}
+      >
+        Add repository
+      </button>
+      {#if state.addOpenForId === workspace.id}
+        {@const cands = state.candidatesFor(workspace.id)}
+        <Select
+          size="sm"
+          items={[
+            { label: cands ? 'Choose a repository…' : 'Loading repositories…', value: '' },
+            ...(cands ? cands.map((c) => ({ label: c.repo_key, value: c.id })) : []),
+          ]}
+          value=""
+          onchange={(v) => {
+            if (v) void state.addRepository(api, workspace.id, v as string);
+            state.addOpenForId = null;
+          }}
+        />
+      {/if}
+      <button
+        type="button"
+        class="text-xs text-ink-soft hover:text-ink"
+        data-merge-toggle={workspace.id}
+        onclick={() => {
+          state.mergeForId = state.mergeForId === workspace.id ? null : workspace.id;
+          state.mergeArmedId = null;
+        }}
+      >
+        Merge into…
+      </button>
+      {#if state.mergeForId === workspace.id}
+        {@const others = state.workspaces.filter((w) => w.id !== workspace.id)}
+        <Select
+          size="sm"
+          items={[
+            { label: 'Choose target…', value: '' },
+            ...others.map((w) => ({ label: w.name, value: w.id })),
+          ]}
+          value={state.mergeTarget[workspace.id] ?? ''}
+          onchange={(v) => (state.mergeTarget[workspace.id] = v as string)}
+        />
+        <button
+          type="button"
+          class="text-xs {state.mergeArmedId === workspace.id ? 'text-red-600 hover:text-red-700' : 'text-ink-soft hover:text-ink'}"
+          data-merge-confirm={workspace.id}
+          onclick={() => {
+            const target = state.mergeTarget[workspace.id] ?? '';
+            if (!target) return;
+            if (state.mergeArmedId !== workspace.id) {
+              state.mergeArmedId = workspace.id;
+            } else {
+              void state.mergeInto(api, workspace.id, target);
+              state.mergeArmedId = null;
+              state.mergeForId = null;
+            }
+          }}
+        >
+          {state.mergeArmedId === workspace.id ? 'Confirm merge' : 'Merge'}
+        </button>
+      {/if}
+    </div>
   </div>
 {/snippet}
 
@@ -96,7 +193,8 @@
 
   <p class="text-sm text-ink-mute leading-normal mt-0 mb-4">
     A workspace's repositories are its git checkouts and subtrees. Set each one's role; it is saved
-    as you choose it.
+    as you choose it. Remove a repository, add one from the candidates, or merge this workspace
+    into another from its card — removals keep the checkout on disk.
   </p>
 
   {#if state.placed.length === 0 && state.query.trim() !== ''}

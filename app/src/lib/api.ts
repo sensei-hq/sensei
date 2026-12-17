@@ -34,7 +34,7 @@ import type {
 import type {
   MemoryListResponse, MemoryDetail, ContextResponse,
   ProposalCreateBody, MemoryCreateBody, OutcomeBody, OutcomesBatchResponse,
-  DaemonWatchRoot, DaemonWorkspace,
+  DaemonWatchRoot, DaemonWorkspace, CanonicalRepository,
 } from './setup/contracts.js';
 import type {
   ConsolidatedRuleset, ConsolidateResult,
@@ -281,6 +281,32 @@ export function senseiApi(port: number) {
       tryPut(`/api/workspaces/${enc(id)}`, patch),
 
     tryDeleteWorkspace: (id: string) => tryDelete(`/api/workspaces/${enc(id)}`),
+
+    /** Workspace membership (#19 phase 2.1): link/unlink one canonical
+     *  repository, list a workspace's add-candidates, and merge a
+     *  workspace into a target. Results stay loud — callers roll back
+     *  optimistic UI on failure. */
+    tryLinkRepository: (workspaceId: string, repositoryId: string) =>
+      tryPost<{ ok: boolean; linked: boolean }>(`/api/workspaces/${enc(workspaceId)}/repositories`, {
+        repository_id: repositoryId,
+      }),
+    tryUnlinkRepository: (workspaceId: string, repositoryId: string) =>
+      tryDeleteJson<{ ok: boolean; removed: boolean }>(
+        `/api/workspaces/${enc(workspaceId)}/repositories/${enc(repositoryId)}`,
+      ),
+    tryListCandidateRepositories: async (
+      workspaceId: string,
+    ): Promise<ApiResult<CanonicalRepository[]>> => {
+      const r = await tryGet<{ candidates: CanonicalRepository[] }>(
+        `/api/workspaces/${enc(workspaceId)}/candidate-repositories`,
+      );
+      return r.ok ? { ok: true, data: r.data.candidates } : r;
+    },
+    tryMergeWorkspaces: (targetId: string, sourceIds: string[]) =>
+      tryPost<{ ok: boolean; merged: number }>('/api/workspaces/merge', {
+        target: targetId,
+        sources: sourceIds,
+      }),
 
     /** Error-propagating reads/writes for Settings · Workspaces (#271): a failed
      *  load is an error state, never an empty list, and a role save that fails

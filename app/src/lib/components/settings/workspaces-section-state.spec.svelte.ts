@@ -154,6 +154,10 @@ describe('WorkspacesSectionState', () => {
     tryListWorkspaces: async () => ({ ok: true as const, data: workspaces }),
     tryUpdateFolder: async () => ({ ok: true as const, data: undefined }),
     tryUpdateWorkspace: async () => ({ ok: true as const, data: undefined }),
+    tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+    tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+    tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+    tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
   });
 
   it('reports a failed load as an error, not as no workspaces', async () => {
@@ -162,6 +166,10 @@ describe('WorkspacesSectionState', () => {
       tryListWorkspaces: async () => ({ ok: false as const, error: { status: 500, message: 'boom' } }),
       tryUpdateFolder: async () => ({ ok: true as const, data: undefined }),
       tryUpdateWorkspace: async () => ({ ok: true as const, data: undefined }),
+      tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+      tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+      tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
     });
     expect(s.error).toContain('boom');
     expect(s.loading).toBe(false);
@@ -240,5 +248,126 @@ describe('WorkspacesSectionState', () => {
     await s.rename(api, 'sensei', 'oops');
     expect(s.workspaces[0].name).toBe('sensei core');
     expect(s.renameError).toContain('down');
+  });
+
+  describe('membership (#19 phase 2.1)', () => {
+    const memberFolder = folder({
+      id: 'root',
+      name: 'sensei',
+      path: '/w/sensei',
+      kind: 'git',
+      repository_id: 'repo-1',
+    });
+    const wsx = workspace({ id: 'ws1', name: 'one', folders: [memberFolder] });
+    const empty2 = workspace({ id: 'ws2', name: 'two', folders: [] });
+
+    it('removes a repository by canonical id, optimistically', async () => {
+      const removed: Array<[string, string]> = [];
+      const api = {
+        ...okApi([wsx]),
+        tryUnlinkRepository: async (w: string, r: string) => {
+          removed.push([w, r]);
+          return { ok: true as const, data: { ok: true } };
+        },
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.removeRepository(api, 'ws1', 'root');
+      expect(removed).toEqual([['ws1', 'repo-1']]);
+      expect(repositoriesOf(s.workspaces[0])).toEqual([]);
+      expect(s.membershipError).toBeNull();
+    });
+
+    it('rolls a removal back and says so when the daemon refuses', async () => {
+      const api = {
+        ...okApi([wsx]),
+        tryUnlinkRepository: async () => ({
+          ok: false as const,
+          error: { status: 500, message: 'down' },
+        }),
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.removeRepository(api, 'ws1', 'root');
+      expect(repositoriesOf(s.workspaces[0]).map((f) => f.id)).toEqual(['root']);
+      expect(s.membershipError).toContain('down');
+      expect(s.saveNotice).toMatchObject({
+        tone: 'fault',
+        title: expect.stringMatching(/^Couldn't remove /),
+      });
+    });
+
+    it('adds a repository by id and reloads the truth', async () => {
+      const linked: string[] = [];
+      let lists = 0;
+      const api = {
+        tryListWorkspaces: async () => {
+          lists += 1;
+          return { ok: true as const, data: [wsx, empty2] };
+        },
+        tryUpdateFolder: async () => ({ ok: true as const, data: undefined }),
+        tryUpdateWorkspace: async () => ({ ok: true as const, data: undefined }),
+        tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryLinkRepository: async (_w: string, r: string) => {
+          linked.push(r);
+          return { ok: true as const, data: { ok: true } };
+        },
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.addRepository(api, 'ws2', 'repo-9');
+      expect(linked).toEqual(['repo-9']);
+      expect(lists).toBe(2); // initial load plus the post-add reload
+    });
+
+    it('merges a workspace into its target by id and reloads', async () => {
+      const merged: Array<[string, string[]]> = [];
+      const api = {
+        ...okApi([wsx, empty2]),
+        tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async (t: string, sources: string[]) => {
+          merged.push([t, sources]);
+          return { ok: true as const, data: { ok: true } };
+        },
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.mergeInto(api, 'ws1', 'ws2');
+      expect(merged).toEqual([['ws2', ['ws1']]]);
+    });
+
+    it('loads candidates once per workspace and caches them', async () => {
+      let calls = 0;
+      const api = {
+        ...okApi([wsx]),
+        tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => {
+          calls += 1;
+          return {
+            ok: true as const,
+            data: [{ id: 'repo-9', repo_key: 'github.com/o/r', name: 'r' }],
+          };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadCandidates(api, 'ws1');
+      await s.loadCandidates(api, 'ws1');
+      expect(calls).toBe(1);
+      expect(s.candidatesFor('ws1')?.map((c) => c.id)).toEqual(['repo-9']);
+      expect(s.candidatesFor('ws2')).toBeUndefined(); // not loaded ≠ empty
+    });
   });
 });

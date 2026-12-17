@@ -12,7 +12,11 @@
 // `[]`, which read as "no workspaces" — a fabricated empty.
 import { failureNotice } from '@sensei/ui';
 import { failureReason, type ApiResult } from '$lib/api.js';
-import type { DaemonWorkspace, DaemonWorkspaceFolder } from '$lib/setup/contracts.js';
+import type {
+  CanonicalRepository,
+  DaemonWorkspace,
+  DaemonWorkspaceFolder,
+} from '$lib/setup/contracts.js';
 import { ROLES } from '$lib/setup/types.js';
 import type { GlyphMode } from '$lib/glyphs';
 
@@ -71,11 +75,16 @@ export function matchesSearch(p: DaemonWorkspace, query: string): boolean {
   );
 }
 
-/** The two calls the screen needs, injected so the state is testable. */
+/** The calls the screen needs, injected so the state is testable. */
 export interface WorkspacesApi {
   tryListWorkspaces: () => Promise<ApiResult<DaemonWorkspace[]>>;
   tryUpdateFolder: (id: string, patch: { role?: string | null }) => Promise<ApiResult<void>>;
   tryUpdateWorkspace: (id: string, patch: object) => Promise<ApiResult<void>>;
+  /** Membership (#19 phase 2.1): link/unlink one canonical repository. */
+  tryLinkRepository: (workspaceId: string, repositoryId: string) => Promise<ApiResult<unknown>>;
+  tryUnlinkRepository: (workspaceId: string, repositoryId: string) => Promise<ApiResult<unknown>>;
+  tryListCandidateRepositories: (workspaceId: string) => Promise<ApiResult<CanonicalRepository[]>>;
+  tryMergeWorkspaces: (targetId: string, sourceIds: string[]) => Promise<ApiResult<unknown>>;
 }
 
 export class WorkspacesSectionState {
@@ -86,6 +95,19 @@ export class WorkspacesSectionState {
   roleError = $state<string | null>(null);
   /** The last failed rename, shown until the next attempt. */
   renameError = $state<string | null>(null);
+  /** The last failed membership change (remove/add/merge, #19 2.1). */
+  membershipError = $state<string | null>(null);
+  /** Add-picker candidates per workspace, loaded lazily on first use. */
+  candidates = $state<Record<string, CanonicalRepository[]>>({});
+  /** Membership control arm/open state (#19 2.1): removal and merge are
+   *  two-click (arm, then confirm) so a stray click never detaches or
+   *  absorbs a workspace. Lives here because the component's `state`
+   *  prop name collides with the `$state` rune. */
+  confirmRemoveId = $state<string | null>(null);
+  addOpenForId = $state<string | null>(null);
+  mergeForId = $state<string | null>(null);
+  mergeArmedId = $state<string | null>(null);
+  mergeTarget = $state<Record<string, string>>({});
   /** What the last failed save names, and why — for its Notice. */
   #saveTitle = $state<string | null>(null);
   #saveWhy = $state<string | null>(null);
@@ -152,6 +174,112 @@ export class WorkspacesSectionState {
       this.#saveTitle = `Couldn't save the role for ${target.name}`;
       this.#saveWhy = failureReason(res.error);
     }
+  }
+
+  /** The add-picker candidates for a workspace — `undefined` until
+   *  loaded, which is NOT the same as an empty candidate list. */
+  candidatesFor(workspaceId: string): CanonicalRepository[] | undefined {
+    return this.candidates[workspaceId];
+  }
+
+  /** Load a workspace's add-candidates once; a failure is a Notice, not
+   *  a cached empty (the next focus retries). */
+  async loadCandidates(api: WorkspacesApi, workspaceId: string): Promise<void> {
+    if (workspaceId in this.candidates) return;
+    const res = await api.tryListCandidateRepositories(workspaceId);
+    if (res.ok) {
+      this.candidates[workspaceId] = res.data;
+    } else {
+      this.#membershipFail(`Couldn't list repositories to add`, failureReason(res.error));
+    }
+  }
+
+  /** Remove a folder's canonical repository from its workspace (#19 2.1):
+   *  optimistic — every folder row of that repository leaves the card at
+   *  once, and comes back if the daemon refuses. */
+  async removeRepository(
+    api: WorkspacesApi,
+    workspaceId: string,
+    folderId: string,
+  ): Promise<void> {
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    const folder = ws?.folders.find((f) => f.id === folderId);
+    if (!ws || !folder) return;
+    const repositoryId = folder.repository_id;
+    if (!repositoryId) {
+      this.#membershipFail(
+        `Couldn't remove ${folder.name}`,
+        'it has no canonical repository id yet — rescan the folder first',
+      );
+      return;
+    }
+    const previous = ws.folders;
+    ws.folders = ws.folders.filter((f) => f.repository_id !== repositoryId);
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryUnlinkRepository(workspaceId, repositoryId);
+    if (!res.ok) {
+      ws.folders = previous;
+      this.#membershipFail(
+        `Couldn't remove ${folder.name} from ${ws.name}`,
+        failureReason(res.error),
+      );
+    } else {
+      delete this.candidates[workspaceId];
+    }
+  }
+
+  /** Add a canonical repository to a workspace (#19 2.1): links, drops
+   *  the stale candidate cache, and reloads so the card shows the
+   *  repository's real folder rows. */
+  async addRepository(
+    api: WorkspacesApi,
+    workspaceId: string,
+    repositoryId: string,
+  ): Promise<void> {
+    if (!repositoryId) return;
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryLinkRepository(workspaceId, repositoryId);
+    if (!res.ok) {
+      this.#membershipFail(`Couldn't add that repository`, failureReason(res.error));
+      return;
+    }
+    delete this.candidates[workspaceId];
+    await this.load(api);
+  }
+
+  /** Merge one workspace into another (#19 2.1): the source workspace
+   *  is absorbed by the target. Reloads on success; a refusal is a
+   *  Notice and nothing reloads. */
+  async mergeInto(
+    api: WorkspacesApi,
+    sourceId: string,
+    targetId: string,
+  ): Promise<void> {
+    if (sourceId === targetId) return;
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryMergeWorkspaces(targetId, [sourceId]);
+    if (!res.ok) {
+      const src = this.workspaces.find((w) => w.id === sourceId)?.name ?? 'workspace';
+      const tgt = this.workspaces.find((w) => w.id === targetId)?.name ?? 'target';
+      this.#membershipFail(
+        `Couldn't merge ${src} into ${tgt}`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    await this.load(api);
+  }
+
+  #membershipFail(title: string, why: string): void {
+    this.membershipError = `${title}: ${why}`;
+    this.#saveTitle = title;
+    this.#saveWhy = why;
   }
 }
 

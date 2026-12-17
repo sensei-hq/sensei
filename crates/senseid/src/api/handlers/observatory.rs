@@ -408,6 +408,43 @@ pub(crate) async fn unlink_repository(
     })))
 }
 
+/// `GET /api/workspaces/{id}/candidate-repositories` — canonical
+/// repositories NOT linked to this workspace: the membership picker's
+/// choices (#19 phase 2.1 UI).
+pub(crate) async fn candidate_repositories(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+        )
+    })?;
+    let rows = state
+        .pg
+        .candidate_repositories_for_workspace(&workspace_id)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "candidate_repositories failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e})),
+            )
+        })?;
+    let candidates: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(rid, repo_key, name)| {
+            serde_json::json!({ "id": rid, "repo_key": repo_key, "name": name })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "candidates": candidates,
+    })))
+}
+
 /// `GET /api/workspaces/{id}/issue-refs` — the workspace's live tracker
 /// issues as dojo-protocol `IssueRef`s (#19 phase 2.1 production mapping).
 pub(crate) async fn workspace_issue_refs(
