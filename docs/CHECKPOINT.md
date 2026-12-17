@@ -6,8 +6,11 @@ clone-on-sync, daemon-owned tracked branches).
 code: core v0.29.36 (`0193956c` team_connect + `d70ef0a2` bump)
 pinned in sensei; `POST /api/auth/connect-team` links matched
 repos, clones missing under a chosen watch root, enqueues first
-scans. Live verification pending: rebuilt daemon + OAuth
-re-sign-in (both personas lack stored provider tokens today).
+scans. Daemon rebuilt from develop and restarted live:
+`tracked_branches` DDL applied, teams/connect routes serve
+(backup binary `/tmp/senseid-0.21.1.bak`). StorySmith live
+connect BLOCKED on OAuth re-sign-in: no stored provider tokens,
+memberships `authenticating`, seeding 0/221 until a pass completes.
 
 **Done:** roots cleaned; 1.1 org tagging; 1.5 tracked branches;
 1.6 detach; 1.2 teams reads; 1.3 connect; 1.4 clone-on-sync.

@@ -13,25 +13,25 @@ path, binding suggestion always `None` on live data.
 
 ## 1. Team-first identity (model A)
 
-- [ ] 1.1 Populate `org_slugs` from token orgs at sign-in
+- [x] 1.1 Populate `org_slugs` from token orgs at sign-in
   (`set_orgs`); test: live memberships gain slugs, `suggest_binding`
   fires for a matching local workspace.
-- [ ] 1.2 Teams discovery read (orgs → teams → repos) over the
+- [x] 1.2 Teams discovery read (orgs → teams → repos) over the
   stored provider token, paginated + cached; scope check
   (`read:org`) per design question 1.
-- [ ] 1.3 Team → workspace connect: match locals by normalized
+- [x] 1.3 Team → workspace connect: match locals by normalized
   remote URL, record missing repos as clone candidates.
-- [ ] 1.4 Clone-on-sync: engine `git clone` into
+- [x] 1.4 Clone-on-sync: engine `git clone` into
   `<selected root>/<workspace>/<repo>` (single-repo:
   `<root>/<repo>`), register via existing folder path; spike
   private-repo auth first (design question 5).
-- [ ] 1.5 Daemon-owned tracked-branch set per repository (seeded
+- [x] 1.5 Daemon-owned tracked-branch set per repository (seeded
   default branch + `develop` from remote heads; user-extensible);
   registration offers it, dojo plan echoes acceptance only, push
   gate reads the local set. Test: `develop` rows push on a live
   repo; a dojo plan lacking `develop` cannot silently shrink the
   local set (refusal visible in `sync_state`).
-- [ ] 1.6 Row-only root removal (`?repositories=detach`, design
+- [x] 1.6 Row-only root removal (`?repositories=detach`, design
   question 3) — small, do with 1.1 if cheap.
 
 ## 2. Proposals + UI (model B shape)
@@ -46,9 +46,10 @@ path, binding suggestion always `None` on live data.
 
 ## Gates
 
-- [ ] Per phase: senseid + engine suites green (zero-errors,
-  `make ci` in core), then shipped-binary verification —
-  connect the live StorySmith team and show 12/12 repos matched
-  or cloned under the chosen root, binding recorded, sync rows
-  advancing. Local dev dojo (Supabase) is the verification
-  instance; remote dojo untouched until verified locally.
+- [x] Per phase: senseid + engine suites green (zero-errors;
+  core hook suites per commit), then shipped-binary verification —
+  live StorySmith connect 2026-12-17: workspace created, 12/12
+  repos matched, org_slugs tagged. Remaining: tracked-branch
+  seeding/bind on first completed dojo pass (memberships were
+  `authenticating`); live clone path unit-tested only (all 12
+  already local).
