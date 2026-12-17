@@ -152,6 +152,18 @@ pub fn create_router(state: AppState) -> Router {
         )
         .route("/api/workspaces/merge", post(observatory::merge_workspaces))
         .route(
+            "/api/workspaces/{id}/repositories",
+            post(observatory::link_repository),
+        )
+        .route(
+            "/api/workspaces/{id}/repositories/{repository_id}",
+            delete(observatory::unlink_repository),
+        )
+        .route(
+            "/api/workspaces/{id}/issue-refs",
+            get(observatory::workspace_issue_refs),
+        )
+        .route(
             "/api/workspaces/{id}",
             get(observatory::get_solution)
                 .put(observatory::update_solution)
@@ -2537,6 +2549,93 @@ mod tests {
             None,
         )
         .await;
+    }
+
+    /// **WORKSPACE MEMBERSHIP ENDPOINTS LINK/UNLINK ONE REPOSITORY (#19 2.1).**
+    ///
+    /// Add is idempotent (manual source), remove reports whether a row
+    /// existed, and issue-refs on a trackerless workspace is an honest
+    /// empty list. Mutations that must break this test: silent re-link
+    /// duplicates, unlink deleting the repository row itself, or
+    /// issue-refs erroring instead of answering.
+    #[tokio::test]
+    async fn workspace_repository_link_unlink_and_issue_refs_endpoints() {
+        let (app, state) = test_app().await;
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let ws = state
+            .pg
+            .create_workspace(&format!("_test:membership:{uniq}"), None, None)
+            .await
+            .unwrap();
+        let (rid,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'member') RETURNING id",
+        )
+        .bind(format!("github.com/test/member-{uniq}"))
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/repositories"),
+            Some(serde_json::json!({ "repository_id": rid.to_string() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["linked"], true, "{body}");
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/repositories"),
+            Some(serde_json::json!({ "repository_id": rid.to_string() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["linked"], false, "re-linking is a no-op, not a duplicate");
+
+        let (st, body) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/issue-refs"), None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["refs"], serde_json::json!([]), "no trackers yet → empty refs");
+
+        let (st, body) = req(
+            app.clone(),
+            "DELETE",
+            &format!("/api/workspaces/{ws}/repositories/{rid}"),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["removed"], true, "{body}");
+
+        let (st, body) = req(
+            app.clone(),
+            "DELETE",
+            &format!("/api/workspaces/{ws}/repositories/{rid}"),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["removed"], false, "second unlink finds nothing");
+
+        // Unlink never deletes the repository itself.
+        let (kept,): (bool,) = sqlx_core::query_as::query_as(
+            "SELECT EXISTS (SELECT 1 FROM sensei.repositories WHERE id = $1)",
+        )
+        .bind(rid)
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        assert!(kept);
+
+        sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
+            .bind(rid)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+        state.pg.delete_workspace(&ws).await.ok();
     }
 
     /// `POST /api/repos/{id}/exclude` IS a prune now: it used to delete nodes and

@@ -324,6 +324,125 @@ pub(crate) async fn merge_workspaces(
     Ok(Json(serde_json::json!({ "ok": true, "merged": merged })))
 }
 
+/// `POST /api/workspaces/{id}/repositories` — link one canonical repository
+/// into a workspace (#19 phase 2.1). Idempotent: `linked` is false when the
+/// junction row already existed. (Distinct from the legacy folder-name
+/// attach below: this takes the canonical `repositories.id`.)
+#[derive(Deserialize)]
+pub(crate) struct LinkRepositoryBody {
+    repository_id: String,
+}
+
+pub(crate) async fn link_repository(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<LinkRepositoryBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+        )
+    })?;
+    let repository_id = uuid::Uuid::parse_str(&body.repository_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "repository_id is not a valid uuid"})),
+        )
+    })?;
+    let linked = state
+        .pg
+        .link_repository_to_workspace(&workspace_id, &repository_id, "manual")
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "link_repository failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e})),
+            )
+        })?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "linked": linked,
+        "workspace_id": workspace_id,
+        "repository_id": repository_id,
+    })))
+}
+
+/// `DELETE /api/workspaces/{id}/repositories/{repository_id}` — remove one
+/// repository from a workspace (#19 phase 2.1). Junction row only: the
+/// repository and its folders survive. `removed` reports whether a row
+/// existed; unlinking a non-member is a 200 no-op.
+pub(crate) async fn unlink_repository(
+    State(state): State<AppState>,
+    Path((id, repository_id)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+        )
+    })?;
+    let repository_id = uuid::Uuid::parse_str(&repository_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "repository_id is not a valid uuid"})),
+        )
+    })?;
+    let removed = state
+        .pg
+        .unlink_repository_from_workspace(&workspace_id, &repository_id)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "unlink_repository failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e})),
+            )
+        })?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "removed": removed,
+        "workspace_id": workspace_id,
+        "repository_id": repository_id,
+    })))
+}
+
+/// `GET /api/workspaces/{id}/issue-refs` — the workspace's live tracker
+/// issues as dojo-protocol `IssueRef`s (#19 phase 2.1 production mapping).
+pub(crate) async fn workspace_issue_refs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+        )
+    })?;
+    let refs = sensei_engine::tracker::refs::issue_refs_for_workspace(&state.pg, workspace_id)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "workspace_issue_refs failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e})),
+            )
+        })?;
+    let refs = serde_json::to_value(&refs).map_err(|e| {
+        tracing::error!(error = %e, "workspace_issue_refs serialize failed");
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+    })?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "refs": refs,
+    })))
+}
+
 pub(crate) async fn add_solution_repo(
     State(state): State<AppState>,
     Path(id): Path<String>,

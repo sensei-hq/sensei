@@ -18,9 +18,11 @@ verified on the 13:58 dojo pass ({main}, {develop},
 1.6 detach; 1.2 teams reads; 1.3 connect; 1.4 clone-on-sync.
 
 **Remaining:**
-- Live verification DONE (above). Deferred/honest gaps: live
-  clone path unit-tested only (12/12 already local); workspace
-  dojo binding is the existing suggest/bind flow (tags now live).
+- 2.1 backend DONE (core v0.29.38: precedence+unlink, IssueRef
+  production; sensei link/unlink/issue-refs endpoints). App UI
+  next (remove/add/merge controls), then 2.2 group-together,
+  2.3 dojo suggestions (surface TBD).
+- Deferred: live clone path unit-tested only (12/12 local).
 - Phase 2 (separate approval): app workspace UI, group-together,
   dojo-side suggestions.
 
