@@ -9,17 +9,18 @@ repos, clones missing under a chosen watch root, enqueues first
 scans. Daemon rebuilt from develop and restarted live:
 `tracked_branches` DDL applied, teams/connect routes serve
 (backup binary `/tmp/senseid-0.21.1.bak`). StorySmith live
-connect BLOCKED on OAuth re-sign-in: no stored provider tokens,
-memberships `authenticating`, seeding 0/221 until a pass completes.
+connect verified live after OAuth re-sign-in: StorySmith
+workspace created, 12/12 matched, org_slugs tagged. Seeding
+verified on the 13:58 dojo pass ({main}, {develop},
+{main,develop} per remote).
 
 **Done:** roots cleaned; 1.1 org tagging; 1.5 tracked branches;
 1.6 detach; 1.2 teams reads; 1.3 connect; 1.4 clone-on-sync.
 
 **Remaining:**
-- Live verification: build senseid, restart daemon (DDL boot
-  deploy adds tracked_branches), re-sign-in OAuth, call teams +
-  connect-team for StorySmith (expect 12 matched under
-  sensei-hq), confirm suggest_binding + tracked seeding.
+- Live verification DONE (above). Deferred/honest gaps: live
+  clone path unit-tested only (12/12 already local); workspace
+  dojo binding is the existing suggest/bind flow (tags now live).
 - Phase 2 (separate approval): app workspace UI, group-together,
   dojo-side suggestions.
 
