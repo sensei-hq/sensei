@@ -328,6 +328,11 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/auth/personas/{label}/default", post(crate::api::handlers::auth::make_default))
         .route("/api/auth/keychain/approve", post(crate::api::handlers::auth::approve_keychain))
         .route("/api/auth/orgs", get(crate::api::handlers::auth::orgs))
+        .route("/api/auth/teams", get(crate::api::handlers::auth::teams))
+        .route(
+            "/api/auth/team-repos/{org}/{team}",
+            get(crate::api::handlers::auth::team_repos),
+        )
         .route("/api/tasks/kinds", get(crate::api::handlers::tasks::list_kinds))
         .route("/api/tasks/queue", get(crate::api::handlers::tasks::queue_listing))
         .route("/api/tasks/abandoned", get(crate::api::handlers::tasks::abandoned))
