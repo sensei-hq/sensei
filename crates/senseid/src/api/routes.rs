@@ -333,6 +333,10 @@ pub fn create_router(state: AppState) -> Router {
             "/api/auth/team-repos/{org}/{team}",
             get(crate::api::handlers::auth::team_repos),
         )
+        .route(
+            "/api/auth/connect-team",
+            post(crate::api::handlers::auth::connect_team),
+        )
         .route("/api/tasks/kinds", get(crate::api::handlers::tasks::list_kinds))
         .route("/api/tasks/queue", get(crate::api::handlers::tasks::queue_listing))
         .route("/api/tasks/abandoned", get(crate::api::handlers::tasks::abandoned))
