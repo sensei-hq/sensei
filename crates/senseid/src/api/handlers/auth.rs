@@ -1115,6 +1115,20 @@ pub(crate) async fn orgs(
                         .collect()
                 })
                 .unwrap_or_default();
+            // Tag this persona's memberships with the orgs its token can
+            // see, so binding inference can suggest workspaces (#19 1.1).
+            // Fail-open: the list itself is the provisioning input; a
+            // tagging failure is logged, never served as an empty list.
+            let slugs: Vec<String> = orgs
+                .iter()
+                .filter_map(|o| o["login"].as_str().map(str::to_owned))
+                .collect();
+            if let Err(e) =
+                sensei_engine::dojo::memberships::tag_orgs_for_persona(&state.pg, &persona, &slugs)
+                    .await
+            {
+                tracing::warn!(persona = %persona, error = %e, "orgs: membership org tagging failed");
+            }
             Json(serde_json::json!({ "ok": true, "persona": persona, "orgs": orgs }))
         }
         Ok(r) => {
