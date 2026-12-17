@@ -2453,6 +2453,83 @@ mod tests {
         assert!(state.pg.get_watch_root(&id).await.unwrap().is_none(), "the root row is gone");
     }
 
+    /// **DETACHING A SUB-ROOT HANDS ITS FOLDERS TO THE COVERING PARENT ROOT
+    /// AND DELETES ONLY THE ROW (#19 1.6).**
+    ///
+    /// The paused sub-roots under `~/Developer` were removable only by
+    /// hand-SQL: `keep` pauses (row stays), `remove` prunes the graph.
+    /// Detach is the third decision for a root whose parent already watches
+    /// the same tree. Mutations that must break this test: detach without a
+    /// covering parent succeeding, folders staying pointed at the deleted
+    /// row (cascade takes them), or the child row surviving.
+    #[tokio::test]
+    async fn detaching_a_sub_root_reassigns_its_folders_to_the_parent() {
+        let (app, state) = test_app().await;
+        let (parent_id, parent_root, _dir) = seed_root_with_two_repos(&app, &state).await;
+        let child_path = format!("{parent_root}/b");
+
+        let (status, body) = req(
+            app.clone(),
+            "POST",
+            "/api/scan/roots",
+            Some(serde_json::json!({ "path": child_path, "excluded": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let child_id = uuid::Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
+
+        // The b folder currently sits under the parent; hand it to the child
+        // root the way a scan under the sub-root would have.
+        sqlx_core::query::query("UPDATE sensei.folders SET root_id = $2 WHERE abs_path = $1")
+            .bind(&child_path)
+            .bind(child_id)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+
+        let (status, body) = req(
+            app.clone(),
+            "DELETE",
+            &format!("/api/scan/roots/{child_id}?repositories=detach"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["detached"], true, "{body}");
+        assert_eq!(body["folders_moved"], 1, "{body}");
+        assert!(folder_exists(&state, &child_path).await, "detach prunes nothing");
+        let (root_id,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "SELECT root_id FROM sensei.folders WHERE abs_path = $1",
+        )
+        .bind(&child_path)
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        assert_eq!(root_id, parent_id, "the folder now belongs to the covering parent");
+        assert!(
+            state.pg.get_watch_root(&child_id).await.unwrap().is_none(),
+            "the sub-root row is gone"
+        );
+
+        // No covering parent → detach is not a decision that can be honoured.
+        let (status, _) = req(
+            app.clone(),
+            "DELETE",
+            &format!("/api/scan/roots/{parent_id}?repositories=detach"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "detach needs a covering parent root");
+
+        let _ = req(
+            app,
+            "DELETE",
+            &format!("/api/scan/roots/{parent_id}?repositories=remove"),
+            None,
+        )
+        .await;
+    }
+
     /// `POST /api/repos/{id}/exclude` IS a prune now: it used to delete nodes and
     /// one folder row and add no exclusion, so the next scan brought it back.
     ///

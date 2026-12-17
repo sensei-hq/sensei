@@ -2,30 +2,29 @@
 
 **Slice:** sync-workspace-identity phase 1 (team-first workspaces,
 clone-on-sync, daemon-owned tracked branches).
-**State:** spec `f9117ef24`. 1.1 shipped (core v0.29.33). 1.5
-shipped in code: core v0.29.34 (`d1351bd9` DDL+store, `e9770d64`
-seed+gate) — `repositories.tracked_branches` seeded default +
-develop via ls-remote, push gate reads local set, dojo plan is
-acceptance echo (`not_in_dojo_plan` skip). Sensei pin + app labels
-in flight. Live DB column lands on next daemon boot deploy.
+**State:** spec `f9117ef24`. 1.1 (core v0.29.33), 1.5 (core
+v0.29.34, sensei `eb7a95c6b`) shipped. 1.6 detach shipped in code:
+core v0.29.35 (`0869c4ed` store + `97565c80` bump) pinned in
+sensei with handler + routes test green. Live DB column
+`tracked_branches` lands on next daemon boot deploy.
 
 **Done:**
-- Roots cleaned to `~/Developer` + `~/Work`.
-- 1.1 org tagging; 1.5 tracked-branch store, seeding, gate, offer.
+- Roots cleaned; 1.1 org tagging; 1.5 tracked branches end-to-end;
+  1.6 `?repositories=detach` (folders → covering parent, row only).
 
-**Remaining (phase 1, in order):**
-- 1.6 detach root removal (`?repositories=detach`).
-- 1.2 teams discovery (`read:org` scope check); 1.3 connect;
-  1.4 clone-on-sync; live StorySmith verification (daemon rebuild
-  + restart applies DDL, seeds tracked sets, tags org slugs).
+**Remaining (phase 1):**
+- 1.2 teams discovery (`read:org` scope check live first).
+- 1.3 connect (team → workspace, match locals by remote URL).
+- 1.4 clone-on-sync (git clone under selected watch root).
+- Live verification: rebuild daemon, restart, apply DDL, seed
+  tracked sets, tag org slugs, connect StorySmith team.
 
 **Next command:**
-`cargo test -p senseid --bin senseid delete_watch_root` (sensei/)
-— baseline for 1.6.
+`gh api user/orgs --jq length` with the persona token path —
+verify `read:org` before writing teams reads (design Q1).
 
-**Open questions:** `read:org` on current grants; private-repo
-clone auth spike; dojo web repo (phase 2); dojo-side storage of
-offered tracked branches (dojo repo work, plan echo until then).
+**Open questions:** private-repo clone auth spike; dojo-side
+tracked-branch storage (dojo repo); dojo web repo (phase 2).
 
 **Known-broken (pre-existing, not this slice):** forge_mirror
 pull errors; `GET /api/index/doctor` hangs on live data; SDLC
