@@ -1119,10 +1119,8 @@ pub(crate) async fn orgs(
             // see, so binding inference can suggest workspaces (#19 1.1).
             // Fail-open: the list itself is the provisioning input; a
             // tagging failure is logged, never served as an empty list.
-            let slugs: Vec<String> = orgs
-                .iter()
-                .filter_map(|o| o["login"].as_str().map(str::to_owned))
-                .collect();
+            let slugs: Vec<String> =
+                orgs.iter().filter_map(|o| o["login"].as_str().map(str::to_owned)).collect();
             if let Err(e) =
                 sensei_engine::dojo::memberships::tag_orgs_for_persona(&state.pg, &persona, &slugs)
                     .await
@@ -1277,20 +1275,17 @@ pub(crate) async fn connect_team(
         .collect();
 
     let workspace_name = b.name.clone().unwrap_or_else(|| b.team.clone());
-    let report = match sensei_engine::dojo::team_connect::connect_team(
-        &state.pg,
-        &workspace_name,
-        &repos,
-    )
-    .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            return Json(serde_json::json!({
-                "ok": false, "persona": persona, "error": e,
-            }));
-        }
-    };
+    let report =
+        match sensei_engine::dojo::team_connect::connect_team(&state.pg, &workspace_name, &repos)
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                return Json(serde_json::json!({
+                    "ok": false, "persona": persona, "error": e,
+                }));
+            }
+        };
 
     let mut cloned: Vec<String> = Vec::new();
     let mut clone_errors: Vec<serde_json::Value> = Vec::new();
@@ -1327,8 +1322,7 @@ pub(crate) async fn connect_team(
                 slug,
                 &repo.name,
             );
-            match sensei_engine::dojo::team_connect::clone_repository(&repo.clone_url, &dest)
-                .await
+            match sensei_engine::dojo::team_connect::clone_repository(&repo.clone_url, &dest).await
             {
                 Ok(()) => {
                     let task = sensei_engine::tasks::Task::for_folder(
@@ -1358,6 +1352,10 @@ pub(crate) async fn connect_team(
 }
 
 fn value_str<'a>(v: &'a serde_json::Value, key: &str) -> &'a str {
+    // Genuine empty: a missing GitHub field reads as "", and the empty
+    // clone_url/name then fails normalization downstream (missing list),
+    // never a fabricated repo.
+    #[allow(clippy::manual_unwrap_or_default)]
     match v[key].as_str() {
         Some(s) => s,
         None => "",
@@ -1366,9 +1364,7 @@ fn value_str<'a>(v: &'a serde_json::Value, key: &str) -> &'a str {
 
 /// The stored provider token for a persona, or the same loud error `orgs`
 /// serves — never an empty success a caller could mistake for "no teams".
-async fn provider_token_for_persona(
-    persona: &str,
-) -> Result<String, Json<serde_json::Value>> {
+async fn provider_token_for_persona(persona: &str) -> Result<String, Json<serde_json::Value>> {
     let who = persona.to_string();
     match tokio::task::spawn_blocking(move || session::load_provider_token(&who)).await {
         Ok(Ok(t)) => Ok(t),

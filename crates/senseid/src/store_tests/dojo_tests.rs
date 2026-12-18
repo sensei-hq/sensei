@@ -247,9 +247,8 @@ async fn connect_team_links_matched_repos_and_reports_missing() {
     let repos = vec![repo("widget"), repo("gadget")];
     let ws_name = format!("teamws{salt}");
 
-    let report = sensei_engine::dojo::team_connect::connect_team(&s, &ws_name, &repos)
-        .await
-        .unwrap();
+    let report =
+        sensei_engine::dojo::team_connect::connect_team(&s, &ws_name, &repos).await.unwrap();
     assert!(report.workspace_created);
     assert_eq!(report.matched, vec![key.clone()]);
     assert_eq!(report.missing.len(), 1);
@@ -264,9 +263,8 @@ async fn connect_team_links_matched_repos_and_reports_missing() {
     assert_eq!(n, 1, "the matched repo is linked exactly once");
 
     // Re-connect is idempotent: same workspace, no duplicate junction rows.
-    let again = sensei_engine::dojo::team_connect::connect_team(&s, &ws_name, &repos)
-        .await
-        .unwrap();
+    let again =
+        sensei_engine::dojo::team_connect::connect_team(&s, &ws_name, &repos).await.unwrap();
     assert!(!again.workspace_created);
     assert_eq!(again.workspace_id, report.workspace_id);
     let (n,): (i64,) = sqlx_core::query_as::query_as(
