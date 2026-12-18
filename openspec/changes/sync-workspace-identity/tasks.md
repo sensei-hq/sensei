@@ -36,12 +36,12 @@ path, binding suggestion always `None` on live data.
 
 ## 2. Proposals + UI (model B shape)
 
-- [ ] 2.1 App workspace UI: remove/add repo, merge workspaces;
+- [x] 2.1 App workspace UI: remove/add repo, merge workspaces;
   stored membership overrides scan grouping in
   `resolve_workspace` precedence.
-- [ ] 2.2 Group-together disk reorganization action (opt-in;
+- [x] 2.2 Group-together disk reorganization action (opt-in;
   `abs_path` updates, watcher re-register).
-- [ ] 2.3 Dojo-side group suggestions → workspace proposal →
+- [x] 2.3 Dojo-side group suggestions → workspace proposal →
   GitHub team creation suggestion (surface per design question 2).
 
 ## Gates
