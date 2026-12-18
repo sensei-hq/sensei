@@ -1,28 +1,38 @@
 # Checkpoint (current)
 
-**Slice:** sync-workspace-identity phase 2.2 (group-together disk
-reorganization) — DONE in code, live check pending daemon rebuild.
-**State:** core v0.29.41 (`d0f95767`): store member-folders +
-set-folder-path (`8c2f0e80`), manual-vs-scan precedence fix
-(`e1830512`, repairs #14 flip broken by 2.1). Sensei `465e913dd`:
-`POST /api/workspaces/{id}/group-together` + Settings controls;
-2.1 handlers moved to shared resolver (meta-test was red).
-Both repos pushed; core `make ci` green, senseid 573 green,
-app check 0 errors.
+**Slice:** sync-workspace-identity 2.2 group-together — shipped in
+code and pushed; daemon reinstall + final live recheck IN FLIGHT.
+**State:** core v0.29.42 (`f7947d54`): member-folders + set-folder-path
+(`8c2f0e80`), manual-vs-scan precedence fix (`e1830512`, repairs #14
+flip), nullable repo_key decode (`9b4fc7ff`). Sensei `12a39ee21`:
+group-together endpoint + Settings controls, shared resolver,
+null repo_key end-to-end. All pushed. Core `make ci` green;
+senseid 573 green; app check 0 errors.
 
-**Done:** 2.1 backend+UI; 2.2 backend+UI (move/clone under
-`<root>/<workspace>/<repo>`, per-repo outcomes, junction untouched).
+**Done:** 2.1 backend+UI; 2.2 backend+UI. Live (v0.29.41 daemon):
+group-together moved scratch repo under ~/Developer layout +
+missing_local, issue-refs [], unlink works. That check found the
+null repo_key 500 (30 remote-less repos live) — fixed in v0.29.42.
+
+**IN FLIGHT at checkpoint:** daemon rebuild+swap command running
+(build release, backup to /tmp/senseid-live-v41.bak, brew services
+stop, cp to Cellar 0.21.1 bin/senseid, codesign -f -s -, start).
+Binary target/release/senseid in sensei/.
 
 **Remaining:**
-- Rebuild daemon binary (predates 2.1+2.2 endpoints), restart,
-  live-check both endpoint sets on a scratch workspace.
-- 2.3 dojo-side suggestions (surface TBD — dojo web repo unknown).
-- Deferred: live clone path unit-tested only (12/12 local).
+- Confirm daemon up on v0.29.42; rerun live: candidates on scratch
+  ws (expect 200 with null-key rows), group-together again
+  (expect already_grouped for A), add null-key member + clone
+  attempt (expect honest cannot-clone error).
+- Clean scratch livecheck: ws `_livecheck-group-499ae35f`
+  (479bc0d9-543f-45ca-bc21-2c8d7471ad64), moved dir
+  ~/Developer/livecheck-group-499ae35f/, repos/folder rows
+  (ids in /tmp/livecheck.json; else match repo_key/name pattern).
+- 2.3 dojo-side suggestions (surface TBD).
 
 **Next command:**
-`cargo build --release -p senseid` (sensei/), swap into the brew
-Cellar path (codesign; backup `/tmp/senseid-0.21.1.bak`), restart
-daemon, curl the new endpoints.
+`curl -s http://127.0.0.1:7744/api/workspaces/<ws>/candidate-repositories`
+(scratch ws above) — 200 = new daemon live; then finish recheck.
 
 **Open questions:** dojo-side tracked-branch storage (dojo repo);
 SSH keys present for private clones (live check will tell).
