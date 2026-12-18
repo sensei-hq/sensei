@@ -483,6 +483,15 @@ describe('WorkspacesSectionState', () => {
       expect(s.saveNotice?.title).toContain('hit errors');
     });
 
+    it('labels a null-key result by name, never "null"', () => {
+      const s = summarizeGroupResults([
+        { repo_key: null, name: 'local-thing', action: 'missing_local' },
+        { repo_key: null, action: 'error', error: 'boom' },
+      ]);
+      expect(s.missing).toEqual(['local-thing']);
+      expect(s.errors).toEqual(['(unnamed repository): boom']);
+    });
+
     it('summarizes a run by outcome', () => {
       const s = summarizeGroupResults([
         { repo_key: 'a', action: 'moved' },

@@ -70,13 +70,15 @@ export interface DaemonWorkspaceFolder {
 /** One canonical repository as the membership picker lists it (#19 2.1). */
 export interface CanonicalRepository {
   id: string;
-  repo_key: string;
+  /** Null for remote-less checkouts (no normalized remote key). */
+  repo_key: string | null;
   name: string;
 }
 
 /** One member's outcome in a group-together run (#19 2.2). */
 export interface GroupTogetherResult {
-  repo_key: string;
+  repo_key: string | null;
+  name?: string;
   action: 'moved' | 'cloned' | 'already_grouped' | 'missing_local' | 'error';
   from?: string;
   to?: string;

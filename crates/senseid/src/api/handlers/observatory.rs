@@ -590,34 +590,42 @@ pub(crate) async fn group_workspace_together(
             (Some(fid), Some(cur)) => {
                 if std::path::Path::new(&cur) == dest {
                     results.push(serde_json::json!({
-                        "repo_key": repo_key, "action": "already_grouped", "to": cur,
+                        "repo_key": repo_key, "name": name, "action": "already_grouped", "to": cur,
                     }));
                     continue;
                 }
-                let outcome = move_member(&state, &repo_key, fid, &cur, &dest, &dest_s).await;
+                let outcome =
+                    move_member(&state, &repo_key, &name, fid, &cur, &dest, &dest_s).await;
                 results.push(outcome);
             }
             _ => {
                 if !body.clone_missing {
                     results.push(serde_json::json!({
-                        "repo_key": repo_key, "action": "missing_local",
+                        "repo_key": repo_key, "name": name, "action": "missing_local",
                     }));
                     continue;
                 }
                 let url = match remote_url {
-                    Some(u) if !u.is_empty() => u,
-                    _ => format!("https://{repo_key}.git"),
+                    Some(u) if !u.is_empty() => Some(u),
+                    _ => repo_key.as_ref().map(|key| format!("https://{key}.git")),
+                };
+                let Some(url) = url else {
+                    results.push(serde_json::json!({
+                        "repo_key": repo_key, "name": name, "action": "error",
+                        "error": "cannot clone: repository has no remote_url and no repo_key",
+                    }));
+                    continue;
                 };
                 match sensei_engine::dojo::team_connect::clone_repository(&url, &dest).await {
                     Ok(()) => {
                         enqueue_rescan(&state, &dest_s).await;
                         results.push(serde_json::json!({
-                            "repo_key": repo_key, "action": "cloned", "to": dest_s,
+                            "repo_key": repo_key, "name": name, "action": "cloned", "to": dest_s,
                         }));
                     }
                     Err(e) => {
                         results.push(serde_json::json!({
-                            "repo_key": repo_key, "action": "error", "error": e,
+                            "repo_key": repo_key, "name": name, "action": "error", "error": e,
                         }));
                     }
                 }
@@ -638,7 +646,8 @@ pub(crate) async fn group_workspace_together(
 /// rescan and reports the row problem — the directory is already moved.
 async fn move_member(
     state: &AppState,
-    repo_key: &str,
+    repo_key: &Option<String>,
+    name: &str,
     folder_id: uuid::Uuid,
     cur: &str,
     dest: &std::path::Path,
@@ -648,7 +657,7 @@ async fn move_member(
         && let Err(e) = std::fs::create_dir_all(parent)
     {
         return serde_json::json!({
-            "repo_key": repo_key,
+            "repo_key": repo_key, "name": name,
             "action": "error",
             "error": format!("create {}: {e}", parent.display()),
             "from": cur,
@@ -658,12 +667,12 @@ async fn move_member(
         Ok(()) => match state.pg.set_folder_path(&folder_id, dest_s).await {
             Ok(1) => {
                 enqueue_rescan(state, dest_s).await;
-                serde_json::json!({ "repo_key": repo_key, "action": "moved", "from": cur, "to": dest_s })
+                serde_json::json!({ "repo_key": repo_key, "name": name, "action": "moved", "from": cur, "to": dest_s })
             }
             Ok(n) => {
                 enqueue_rescan(state, dest_s).await;
                 serde_json::json!({
-                    "repo_key": repo_key,
+                    "repo_key": repo_key, "name": name,
                     "action": "error",
                     "error": format!("moved on disk but folder row updated {n} times; rescan enqueued"),
                     "from": cur, "to": dest_s,
@@ -672,7 +681,7 @@ async fn move_member(
             Err(e) => {
                 enqueue_rescan(state, dest_s).await;
                 serde_json::json!({
-                    "repo_key": repo_key,
+                    "repo_key": repo_key, "name": name,
                     "action": "error",
                     "error": format!("moved on disk but folder row update failed ({e}); rescan enqueued"),
                     "from": cur, "to": dest_s,
@@ -680,7 +689,7 @@ async fn move_member(
             }
         },
         Err(e) => serde_json::json!({
-            "repo_key": repo_key,
+            "repo_key": repo_key, "name": name,
             "action": "error",
             "error": format!("move {cur} -> {dest_s}: {e}"),
             "from": cur,

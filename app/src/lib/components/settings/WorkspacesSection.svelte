@@ -121,7 +121,7 @@
           size="sm"
           items={[
             { label: cands ? 'Choose a repository…' : 'Loading repositories…', value: '' },
-            ...(cands ? cands.map((c) => ({ label: c.repo_key, value: c.id })) : []),
+            ...(cands ? cands.map((c) => ({ label: c.repo_key ?? c.name, value: c.id })) : []),
           ]}
           value=""
           onchange={(v) => {

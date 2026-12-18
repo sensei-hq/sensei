@@ -363,6 +363,12 @@ export class WorkspacesSectionState {
   }
 }
 
+/** A result's human label: its repo_key, else its name (remote-less
+ *  repositories have no key), else a plain unnamed marker. */
+function resultLabel(r: GroupTogetherResult): string {
+  return r.repo_key ?? r.name ?? '(unnamed repository)';
+}
+
 /** Pure: counts and member lists of a group-together run's outcomes. */
 export function summarizeGroupResults(results: GroupTogetherResult[]): {
   moved: number;
@@ -380,8 +386,8 @@ export function summarizeGroupResults(results: GroupTogetherResult[]): {
     if (r.action === 'moved') moved += 1;
     else if (r.action === 'cloned') cloned += 1;
     else if (r.action === 'already_grouped') alreadyGrouped += 1;
-    else if (r.action === 'missing_local') missing.push(r.repo_key);
-    else errors.push(r.error ? `${r.repo_key}: ${r.error}` : r.repo_key);
+    else if (r.action === 'missing_local') missing.push(resultLabel(r));
+    else errors.push(r.error ? `${resultLabel(r)}: ${r.error}` : resultLabel(r));
   }
   return { moved, cloned, alreadyGrouped, missing, errors };
 }
