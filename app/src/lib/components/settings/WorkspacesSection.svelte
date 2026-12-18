@@ -171,6 +171,41 @@
           {state.mergeArmedId === workspace.id ? 'Confirm merge' : 'Merge'}
         </button>
       {/if}
+      <span class="flex items-center gap-2" onfocusin={() => void state.loadWatchRoots(api)}>
+        <Select
+          size="sm"
+          items={[
+            {
+              label: state.watchRoots ? 'Group under root…' : 'Loading roots…',
+              value: '',
+            },
+            ...(state.watchRoots
+              ? state.watchRoots.map((r) => ({ label: r.path, value: r.id }))
+              : []),
+          ]}
+          value={state.groupRootFor(workspace.id)}
+          onchange={(v) => (state.groupRootId[workspace.id] = v as string)}
+        />
+        <label class="text-xs text-ink-soft flex items-center gap-1">
+          <input type="checkbox" bind:checked={state.groupCloneMissing} />
+          Clone missing
+        </label>
+        <button
+          type="button"
+          class="text-xs {state.groupArmedId === workspace.id ? 'text-red-600 hover:text-red-700' : 'text-ink-soft hover:text-ink'}"
+          data-group-toggle={workspace.id}
+          onclick={() => {
+            void state.loadWatchRoots(api);
+            if (state.groupArmedId !== workspace.id) {
+              state.groupArmedId = workspace.id;
+            } else {
+              void state.groupTogether(api, workspace);
+            }
+          }}
+        >
+          {state.groupArmedId === workspace.id ? 'Confirm grouping' : 'Group together'}
+        </button>
+      </span>
     </div>
   </div>
 {/snippet}

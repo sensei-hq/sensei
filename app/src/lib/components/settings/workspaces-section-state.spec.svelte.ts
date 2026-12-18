@@ -16,6 +16,7 @@ import {
   roleOptions,
   matchesSearch,
   partitionWorkspaces,
+  summarizeGroupResults,
   WorkspacesSectionState,
   repositoriesOf,
 } from './workspaces-section-state.svelte.js';
@@ -158,6 +159,8 @@ describe('WorkspacesSectionState', () => {
     tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
     tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
     tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+    tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+    tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
   });
 
   it('reports a failed load as an error, not as no workspaces', async () => {
@@ -170,6 +173,8 @@ describe('WorkspacesSectionState', () => {
       tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
       tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
     });
     expect(s.error).toContain('boom');
     expect(s.loading).toBe(false);
@@ -271,6 +276,8 @@ describe('WorkspacesSectionState', () => {
         },
         tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
         tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       };
       const s = new WorkspacesSectionState();
@@ -290,6 +297,8 @@ describe('WorkspacesSectionState', () => {
         }),
         tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
         tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       };
       const s = new WorkspacesSectionState();
@@ -319,6 +328,8 @@ describe('WorkspacesSectionState', () => {
           return { ok: true as const, data: { ok: true } };
         },
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
         tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       };
       const s = new WorkspacesSectionState();
@@ -353,6 +364,8 @@ describe('WorkspacesSectionState', () => {
         tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
         tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
         tryListCandidateRepositories: async () => {
           calls += 1;
           return {
@@ -368,6 +381,123 @@ describe('WorkspacesSectionState', () => {
       expect(calls).toBe(1);
       expect(s.candidatesFor('ws1')?.map((c) => c.id)).toEqual(['repo-9']);
       expect(s.candidatesFor('ws2')).toBeUndefined(); // not loaded ≠ empty
+    });
+  });
+
+  describe('group together (#19 phase 2.2)', () => {
+    const roots = [
+      { id: 'root-1', path: '/home/u/Developer', name: 'Developer', status: 'watching' as const, excluded: [], repos_found: 3, scanned: true, modified_at: '' },
+      { id: 'root-2', path: '/home/u/Work', name: 'Work', status: 'watching' as const, excluded: [], repos_found: 1, scanned: true, modified_at: '' },
+    ];
+
+    it('loads watch roots once and defaults a workspace to the first root', async () => {
+      let calls = 0;
+      const api = {
+        ...okApi([sensei]),
+        tryGetScanRoots: async () => {
+          calls += 1;
+          return { ok: true as const, data: roots };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      expect(s.watchRoots).toBeNull();
+      expect(s.groupRootFor('ws1')).toBe('');
+      await s.loadWatchRoots(api);
+      await s.loadWatchRoots(api);
+      expect(calls).toBe(1);
+      expect(s.groupRootFor('ws1')).toBe('root-1');
+      s.groupRootId['ws1'] = 'root-2';
+      expect(s.groupRootFor('ws1')).toBe('root-2');
+    });
+
+    it('reports a failed roots load instead of caching an empty list', async () => {
+      const api = {
+        ...okApi([sensei]),
+        tryGetScanRoots: async () => ({ ok: false as const, error: { status: 500, message: 'roots down' } }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadWatchRoots(api);
+      expect(s.watchRoots).toBeNull();
+      expect(s.membershipError).toContain('roots down');
+    });
+
+    it('groups with the chosen root and clone flag, then reloads', async () => {
+      const seen: Array<[string, string, boolean]> = [];
+      let loads = 0;
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaces: async () => {
+          loads += 1;
+          return { ok: true as const, data: [sensei] };
+        },
+        tryGetScanRoots: async () => ({ ok: true as const, data: roots }),
+        tryGroupWorkspaceTogether: async (ws: string, root: string, clone: boolean) => {
+          seen.push([ws, root, clone]);
+          return {
+            ok: true as const,
+            data: {
+              ok: true,
+              workspace_id: ws,
+              watch_root: '/home/u/Work',
+              results: [{ repo_key: 'github.com/o/r', action: 'moved' as const, to: '/home/u/Work/ws/r' }],
+            },
+          };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadWatchRoots(api);
+      s.groupRootId['sensei'] = 'root-2';
+      s.groupCloneMissing = true;
+      await s.groupTogether(api, s.workspaces[0]);
+      expect(seen).toEqual([['sensei', 'root-2', true]]);
+      expect(s.membershipError).toBeNull();
+      expect(loads).toBe(2); // initial load + reload after grouping
+    });
+
+    it('surfaces missing members and per-repo errors in the notice', async () => {
+      const api = {
+        ...okApi([sensei]),
+        tryGetScanRoots: async () => ({ ok: true as const, data: roots }),
+        tryGroupWorkspaceTogether: async () => ({
+          ok: true as const,
+          data: {
+            ok: true,
+            workspace_id: 'ws1',
+            watch_root: '/home/u/Developer',
+            results: [
+              { repo_key: 'github.com/o/a', action: 'moved' as const },
+              { repo_key: 'github.com/o/b', action: 'missing_local' as const },
+              { repo_key: 'github.com/o/c', action: 'error' as const, error: 'cross-device move' },
+            ],
+          },
+        }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadWatchRoots(api);
+      await s.groupTogether(api, s.workspaces[0]);
+      expect(s.membershipError).toContain('cross-device move');
+      expect(s.saveNotice?.title).toContain('hit errors');
+    });
+
+    it('summarizes a run by outcome', () => {
+      const s = summarizeGroupResults([
+        { repo_key: 'a', action: 'moved' },
+        { repo_key: 'b', action: 'cloned' },
+        { repo_key: 'c', action: 'already_grouped' },
+        { repo_key: 'd', action: 'missing_local' },
+        { repo_key: 'e', action: 'error', error: 'boom' },
+      ]);
+      expect(s).toEqual({
+        moved: 1,
+        cloned: 1,
+        alreadyGrouped: 1,
+        missing: ['d'],
+        errors: ['e: boom'],
+      });
     });
   });
 });

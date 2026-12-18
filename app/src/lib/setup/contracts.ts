@@ -74,6 +74,23 @@ export interface CanonicalRepository {
   name: string;
 }
 
+/** One member's outcome in a group-together run (#19 2.2). */
+export interface GroupTogetherResult {
+  repo_key: string;
+  action: 'moved' | 'cloned' | 'already_grouped' | 'missing_local' | 'error';
+  from?: string;
+  to?: string;
+  error?: string;
+}
+
+/** `POST /api/workspaces/{id}/group-together` response (#19 2.2). */
+export interface GroupTogetherResponse {
+  ok: boolean;
+  workspace_id: string;
+  watch_root: string;
+  results: GroupTogetherResult[];
+}
+
 /** A detected library — what `GET /api/libs` actually returns now. The
  *  daemon joins `libraries` ⨝ `referenced_libraries` ⨝ `folders` so every
  *  entry carries its ecosystem (npm/pypi/cargo/go/docs), latest known

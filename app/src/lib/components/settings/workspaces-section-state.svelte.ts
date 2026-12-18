@@ -14,8 +14,11 @@ import { failureNotice } from '@sensei/ui';
 import { failureReason, type ApiResult } from '$lib/api.js';
 import type {
   CanonicalRepository,
+  DaemonWatchRoot,
   DaemonWorkspace,
   DaemonWorkspaceFolder,
+  GroupTogetherResult,
+  GroupTogetherResponse,
 } from '$lib/setup/contracts.js';
 import { ROLES } from '$lib/setup/types.js';
 import type { GlyphMode } from '$lib/glyphs';
@@ -85,6 +88,13 @@ export interface WorkspacesApi {
   tryUnlinkRepository: (workspaceId: string, repositoryId: string) => Promise<ApiResult<unknown>>;
   tryListCandidateRepositories: (workspaceId: string) => Promise<ApiResult<CanonicalRepository[]>>;
   tryMergeWorkspaces: (targetId: string, sourceIds: string[]) => Promise<ApiResult<unknown>>;
+  /** Watch roots + group-together (#19 2.2). */
+  tryGetScanRoots: () => Promise<ApiResult<DaemonWatchRoot[]>>;
+  tryGroupWorkspaceTogether: (
+    workspaceId: string,
+    watchRootId: string,
+    cloneMissing: boolean,
+  ) => Promise<ApiResult<GroupTogetherResponse>>;
 }
 
 export class WorkspacesSectionState {
@@ -108,6 +118,15 @@ export class WorkspacesSectionState {
   mergeForId = $state<string | null>(null);
   mergeArmedId = $state<string | null>(null);
   mergeTarget = $state<Record<string, string>>({});
+  /** Watch roots for the group-together picker — `null` until loaded,
+   *  which is NOT an empty root list (a failed load stays retryable). */
+  watchRoots = $state<DaemonWatchRoot[] | null>(null);
+  /** Per-workspace chosen group-together root; unset = the first root. */
+  groupRootId = $state<Record<string, string>>({});
+  /** Whether group-together clones members that are not on disk. */
+  groupCloneMissing = $state(false);
+  /** Two-click arm for group-together, like removal (#19 2.2). */
+  groupArmedId = $state<string | null>(null);
   /** What the last failed save names, and why — for its Notice. */
   #saveTitle = $state<string | null>(null);
   #saveWhy = $state<string | null>(null);
@@ -276,11 +295,99 @@ export class WorkspacesSectionState {
     await this.load(api);
   }
 
+  /** Load the watch roots once for the group-together picker; a failure
+   *  is a Notice and leaves `watchRoots` null so the next focus retries. */
+  async loadWatchRoots(api: WorkspacesApi): Promise<void> {
+    if (this.watchRoots !== null) return;
+    const res = await api.tryGetScanRoots();
+    if (res.ok) {
+      this.watchRoots = res.data;
+    } else {
+      this.#membershipFail(`Couldn't list watch roots`, failureReason(res.error));
+    }
+  }
+
+  /** The root a group-together run for this workspace would use: the
+   *  chosen one, else the first loaded root, else ''. */
+  groupRootFor(workspaceId: string): string {
+    const chosen = this.groupRootId[workspaceId];
+    if (chosen !== undefined && chosen !== '') return chosen;
+    if (this.watchRoots !== null && this.watchRoots.length > 0) return this.watchRoots[0].id;
+    return '';
+  }
+
+  /** Gather a workspace's repositories under the chosen watch root
+   *  (#19 2.2): directories move (or clone, when asked); the card list
+   *  reloads so new paths show. Partial outcomes — missing members,
+   *  per-repo errors — are reported in the summary, never hidden. */
+  async groupTogether(api: WorkspacesApi, workspace: DaemonWorkspace): Promise<void> {
+    const rootId = this.groupRootFor(workspace.id);
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    if (rootId === '') {
+      this.#membershipFail(
+        `Couldn't group ${workspace.name} together`,
+        'no watch root is loaded yet — try again in a moment',
+      );
+      return;
+    }
+    const res = await api.tryGroupWorkspaceTogether(workspace.id, rootId, this.groupCloneMissing);
+    if (!res.ok) {
+      this.#membershipFail(
+        `Couldn't group ${workspace.name} together`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    const summary = summarizeGroupResults(res.data.results);
+    if (summary.errors.length > 0) {
+      this.#membershipFail(
+        `Grouping ${workspace.name} hit errors`,
+        `${summary.errors[0]} (${summaryLine(summary)})`,
+      );
+    } else if (summary.missing.length > 0) {
+      this.#membershipFail(
+        `Grouped ${workspace.name} — some members are not on disk`,
+        `${summaryLine(summary)}. Not on disk: ${summary.missing.join(', ')} — enable “clone missing” to fetch them.`,
+      );
+    }
+    this.groupArmedId = null;
+    await this.load(api);
+  }
+
   #membershipFail(title: string, why: string): void {
     this.membershipError = `${title}: ${why}`;
     this.#saveTitle = title;
     this.#saveWhy = why;
   }
+}
+
+/** Pure: counts and member lists of a group-together run's outcomes. */
+export function summarizeGroupResults(results: GroupTogetherResult[]): {
+  moved: number;
+  cloned: number;
+  alreadyGrouped: number;
+  missing: string[];
+  errors: string[];
+} {
+  const missing: string[] = [];
+  const errors: string[] = [];
+  let moved = 0;
+  let cloned = 0;
+  let alreadyGrouped = 0;
+  for (const r of results) {
+    if (r.action === 'moved') moved += 1;
+    else if (r.action === 'cloned') cloned += 1;
+    else if (r.action === 'already_grouped') alreadyGrouped += 1;
+    else if (r.action === 'missing_local') missing.push(r.repo_key);
+    else errors.push(r.error ? `${r.repo_key}: ${r.error}` : r.repo_key);
+  }
+  return { moved, cloned, alreadyGrouped, missing, errors };
+}
+
+function summaryLine(s: ReturnType<typeof summarizeGroupResults>): string {
+  return `${s.moved} moved, ${s.cloned} cloned, ${s.alreadyGrouped} already grouped`;
 }
 
 /** The role picker's items for a glyph mode (#133). */

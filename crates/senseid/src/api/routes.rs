@@ -151,22 +151,17 @@ pub fn create_router(state: AppState) -> Router {
             get(observatory::list_solutions).post(observatory::create_solution),
         )
         .route("/api/workspaces/merge", post(observatory::merge_workspaces))
-        .route(
-            "/api/workspaces/{id}/repositories",
-            post(observatory::link_repository),
-        )
+        .route("/api/workspaces/{id}/repositories", post(observatory::link_repository))
         .route(
             "/api/workspaces/{id}/repositories/{repository_id}",
             delete(observatory::unlink_repository),
         )
-        .route(
-            "/api/workspaces/{id}/issue-refs",
-            get(observatory::workspace_issue_refs),
-        )
+        .route("/api/workspaces/{id}/issue-refs", get(observatory::workspace_issue_refs))
         .route(
             "/api/workspaces/{id}/candidate-repositories",
             get(observatory::candidate_repositories),
         )
+        .route("/api/workspaces/{id}/group-together", post(observatory::group_workspace_together))
         .route(
             "/api/workspaces/{id}",
             get(observatory::get_solution)
@@ -345,14 +340,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/auth/keychain/approve", post(crate::api::handlers::auth::approve_keychain))
         .route("/api/auth/orgs", get(crate::api::handlers::auth::orgs))
         .route("/api/auth/teams", get(crate::api::handlers::auth::teams))
-        .route(
-            "/api/auth/team-repos/{org}/{team}",
-            get(crate::api::handlers::auth::team_repos),
-        )
-        .route(
-            "/api/auth/connect-team",
-            post(crate::api::handlers::auth::connect_team),
-        )
+        .route("/api/auth/team-repos/{org}/{team}", get(crate::api::handlers::auth::team_repos))
+        .route("/api/auth/connect-team", post(crate::api::handlers::auth::connect_team))
         .route("/api/tasks/kinds", get(crate::api::handlers::tasks::list_kinds))
         .route("/api/tasks/queue", get(crate::api::handlers::tasks::queue_listing))
         .route("/api/tasks/abandoned", get(crate::api::handlers::tasks::abandoned))
@@ -2523,13 +2512,12 @@ mod tests {
         assert_eq!(body["detached"], true, "{body}");
         assert_eq!(body["folders_moved"], 1, "{body}");
         assert!(folder_exists(&state, &child_path).await, "detach prunes nothing");
-        let (root_id,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
-            "SELECT root_id FROM sensei.folders WHERE abs_path = $1",
-        )
-        .bind(&child_path)
-        .fetch_one(state.pg.pool())
-        .await
-        .unwrap();
+        let (root_id,): (uuid::Uuid,) =
+            sqlx_core::query_as::query_as("SELECT root_id FROM sensei.folders WHERE abs_path = $1")
+                .bind(&child_path)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
         assert_eq!(root_id, parent_id, "the folder now belongs to the covering parent");
         assert!(
             state.pg.get_watch_root(&child_id).await.unwrap().is_none(),
@@ -2546,13 +2534,9 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "detach needs a covering parent root");
 
-        let _ = req(
-            app,
-            "DELETE",
-            &format!("/api/scan/roots/{parent_id}?repositories=remove"),
-            None,
-        )
-        .await;
+        let _ =
+            req(app, "DELETE", &format!("/api/scan/roots/{parent_id}?repositories=remove"), None)
+                .await;
     }
 
     /// **WORKSPACE MEMBERSHIP ENDPOINTS LINK/UNLINK ONE REPOSITORY (#19 2.1).**
@@ -2599,13 +2583,9 @@ mod tests {
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["linked"], false, "re-linking is a no-op, not a duplicate");
 
-        let (st, body) = req(
-            app.clone(),
-            "GET",
-            &format!("/api/workspaces/{ws}/candidate-repositories"),
-            None,
-        )
-        .await;
+        let (st, body) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/candidate-repositories"), None)
+                .await;
         assert_eq!(st, StatusCode::OK, "{body}");
         let candidate_ids: Vec<&str> = body["candidates"]
             .as_array()
@@ -2623,23 +2603,15 @@ mod tests {
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["refs"], serde_json::json!([]), "no trackers yet → empty refs");
 
-        let (st, body) = req(
-            app.clone(),
-            "DELETE",
-            &format!("/api/workspaces/{ws}/repositories/{rid}"),
-            None,
-        )
-        .await;
+        let (st, body) =
+            req(app.clone(), "DELETE", &format!("/api/workspaces/{ws}/repositories/{rid}"), None)
+                .await;
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["removed"], true, "{body}");
 
-        let (st, body) = req(
-            app.clone(),
-            "GET",
-            &format!("/api/workspaces/{ws}/candidate-repositories"),
-            None,
-        )
-        .await;
+        let (st, body) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/candidate-repositories"), None)
+                .await;
         assert_eq!(st, StatusCode::OK, "{body}");
         let candidate_ids: Vec<&str> = body["candidates"]
             .as_array()
@@ -2652,13 +2624,9 @@ mod tests {
             "an unlinked repository is offered as a candidate again: {body}"
         );
 
-        let (st, body) = req(
-            app.clone(),
-            "DELETE",
-            &format!("/api/workspaces/{ws}/repositories/{rid}"),
-            None,
-        )
-        .await;
+        let (st, body) =
+            req(app.clone(), "DELETE", &format!("/api/workspaces/{ws}/repositories/{rid}"), None)
+                .await;
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["removed"], false, "second unlink finds nothing");
 
@@ -2674,6 +2642,124 @@ mod tests {
 
         sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
             .bind(rid)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+        state.pg.delete_workspace(&ws).await.ok();
+    }
+
+    /// **GROUP-TOGETHER MOVES MEMBER FOLDERS UNDER THE ROOT LAYOUT (#19 2.2).**
+    ///
+    /// A cloned member's directory is renamed to
+    /// `<watch_root>/<workspace-slug>/<repo>` and its folder row follows;
+    /// an uncloned member reports `missing_local` when cloning was not
+    /// requested (never a silent skip). Mutations that must break this
+    /// test: moving without updating `folders.abs_path`, or grouping an
+    /// uncloned member without reporting it.
+    #[tokio::test]
+    async fn workspace_group_together_moves_folders_under_root_layout() {
+        let (app, state) = test_app().await;
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let base = std::env::temp_dir().join(format!("sensei-group-{uniq}"));
+        let root_dir = base.join("root");
+        let stray_dir = base.join("stray");
+        std::fs::create_dir_all(root_dir.join("placeholder")).unwrap();
+        let repo_a_dir = stray_dir.join("repo-a");
+        std::fs::create_dir_all(&repo_a_dir).unwrap();
+        std::fs::write(repo_a_dir.join("marker.txt"), b"a").unwrap();
+
+        let root_id = uuid::Uuid::new_v4();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) \
+             VALUES($1, $2, $3, 'watching'::sensei.watch_status)",
+        )
+        .bind(root_id)
+        .bind(root_dir.to_string_lossy().into_owned())
+        .bind(format!("group-root-{uniq}"))
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+
+        let ws =
+            state.pg.create_workspace(&format!("_test:group:{uniq}"), None, None).await.unwrap();
+        let (rid_a,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'repo-a') RETURNING id",
+        )
+        .bind(format!("github.com/test/repo-a-{uniq}"))
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        let folder_id = uuid::Uuid::new_v4();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.folders(id, root_id, kind, name, path, abs_path, repository_id) \
+             VALUES($1, $2, 'git'::sensei.folder_kind, 'repo-a', 'repo-a', $3, $4)",
+        )
+        .bind(folder_id)
+        .bind(root_id)
+        .bind(repo_a_dir.to_string_lossy().into_owned())
+        .bind(rid_a)
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+        state.pg.link_workspace_repository(&ws, &rid_a).await.unwrap();
+        let (rid_b,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'repo-b') RETURNING id",
+        )
+        .bind(format!("github.com/test/repo-b-{uniq}"))
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        state.pg.link_workspace_repository(&ws, &rid_b).await.unwrap();
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/group-together"),
+            Some(serde_json::json!({
+                "watch_root_id": root_id.to_string(),
+                "clone_missing": false,
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let results = body["results"].as_array().unwrap();
+        let by_key = |key: &str| {
+            results
+                .iter()
+                .find(|r| r["repo_key"].as_str() == Some(key))
+                .unwrap_or_else(|| panic!("no result for {key}: {body}"))
+                .clone()
+        };
+        let a = by_key(&format!("github.com/test/repo-a-{uniq}"));
+        assert_eq!(a["action"], "moved", "{a}");
+        let expected_to = root_dir.join(format!("test-group-{uniq}")).join("repo-a");
+        assert_eq!(a["to"].as_str(), Some(expected_to.to_string_lossy().as_ref()), "{a}");
+        assert!(expected_to.join("marker.txt").exists(), "the directory moved");
+        assert!(!repo_a_dir.exists(), "the old location is gone");
+        let (path,): (String,) =
+            sqlx_core::query_as::query_as("SELECT abs_path FROM sensei.folders WHERE id = $1")
+                .bind(folder_id)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+        assert_eq!(path, expected_to.to_string_lossy().into_owned());
+
+        let b = by_key(&format!("github.com/test/repo-b-{uniq}"));
+        assert_eq!(b["action"], "missing_local", "{b}");
+
+        // Junction membership is untouched by a disk move.
+        let members = state.pg.workspace_member_folders(&ws).await.unwrap();
+        assert_eq!(members.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&base);
+        sqlx_core::query::query("DELETE FROM sensei.folders_to_watch WHERE id = $1")
+            .bind(root_id)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+        sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id IN ($1, $2)")
+            .bind(rid_a)
+            .bind(rid_b)
             .execute(state.pg.pool())
             .await
             .unwrap();

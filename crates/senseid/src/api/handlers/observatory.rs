@@ -12,7 +12,7 @@ use super::workspace::TagBody;
 // One canonical name-or-uuid resolver (was duplicated here — see the #109 audit).
 // It returns Err(500) on a DB error and Ok(None) on a genuine miss, so callers
 // distinguish an outage from an unknown workspace instead of masking both as 404.
-use crate::api::util::resolve_workspace_uuid;
+use crate::api::util::{resolve_existing_workspace, resolve_workspace_uuid};
 
 // ── Solutions CRUD ──────────────────────────────────────────────────────────
 
@@ -338,10 +338,16 @@ pub(crate) async fn link_repository(
     Path(id): Path<String>,
     Json(body): Json<LinkRepositoryBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
         (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
         )
     })?;
     let repository_id = uuid::Uuid::parse_str(&body.repository_id).map_err(|_| {
@@ -356,10 +362,7 @@ pub(crate) async fn link_repository(
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "link_repository failed");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": e})),
-            )
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
         })?;
     Ok(Json(serde_json::json!({
         "ok": true,
@@ -377,10 +380,16 @@ pub(crate) async fn unlink_repository(
     State(state): State<AppState>,
     Path((id, repository_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
         (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
         )
     })?;
     let repository_id = uuid::Uuid::parse_str(&repository_id).map_err(|_| {
@@ -389,17 +398,13 @@ pub(crate) async fn unlink_repository(
             Json(serde_json::json!({"error": "repository_id is not a valid uuid"})),
         )
     })?;
-    let removed = state
-        .pg
-        .unlink_repository_from_workspace(&workspace_id, &repository_id)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "unlink_repository failed");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": e})),
-            )
-        })?;
+    let removed =
+        state.pg.unlink_repository_from_workspace(&workspace_id, &repository_id).await.map_err(
+            |e| {
+                tracing::error!(error = %e, "unlink_repository failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
+            },
+        )?;
     Ok(Json(serde_json::json!({
         "ok": true,
         "removed": removed,
@@ -415,23 +420,22 @@ pub(crate) async fn candidate_repositories(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
         (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
         )
     })?;
-    let rows = state
-        .pg
-        .candidate_repositories_for_workspace(&workspace_id)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "candidate_repositories failed");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": e})),
-            )
-        })?;
+    let rows = state.pg.candidate_repositories_for_workspace(&workspace_id).await.map_err(|e| {
+        tracing::error!(error = %e, "candidate_repositories failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
+    })?;
     let candidates: Vec<serde_json::Value> = rows
         .iter()
         .map(|(rid, repo_key, name)| {
@@ -451,33 +455,245 @@ pub(crate) async fn workspace_issue_refs(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
         (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "workspace id is not a valid uuid"})),
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
         )
     })?;
     let refs = sensei_engine::tracker::refs::issue_refs_for_workspace(&state.pg, workspace_id)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "workspace_issue_refs failed");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": e})),
-            )
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
         })?;
     let refs = serde_json::to_value(&refs).map_err(|e| {
         tracing::error!(error = %e, "workspace_issue_refs serialize failed");
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": e.to_string()})),
-        )
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e.to_string()})))
     })?;
     Ok(Json(serde_json::json!({
         "ok": true,
         "workspace_id": workspace_id,
         "refs": refs,
     })))
+}
+
+/// The folder segment for a workspace name in the group-together layout:
+/// lowercase alphanumerics joined by single hyphens ("" = unusable).
+fn workspace_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    slug.trim_matches('-').to_string()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct GroupTogetherBody {
+    watch_root_id: String,
+    #[serde(default)]
+    clone_missing: bool,
+}
+
+/// `POST /api/workspaces/{id}/group-together` — physically gather the
+/// workspace's repositories under `<watch_root>/<workspace>/<repo>`
+/// (#19 phase 2.2). Already-cloned members are renamed and their folder
+/// row follows; uncloned members clone when asked, else report
+/// `missing_local`. Membership (the junction) is untouched — this moves
+/// directories, not identity. Per-repository outcomes are listed, never
+/// hidden behind an overall ok.
+pub(crate) async fn group_workspace_together(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<GroupTogetherBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |msg: String| {
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": msg })))
+    };
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
+        (
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
+        )
+    })?;
+    let watch_root_id = uuid::Uuid::parse_str(&body.watch_root_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "watch_root_id is not a valid uuid"})),
+        )
+    })?;
+    let root_path = match state.pg.get_watch_root(&watch_root_id).await {
+        Ok(Some((path, _))) => path,
+        Ok(None) => {
+            return Err((
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({"error": "watch root not found"})),
+            ));
+        }
+        Err(e) => return Err(err(e)),
+    };
+    let members = state.pg.workspace_member_folders(&workspace_id).await.map_err(err)?;
+    let slug: Option<String> = if members.len() > 1 {
+        let listing = state.pg.workspace_listing(&workspace_id).await.map_err(err)?;
+        let name = match listing {
+            Some(value) => value["name"].as_str().map(str::to_string),
+            None => None,
+        };
+        let name = match name {
+            Some(n) => n,
+            None => {
+                return Err((
+                    StatusCode::NOT_FOUND,
+                    Json(serde_json::json!({"error": "workspace not found"})),
+                ));
+            }
+        };
+        let slug = workspace_slug(&name);
+        if slug.is_empty() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": format!("workspace name {name:?} cannot form a folder segment")
+                })),
+            ));
+        }
+        Some(slug)
+    } else {
+        None
+    };
+
+    let mut results: Vec<serde_json::Value> = Vec::new();
+    for (_rid, repo_key, name, remote_url, folder_id, abs_path) in members {
+        let dest = sensei_engine::dojo::team_connect::clone_dest(
+            std::path::Path::new(&root_path),
+            slug.as_deref(),
+            &name,
+        );
+        let dest_s = dest.to_string_lossy().into_owned();
+        match (folder_id, abs_path) {
+            (Some(fid), Some(cur)) => {
+                if std::path::Path::new(&cur) == dest {
+                    results.push(serde_json::json!({
+                        "repo_key": repo_key, "action": "already_grouped", "to": cur,
+                    }));
+                    continue;
+                }
+                let outcome = move_member(&state, &repo_key, fid, &cur, &dest, &dest_s).await;
+                results.push(outcome);
+            }
+            _ => {
+                if !body.clone_missing {
+                    results.push(serde_json::json!({
+                        "repo_key": repo_key, "action": "missing_local",
+                    }));
+                    continue;
+                }
+                let url = match remote_url {
+                    Some(u) if !u.is_empty() => u,
+                    _ => format!("https://{repo_key}.git"),
+                };
+                match sensei_engine::dojo::team_connect::clone_repository(&url, &dest).await {
+                    Ok(()) => {
+                        enqueue_rescan(&state, &dest_s).await;
+                        results.push(serde_json::json!({
+                            "repo_key": repo_key, "action": "cloned", "to": dest_s,
+                        }));
+                    }
+                    Err(e) => {
+                        results.push(serde_json::json!({
+                            "repo_key": repo_key, "action": "error", "error": e,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "watch_root": root_path,
+        "results": results,
+    })))
+}
+
+/// Rename one member's directory into the layout and point its folder row
+/// at the new path, then enqueue the rescan that re-registers children.
+/// A rename that lands but whose row update fails still enqueues the
+/// rescan and reports the row problem — the directory is already moved.
+async fn move_member(
+    state: &AppState,
+    repo_key: &str,
+    folder_id: uuid::Uuid,
+    cur: &str,
+    dest: &std::path::Path,
+    dest_s: &str,
+) -> serde_json::Value {
+    if let Some(parent) = dest.parent()
+        && let Err(e) = std::fs::create_dir_all(parent)
+    {
+        return serde_json::json!({
+            "repo_key": repo_key,
+            "action": "error",
+            "error": format!("create {}: {e}", parent.display()),
+            "from": cur,
+        });
+    }
+    match std::fs::rename(cur, dest) {
+        Ok(()) => match state.pg.set_folder_path(&folder_id, dest_s).await {
+            Ok(1) => {
+                enqueue_rescan(state, dest_s).await;
+                serde_json::json!({ "repo_key": repo_key, "action": "moved", "from": cur, "to": dest_s })
+            }
+            Ok(n) => {
+                enqueue_rescan(state, dest_s).await;
+                serde_json::json!({
+                    "repo_key": repo_key,
+                    "action": "error",
+                    "error": format!("moved on disk but folder row updated {n} times; rescan enqueued"),
+                    "from": cur, "to": dest_s,
+                })
+            }
+            Err(e) => {
+                enqueue_rescan(state, dest_s).await;
+                serde_json::json!({
+                    "repo_key": repo_key,
+                    "action": "error",
+                    "error": format!("moved on disk but folder row update failed ({e}); rescan enqueued"),
+                    "from": cur, "to": dest_s,
+                })
+            }
+        },
+        Err(e) => serde_json::json!({
+            "repo_key": repo_key,
+            "action": "error",
+            "error": format!("move {cur} -> {dest_s}: {e}"),
+            "from": cur,
+        }),
+    }
+}
+
+async fn enqueue_rescan(state: &AppState, path: &str) {
+    let task = sensei_engine::tasks::Task::for_folder(
+        sensei_engine::tasks::TaskKind::ProcessGitFolder,
+        path,
+    );
+    state.task_queue.enqueue(task).await;
 }
 
 pub(crate) async fn add_solution_repo(

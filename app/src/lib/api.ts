@@ -34,7 +34,7 @@ import type {
 import type {
   MemoryListResponse, MemoryDetail, ContextResponse,
   ProposalCreateBody, MemoryCreateBody, OutcomeBody, OutcomesBatchResponse,
-  DaemonWatchRoot, DaemonWorkspace, CanonicalRepository,
+  DaemonWatchRoot, DaemonWorkspace, CanonicalRepository, GroupTogetherResponse,
 } from './setup/contracts.js';
 import type {
   ConsolidatedRuleset, ConsolidateResult,
@@ -306,6 +306,14 @@ export function senseiApi(port: number) {
       tryPost<{ ok: boolean; merged: number }>('/api/workspaces/merge', {
         target: targetId,
         sources: sourceIds,
+      }),
+    /** Physically gather a workspace's repositories under a watch root
+     *  (`<root>/<workspace>/<repo>`, #19 2.2). Per-repository outcomes
+     *  ride in `results` — a partial run is data, not a transport error. */
+    tryGroupWorkspaceTogether: (workspaceId: string, watchRootId: string, cloneMissing: boolean) =>
+      tryPost<GroupTogetherResponse>(`/api/workspaces/${enc(workspaceId)}/group-together`, {
+        watch_root_id: watchRootId,
+        clone_missing: cloneMissing,
       }),
 
     /** Error-propagating reads/writes for Settings · Workspaces (#271): a failed
