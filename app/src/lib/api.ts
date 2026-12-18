@@ -35,6 +35,7 @@ import type {
   MemoryListResponse, MemoryDetail, ContextResponse,
   ProposalCreateBody, MemoryCreateBody, OutcomeBody, OutcomesBatchResponse,
   DaemonWatchRoot, DaemonWorkspace, CanonicalRepository, GroupTogetherResponse,
+  WorkspaceProposal, AcceptProposalResponse,
 } from './setup/contracts.js';
 import type {
   ConsolidatedRuleset, ConsolidateResult,
@@ -315,6 +316,22 @@ export function senseiApi(port: number) {
         watch_root_id: watchRootId,
         clone_missing: cloneMissing,
       }),
+    /** Dōjō workspace suggestions (#19 2.3): list held proposals, accept
+     *  one (creates + links), dismiss one (terminal). */
+    tryListWorkspaceProposals: async (
+      status: string = 'open',
+    ): Promise<ApiResult<WorkspaceProposal[]>> => {
+      const r = await tryGet<{ proposals: WorkspaceProposal[] }>(
+        `/api/workspace-proposals?status=${enc(status)}`,
+      );
+      return r.ok ? { ok: true, data: r.data.proposals } : r;
+    },
+    tryAcceptWorkspaceProposal: (proposalId: string, name?: string) =>
+      tryPost<AcceptProposalResponse>(`/api/workspace-proposals/${enc(proposalId)}/accept`, {
+        ...(name ? { name } : {}),
+      }),
+    tryDismissWorkspaceProposal: (proposalId: string) =>
+      tryPost<{ ok: boolean; status: string }>(`/api/workspace-proposals/${enc(proposalId)}/dismiss`, {}),
 
     /** Error-propagating reads/writes for Settings · Workspaces (#271): a failed
      *  load is an error state, never an empty list, and a role save that fails

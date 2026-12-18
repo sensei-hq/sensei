@@ -93,6 +93,40 @@ export interface GroupTogetherResponse {
   results: GroupTogetherResult[];
 }
 
+/** One dōjō-suggested workspace group held locally (#19 2.3). */
+export interface WorkspaceProposal {
+  id: string;
+  owner: string;
+  provider: string;
+  repo_keys: string[];
+  active_repos: number;
+  last_activity_at: string | null;
+  status: 'open' | 'accepted' | 'dismissed';
+  workspace_id: string | null;
+  created_at: string;
+}
+
+/** The GitHub team suggestion carried by an accept response (#19 2.3):
+ *  a deep link only — nothing is created on the forge. */
+export interface TeamSuggestion {
+  org: string;
+  suggested_slug: string;
+  url: string;
+}
+
+/** `POST /api/workspace-proposals/{id}/accept` response (#19 2.3). */
+export interface AcceptProposalResponse {
+  ok: boolean;
+  proposal_id: string;
+  workspace_id: string;
+  workspace_created: boolean;
+  workspace_name: string;
+  linked: string[];
+  not_local: string[];
+  link_errors: Array<{ repo_key: string; error: string }>;
+  team_suggestion: TeamSuggestion | null;
+}
+
 /** A detected library — what `GET /api/libs` actually returns now. The
  *  daemon joins `libraries` ⨝ `referenced_libraries` ⨝ `folders` so every
  *  entry carries its ecosystem (npm/pypi/cargo/go/docs), latest known

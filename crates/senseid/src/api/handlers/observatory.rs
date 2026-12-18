@@ -705,6 +705,192 @@ async fn enqueue_rescan(state: &AppState, path: &str) {
     state.task_queue.enqueue(task).await;
 }
 
+/// `GET /api/workspace-proposals?status=open|accepted|dismissed` — the
+/// dōjō-suggested workspace groups held locally (#19 phase 2.3),
+/// newest first. Default status is `open`.
+#[derive(Deserialize)]
+pub(crate) struct ListProposalsQuery {
+    status: Option<String>,
+}
+
+fn proposal_json(row: &sensei_store::pg_store::sync::WorkspaceProposalRow) -> serde_json::Value {
+    serde_json::json!({
+        "id": row.id,
+        "owner": row.owner,
+        "provider": row.provider,
+        "repo_keys": row.repo_keys,
+        "active_repos": row.active_repos,
+        "last_activity_at": row.last_activity_at.map(|t| t.to_rfc3339()),
+        "status": row.status,
+        "workspace_id": row.workspace_id,
+        "created_at": row.created_at.to_rfc3339(),
+    })
+}
+
+async fn proposal_by_id(
+    pg: &sensei_store::pg_store::PgStore,
+    proposal_id: uuid::Uuid,
+) -> Result<Option<sensei_store::pg_store::sync::WorkspaceProposalRow>, String> {
+    for status in ["open", "accepted", "dismissed"] {
+        for row in pg.list_workspace_proposals(status).await? {
+            if row.id == proposal_id {
+                return Ok(Some(row));
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) async fn list_workspace_proposals(
+    State(state): State<AppState>,
+    Query(q): Query<ListProposalsQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |st: StatusCode, msg: String| (st, Json(serde_json::json!({ "error": msg })));
+    let status = q.status.as_deref().unwrap_or("open");
+    if !matches!(status, "open" | "accepted" | "dismissed") {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("unknown proposal status {status:?} — expected open, accepted, or dismissed"),
+        ));
+    }
+    let rows = state
+        .pg
+        .list_workspace_proposals(status)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let proposals: Vec<serde_json::Value> = rows.iter().map(proposal_json).collect();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "status": status,
+        "proposals": proposals,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AcceptProposalBody {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// `POST /api/workspace-proposals/{id}/accept` — create (or reuse) the
+/// workspace named by the body or the proposal's owner, link every
+/// proposed repository that exists locally (`manual` source), and mark
+/// the proposal accepted. Repositories the dojo knows but this machine
+/// has not cloned are reported in `not_local`, never fabricated. The
+/// response carries a GitHub team suggestion (deep link only — nothing
+/// is created on the forge) when the group is a GitHub one.
+pub(crate) async fn accept_workspace_proposal(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<AcceptProposalBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |st: StatusCode, msg: String| (st, Json(serde_json::json!({ "error": msg })));
+    let proposal_id = uuid::Uuid::parse_str(&id)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "proposal id is not a valid uuid".into()))?;
+    let proposal = proposal_by_id(&state.pg, proposal_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "workspace proposal not found".into()))?;
+    if proposal.status != "open" {
+        return Err(err(
+            StatusCode::CONFLICT,
+            format!("proposal already decided: {}", proposal.status),
+        ));
+    }
+    let name = match body.name.as_deref().map(str::trim) {
+        Some(n) if !n.is_empty() => n.to_string(),
+        _ => proposal.owner.clone(),
+    };
+    let (workspace_id, workspace_created) =
+        state
+            .pg
+            .get_or_create_workspace_by_name(&name)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let decided = state
+        .pg
+        .decide_workspace_proposal(&proposal_id, "accepted", Some(&workspace_id))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if !decided {
+        return Err(err(StatusCode::CONFLICT, "proposal was already decided".into()));
+    }
+    let mut linked: Vec<String> = Vec::new();
+    let mut not_local: Vec<String> = Vec::new();
+    let mut link_errors: Vec<serde_json::Value> = Vec::new();
+    for key in &proposal.repo_keys {
+        match state.pg.repository_id_for_key(key).await {
+            Ok(Some(repository_id)) => {
+                match state
+                    .pg
+                    .link_repository_to_workspace(&workspace_id, &repository_id, "manual")
+                    .await
+                {
+                    Ok(_) => linked.push(key.clone()),
+                    Err(e) => link_errors.push(serde_json::json!({ "repo_key": key, "error": e })),
+                }
+            }
+            Ok(None) => not_local.push(key.clone()),
+            Err(e) => link_errors.push(serde_json::json!({ "repo_key": key, "error": e })),
+        }
+    }
+    let team_suggestion = if proposal.provider == "github" {
+        let slug = workspace_slug(&name);
+        if slug.is_empty() {
+            None
+        } else {
+            Some(serde_json::json!({
+                "org": proposal.owner,
+                "suggested_slug": slug,
+                "url": format!("https://github.com/orgs/{}/teams/new", proposal.owner),
+            }))
+        }
+    } else {
+        None
+    };
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "proposal_id": proposal_id,
+        "workspace_id": workspace_id,
+        "workspace_created": workspace_created,
+        "workspace_name": name,
+        "linked": linked,
+        "not_local": not_local,
+        "link_errors": link_errors,
+        "team_suggestion": team_suggestion,
+    })))
+}
+
+/// `POST /api/workspace-proposals/{id}/dismiss` — terminally dismiss an
+/// open proposal. It will not be offered again by a later sync fetch.
+pub(crate) async fn dismiss_workspace_proposal(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |st: StatusCode, msg: String| (st, Json(serde_json::json!({ "error": msg })));
+    let proposal_id = uuid::Uuid::parse_str(&id)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "proposal id is not a valid uuid".into()))?;
+    let decided = state
+        .pg
+        .decide_workspace_proposal(&proposal_id, "dismissed", None)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if decided {
+        return Ok(Json(serde_json::json!({
+            "ok": true,
+            "proposal_id": proposal_id,
+            "status": "dismissed",
+        })));
+    }
+    match proposal_by_id(&state.pg, proposal_id).await {
+        Ok(Some(row)) => {
+            Err(err(StatusCode::CONFLICT, format!("proposal already decided: {}", row.status)))
+        }
+        Ok(None) => Err(err(StatusCode::NOT_FOUND, "workspace proposal not found".into())),
+        Err(e) => Err(err(StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
+}
+
 pub(crate) async fn add_solution_repo(
     State(state): State<AppState>,
     Path(id): Path<String>,

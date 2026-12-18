@@ -13,12 +13,15 @@
 import { failureNotice } from '@sensei/ui';
 import { failureReason, type ApiResult } from '$lib/api.js';
 import type {
+  AcceptProposalResponse,
   CanonicalRepository,
   DaemonWatchRoot,
   DaemonWorkspace,
   DaemonWorkspaceFolder,
   GroupTogetherResult,
   GroupTogetherResponse,
+  TeamSuggestion,
+  WorkspaceProposal,
 } from '$lib/setup/contracts.js';
 import { ROLES } from '$lib/setup/types.js';
 import type { GlyphMode } from '$lib/glyphs';
@@ -95,6 +98,13 @@ export interface WorkspacesApi {
     watchRootId: string,
     cloneMissing: boolean,
   ) => Promise<ApiResult<GroupTogetherResponse>>;
+  /** Dōjō workspace suggestions (#19 2.3). */
+  tryListWorkspaceProposals: (status?: string) => Promise<ApiResult<WorkspaceProposal[]>>;
+  tryAcceptWorkspaceProposal: (
+    proposalId: string,
+    name?: string,
+  ) => Promise<ApiResult<AcceptProposalResponse>>;
+  tryDismissWorkspaceProposal: (proposalId: string) => Promise<ApiResult<unknown>>;
 }
 
 export class WorkspacesSectionState {
@@ -127,6 +137,14 @@ export class WorkspacesSectionState {
   groupCloneMissing = $state(false);
   /** Two-click arm for group-together, like removal (#19 2.2). */
   groupArmedId = $state<string | null>(null);
+  /** Open dōjō workspace suggestions (#19 2.3) — `null` until loaded,
+   *  which is NOT an empty list. */
+  proposals = $state<WorkspaceProposal[] | null>(null);
+  /** Per-proposal workspace name being edited before accepting. */
+  proposalNames = $state<Record<string, string>>({});
+  /** The GitHub team suggestion from the last accepted proposal, shown
+   *  until dismissed (#19 2.3). */
+  teamSuggestion = $state<TeamSuggestion | null>(null);
   /** What the last failed save names, and why — for its Notice. */
   #saveTitle = $state<string | null>(null);
   #saveWhy = $state<string | null>(null);
@@ -354,6 +372,61 @@ export class WorkspacesSectionState {
     }
     this.groupArmedId = null;
     await this.load(api);
+  }
+
+  /** Load open proposals once; a failure is a Notice and leaves
+   *  `proposals` null so the next focus retries (#19 2.3). */
+  async loadProposals(api: WorkspacesApi): Promise<void> {
+    if (this.proposals !== null) return;
+    const res = await api.tryListWorkspaceProposals();
+    if (res.ok) {
+      this.proposals = res.data;
+    } else {
+      this.#membershipFail(`Couldn't list workspace suggestions`, failureReason(res.error));
+    }
+  }
+
+  /** Accept a proposal (#19 2.3): the daemon creates/reuses the
+   *  workspace and links the local repos; the team suggestion (when
+   *  the service made one) is held for the banner. Proposal and
+   *  workspace lists both reload so cards reflect the new state. */
+  async acceptProposal(api: WorkspacesApi, proposal: WorkspaceProposal): Promise<void> {
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const name = this.proposalNames[proposal.id]?.trim() || proposal.owner;
+    const res = await api.tryAcceptWorkspaceProposal(proposal.id, name);
+    if (!res.ok) {
+      this.#membershipFail(
+        `Couldn't accept the ${proposal.owner} suggestion`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    this.teamSuggestion = res.data.team_suggestion;
+    if (this.proposals !== null) {
+      this.proposals = this.proposals.filter((p) => p.id !== proposal.id);
+    }
+    await this.load(api);
+  }
+
+  /** Dismiss a proposal (#19 2.3): terminal — the same group will not
+   *  be offered again. The card leaves the list at once. */
+  async dismissProposal(api: WorkspacesApi, proposal: WorkspaceProposal): Promise<void> {
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryDismissWorkspaceProposal(proposal.id);
+    if (!res.ok) {
+      this.#membershipFail(
+        `Couldn't dismiss the ${proposal.owner} suggestion`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    if (this.proposals !== null) {
+      this.proposals = this.proposals.filter((p) => p.id !== proposal.id);
+    }
   }
 
   #membershipFail(title: string, why: string): void {

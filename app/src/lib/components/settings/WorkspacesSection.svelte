@@ -27,6 +27,12 @@
   const glyphs = $derived(glyphMode(appState.config));
   const roleItems = $derived(roleOptions(glyphs));
   const roleById = new Map(ROLES.map((r) => [r.id, r]));
+
+  // Load open dōjō suggestions once (#19 2.3). loadProposals guards
+  // repeats; on failure proposals stays null and the Notice says why.
+  $effect(() => {
+    void state.loadProposals(api);
+  });
 </script>
 
 {#snippet card(workspace: (typeof state.workspaces)[number])}
@@ -224,6 +230,94 @@
 {:else}
   {#if state.saveNotice}
     <div class="mb-3"><Notice size="inline" expanded {...state.saveNotice} data-save-error /></div>
+  {/if}
+
+  <!-- Dōjō workspace suggestions (#19 2.3): loaded once on mount (see
+       the script's $effect); a failed load stays retryable (proposals
+       stays null) through the Notice above, never an empty section. -->
+  {#if state.teamSuggestion}
+    <div
+      class="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-paper-edge bg-paper-mute p-3 text-sm"
+      data-team-suggestion
+    >
+      <span>
+        Create the <code class="font-mono">{state.teamSuggestion.suggested_slug}</code> team in
+        <span class="font-mono">{state.teamSuggestion.org}</span> to match this workspace?
+      </span>
+      <a
+        class="text-accent hover:underline"
+        href={state.teamSuggestion.url}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Open GitHub
+      </a>
+      <button
+        type="button"
+        class="text-xs text-ink-soft hover:text-ink"
+        onclick={() => (state.teamSuggestion = null)}
+      >
+        Dismiss
+      </button>
+    </div>
+  {/if}
+
+  {#if state.proposals && state.proposals.length > 0}
+    <div class="mb-4 flex flex-col gap-2" data-proposals>
+      <h3 class="text-sm font-medium text-ink">Suggested workspaces</h3>
+      <p class="text-sm text-ink-mute leading-normal">
+        The dōjō noticed repositories you work across together. Accepting creates the workspace
+        and links the ones on this machine; dismissing a suggestion never offers it again.
+      </p>
+      {#each state.proposals as proposal (proposal.id)}
+        <div
+          class="rounded-md border border-paper-edge bg-paper-soft p-3"
+          data-proposal={proposal.id}
+        >
+          <div class="text-sm font-medium text-ink">
+            {proposal.owner}
+            <span class="text-ink-faint font-normal">({proposal.provider})</span>
+          </div>
+          <ul class="mt-1 flex flex-wrap gap-1">
+            {#each proposal.repo_keys as key}
+              <li class="rounded bg-paper-mute px-1.5 py-0.5 font-mono text-xs text-ink-soft">
+                {key}
+              </li>
+            {/each}
+          </ul>
+          <div class="mt-1 text-xs text-ink-faint">
+            Active in {proposal.active_repos}
+            {proposal.active_repos === 1 ? 'repository' : 'repositories'}{#if proposal.last_activity_at}
+              · last activity {proposal.last_activity_at.slice(0, 10)}{/if}
+          </div>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              value={state.proposalNames[proposal.id] ?? proposal.owner}
+              onchange={(e) =>
+                (state.proposalNames[proposal.id] = (e.target as HTMLInputElement).value)}
+              aria-label="Workspace name"
+              class="rounded border border-paper-edge bg-paper px-2 py-1 text-sm text-ink"
+            />
+            <button
+              type="button"
+              class="text-xs text-accent hover:underline"
+              data-proposal-accept={proposal.id}
+              onclick={() => void state.acceptProposal(api, proposal)}
+            >
+              Accept
+            </button>
+            <button
+              type="button"
+              class="text-xs text-ink-soft hover:text-ink"
+              data-proposal-dismiss={proposal.id}
+              onclick={() => void state.dismissProposal(api, proposal)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      {/each}
+    </div>
   {/if}
 
   <p class="text-sm text-ink-mute leading-normal mt-0 mb-4">

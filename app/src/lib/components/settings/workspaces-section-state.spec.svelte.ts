@@ -161,6 +161,9 @@ describe('WorkspacesSectionState', () => {
     tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
     tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
     tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+    tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+    tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+    tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
   });
 
   it('reports a failed load as an error, not as no workspaces', async () => {
@@ -175,6 +178,9 @@ describe('WorkspacesSectionState', () => {
       tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
       tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
       tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
     });
     expect(s.error).toContain('boom');
     expect(s.loading).toBe(false);
@@ -278,6 +284,9 @@ describe('WorkspacesSectionState', () => {
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
       tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
       tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
         tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       };
       const s = new WorkspacesSectionState();
@@ -299,6 +308,9 @@ describe('WorkspacesSectionState', () => {
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
       tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
       tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
         tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       };
       const s = new WorkspacesSectionState();
@@ -330,6 +342,9 @@ describe('WorkspacesSectionState', () => {
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
       tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
       tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
         tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
       };
       const s = new WorkspacesSectionState();
@@ -366,6 +381,9 @@ describe('WorkspacesSectionState', () => {
         tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
       tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
       tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
         tryListCandidateRepositories: async () => {
           calls += 1;
           return {
@@ -481,6 +499,134 @@ describe('WorkspacesSectionState', () => {
       await s.groupTogether(api, s.workspaces[0]);
       expect(s.membershipError).toContain('cross-device move');
       expect(s.saveNotice?.title).toContain('hit errors');
+    });
+
+    it('loads proposals once and keeps failures retryable', async () => {
+      const proposal = {
+        id: 'prop-1',
+        owner: 'acme',
+        provider: 'github',
+        repo_keys: ['github.com/acme/api', 'github.com/acme/web'],
+        active_repos: 2,
+        last_activity_at: '2026-12-01T10:00:00Z',
+        status: 'open' as const,
+        workspace_id: null,
+        created_at: '2026-12-10T00:00:00Z',
+      };
+      let calls = 0;
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => {
+          calls += 1;
+          return { ok: true as const, data: [proposal] };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      expect(s.proposals).toBeNull();
+      await s.loadProposals(api);
+      await s.loadProposals(api);
+      expect(calls).toBe(1);
+      expect(s.proposals?.map((p) => p.id)).toEqual(['prop-1']);
+
+      const failing = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => ({
+          ok: false as const,
+          error: { status: 500, message: 'suggestions down' },
+        }),
+      };
+      const s2 = new WorkspacesSectionState();
+      await s2.load(failing);
+      await s2.loadProposals(failing);
+      expect(s2.proposals).toBeNull();
+      expect(s2.membershipError).toContain('suggestions down');
+    });
+
+    it('accepts a proposal with the edited name and holds the team suggestion', async () => {
+      const proposal = {
+        id: 'prop-1',
+        owner: 'acme',
+        provider: 'github',
+        repo_keys: ['github.com/acme/api'],
+        active_repos: 1,
+        last_activity_at: null,
+        status: 'open' as const,
+        workspace_id: null,
+        created_at: '2026-12-10T00:00:00Z',
+      };
+      const seen: Array<[string, string | undefined]> = [];
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => ({ ok: true as const, data: [proposal] }),
+        tryAcceptWorkspaceProposal: async (id: string, name?: string) => {
+          seen.push([id, name]);
+          return {
+            ok: true as const,
+            data: {
+              ok: true,
+              proposal_id: id,
+              workspace_id: 'ws-new',
+              workspace_created: true,
+              workspace_name: name ?? '',
+              linked: ['github.com/acme/api'],
+              not_local: [],
+              link_errors: [],
+              team_suggestion: {
+                org: 'acme',
+                suggested_slug: 'my-team',
+                url: 'https://github.com/orgs/acme/teams/new',
+              },
+            },
+          };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadProposals(api);
+      s.proposalNames['prop-1'] = 'My Team';
+      await s.acceptProposal(api, s.proposals![0]);
+      expect(seen).toEqual([['prop-1', 'My Team']]);
+      expect(s.teamSuggestion?.suggested_slug).toBe('my-team');
+      expect(s.proposals).toEqual([]);
+      expect(s.membershipError).toBeNull();
+    });
+
+    it('dismisses a proposal and drops its card; failures surface', async () => {
+      const proposal = {
+        id: 'prop-1',
+        owner: 'acme',
+        provider: 'github',
+        repo_keys: ['github.com/acme/api'],
+        active_repos: 1,
+        last_activity_at: null,
+        status: 'open' as const,
+        workspace_id: null,
+        created_at: '2026-12-10T00:00:00Z',
+      };
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => ({ ok: true as const, data: [proposal] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadProposals(api);
+      await s.dismissProposal(api, s.proposals![0]);
+      expect(s.proposals).toEqual([]);
+
+      const failing = {
+        ...api,
+        tryDismissWorkspaceProposal: async () => ({
+          ok: false as const,
+          error: { status: 409, message: 'already decided' },
+        }),
+      };
+      const s2 = new WorkspacesSectionState();
+      await s2.load(failing);
+      await s2.loadProposals(failing);
+      await s2.dismissProposal(failing, s2.proposals![0]);
+      expect(s2.proposals?.map((p) => p.id)).toEqual(['prop-1']);
+      expect(s2.membershipError).toContain('already decided');
     });
 
     it('labels a null-key result by name, never "null"', () => {

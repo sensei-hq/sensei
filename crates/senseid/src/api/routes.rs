@@ -162,6 +162,12 @@ pub fn create_router(state: AppState) -> Router {
             get(observatory::candidate_repositories),
         )
         .route("/api/workspaces/{id}/group-together", post(observatory::group_workspace_together))
+        .route("/api/workspace-proposals", get(observatory::list_workspace_proposals))
+        .route("/api/workspace-proposals/{id}/accept", post(observatory::accept_workspace_proposal))
+        .route(
+            "/api/workspace-proposals/{id}/dismiss",
+            post(observatory::dismiss_workspace_proposal),
+        )
         .route(
             "/api/workspaces/{id}",
             get(observatory::get_solution)
@@ -2764,6 +2770,150 @@ mod tests {
             .await
             .unwrap();
         state.pg.delete_workspace(&ws).await.ok();
+    }
+
+    /// **ACCEPTING A PROPOSAL CREATES THE WORKSPACE, LINKS LOCAL REPOS,
+    /// AND SUGGESTS THE GITHUB TEAM (#19 2.3).**
+    ///
+    /// Repo keys the dojo knows but this machine has not cloned report
+    /// `not_local` — never fabricated rows. Deciding twice is a 409;
+    /// dismissing an unknown id is a 404. Mutations that must break
+    /// this test: linking a not-local repo, accepting twice, or
+    /// creating anything on the forge.
+    #[tokio::test]
+    async fn workspace_proposal_accept_links_repos_and_suggests_team() {
+        let (app, state) = test_app().await;
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let owner = format!("acme-{uniq}");
+        let key_a = format!("github.com/{owner}/api");
+        let key_b = format!("github.com/{owner}/web");
+        let key_missing = format!("github.com/{owner}/missing");
+        let mut repo_ids = Vec::new();
+        for (key, name) in [(&key_a, "api"), (&key_b, "web")] {
+            let (rid,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+                "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(key)
+            .bind(name)
+            .fetch_one(state.pg.pool())
+            .await
+            .unwrap();
+            repo_ids.push(rid);
+        }
+        let proposal = sensei_store::pg_store::sync::NewWorkspaceProposal {
+            signature: format!("sig-{uniq}"),
+            owner: owner.clone(),
+            provider: "github".to_string(),
+            repo_keys: vec![key_a.clone(), key_b.clone(), key_missing.clone()],
+            active_repos: 2,
+            last_activity_at: None,
+        };
+        state.pg.upsert_workspace_proposals(&[proposal]).await.unwrap();
+        let pid = state
+            .pg
+            .list_workspace_proposals("open")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| r.owner == owner)
+            .expect("seeded proposal")
+            .id;
+
+        let (st, body) = req(app.clone(), "GET", "/api/workspace-proposals", None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert!(
+            body["proposals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"].as_str() == Some(pid.to_string().as_str())),
+            "the open proposal is listed: {body}"
+        );
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspace-proposals/{pid}/accept"),
+            Some(serde_json::json!({ "name": "My Team" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["workspace_created"], true, "{body}");
+        assert_eq!(body["workspace_name"], "My Team", "{body}");
+        let linked: Vec<&str> =
+            body["linked"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert_eq!(linked.len(), 2, "{body}");
+        assert!(linked.contains(&key_a.as_str()) && linked.contains(&key_b.as_str()));
+        assert_eq!(body["not_local"], serde_json::json!([key_missing]), "{body}");
+        assert_eq!(body["team_suggestion"]["org"], owner, "{body}");
+        assert_eq!(body["team_suggestion"]["suggested_slug"], "my-team", "{body}");
+        assert!(body["team_suggestion"]["url"].as_str().unwrap().ends_with("/teams/new"), "{body}");
+        let ws_id: uuid::Uuid = body["workspace_id"].as_str().unwrap().parse().unwrap();
+        let members = state.pg.workspace_member_folders(&ws_id).await.unwrap();
+        assert_eq!(members.len(), 2, "exactly the local repos are linked");
+
+        let (st, _) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspace-proposals/{pid}/accept"),
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "a decided proposal cannot be accepted again");
+
+        // Dismiss path: a second proposal, dismissed, then 409 on repeat
+        // and 404 on an unknown id.
+        let p2 = sensei_store::pg_store::sync::NewWorkspaceProposal {
+            signature: format!("sig2-{uniq}"),
+            owner: owner.clone(),
+            provider: "github".to_string(),
+            repo_keys: vec![key_a.clone()],
+            active_repos: 1,
+            last_activity_at: None,
+        };
+        state.pg.upsert_workspace_proposals(&[p2]).await.unwrap();
+        let pid2 = state
+            .pg
+            .list_workspace_proposals("open")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| r.signature == format!("sig2-{uniq}"))
+            .expect("second proposal")
+            .id;
+        let (st, body) =
+            req(app.clone(), "POST", &format!("/api/workspace-proposals/{pid2}/dismiss"), None)
+                .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let (st, _) =
+            req(app.clone(), "POST", &format!("/api/workspace-proposals/{pid2}/dismiss"), None)
+                .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspace-proposals/{}/dismiss", uuid::Uuid::new_v4()),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        sqlx_core::query::query(
+            "DELETE FROM sensei.workspace_proposals WHERE signature IN ($1, $2)",
+        )
+        .bind(format!("sig-{uniq}"))
+        .bind(format!("sig2-{uniq}"))
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+        for rid in &repo_ids {
+            sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
+                .bind(rid)
+                .execute(state.pg.pool())
+                .await
+                .unwrap();
+        }
+        state.pg.delete_workspace(&ws_id).await.ok();
     }
 
     /// `POST /api/repos/{id}/exclude` IS a prune now: it used to delete nodes and
