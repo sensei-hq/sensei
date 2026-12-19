@@ -1850,7 +1850,24 @@ export interface TicketSdlc {
   time_variance_minutes: number | null;
   effort_cost: number | null;
   rework_cost: number | null;
+  /** Worked minutes per phase (ticket-phase-inference P5). */
+  analyze_minutes: number | null;
+  plan_minutes: number | null;
+  execute_minutes: number | null;
+  review_minutes: number | null;
+  /** Where each phase began, in phase order; empty while the phases are null (P6). */
+  phase_boundaries: PhaseBoundary[];
   reasons: SdlcReasons;
+}
+
+/** Where a ticket's phase began and why (ticket-phase-inference P6). */
+export interface PhaseBoundary {
+  phase: 'analyze' | 'plan' | 'execute' | 'review';
+  /** RFC 3339. */
+  at: string;
+  source: 'marker' | 'inferred' | 'clamped';
+  /** A stage-table entry name, or `slice`, `spec_edit`, `code_edit`, `pr_created`, `pushed`. */
+  evidence: string;
 }
 
 /** A sprint's replayed sets (S5), as counts. */
@@ -2095,7 +2112,7 @@ export interface TrackerTaskDetail {
   sessions: Array<{
     id: string;
     started_at: string | null;
-    links: Array<{ source: 'branch' | 'prompt' | 'commit'; matched_key: string; mentions: number }>;
+    links: Array<{ source: 'branch' | 'prompt' | 'fetch' | 'commit'; matched_key: string; mentions: number }>;
   }>;
 }
 
