@@ -329,7 +329,10 @@ export class TicketsState {
 
   /** The open ticket's SDLC group. */
   get ticketSdlc(): SdlcRow[] {
-    return this.ticket ? ticketSdlcRows(this.ticket.sdlc, this.words) : [];
+    if (!this.ticket) return [];
+    const links: Record<string, number> = {};
+    for (const l of this.ticket.sessions.flatMap((s) => s.links)) links[l.source] = (links[l.source] ?? 0) + 1;
+    return ticketSdlcRows(this.ticket.sdlc, this.words, links);
   }
 
   async load() {
