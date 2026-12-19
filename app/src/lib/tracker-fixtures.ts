@@ -96,5 +96,6 @@ export const WORDS: Record<string, MetricReason> = Object.fromEntries(
     word('too_few_sprints', 'Too few sprints'),
     word('no_usage', 'No ticket has AI sessions'),
     word('not_derived', 'Signals not derived yet'),
+    word('phase_not_reached', 'Not reached yet'),
   ].map((w) => [w.code, w]),
 );
