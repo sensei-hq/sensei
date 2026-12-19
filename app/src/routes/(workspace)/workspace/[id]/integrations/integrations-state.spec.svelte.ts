@@ -860,6 +860,15 @@ describe('METRICS (the Fields editor list)', () => {
     expect(METRICS.map((m) => m.metric)).toEqual(labels);
     expect(new Set(METRICS.map((m) => m.label)).size).toBe(38);
   });
+
+  it('ends with the four phase metrics in their spec words (ticket-phase-inference P8)', () => {
+    expect(METRICS.slice(-4).map((m) => [m.metric, m.label])).toEqual([
+      ['analyze_minutes', 'Analyze (minutes)'],
+      ['plan_minutes', 'Plan (minutes)'],
+      ['execute_minutes', 'Execute (minutes)'],
+      ['review_minutes', 'Review after submission (minutes)'],
+    ]);
+  });
 });
 
 describe('refusedRow', () => {

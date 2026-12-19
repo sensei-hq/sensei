@@ -150,6 +150,33 @@ describe('ticketSdlcRows: the Phases row', () => {
     );
   });
 
+  it('a clamped execute came after review began', () => {
+    const row = phases({
+      phase_boundaries: [
+        b('analyze', '2026-12-14T15:00:00Z', 'inferred', 'slice'),
+        b('plan', '2026-12-14T15:30:00Z', 'marker', 'openspec-ff-change'),
+        b('execute', '2026-12-14T16:00:00Z', 'clamped', 'code_edit'),
+        b('review', '2026-12-14T16:00:00Z', 'inferred', 'pr_created'),
+      ],
+    });
+    expect(row.note).toBe(
+      'plan from openspec-ff-change 09:30 · execute skipped (first code edit came after review began) · review from the PR 10:00',
+    );
+  });
+
+  it('the date shows by the local day, not the UTC day', () => {
+    // 03:00Z on the 15th is 21:00 on the 14th in Chicago: same local day as the start.
+    // 06:30Z on the 15th is 00:30 on the 15th: the same UTC day as 03:00Z, another local day.
+    const row = phases({
+      phase_boundaries: [
+        b('analyze', '2026-12-14T15:00:00Z', 'inferred', 'slice'),
+        b('plan', '2026-12-15T03:00:00Z', 'marker', 'openspec-ff-change'),
+        b('execute', '2026-12-15T06:30:00Z', 'inferred', 'code_edit'),
+      ],
+    });
+    expect(row.note).toBe('plan from openspec-ff-change 21:00 · execute from first code edit 15 Dec 00:30');
+  });
+
   it('has no note while there are no boundaries', () => {
     expect(phases({ phase_boundaries: [] }, { branch: 1 }).note).toBe(null);
   });
