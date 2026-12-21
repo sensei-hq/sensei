@@ -269,15 +269,15 @@ test-app-e2e: app-e2e-build
 # Cold start: the health page resolves postgres, ollama and the daemon itself.
 _e2e-cold-pre:
 	@echo "[e2e-cold] Setup: drop sensei_e2e + stop postgres + ollama (prod sensei keeps running on 7744)"
-	-brew services start postgresql@17
+	-brew services start postgresql@18
 	@sleep 2
 	-dropdb --if-exists sensei_e2e
-	-brew services stop postgresql@17
+	-brew services stop postgresql@18
 	-brew services stop ollama
 
 _e2e-cold-post:
 	@echo "[e2e-cold] Teardown: restart postgres + ollama (prod sensei was never stopped)"
-	-brew services start postgresql@17
+	-brew services start postgresql@18
 	-brew services start ollama
 
 test-app-e2e-cold: app-e2e-build _e2e-cold-pre

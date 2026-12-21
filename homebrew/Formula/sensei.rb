@@ -29,8 +29,10 @@ class Sensei < Formula
     sha256 "REPLACE_WITH_LINUX_X86_64_SHA256"
   end
 
-  # Runtime dep — sensei pins postgresql@17 so dev and prod use the same major.
-  depends_on "postgresql@17"
+  # Runtime dep — sensei requires PostgreSQL >= 17; bootstrap selects the
+  # newest installed major >= 17 (or starts the running one). 18 is the
+  # fresh-install pin: the newest major the pgvector formula builds for.
+  depends_on "postgresql@18"
 
   def install
     # Binaries live in the platform-specific subdirectory inside the tarball.
