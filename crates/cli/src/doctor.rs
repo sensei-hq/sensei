@@ -483,7 +483,7 @@ fn print_auth_section() -> i32 {
             Err(format!("daemon answered {}", resp.status()))
         }
     };
-    match (read("/api/assistants/auth"), read("/api/gateway/routers")) {
+    let pressure = match (read("/api/assistants/auth"), read("/api/gateway/routers")) {
         (Ok(assistants), Ok(routers)) => {
             let (lines, pressure) = render_auth_lines(&assistants, &routers);
             for line in &lines {
@@ -495,7 +495,41 @@ fn print_auth_section() -> i32 {
             println!("  {} {}", red("✗"), dim(&format!("cannot read auth state: {why}")));
             1
         }
-    }
+    };
+    // Transcript retention (#54): effective days from the daemon's DB
+    // config (or the env mirror the ACP writers read), floored at 45 by
+    // the one foundation helper; plus what Claude Code's own settings
+    // currently carry, so a provider-side rotation shorter than the
+    // analysis horizon is visible instead of silent. Informational.
+    let configured = if let Ok(c) = read("/api/config") {
+        c["transcripts.retain_days"].as_str().map(str::to_string)
+    } else {
+        None
+    };
+    let retain_days = sensei_foundation::config::transcripts_retain_days(
+        configured.or_else(|| std::env::var("SENSEI_TRANSCRIPT_RETAIN_DAYS").ok()),
+    );
+    let claude_note = if let Ok(home) = std::env::var("HOME") {
+        let settings = format!("{home}/.claude/settings.json");
+        match std::fs::read_to_string(&settings) {
+            Ok(text) => match text.find("cleanupPeriodDays") {
+                Some(at) => {
+                    let digits: String = text[at..]
+                        .chars()
+                        .skip_while(|c| !c.is_ascii_digit())
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    format!("; claude cleanupPeriodDays: {digits}")
+                }
+                None => "; claude cleanupPeriodDays: unset".to_string(),
+            },
+            Err(e) => format!("; claude settings unreadable ({e})"),
+        }
+    } else {
+        "; claude settings unavailable (HOME unset)".to_string()
+    };
+    println!("  {} transcripts retained ≥{retain_days}d{claude_note}", dim("·"));
+    pressure
 }
 
 /// Returns extra exit-code pressure: 1 if any engine is still not ready.

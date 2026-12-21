@@ -44,6 +44,7 @@ pub(crate) mod tools_health;
 pub(crate) mod trackers;
 pub(crate) mod upgrades;
 pub(crate) mod verdicts;
+pub(crate) mod workflow;
 pub(crate) mod workspace;
 pub(crate) mod workspace_detail;
 
