@@ -6,6 +6,11 @@
 // the daemon's pool). Only the daemon's /health reports `daemonDbMode`, so a
 // short "degraded → recovering" window (daemon lost the cold-boot race and is
 // self-healing) is visible to the running app without a restart.
+//
+// This store is also the ONE banner-facing state: it owns `configError`
+// (AppState delegates its accessor here), so mode + down + settings-error
+// — every banner input — live in one place and clear together when the
+// pool recovers (poll reloads settings on the transition to full).
 
 import type { DaemonDbMode } from './health-types.js';
 
@@ -18,6 +23,12 @@ export class DaemonHealth {
   /** True when the last /health poll could not be read at all — the banner's
    *  outage state, distinct from an unknown mode, which stays silent. */
   down = $state(false);
+
+  /** Why the last settings read failed, or null. The single banner-facing
+   *  settings-error slot: AppState's `configError` accessor delegates here,
+   *  so writes from the config loader and reads from the banner share one
+   *  storage instead of drifting across two states. */
+  configError = $state<string | null>(null);
 
   #timer: ReturnType<typeof setInterval> | null = null;
 
@@ -49,9 +60,18 @@ export class DaemonHealth {
     // A /health that cannot be read leaves the mode unknown (no banner) — never
     // a mode read from a default (#288) — and marks the daemon down, which IS
     // a banner (8.4): silence about a dead daemon is the outage the spec closes.
+    const previousMode = this.dbMode;
     const read = await senseiApi(appState.port).tryGetHealth();
     this.down = !read.ok;
     this.apply(read.ok ? (read.data as { daemonDbMode?: DaemonDbMode }) : {});
+    // The pool just came back: settings reads were failing against the
+    // dead pool (configError + its 2s retry), and the health ledger —
+    // fresh psql probes, a different state source — already reads ready.
+    // Reload settings now so the banner clears with the pool instead of
+    // lingering until the retry timer happens to fire.
+    if (previousMode !== 'full' && this.dbMode === 'full') {
+      void appState.load();
+    }
     // Degraded is a transient cold-boot recovery window. Once the daemon reports
     // a working pool there's nothing left to watch, so stop — /health runs a full
     // component probe (spawns psql/pg_isready/brew), too heavy to poll forever.
