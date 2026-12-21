@@ -41,6 +41,7 @@ use crate::api::handlers::share_review;
 use crate::api::handlers::stance;
 use crate::api::handlers::upgrades;
 use crate::api::handlers::verdicts;
+use crate::api::handlers::workflow;
 use crate::api::handlers::workspace;
 use crate::api::handlers::workspace_detail;
 
@@ -323,6 +324,15 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/builds", get(builds::builds_status))
         .route("/api/builds/link", post(builds::builds_link))
         .route("/api/builds/reclaim", post(builds::builds_reclaim))
+        // Workflow transport (#41/#42): config resolution, gated command
+        // runs, approval adjudication, atomic issue/branch/worktree actions.
+        .route("/api/workflow/config", get(workflow::get_workflow_config))
+        .route("/api/workflow/run-command", post(workflow::run_command))
+        .route("/api/workflow/approvals", get(workflow::list_approvals))
+        .route("/api/workflow/approvals/{id}/decide", post(workflow::decide_approval))
+        .route("/api/workflow/issues", post(workflow::ensure_issue))
+        .route("/api/workflow/branch", post(workflow::ensure_branch))
+        .route("/api/workflow/worktree", post(workflow::ensure_worktree))
         // Same stream as /api/tasks/progress, under the older name the app still
         // uses. One handler, two routes — it was previously two byte-identical
         // handler functions, which is a drift waiting to happen.
@@ -5584,6 +5594,88 @@ mod tests {
         );
         assert!(text.contains("## Memory"), "{text}");
         assert!(text.contains("refocus memory body"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn workflow_config_resolves_acp_override_over_defaults() {
+        let (app, state) = test_app().await;
+        let pid = state.pg.ensure_test_workspace("workflowcfg").await.unwrap();
+        let name = state.pg.get_workspace(&pid).await.unwrap().unwrap()["name"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let pool = state.pg.pool().clone();
+        sqlx_core::query::query(
+            "UPDATE sensei.workspaces SET preferred_acp = 'claude-code' WHERE id = $1",
+        )
+        .bind(pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        state.pg.set_config("workflow.claude-code.spec_tool", "adr").await.unwrap();
+        state.pg.set_config("workflow.issue_tool", "jira").await.unwrap();
+
+        let (status, json) =
+            get_json(&app, &format!("/api/workflow/config?workspace={name}")).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["acp"], "claude-code");
+        assert_eq!(json["spec_tool"], "adr", "ACP-scoped key wins: {json}");
+        assert_eq!(json["issue_tool"], "jira", "global key applies where ACP has none: {json}");
+        assert_eq!(json["flow"], "git-flow", "unset keys take shipped defaults: {json}");
+    }
+
+    #[tokio::test]
+    async fn run_command_parks_pending_then_decide_denies() {
+        let (app, state) = test_app().await;
+        let _ = &state;
+        let resp = app
+            .clone()
+            .oneshot(
+                local_request()
+                    .method("POST")
+                    .uri("/api/workflow/run-command")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"argv":["rm","-rf","build"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "pending_approval", "{json}");
+        let id = json["id"].as_i64().unwrap();
+
+        let resp = app
+            .clone()
+            .oneshot(
+                local_request()
+                    .method("POST")
+                    .uri(format!("/api/workflow/approvals/{id}/decide"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"approve":false,"decided_by":"relay:test"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "denied", "{json}");
+
+        // Second decision on the same row conflicts (first decision stands).
+        let resp = app
+            .oneshot(
+                local_request()
+                    .method("POST")
+                    .uri(format!("/api/workflow/approvals/{id}/decide"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"approve":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]
