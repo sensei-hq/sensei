@@ -1070,12 +1070,10 @@ fn uninstall_daemon_remove(purge: bool) {
         .json(&serde_json::json!({ "purge": purge }))
         .send()
     {
-        Ok(r) if r.status().is_success() => {
-            match r.json::<serde_json::Value>() {
-                Ok(result) => print_report_lines(remove_all_report_lines(&result)),
-                Err(e) => eprintln!("  · daemon remove returned unreadable JSON ({e})"),
-            }
-        }
+        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+            Ok(result) => print_report_lines(remove_all_report_lines(&result)),
+            Err(e) => eprintln!("  · daemon remove returned unreadable JSON ({e})"),
+        },
         Ok(r) => eprintln!("  · daemon remove failed: HTTP {}", r.status()),
         Err(e) => eprintln!("  · daemon remove failed: {e}"),
     }
