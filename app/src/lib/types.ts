@@ -268,6 +268,21 @@ export interface ServerWorkspace {
 }
 
 /** Shape returned by GET /api/workspaces (workspace groups, not individual repos). */
+/** The resolved workflow config as the daemon serves it (#76): shipped
+ *  defaults under global `workflow.*` settings under the workspace's ACP
+ *  overrides; `acp` names the override source, null for globals only. */
+export interface WorkflowConfigView {
+  issue_tool: string;
+  spec_tool: string;
+  flow: string;
+  parallel: string;
+  pr_approval: string;
+  command_approval: string;
+  review_depth: string;
+  review_adversarial: string;
+  acp: string | null;
+}
+
 export interface WorkspaceListItem {
   id: string;
   name: string;

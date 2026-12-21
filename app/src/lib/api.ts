@@ -11,7 +11,7 @@ import type {
   LibEntry, LibCapability, LibPage, SessionData, SessionsDigest,
   WorkspaceMemory, DriftItem, PatternEntry, Recommendation,
   WorkspaceListItem,
-  KnowledgeSource, NewKnowledgeSourceBody, SyncStats,
+  KnowledgeSource, NewKnowledgeSourceBody, SyncStats, WorkflowConfigView,
   DojoMembership, DojoBindingSuggestion, DojoUpgradesResponse, CollectivePreferences,
   ShareReviewResponse, PublishBatchOutcome,
   McpToolCallResult, MemoryShareBatch, ImpactVerdictEntry,
@@ -1237,6 +1237,11 @@ export function senseiApi(port: number) {
 
     /** The compaction refocus pack as Markdown (#47): guardrails + workflow
      *  state + memory + tooling for a folder, in one read. */
+    /** The resolved workflow config for a workspace (#76): ACP overrides
+     *  (from its `preferred_acp`) over global settings over defaults. */
+    tryGetWorkflowConfig: (workspace: string) =>
+      tryGet<WorkflowConfigView>(`/api/workflow/config?workspace=${enc(workspace)}`),
+
     tryGetRefocus: (folder: string, workspace: string) => {
       const qs = new URLSearchParams({ folder, workspace });
       return tryGetText(`/api/knowledge/refocus?${qs}`);

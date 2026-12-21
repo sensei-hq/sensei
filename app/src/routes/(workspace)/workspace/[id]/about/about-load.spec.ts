@@ -6,6 +6,7 @@ const api = {
   tryGetWorkspaceRepos: vi.fn(),
   tryGetDojoSuggestion: vi.fn(),
   tryGetDojoMemberships: vi.fn(),
+  tryGetWorkflowConfig: vi.fn(),
 };
 vi.mock('$lib/api.js', () => ({ senseiApi: () => api }));
 vi.mock('$lib/appstate.svelte.js', () => ({ appState: { port: 7744 } }));
@@ -24,6 +25,19 @@ beforeEach(() => {
   api.tryGetWorkspaceRepos.mockResolvedValue(ok({ repos: [{ id: 'r1', name: 'api', path: '/x', kind: 'git' }] }));
   api.tryGetDojoSuggestion.mockResolvedValue(ok({ suggestion: null }));
   api.tryGetDojoMemberships.mockResolvedValue(ok([]));
+  api.tryGetWorkflowConfig.mockResolvedValue(
+    ok({
+      issue_tool: 'gh',
+      spec_tool: 'openspec',
+      flow: 'git-flow',
+      parallel: 'worktrees',
+      pr_approval: 'solo',
+      command_approval: 'inbox-approve',
+      review_depth: 'required',
+      review_adversarial: 'risk-scaled',
+      acp: null,
+    }),
+  );
 });
 
 describe('About loader', () => {
