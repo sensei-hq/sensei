@@ -1,9 +1,14 @@
-//! Builds-volume status (sensei-core #30) — read-only.
+//! Builds-volume status + manual triggers (sensei-core #30).
 //!
 //! `GET /api/builds` reports the whole arrangement: the volume, every
 //! registered workspace's linked state, the volume's own folders, and
 //! the dry-run reclaim plan (what `reclaim-space` would clear; the
 //! scheduled apply lives in `sensei_engine::tasks::builds_reclaim`).
+//! `POST /api/builds/link` and `POST /api/builds/reclaim` run one pass
+//! of the corresponding scheduled worker on demand — the same
+//! `link_once`/`reclaim_once` the tickers call, so a manual run and a
+//! scheduled run can never drift — then drop the cached report so the
+//! next status read recomputes instead of serving the pre-pass state.
 //! The workspace-health response carries the same section scoped to
 //! that workspace's folders. All discovery is
 //! `sensei_engine::builds_volume`; this module gathers the daemon's
@@ -305,6 +310,43 @@ pub(crate) async fn builds_status(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     Ok(Json(cached_report(&state).await?))
+}
+
+/// Drop the cached report after a manual pass changed the filesystem
+/// underneath it; the next status read recomputes (and re-warms the
+/// cache) instead of serving the pre-pass state for the rest of the TTL.
+fn invalidate_report_cache() {
+    *REPORT_CACHE.lock().unwrap() = None;
+}
+
+/// `POST /api/builds/link` — one linking pass now (the scheduled
+/// `builds_link` worker's own `link_once`). Fail-open by design: a
+/// config/root read failure is a 500 so the CLI caller sees it, while
+/// per-workspace failures stay inside the pass's logged outcome.
+pub(crate) async fn builds_link(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    sensei_engine::tasks::builds_link::link_once(&state.pg).await.map_err(|e| {
+        tracing::error!(error = %e, "builds link: pass failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    invalidate_report_cache();
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// `POST /api/builds/reclaim` — one reclaim pass now (the scheduled
+/// `builds_reclaim` worker's own `reclaim_once`): stale volume copies
+/// past `builds_volume.keep_days` are cleared, exactly as the tick
+/// would. The CLI confirms with the user before calling this.
+pub(crate) async fn builds_reclaim(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    sensei_engine::tasks::builds_reclaim::reclaim_once(&state.pg).await.map_err(|e| {
+        tracing::error!(error = %e, "builds reclaim: pass failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    invalidate_report_cache();
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 /// The builds section for one workspace's health response: linked

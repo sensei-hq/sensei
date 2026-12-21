@@ -175,6 +175,14 @@ enum Commands {
         cmd: ModelsCommands,
     },
 
+    /// Builds volume (the isolated build-output volume, e.g. /Volumes/Builds):
+    /// report linked state, create the volume, or run a linking/reclaim
+    /// pass now instead of waiting for the daemon's scheduled ticks.
+    Builds {
+        #[command(subcommand)]
+        cmd: BuildsCommands,
+    },
+
     /// Imported transcripts: list files gone from disk, or rebuild one as
     /// lossy JSONL from its kept turns.
     Transcript {
@@ -312,6 +320,28 @@ enum ModelsCommands {
     Status,
 }
 
+/// `sensei builds <cmd>` — the isolated builds volume (sensei-core #30),
+/// through the daemon. `setup` is the exception: creating the volume is
+/// host onboarding (sudo diskutil), so it runs in-process exactly like
+/// the `doctor --fix` builds section.
+#[derive(Subcommand)]
+enum BuildsCommands {
+    /// Show the builds-volume report: volume, per-workspace linked
+    /// state, and the reclaim plan (what a reclaim pass would clear).
+    Status,
+    /// Create the builds volume if it is missing (one-time approval;
+    /// the same flow as `sensei doctor --fix`'s builds section).
+    /// Afterwards the daemon links workspaces silently.
+    Setup,
+    /// Run one linking pass now — the scheduled builds_link tick, on
+    /// demand: unlinked workspaces move to the volume and link back.
+    Link,
+    /// Run one reclaim pass now — the scheduled builds_reclaim tick, on
+    /// demand: stale volume copies past the keep-days setting are
+    /// deleted. Asks for confirmation first.
+    Reclaim,
+}
+
 /// Daemon route the `upgrade` subcommand POSTs to. Kept as a const so the code
 /// path and its parse/target test share one source of truth.
 const UPGRADE_ENDPOINT: &str = "/api/assistants/upgrade";
@@ -408,6 +438,14 @@ fn main() -> ExitCode {
         Some(Commands::Models { cmd }) => match cmd {
             ModelsCommands::Pull { id } => models_pull(&id),
             ModelsCommands::Status => models_status(),
+        },
+        Some(Commands::Builds { cmd }) => match cmd {
+            BuildsCommands::Status => builds_status_cmd(),
+            BuildsCommands::Setup => {
+                return ExitCode::from(doctor::print_builds_section(true) as u8);
+            }
+            BuildsCommands::Link => builds_pass_cmd("link"),
+            BuildsCommands::Reclaim => builds_reclaim_cmd(),
         },
         Some(Commands::Transcript { cmd }) => return transcript_cmd(cmd),
         Some(Commands::AddLib { name, url }) => add_lib(&name, url.as_deref()),
@@ -1718,6 +1756,106 @@ fn models_status() {
     }
 }
 
+/// `sensei builds status` — GET the daemon's builds-volume report and
+/// print its summary. The report's first cold compute walks the volume
+/// (minutes on a large one), hence the long timeout; the daemon then
+/// serves it from its stale-while-revalidate cache.
+fn builds_status_cmd() {
+    ensure_daemon();
+    match client_with_timeout(300).get(format!("{}/api/builds", daemon_url())).send() {
+        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+            Ok(d) => {
+                for line in builds_status_lines(&d) {
+                    println!("{line}");
+                }
+            }
+            Err(e) => eprintln!("builds status failed: daemon returned unreadable JSON ({e})"),
+        },
+        Ok(r) => eprintln!("builds status failed: HTTP {}", r.status()),
+        Err(e) => eprintln!("builds status failed: {e}"),
+    }
+}
+
+/// One linking/reclaim pass, on demand: POSTs to the daemon trigger
+/// that runs the scheduled worker's own pass. A long timeout — a link
+/// pass moves real gigabytes.
+fn builds_pass_cmd(pass: &str) {
+    ensure_daemon();
+    match client_with_timeout(600).post(format!("{}/api/builds/{pass}", daemon_url())).send() {
+        Ok(r) if r.status().is_success() => {
+            println!("Builds {pass} pass complete — see `sensei builds status`.");
+        }
+        Ok(r) => {
+            let status = r.status();
+            match r.json::<serde_json::Value>() {
+                Ok(d) if d["error"].as_str().is_some() => {
+                    eprintln!("builds {pass} failed: {}", d["error"].as_str().unwrap_or_default());
+                }
+                _ => eprintln!("builds {pass} failed: HTTP {status}"),
+            }
+        }
+        Err(e) => eprintln!("builds {pass} failed: {e}"),
+    }
+}
+
+/// `sensei builds reclaim` — confirm first: a reclaim pass deletes
+/// stale volume copies, unlike linking (a move + symlink back).
+fn builds_reclaim_cmd() {
+    if !confirm(
+        "Reclaim stale build folders on the builds volume now? Copies past the keep-days setting are deleted.",
+        false,
+    ) {
+        println!("skipped — nothing reclaimed");
+        return;
+    }
+    builds_pass_cmd("reclaim");
+}
+
+/// The `builds status` summary lines over a `/api/builds` report.
+/// Pure over the JSON so the tally format is unit-testable without a
+/// daemon.
+fn builds_status_lines(d: &serde_json::Value) -> Vec<String> {
+    fn tally(items: &[serde_json::Value]) -> Vec<(String, usize)> {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for item in items {
+            let kind = item["state"]["kind"].as_str().unwrap_or("unknown").to_string();
+            match counts.iter_mut().find(|(k, _)| *k == kind) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((kind, 1)),
+            }
+        }
+        counts
+    }
+    fn section(label: &str, items: &[serde_json::Value]) -> String {
+        let parts: Vec<String> = tally(items).iter().map(|(k, n)| format!("{n} {k}")).collect();
+        format!("{label}: {} ({})", items.len(), parts.join(", "))
+    }
+    let items = |key: &str| d[key].as_array().cloned().unwrap_or_default();
+    let volume = d["volume"].as_str().unwrap_or("?");
+    let present = if d["volume_exists"].as_bool().unwrap_or(false) {
+        "present".to_string()
+    } else {
+        "missing — run `sensei builds setup`".to_string()
+    };
+    vec![
+        format!("Volume: {volume} ({present})"),
+        section("Workspaces", &items("workspaces")),
+        format!(
+            "node_modules: {} (opted {}), jvm targets: {} (opted {})",
+            items("node_modules").len(),
+            if d["node_modules_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
+            items("jvm_targets").len(),
+            if d["jvm_target_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
+        ),
+        format!(
+            "Reclaim: {} candidate(s), {} bytes reclaimable (keep {} day(s))",
+            items("reclaim_candidates").len(),
+            d["reclaimable_bytes"].as_u64().unwrap_or(0),
+            d["keep_days"].as_u64().unwrap_or(0),
+        ),
+    ]
+}
+
 /// Render a provision-status payload. Kept pure over the JSON so the table
 /// format is unit-testable without a daemon.
 ///
@@ -1905,6 +2043,60 @@ mod tests {
     fn models_requires_a_subcommand() {
         // Bare `sensei models` must not parse — a subcommand is required.
         assert!(Cli::try_parse_from(["sensei", "models"]).is_err());
+    }
+
+    #[test]
+    fn builds_subcommands_parse() {
+        for (argv, want) in [
+            (vec!["sensei", "builds", "status"], "status"),
+            (vec!["sensei", "builds", "setup"], "setup"),
+            (vec!["sensei", "builds", "link"], "link"),
+            (vec!["sensei", "builds", "reclaim"], "reclaim"),
+        ] {
+            let cli = Cli::parse_from(argv);
+            match cli.command {
+                Some(Commands::Builds { cmd }) => {
+                    let got = match cmd {
+                        BuildsCommands::Status => "status",
+                        BuildsCommands::Setup => "setup",
+                        BuildsCommands::Link => "link",
+                        BuildsCommands::Reclaim => "reclaim",
+                    };
+                    assert_eq!(got, want);
+                }
+                other => panic!("expected Builds {want}, got {:?}", other.is_some()),
+            }
+        }
+    }
+
+    #[test]
+    fn builds_requires_a_subcommand() {
+        assert!(Cli::try_parse_from(["sensei", "builds"]).is_err());
+    }
+
+    #[test]
+    fn builds_status_lines_tally_the_report() {
+        let d = serde_json::json!({
+            "volume": "/Volumes/Builds",
+            "volume_exists": false,
+            "workspaces": [
+                {"state": {"kind": "linked"}},
+                {"state": {"kind": "linked"}},
+                {"state": {"kind": "unlinked"}},
+            ],
+            "node_modules_opted_in": true,
+            "node_modules": [{"state": {"kind": "absent"}}],
+            "jvm_target_opted_in": false,
+            "jvm_targets": [],
+            "reclaim_candidates": [{"path": "/Volumes/Builds/x"}],
+            "reclaimable_bytes": 2048,
+            "keep_days": 2,
+        });
+        let lines = builds_status_lines(&d);
+        assert_eq!(lines[0], "Volume: /Volumes/Builds (missing — run `sensei builds setup`)");
+        assert_eq!(lines[1], "Workspaces: 3 (2 linked, 1 unlinked)");
+        assert_eq!(lines[2], "node_modules: 1 (opted in), jvm targets: 0 (opted out)");
+        assert_eq!(lines[3], "Reclaim: 1 candidate(s), 2048 bytes reclaimable (keep 2 day(s))");
     }
 
     #[test]
