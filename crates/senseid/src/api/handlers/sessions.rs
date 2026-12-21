@@ -455,7 +455,7 @@ pub(crate) struct StateQuery {
 /// inject — one `key: value` line per field that is actually set, in a stable
 /// order. Empty string when nothing is set (so the hook injects nothing rather
 /// than a stale mirror). This replaces the per-repo `.sensei/state.yaml`.
-fn workflow_state_md(ws: &serde_json::Value) -> String {
+pub(crate) fn workflow_state_md(ws: &serde_json::Value) -> String {
     const FIELDS: [&str; 6] = [
         "active_phase",
         "active_plan",

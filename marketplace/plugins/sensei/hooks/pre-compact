@@ -11,6 +11,28 @@ REPO_NAME="$(basename "$REPO_ROOT")"
 read_stdin_payload
 send_telemetry "$PAYLOAD"
 
+# ── One-shot refocus pack (#47) ───────────────────────────────────────────
+# The daemon composes the full grounding pack (guardrails mandatory +
+# required, workflow state, task-scoped memory, known tooling) behind
+# ONE endpoint, so assembling sections here cannot drift. When the
+# daemon predates the endpoint (JSON error body) or is unreachable,
+# fall through to the section-by-section composition below.
+REFOCUS=$(curl -s --connect-timeout 1 --max-time 3 \
+  "${DAEMON_URL}/api/knowledge/refocus?folder=${REPO_ROOT}&workspace=${REPO_NAME}" 2>/dev/null || true)
+if [ -n "$REFOCUS" ] && [ "${REFOCUS:0:1}" != "{" ]; then
+  CONTEXT="<sensei-refocus>
+${REFOCUS}
+Run /sensei:session refocus for full orientation after compaction.
+</sensei-refocus>"
+  ESCAPED=$(escape_for_json "$CONTEXT")
+  cat <<EOF
+{
+  "additional_context": "${ESCAPED}"
+}
+EOF
+  exit 0
+fi
+
 # ── Re-inject the MANDATORY tier (D-INJECT) ──────────────────────────────
 # Pushed from the daemon so the non-negotiable rules survive compaction intact —
 # the old `head -60 .sensei/rules.md` could truncate them. Plain-text markdown

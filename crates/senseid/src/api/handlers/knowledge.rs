@@ -232,39 +232,23 @@ pub(crate) async fn get_rules(
     use axum::response::IntoResponse;
     let (folder_path, folder_id) =
         resolve_folder(&state, q.folder.as_deref(), q.workspace.as_deref()).await?;
-    let (ruleset, dojo_state) = resolve_repo_ruleset(&state, &folder_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
-    let rules_incomplete = dojo_state.rules_incomplete();
 
     // Markdown push shape (D-INJECT): the hooks fetch rendered, tier-filtered
     // Markdown as PLAIN TEXT (no client-side jq — macOS ships without it) and
     // inject it straight into additionalContext.
     if q.format.as_deref() == Some("md") {
-        let tiers: Vec<&str> = match q.tiers.as_deref().filter(|s| !s.is_empty()) {
-            Some(list) => list
-                .split(',')
-                .map(str::trim)
-                .filter(|t| sensei_model::governance::ALL_TIERS.contains(t))
-                .collect(),
-            None => sensei_model::governance::ALL_TIERS.to_vec(),
-        };
-        let markdown = sensei_model::governance::render_rules_tiers(&ruleset, &tiers);
-        // The hooks skip a `{` body, so the unavailable state rides a leading
-        // banner whatever `tiers` says — without it an outage silently drops
-        // every adopted rule from the injection.
-        let markdown = match &dojo_state {
-            DojoRulesState::Unavailable { reason } => format!(
-                "> ⚠ Dōjō rules unavailable ({reason}): adopted organization rules, including mandatory ones, are NOT included below.\n\n{markdown}"
-            ),
-            _ => markdown,
-        };
+        let markdown = render_rules_markdown(&state, &folder_id, q.tiers.as_deref()).await?;
         return Ok((
             [(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
             markdown,
         )
             .into_response());
     }
+
+    let (ruleset, dojo_state) = resolve_repo_ruleset(&state, &folder_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    let rules_incomplete = dojo_state.rules_incomplete();
 
     Ok(Json(serde_json::json!({
         "folder": folder_path,
@@ -275,6 +259,150 @@ pub(crate) async fn get_rules(
         "rules_incomplete": rules_incomplete,
     }))
     .into_response())
+}
+
+/// Rendered, tier-filtered rules Markdown for the hooks (D-INJECT),
+/// shared by `get_rules?format=md` and the refocus pack below. The
+/// dōjō-unavailable banner rides along whatever the tiers: the hooks
+/// skip a `{` body, so without it an outage would silently drop every
+/// adopted rule from the injection.
+async fn render_rules_markdown(
+    state: &AppState,
+    folder_id: &uuid::Uuid,
+    tiers_param: Option<&str>,
+) -> Result<String, (StatusCode, Json<serde_json::Value>)> {
+    let (ruleset, dojo_state) = resolve_repo_ruleset(state, folder_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    let tiers: Vec<&str> = match tiers_param.filter(|s| !s.is_empty()) {
+        Some(list) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|t| sensei_model::governance::ALL_TIERS.contains(t))
+            .collect(),
+        None => sensei_model::governance::ALL_TIERS.to_vec(),
+    };
+    let markdown = sensei_model::governance::render_rules_tiers(&ruleset, &tiers);
+    Ok(match &dojo_state {
+        DojoRulesState::Unavailable { reason } => format!(
+            "> ⚠ Dōjō rules unavailable ({reason}): adopted organization rules, including mandatory ones, are NOT included below.\n\n{markdown}"
+        ),
+        _ => markdown,
+    })
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RefocusQuery {
+    /// Absolute path of the repo to re-ground.
+    pub folder: Option<String>,
+    /// Workspace name OR UUID (the shape the hooks know: repo basename).
+    /// Memory/tooling/workflow sections resolve through it when given.
+    pub workspace: Option<String>,
+}
+
+/// GET /api/knowledge/refocus?folder=<abs_path>&workspace=<name|uuid>
+/// The one-shot compaction grounding pack as Markdown (#47): guardrails
+/// (mandatory + required rules), workflow state, task-scoped memory,
+/// and known tooling — composed daemon-side so a PreCompact/SessionStart
+/// hook re-injects everything with ONE curl instead of reassembling
+/// sections from separate endpoints (which is how required-tier rules,
+/// memory, and commands got dropped at compaction). Rules failure is an
+/// honest 500 (like `get_rules`); the other sections fail open with an
+/// in-band unavailable line so one dead leg never blanks the pack.
+pub(crate) async fn get_refocus(
+    State(state): State<AppState>,
+    Query(q): Query<RefocusQuery>,
+) -> Result<axum::response::Response, (StatusCode, Json<serde_json::Value>)> {
+    use axum::response::IntoResponse;
+    let (folder_path, folder_id) =
+        resolve_folder(&state, q.folder.as_deref(), q.workspace.as_deref()).await?;
+    let mut out = format!("# Sensei refocus\n\nRepo: {folder_path}\n");
+
+    let rules_md = render_rules_markdown(&state, &folder_id, Some("mandatory,required")).await?;
+    if !rules_md.trim().is_empty() {
+        out.push_str(&format!("\n## Guardrails (mandatory + required)\n\n{rules_md}"));
+    }
+
+    let workspace_param = q.workspace.filter(|s| !s.is_empty());
+    if let Some(ws) = workspace_param.as_deref() {
+        match state.pg.get_workflow_state(ws).await {
+            Ok(Some(ws_value)) => {
+                let md = crate::api::handlers::sessions::workflow_state_md(&ws_value);
+                if !md.trim().is_empty() {
+                    out.push_str(&format!("\n## Workflow state\n\n{md}"));
+                }
+            }
+            Ok(None) => {}
+            Err(e) => out.push_str(&format!("\n## Workflow state\n\n> ⚠ unavailable: {e}\n")),
+        }
+    }
+
+    let workspace_uuid = match workspace_param.as_deref() {
+        Some(ws) => crate::api::util::resolve_workspace_uuid(&state, ws).await.ok().flatten(),
+        None => None,
+    };
+    if let Some(wid) = workspace_uuid {
+        match state.pg.get_workspace_memories(&wid).await {
+            Ok(v) => {
+                let mut lines: Vec<String> = Vec::new();
+                if let Some(active) = v["active"].as_array() {
+                    for m in active.iter().take(10) {
+                        let title = m["title"].as_str().unwrap_or("(untitled)");
+                        let typ = m["type"].as_str().unwrap_or("");
+                        let content: String = m["content"]
+                            .as_str()
+                            .unwrap_or("")
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let content = if content.chars().count() > 180 {
+                            format!("{}…", content.chars().take(180).collect::<String>())
+                        } else {
+                            content
+                        };
+                        lines.push(if typ.is_empty() {
+                            format!("- {title}: {content}")
+                        } else {
+                            format!("- [{typ}] {title}: {content}")
+                        });
+                    }
+                }
+                if !lines.is_empty() {
+                    out.push_str(&format!("\n## Memory (latest active)\n\n{}\n", lines.join("\n")));
+                }
+            }
+            Err(e) => {
+                out.push_str(&format!("\n## Memory (latest active)\n\n> ⚠ unavailable: {e}\n"))
+            }
+        }
+        match state.pg.get_folder_commands(&wid, None).await {
+            Ok(rows) => {
+                let mut lines: Vec<String> = Vec::new();
+                for r in rows.iter().take(20) {
+                    let Some(cmd) = r["command_line"].as_str().filter(|s| !s.is_empty()) else {
+                        continue;
+                    };
+                    let suffix = r["category"]
+                        .as_str()
+                        .filter(|c| !c.is_empty())
+                        .map(|c| format!(" ({c})"))
+                        .unwrap_or_default();
+                    lines.push(format!("- `{cmd}`{suffix}"));
+                }
+                if !lines.is_empty() {
+                    out.push_str(&format!(
+                        "\n## Tooling (known commands)\n\n{}\n",
+                        lines.join("\n")
+                    ));
+                }
+            }
+            Err(e) => {
+                out.push_str(&format!("\n## Tooling (known commands)\n\n> ⚠ unavailable: {e}\n"))
+            }
+        }
+    }
+
+    Ok(([(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")], out).into_response())
 }
 
 /// Resolve the global ruleset (user + general scope) and write it to
