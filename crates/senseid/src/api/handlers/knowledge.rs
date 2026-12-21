@@ -338,7 +338,15 @@ pub(crate) async fn get_refocus(
     }
 
     let workspace_uuid = match workspace_param.as_deref() {
-        Some(ws) => crate::api::util::resolve_workspace_uuid(&state, ws).await.ok().flatten(),
+        Some(ws) => match crate::api::util::resolve_workspace_uuid(&state, ws).await {
+            Ok(uuid) => uuid,
+            Err(e) => {
+                out.push_str(&format!(
+                    "\n## Memory (latest active)\n\n> ⚠ workspace resolution unavailable: {e}\n"
+                ));
+                None
+            }
+        },
         None => None,
     };
     if let Some(wid) = workspace_uuid {
