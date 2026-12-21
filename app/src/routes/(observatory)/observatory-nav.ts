@@ -160,6 +160,9 @@ export function buildNavItems(
         link("源", "i-solar-database-bold-duotone", "Sources", "/knowledge-sources", {
           module: "learnings-knowledge",
         }),
+        link("根", "i-solar-shield-check-bold-duotone", "Grounding", "/grounding", {
+          module: "learnings-knowledge",
+        }),
         link("送", "i-solar-inbox-out-bold-duotone", "Share review", "/share-review", {
           module: "learnings-knowledge",
         }),
