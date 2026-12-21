@@ -546,7 +546,7 @@ fn print_engines_section(fix: bool) -> i32 {
 /// A missing volume is a warning, not a failure: declining the
 /// volume is a legitimate state (the daemon ticks stay no-ops).
 /// Exit pressure 1 only when an approved creation attempt fails.
-fn print_builds_section(fix: bool) -> i32 {
+pub(crate) fn print_builds_section(fix: bool) -> i32 {
     use sensei_foundation::build_volume;
 
     println!();

@@ -318,8 +318,11 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/index", post(workspace::index_repo))
         .route("/api/index/status", get(workspace::task_status))
         .route("/api/index/doctor", get(workspace::index_doctor))
-        // Builds volume (issue #30): read-only linked-state report + dry-run reclaim plan.
+        // Builds volume (issue #30): linked-state report + dry-run reclaim
+        // plan, plus the manual one-pass triggers behind `sensei builds`.
         .route("/api/builds", get(builds::builds_status))
+        .route("/api/builds/link", post(builds::builds_link))
+        .route("/api/builds/reclaim", post(builds::builds_reclaim))
         // Same stream as /api/tasks/progress, under the older name the app still
         // uses. One handler, two routes — it was previously two byte-identical
         // handler functions, which is a drift waiting to happen.
@@ -5467,6 +5470,29 @@ mod tests {
         assert!(json["node_modules"].is_array(), "{json}");
         assert_eq!(json["jvm_target_opted_in"], false, "{json}");
         assert!(json["jvm_targets"].is_array(), "{json}");
+    }
+
+    #[tokio::test]
+    async fn builds_link_and_reclaim_passes_are_ok_without_a_volume() {
+        // Manual triggers (`sensei builds link|reclaim`) run the scheduled
+        // workers' passes; with no volume configured there is nothing to
+        // do, and both must answer ok rather than error — the same
+        // fail-open no-op the tickers log and move on from.
+        let vol = tempfile::tempdir().unwrap();
+        let missing = vol.path().join("no-such-volume");
+        let (app, state) = test_app().await;
+        state.pg.set_config("builds_volume.root", &missing.to_string_lossy()).await.unwrap();
+        for uri in ["/api/builds/link", "/api/builds/reclaim"] {
+            let resp = app
+                .clone()
+                .oneshot(local_request().method("POST").uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["ok"], true, "{uri}: {json}");
+        }
     }
 
     #[tokio::test]
