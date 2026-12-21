@@ -586,6 +586,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/planner/generate", post(planner::generate_plan))
         .route("/api/checkers/run", post(checker::run_checkers))
         .route("/api/knowledge/rules", get(knowledge::get_rules))
+        .route("/api/knowledge/refocus", get(knowledge::get_refocus))
         .route("/api/knowledge/constitution", get(knowledge::get_constitution))
         .route("/api/knowledge/rules/materialize", post(knowledge::materialize_rules))
         .route("/api/knowledge/rules/consolidate", post(knowledge::consolidate_rules))
@@ -5493,6 +5494,96 @@ mod tests {
             let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(json["ok"], true, "{uri}: {json}");
         }
+    }
+
+    #[tokio::test]
+    async fn refocus_returns_grounding_pack_markdown() {
+        let (app, state) = test_app().await;
+        let pid = state.pg.ensure_test_workspace("refocus").await.unwrap();
+        let name = state.pg.get_workspace(&pid).await.unwrap().unwrap()["name"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let abs_path = format!("/_test/refocus-{}/repo", uuid::Uuid::new_v4());
+        let root_id =
+            state.pg.add_watch_root(&abs_path, "refocus", &serde_json::json!([])).await.unwrap();
+        let folder_id = state
+            .pg
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
+                root_id: &root_id,
+                kind: "git",
+                name: "repo",
+                path: "repo",
+                abs_path: &abs_path,
+                parent_id: None,
+                workspace_root_id: None,
+            })
+            .await
+            .unwrap();
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
+            &state.pg, &folder_id, &pid, "repo",
+        )
+        .await
+        .unwrap();
+        state
+            .pg
+            .create_memory(&sensei_store::pg_store::MemoryRow {
+                workspace_id: None,
+                scope: "global",
+                scope_filter: None,
+                mem_type: "convention",
+                title: "_test:refocus-rule",
+                content: "refocus rule body",
+                impact: None,
+                session_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+        state
+            .pg
+            .insert_memory(&sensei_store::pg_store::InsertMemory {
+                workspace_id: Some(pid),
+                scope: "workspace".into(),
+                scope_filter: None,
+                mtype: "convention".into(),
+                title: "_test:refocus-memory".into(),
+                content: "refocus memory body".into(),
+                impact: None,
+                tags: vec![],
+                triage_signal: None,
+                status: "active".into(),
+                namespace_id: None,
+                enforcement: None,
+                origin: None,
+                source_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+
+        let resp = app
+            .oneshot(
+                local_request()
+                    .uri(format!("/api/knowledge/refocus?folder={abs_path}&workspace={name}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("# Sensei refocus"), "{text}");
+        assert!(text.contains("## Guardrails"), "{text}");
+        assert!(
+            text.contains("Measure, then keep what helps"),
+            "constitution mandatory rule renders in the pack: {text}"
+        );
+        assert!(text.contains("## Memory"), "{text}");
+        assert!(text.contains("refocus memory body"), "{text}");
     }
 
     #[tokio::test]
