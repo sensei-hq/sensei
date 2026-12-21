@@ -529,6 +529,7 @@ fn print_auth_section() -> i32 {
         "; claude settings unavailable (HOME unset)".to_string()
     };
     println!("  {} transcripts retained ≥{retain_days}d{claude_note}", dim("·"));
+    println!("  {} other ACPs: provider-managed rotation; sensei ingests on write", dim("·"));
     pressure
 }
 
