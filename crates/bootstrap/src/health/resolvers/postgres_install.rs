@@ -7,8 +7,9 @@
 //!   1. a `postgresql@<N>` (N >= 17) whose brew service is already started
 //!      (the server actually serving sensei's port, whatever its major);
 //!   2. the newest installed `postgresql@<N>` with N >= 17;
-//!   3. a fresh install of [`PREFERRED_MAJOR`] (18), the newest major the
-//!      current pgvector formula builds for.
+//!   3. a fresh install of the unversioned `postgresql` formula
+//!      (Homebrew's latest major — currently 18; there is no
+//!      `postgresql@latest`).
 //!
 //! Install alone leaves the server stopped — every downstream checker
 //! (PortChecker, database setup) would then fail — so a start always
@@ -30,16 +31,20 @@ use std::process::Command;
 
 /// Minimum supported PostgreSQL major. Older majors are never selected.
 pub(crate) const MIN_MAJOR: u32 = 17;
-/// Major installed on a machine with no acceptable PostgreSQL yet. Kept in
-/// step with the majors the Homebrew `pgvector` formula builds for.
+/// Rank of the unversioned `postgresql` formula (Homebrew's latest
+/// major, currently 18) for candidate ordering, and the major fresh
+/// installs track. Bump when Homebrew's latest major moves; explicit
+/// installed majors >= [`MIN_MAJOR`] are accepted regardless of rank.
 pub(crate) const PREFERRED_MAJOR: u32 = 18;
 
 pub(crate) fn formula_for_major(major: u32) -> String {
     format!("postgresql@{major}")
 }
 
+/// Fresh-install target: the unversioned formula tracks Homebrew's
+/// latest major on a box with nothing installed yet.
 pub(crate) fn preferred_formula() -> String {
-    formula_for_major(PREFERRED_MAJOR)
+    "postgresql".to_string()
 }
 
 const TARGETS: &[ComponentId] = &[ComponentId::Postgres];
@@ -144,7 +149,10 @@ fn installed_candidates() -> Vec<PgCandidate> {
         .collect()
 }
 
-fn started_candidate() -> Option<PgCandidate> {
+/// The started PostgreSQL candidate, if any — exported for the
+/// database resolver's state-aware remedy (it needs the major actually
+/// serving, not the selection the install resolver would make).
+pub(crate) fn started_pg_candidate() -> Option<PgCandidate> {
     let brew = which_binary("brew")?;
     let output = Command::new(brew).args(["services", "list"]).output().ok()?;
     if !output.status.success() {
@@ -154,7 +162,7 @@ fn started_candidate() -> Option<PgCandidate> {
 }
 
 fn choose_live_candidate() -> PgCandidate {
-    choose_candidate(started_candidate(), &installed_candidates())
+    choose_candidate(started_pg_candidate(), &installed_candidates())
 }
 
 pub struct PostgresInstallResolver;
@@ -300,7 +308,7 @@ mod tests {
         assert_eq!(choose_candidate(Some(cand(16)), &[cand(17)]), cand(17));
         // Nothing acceptable installed: fresh-install the preferred major.
         assert_eq!(choose_candidate(Some(cand(16)), &[cand(16)]), PgCandidate::preferred());
-        assert_eq!(choose_candidate(None, &[]), cand(PREFERRED_MAJOR));
+        assert_eq!(choose_candidate(None, &[]), PgCandidate::preferred());
     }
 
     #[test]
