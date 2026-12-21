@@ -167,6 +167,18 @@ export function senseiApi(port: number) {
     }
   }
 
+  /** Text sibling of `tryGet` for the Markdown push endpoints (the refocus
+   *  pack): the daemon's rendered text verbatim, or its error. */
+  async function tryGetText(path: string): Promise<ApiResult<string>> {
+    try {
+      const res = await fetch(`${base}${path}`);
+      if (res.ok) return { ok: true, data: await res.text() };
+      return { ok: false, error: await failureFrom(res) };
+    } catch (e) {
+      return { ok: false, error: { status: 0, message: e instanceof Error ? e.message : 'Network error' } };
+    }
+  }
+
   async function tryPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
     try {
       const res = await fetch(`${base}${path}`, {
@@ -1222,6 +1234,13 @@ export function senseiApi(port: number) {
     // ── Knowledge plane — federation sources ─────────────────────────────
     /** Registered knowledge sources (#288: a failure is an error, not "none"). */
     tryListKnowledgeSources: () => tryGet<{ sources: KnowledgeSource[] }>('/api/knowledge/sources'),
+
+    /** The compaction refocus pack as Markdown (#47): guardrails + workflow
+     *  state + memory + tooling for a folder, in one read. */
+    tryGetRefocus: (folder: string, workspace: string) => {
+      const qs = new URLSearchParams({ folder, workspace });
+      return tryGetText(`/api/knowledge/refocus?${qs}`);
+    },
 
     createKnowledgeSource: (body: NewKnowledgeSourceBody) =>
       tryPost<KnowledgeSource>('/api/knowledge/sources', body),
