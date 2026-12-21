@@ -20,6 +20,7 @@ import { existsSync, unlinkSync, writeFileSync } from 'fs';
 import { resolve, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isolatedHomeEnv } from './isolated-home';
+import { schemaDirFor } from '../../packages/testing/core-dir.js';
 
 const __dirname = resolve(fileURLToPath(import.meta.url), '..');
 const REPO_ROOT = resolve(__dirname, '../..');
@@ -55,8 +56,11 @@ export default async function globalSetup(): Promise<void> {
   // derived 7746, so there is no port race and nothing to stop (#14).
   try { unlinkSync(SOCKET); } catch { /* did not exist */ }
 
-  // SENSEI_DDL_DIR points bootstrap at the local DDL so the database
-  // resolver doesn't need GitHub access during the cold-start test.
+  // SENSEI_DDL_DIR points bootstrap at the core's DDL (.core, via
+  // schemaDirFor — the same resolution globalSetup.ts uses) so the
+  // database resolver doesn't need GitHub access during the cold-start
+  // test. Hardcoding <repo>/database here pointed dbd at a directory
+  // that does not exist in this repo and every cold deploy failed.
   // SENSEI_INSTANCE=e2e isolates the DB + data dir + port from the user's
   // real install.
   const proc = spawn(APP_BINARY, [], {
@@ -65,7 +69,7 @@ export default async function globalSetup(): Promise<void> {
       // The workspace debug dir FIRST on PATH: the app resolves senseid
       // by PATH lookup, so the fresh debug copy wins (#14).
       PATH: `${join(APP_REPO, '..', 'target', 'debug')}:${process.env.PATH ?? ''}`,
-      SENSEI_DDL_DIR:   join(REPO_ROOT, 'database'),
+      SENSEI_DDL_DIR:   schemaDirFor(REPO_ROOT),
       SENSEI_INSTANCE:  INSTANCE,
       // HOME is a throwaway too: the daemon's assistant work runs the real
       // `claude plugin` commands, which act on whatever ~/.claude HOME names.
