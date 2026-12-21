@@ -155,6 +155,7 @@ fn db_failed_remedy(
 ///   the running service — no switch, no stop;
 /// - nothing detected (clean box): install latest + pgvector, start
 ///   latest — no stop line for a service that does not exist.
+///
 /// The old data directory is never touched — migrating it stays the
 /// user's explicit step, named in the remedy message.
 fn pgvector_switch_script(running: Option<&PgCandidate>) -> String {

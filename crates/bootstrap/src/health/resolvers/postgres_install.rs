@@ -37,6 +37,9 @@ pub(crate) const MIN_MAJOR: u32 = 17;
 /// installed majors >= [`MIN_MAJOR`] are accepted regardless of rank.
 pub(crate) const PREFERRED_MAJOR: u32 = 18;
 
+/// Test-only helper (fresh installs track the unversioned formula);
+/// kept for candidate construction in tests.
+#[cfg(test)]
 pub(crate) fn formula_for_major(major: u32) -> String {
     format!("postgresql@{major}")
 }
