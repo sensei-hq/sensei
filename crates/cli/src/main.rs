@@ -106,6 +106,28 @@ enum Commands {
         purge: bool,
     },
 
+    /// Uninstall sensei: stop the daemon, restore assistant configs,
+    /// remove the app and (via Homebrew, when brew-managed) the
+    /// binaries. Data and prerequisites are kept unless asked.
+    Uninstall {
+        /// Also delete sensei data: daemon purge (sessions/indexes) and
+        /// ~/.sensei. With --uninstall-prereqs, PostgreSQL data
+        /// directories are deleted too.
+        #[arg(long)]
+        purge_data: bool,
+        /// Also uninstall prerequisite formulas (postgresql*, pgvector,
+        /// ollama) via Homebrew after stopping their services.
+        #[arg(long)]
+        uninstall_prereqs: bool,
+        /// Keep assistant (ACP) configurations as sensei left them,
+        /// instead of restoring them via `remove all`.
+        #[arg(long)]
+        keep_assistant_configs: bool,
+        /// Skip the confirmation prompt.
+        #[arg(short, long)]
+        yes: bool,
+    },
+
     /// Start the sensei daemon
     Start {
         /// Port (default: 7744 prod, 7745 dev — inferred from binary name)
@@ -411,6 +433,12 @@ fn main() -> ExitCode {
         Some(Commands::Remove { target, name, purge }) => {
             remove_cmd(&target, name.as_deref(), purge)
         }
+        Some(Commands::Uninstall {
+            purge_data,
+            uninstall_prereqs,
+            keep_assistant_configs,
+            yes,
+        }) => uninstall_cmd(purge_data, uninstall_prereqs, keep_assistant_configs, yes),
         Some(Commands::Start { port }) => {
             let port = port.unwrap_or_else(|| cfg().daemon_port);
             // On Windows `sensei start` registers the logon task (#505 D2).
@@ -965,6 +993,235 @@ fn resolve_acp_id(name: &str) -> Option<String> {
         std::process::exit(1);
     }
     id
+}
+
+/// What an uninstall will do, one line per step — the plan the
+/// confirmation shows and the summary repeats. Pure so the tier
+/// combinations are unit-testable without touching the machine.
+fn uninstall_plan(
+    purge_data: bool,
+    uninstall_prereqs: bool,
+    keep_assistant_configs: bool,
+) -> Vec<String> {
+    let mut plan = vec!["Stop the sensei daemon (service + direct stop)".to_string()];
+    if purge_data {
+        plan.push("Purge sensei data via the daemon (sessions, indexes, artifacts)".into());
+    }
+    if !keep_assistant_configs {
+        plan.push("Restore assistant (ACP) configurations via remove all".into());
+    }
+    plan.push("Remove /Applications/Sensei.app when present".into());
+    if uninstall_prereqs {
+        plan.push(
+            "Uninstall prerequisite formulas via Homebrew (postgresql*, pgvector, ollama)".into(),
+        );
+        if purge_data {
+            plan.push("Delete PostgreSQL data directories (var/postgresql*)".into());
+        }
+    }
+    plan.push("Uninstall the sensei brew formula when brew-managed".into());
+    if purge_data {
+        plan.push(format!(
+            "Delete {} (sensei config, logs, snapshots)",
+            cfg().sensei_dir().display()
+        ));
+    } else {
+        plan.push(format!(
+            "Keep {} untouched (pass --purge-data to delete)",
+            cfg().sensei_dir().display()
+        ));
+    }
+    plan
+}
+
+fn run_capture(program: &str, args: &[&str]) -> (bool, String) {
+    match std::process::Command::new(program).args(args).output() {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            (out.status.success(), text)
+        }
+        Err(e) => (false, e.to_string()),
+    }
+}
+
+fn brew_prefix() -> Option<PathBuf> {
+    let brew = sensei_foundation::util::which_binary("brew")?;
+    let (ok, out) = run_capture(&brew, &["--prefix"]);
+    if !ok {
+        return None;
+    }
+    let prefix = out.trim().to_string();
+    (!prefix.is_empty()).then(|| PathBuf::from(prefix))
+}
+
+/// Daemon-side removal while the daemon is still up: restore assistant
+/// configs and/or purge data, exactly like `remove all` — minus its
+/// own prompt (uninstall already confirmed). Skipped with a note when
+/// no daemon answers (nothing to restore through; the ~/.sensei purge
+/// below still applies when asked).
+fn uninstall_daemon_remove(purge: bool) {
+    if !daemon_available() {
+        println!("  · daemon not running — assistant-config restore/purge skipped");
+        return;
+    }
+    match client()
+        .post(format!("{}/api/remove", daemon_url()))
+        .json(&serde_json::json!({ "purge": purge }))
+        .send()
+    {
+        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+            Ok(result) => print_report_lines(remove_all_report_lines(&result)),
+            Err(e) => eprintln!("  · daemon remove returned unreadable JSON ({e})"),
+        },
+        Ok(r) => eprintln!("  · daemon remove failed: HTTP {}", r.status()),
+        Err(e) => eprintln!("  · daemon remove failed: {e}"),
+    }
+}
+
+/// Stop the daemon for uninstall: service manager first (so autostart
+/// stays in sync), then the binary directly — the uninstall-shaped
+/// version of `daemon_cmd("stop")` without its process exit.
+fn stop_daemon_for_uninstall() {
+    use sensei_bootstrap::service::{Stopped, stop};
+    match stop() {
+        Ok(Stopped::Daemon) => {
+            println!("  ✓ daemon stopped (service)");
+            return;
+        }
+        Ok(Stopped::AutostartOnly) => {}
+        Err(e) => eprintln!("  · service stop unavailable ({e}) — stopping directly"),
+    }
+    let bin = daemon_bin();
+    match std::process::Command::new(&bin).arg("stop").status() {
+        Ok(_) => println!("  ✓ daemon stopped"),
+        Err(e) => eprintln!("  · could not stop the daemon ({e}) — it may already be stopped"),
+    }
+}
+
+/// Stop + uninstall the prerequisite formulas (postgresql*, pgvector,
+/// ollama). PostgreSQL gets a `pg_ctl stop` first: a postmaster whose
+/// formula was removed out from under it keeps serving on :5432 from
+/// the deleted keg and blocks the next install (learned the hard way).
+fn uninstall_prereq_formulas(purge_data: bool) {
+    let Some(brew) = sensei_foundation::util::which_binary("brew") else {
+        println!("  · Homebrew not found — prerequisite formulas left untouched");
+        return;
+    };
+    let Some(prefix) = brew_prefix() else {
+        println!("  · could not resolve the Homebrew prefix — prerequisites left untouched");
+        return;
+    };
+    let (ok, out) = run_capture(&brew, &["list", "--formula"]);
+    if !ok {
+        println!("  · `brew list --formula` failed — prerequisites left untouched");
+        return;
+    }
+    let present: Vec<String> = out
+        .lines()
+        .map(str::trim)
+        .filter(|f| f.starts_with("postgresql") || *f == "pgvector" || *f == "ollama")
+        .map(str::to_string)
+        .collect();
+    if present.is_empty() {
+        println!("  · no prerequisite formulas installed");
+        return;
+    }
+    for formula in present.iter().filter(|f| f.starts_with("postgresql")) {
+        let pg_ctl = prefix.join("opt").join(formula).join("bin/pg_ctl");
+        let datadir = prefix.join("var").join(formula);
+        if pg_ctl.exists() && datadir.exists() {
+            let (stopped, _) = run_capture(
+                pg_ctl.to_string_lossy().as_ref(),
+                &["-D", &datadir.to_string_lossy(), "stop", "-m", "fast"],
+            );
+            if stopped {
+                println!("  ✓ stopped {formula} postmaster");
+            }
+        }
+        let _ = run_capture(&brew, &["services", "stop", formula]);
+    }
+    let _ = run_capture(&brew, &["services", "stop", "ollama"]);
+    let args: Vec<&str> =
+        std::iter::once("uninstall").chain(present.iter().map(String::as_str)).collect();
+    let (ok, out) = run_capture(&brew, &args);
+    if ok {
+        println!("  ✓ uninstalled prerequisites: {}", present.join(", "));
+    } else {
+        eprintln!("  · `brew uninstall {}` failed:\n{}", present.join(" "), out.trim());
+    }
+    if purge_data && let Ok(entries) = std::fs::read_dir(prefix.join("var")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("postgresql") {
+                match std::fs::remove_dir_all(entry.path()) {
+                    Ok(()) => println!("  ✓ deleted {}", entry.path().display()),
+                    Err(e) => eprintln!("  · could not delete {}: {e}", entry.path().display()),
+                }
+            }
+        }
+    }
+}
+
+fn uninstall_cmd(
+    purge_data: bool,
+    uninstall_prereqs: bool,
+    keep_assistant_configs: bool,
+    yes: bool,
+) {
+    println!("=== sensei uninstall ===\n");
+    for line in uninstall_plan(purge_data, uninstall_prereqs, keep_assistant_configs) {
+        println!("  · {line}");
+    }
+    if !confirm("Uninstall sensei as listed above?", yes) {
+        println!("Cancelled — nothing removed.");
+        return;
+    }
+
+    if !keep_assistant_configs || purge_data {
+        uninstall_daemon_remove(purge_data);
+    }
+    stop_daemon_for_uninstall();
+
+    if std::env::consts::OS == "macos" {
+        let app = PathBuf::from("/Applications/Sensei.app");
+        if app.exists() {
+            match std::fs::remove_dir_all(&app) {
+                Ok(()) => println!("  ✓ removed {}", app.display()),
+                Err(e) => {
+                    eprintln!("  · could not remove {} ({e}) — remove it manually", app.display())
+                }
+            }
+        }
+    }
+
+    if uninstall_prereqs {
+        uninstall_prereq_formulas(purge_data);
+    }
+
+    if let Some(brew) = sensei_foundation::util::which_binary("brew") {
+        let (installed, _) = run_capture(&brew, &["list", "--versions", "sensei"]);
+        if installed {
+            let (ok, out) = run_capture(&brew, &["uninstall", "sensei"]);
+            if ok {
+                println!("  ✓ brew uninstall sensei");
+            } else {
+                eprintln!("  · `brew uninstall sensei` failed:\n{}", out.trim());
+            }
+        }
+    }
+
+    if purge_data {
+        let dir = cfg().sensei_dir();
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => println!("  ✓ deleted {}", dir.display()),
+            Err(e) => eprintln!("  · could not delete {}: {e}", dir.display()),
+        }
+    }
+
+    println!(
+        "\nDone. Reinstall with `brew install sensei-hq/tap/sensei` (or `make install` from a checkout)."
+    );
 }
 
 fn remove_cmd(target: &str, name: Option<&str>, purge: bool) {
@@ -2239,6 +2496,45 @@ mod tests {
         }));
         assert_eq!(out, vec!["  ✓ Removed claude-code".to_string()]);
         assert_eq!(err, vec!["  ! re-detect installs: boom".to_string()]);
+    }
+
+    #[test]
+    fn uninstall_parses_flags_and_plan_reflects_tiers() {
+        let cli = Cli::parse_from(["sensei", "uninstall"]);
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Uninstall {
+                purge_data: false,
+                uninstall_prereqs: false,
+                keep_assistant_configs: false,
+                yes: false,
+            })
+        ));
+        let cli = Cli::parse_from([
+            "sensei",
+            "uninstall",
+            "--purge-data",
+            "--uninstall-prereqs",
+            "--keep-assistant-configs",
+            "-y",
+        ]);
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Uninstall {
+                purge_data: true,
+                uninstall_prereqs: true,
+                keep_assistant_configs: true,
+                yes: true,
+            })
+        ));
+        let full = uninstall_plan(true, true, false).join("\n");
+        assert!(full.contains("Purge sensei data"), "{full}");
+        assert!(full.contains("Delete PostgreSQL data directories"), "{full}");
+        assert!(full.contains("Restore assistant"), "{full}");
+        let bare = uninstall_plan(false, false, true).join("\n");
+        assert!(!bare.contains("Purge sensei data"), "{bare}");
+        assert!(!bare.contains("Restore assistant"), "{bare}");
+        assert!(bare.contains("Keep"), "{bare}");
     }
 
     #[test]
