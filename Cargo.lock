@@ -1541,8 +1541,8 @@ dependencies = [
 
 [[package]]
 name = "dojo-protocol"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "serde",
  "serde_json",
@@ -4612,8 +4612,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-engine"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "async-trait",
  "axum",
@@ -4658,8 +4658,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-foundation"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4696,8 +4696,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-indexer"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "async-trait",
  "cc",
@@ -4795,8 +4795,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-logger"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "chrono",
  "reqwest 0.12.28",
@@ -4820,8 +4820,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-model"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4845,8 +4845,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-store"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4870,8 +4870,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-transcript"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "chrono",
  "dirs",
@@ -4887,8 +4887,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-transcript-formats"
-version = "0.29.47"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.47#0135ec26eb03a4aeaca2991534f7e73fd54009d3"
+version = "0.29.48"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.48#136eb6d690b8ec3859deb73d8a46498f634d7ef5"
 dependencies = [
  "serde_json",
 ]
