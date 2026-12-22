@@ -113,7 +113,8 @@ fn the_release_s_three_binaries_go_up_in_one_archive() {
     // release.yml passes senseid, sensei and sensei-mcp; `ditto -c -k` archives ONE
     // source, so v0.22.0's notarize step failed with "Can't archive multiple sources".
     let t = tempfile::tempdir().unwrap();
-    let (o, calls) = run_with(t.path(), "Accepted", &["senseid", "sensei", "sensei-mcp"], TEST_KEY_PEM);
+    let (o, calls) =
+        run_with(t.path(), "Accepted", &["senseid", "sensei", "sensei-mcp"], TEST_KEY_PEM);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(calls.matches("ditto ").count(), 1, "{calls}");
     assert_eq!(calls.matches("notarytool submit").count(), 1, "{calls}");
