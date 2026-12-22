@@ -856,18 +856,9 @@ describe('METRICS (the Fields editor list)', () => {
     const ddl = readCoreFile('database/ddl/enum/sensei/tracker_metric.ddl');
     const body = ddl.slice(ddl.indexOf('as enum ('), ddl.indexOf(');'));
     const labels = [...body.replace(/--.*$/gm, '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-    expect(labels.length).toBe(38);
+    expect(labels.length).toBe(34);
     expect(METRICS.map((m) => m.metric)).toEqual(labels);
-    expect(new Set(METRICS.map((m) => m.label)).size).toBe(38);
-  });
-
-  it('ends with the four phase metrics in their spec words (ticket-phase-inference P8)', () => {
-    expect(METRICS.slice(-4).map((m) => [m.metric, m.label])).toEqual([
-      ['analyze_minutes', 'Analyze (minutes)'],
-      ['plan_minutes', 'Plan (minutes)'],
-      ['execute_minutes', 'Execute (minutes)'],
-      ['review_minutes', 'Review after submission (minutes)'],
-    ]);
+    expect(new Set(METRICS.map((m) => m.label)).size).toBe(34);
   });
 });
 

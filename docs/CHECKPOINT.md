@@ -1,31 +1,37 @@
 # Checkpoint (current)
 
-**Slice:** #19 production verify (backlog wave 0) — DONE, issue
-closed with evidence. Sync-workspace-identity phases 1+2 also done.
-**State:** daemon signed via scripts/codesign-local.sh with
-Developer ID Application: Sensei HQ LLC (identifier
-dev.sensei.senseid); Seneca identity deleted from keychain.
-Keychain item com.sensei.supabase/credentials.jerrythomas now
-trusts that signature persistently (Always Allow). dojo_sync tick
-2026-12-18 18:14 -06: last_ok=true; sync_state marks advanced
-(128 synced / 206 skipped / 2 error / 1 partial).
+**Slice:** release v0.30.0 signing secrets repaired; org branch
+protection applied to public repos; local .env renamed to GitHub
+secret names. (#19/2.3 state carried below.)
 
-**Done:** production sign-in→sync proof (#301) + metrics push
-observed landed (#240); #184 producer already shipped (v0.29.8).
-#19 closed on GitHub. Future daemon swaps: sign with
-scripts/codesign-local.sh (defaults to Sensei HQ now that Seneca
-is gone) — never ad-hoc `-s -`, which breaks keychain ACL.
+**Done:**
+- Org `APPLE_CERTIFICATE_PASSWORD` := local P12_PASSWORD (the
+  17.9KB blob pair; proven by local keychain import). Root .env
+  keys renamed: APPLE_CERTIFICATE_BASE64→APPLE_CERTIFICATE,
+  P12_PASSWORD→APPLE_CERTIFICATE_PASSWORD, legacy pair→*_LEGACY.
+- Org `APPLE_API_KEY_P8` := unescaped real PEM (env stored literal
+  \n escapes → notarytool invalidPEMDocument). Pairing proven by
+  read-only `notarytool history` rc=0; BASE64 key is an older
+  generation (401). Scripts hardened to printf %b (sensei
+  2ce8776ef on develop).
+- Run 51097315077 (tag v0.30.0) re-run after secret fixes; watch
+  for completion.
+- Branch protection: 19 public repos main (+booksmith develop),
+  force-push/deletion off, admin bypass kept, required checks =
+  latest main CI contexts. 14 private repos blocked by plan
+  (403 Pro/Team) — user accepted, revisit if made public.
 
 **Remaining / open:**
-- `/v1/you/suggestions` server handler in the dojo repo
-  (`dojo/src/lib/server/repositories.ts` sibling; not cloned here).
-  Detection SQL ships in core; daemon fetch logs-miss until then.
-- Live private-clone check (SSH keys) still deferred.
-- Backlog wave 0 next: #274 (core-side close-outs) per backlog.
+- `/v1/you/suggestions` handler in dojo repo (not cloned here).
+- Live private-clone check (SSH) deferred.
+- Backlog wave 0 next: #274 (core-side close-outs).
+- Gateway requires 29 checks from one matrix run — prune if
+  path-filtered PRs block routinely. .env holds two API-key
+  generations; _ID/_BASE64 set is stale.
 
-**Next command:** backlog wave 0 — #274 triage in sensei-core docs.
+**Next command:** `gh run view 51097315077 --repo sensei-hq/sensei`
+until the release attempt completes; then backlog #274.
 
-**Known-broken (pre-existing, not this slice):** forge_mirror
-pull errors; `GET /api/index/doctor` hangs; SDLC signals panic
-at `signals.rs:513`; dojo_outbox 1 row held since 2026-08-29
-(memory batch, unrelated to metrics sync).
+**Known-broken (pre-existing):** forge_mirror pull errors;
+`GET /api/index/doctor` hangs; SDLC panic `signals.rs:513`;
+dojo_outbox 1 row held since 2026-08-29.
