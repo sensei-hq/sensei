@@ -22,7 +22,8 @@ zip="$work/notarize-$$.zip"
 stage="$work/notarize-$$"
 trap 'rm -rf "$key" "$zip" "$stage"' EXIT
 
-(umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$key")
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$script_dir/notary-key.sh" "$key"
 # `ditto -c -k` archives ONE source: the binaries go up as one folder.
 mkdir -p "$stage"
 cp "$@" "$stage/"
