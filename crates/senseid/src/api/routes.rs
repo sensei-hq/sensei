@@ -2983,6 +2983,65 @@ mod tests {
         );
     }
 
+    /// A Windows hook whose cwd is a SUBFOLDER of a tracked repo is attributed to
+    /// it, whatever separator or drive-letter case the cwd carries
+    /// (sensei-core#34, sensei#65). Before core-v0.29.46 only an exact match on
+    /// the repo root resolved, so no session row was created and nothing logged.
+    #[tokio::test]
+    async fn hook_event_attributes_a_windows_subfolder_cwd() {
+        let (app, state) = test_app().await;
+        state.pg.execute_raw(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001','/_test','_test','watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
+        ).await.unwrap();
+        let (repo,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path) \
+             VALUES('00000000-0000-0000-0000-000000000001','git'::sensei.folder_kind,'hook-win','hook-win',$1) \
+             ON CONFLICT(abs_path) DO UPDATE SET kind = EXCLUDED.kind RETURNING id",
+        )
+        .bind(r"D:\_test\hook-win\app")
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        for (session, cwd) in [
+            ("_test-hook-win-bs", r"D:\_test\hook-win\app\backend"),
+            ("_test-hook-win-fwd", "d:/_test/hook-win/app/backend"),
+        ] {
+            state
+                .pg
+                .execute_raw(&format!(
+                    "DELETE FROM activity.sessions WHERE client_session_id = '{session}'"
+                ))
+                .await
+                .unwrap();
+            let (status, body) = req(
+                app.clone(),
+                "POST",
+                "/hook/event",
+                Some(serde_json::json!({
+                    "hook_event_name": "SessionStart",
+                    "session_id": session,
+                    "cwd": cwd,
+                })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let row: Option<(Option<uuid::Uuid>, Option<uuid::Uuid>)> =
+                sqlx_core::query_as::query_as(
+                    "SELECT folder_id, repo_folder_id FROM activity.sessions \
+                     WHERE client_session_id = $1",
+                )
+                .bind(session)
+                .fetch_optional(state.pg.pool())
+                .await
+                .unwrap();
+            assert_eq!(
+                row,
+                Some((Some(repo), Some(repo))),
+                "{cwd} attributes to the repo at D:\\…\\app"
+            );
+        }
+    }
+
     /// Seed an ACTIVE `sensei.metrics` registry row for a metrics-endpoint test and
     /// return its id. `type`/`direction` are the enum text values; the facets are
     /// fixed known strings so assertions have a stable target. `effective_from`

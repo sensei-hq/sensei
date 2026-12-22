@@ -336,7 +336,13 @@ pub(crate) async fn ingest_hook_event(
                     tracing::warn!(error = %e, event_type = f.event_type, "ingest_hook_event: record_session_event failed");
                 }
             }
-            Ok(None) => {} // cwd not under any indexed folder — nothing to attribute
+            // Not an error — a cwd outside every tracked repo is normal — but say so,
+            // or "my sessions aren't showing" can't be diagnosed from the log (#65).
+            Ok(None) => tracing::debug!(
+                cwd,
+                session = f.session_id,
+                "ingest_hook_event: cwd under no tracked folder; session not attributed"
+            ),
             Err(e) => tracing::warn!(error = %e, "ingest_hook_event: find_folder_for_path failed"),
         }
     }
