@@ -30,9 +30,12 @@ class Sensei < Formula
   end
 
   # Runtime dep — sensei requires PostgreSQL >= 17; bootstrap selects the
-  # newest installed major >= 17 (or starts the running one). 18 is the
-  # fresh-install pin: the newest major the pgvector formula builds for.
-  depends_on "postgresql@18"
+  # newest installed major >= 17 (or starts the running one). 19 is the
+  # fresh-install pin: Homebrew's current latest major, which the pgvector
+  # formula builds for. Bump deliberately per release — tracking the
+  # unversioned formula here would flip majors on `brew upgrade` and
+  # orphan the data directory.
+  depends_on "postgresql@19"
 
   def install
     # Binaries live in the platform-specific subdirectory inside the tarball.

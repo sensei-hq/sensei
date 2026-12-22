@@ -8,7 +8,7 @@
 //!      (the server actually serving sensei's port, whatever its major);
 //!   2. the newest installed `postgresql@<N>` with N >= 17;
 //!   3. a fresh install of the unversioned `postgresql` formula
-//!      (Homebrew's latest major — currently 18; there is no
+//!      (Homebrew's latest major — currently 19; there is no
 //!      `postgresql@latest`).
 //!
 //! Install alone leaves the server stopped — every downstream checker
@@ -32,10 +32,10 @@ use std::process::Command;
 /// Minimum supported PostgreSQL major. Older majors are never selected.
 pub(crate) const MIN_MAJOR: u32 = 17;
 /// Rank of the unversioned `postgresql` formula (Homebrew's latest
-/// major, currently 18) for candidate ordering, and the major fresh
+/// major, currently 19) for candidate ordering, and the major fresh
 /// installs track. Bump when Homebrew's latest major moves; explicit
 /// installed majors >= [`MIN_MAJOR`] are accepted regardless of rank.
-pub(crate) const PREFERRED_MAJOR: u32 = 18;
+pub(crate) const PREFERRED_MAJOR: u32 = 19;
 
 /// Test-only helper (fresh installs track the unversioned formula);
 /// kept for candidate construction in tests.
