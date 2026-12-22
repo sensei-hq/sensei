@@ -21,11 +21,18 @@ use std::time::Duration;
 /// first run included).
 const READY_WAIT: Duration = Duration::from_secs(60);
 
+/// How long the engine's start command may run: a Podman machine boots a VM.
+const ENGINE_START_WAIT: Duration = Duration::from_secs(180);
+
+/// How long a started engine may take to answer `info` after its start
+/// command returns.
+const ENGINE_WAIT: Duration = Duration::from_secs(30);
+
 /// Creates `sensei-pg` when it is missing, starts it when it is stopped,
 /// recreates it (its volume kept) when it is published anywhere but
 /// `127.0.0.1:<sensei's port>` (sensei-hq/sensei#2), and restarts it when it
 /// runs but Postgres does not answer from the host (its port forward lost).
-/// The engine itself it cannot install or start; those are remedies.
+/// It starts a stopped engine first (#95); installing one is a remedy.
 pub struct DockerPostgresResolver {
     pub run: Runner,
     pub probe: Probe,
@@ -34,6 +41,8 @@ pub struct DockerPostgresResolver {
     pub credentials: fn() -> Option<String>,
     /// Creates the container on a host port ([`create_container`]).
     pub create: fn(u16) -> Result<(), String>,
+    /// Starts the container engine when it does not answer ([`start_engine`]).
+    pub start_engine: fn() -> Result<(), String>,
 }
 
 impl Resolver for DockerPostgresResolver {
@@ -49,7 +58,16 @@ impl Resolver for DockerPostgresResolver {
             Ok(port) => port,
             Err(e) => return ResolveOutcome::NeedsHumanAction(port_setting_remedy(&e)),
         };
-        let current = state(self.run);
+        let mut current = state(self.run);
+        // The engine first (#95): the Podman machine does not start with the
+        // OS and stops when the host sleeps, which left Postgres "needing a
+        // hand" until the user started Podman themselves.
+        if let State::EngineDown(_) = current {
+            if let Err(e) = (self.start_engine)() {
+                return ResolveOutcome::NeedsHumanAction(start_engine_remedy(&e));
+            }
+            current = wait_for_engine(self.run, ENGINE_WAIT);
+        }
         match current {
             State::Running if published(self.run, port).is_err() => {
                 // An engine cannot change a container's ports: remove it and
@@ -74,7 +92,11 @@ impl Resolver for DockerPostgresResolver {
                 }
             }
             State::NoDocker(_) => return ResolveOutcome::NeedsHumanAction(install_docker_remedy()),
-            State::EngineDown(_) => return ResolveOutcome::NeedsHumanAction(start_docker_remedy()),
+            State::EngineDown(e) => {
+                return ResolveOutcome::NeedsHumanAction(start_engine_remedy(&format!(
+                    "it was started but still does not answer: {e}"
+                )));
+            }
             State::Unknown(_) => {
                 return ResolveOutcome::NeedsHumanAction(container_remedy(&describe(&current)));
             }
@@ -157,6 +179,58 @@ fn wait_until_ready(run: Runner, probe: Probe, port: u16, limit: Duration) -> Re
             }
             _ => std::thread::sleep(Duration::from_secs(1)),
         }
+    }
+}
+
+/// The command that starts the container engine installed here: the Podman
+/// machine when Podman is installed (its CLI may also answer as `docker`),
+/// else Docker Desktop.
+fn engine_start_command() -> [&'static str; 3] {
+    if sensei_foundation::util::which_binary("podman").is_some() {
+        ["podman", "machine", "start"]
+    } else {
+        ["docker", "desktop", "start"]
+    }
+}
+
+/// Starts the container engine: the Podman machine when Podman is installed,
+/// else Docker Desktop.
+pub fn start_engine() -> Result<(), String> {
+    let [cli, args @ ..] = engine_start_command();
+    let mut cmd = std::process::Command::new(cli);
+    cmd.args(args);
+    match output_with_timeout(cmd, ENGINE_START_WAIT) {
+        TimedOutcome::Done(o) if o.status.success() => Ok(()),
+        TimedOutcome::Done(o) => {
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            Err(if err.is_empty() {
+                format!("`{}` failed ({})", args_line(), o.status)
+            } else {
+                err
+            })
+        }
+        TimedOutcome::TimedOut => {
+            Err(format!("`{}` did not finish within {}s", args_line(), ENGINE_START_WAIT.as_secs()))
+        }
+        TimedOutcome::Failed(e) => Err(format!("{cli}: {e}")),
+    }
+}
+
+/// The engine start command as one line, for messages and remedies.
+fn args_line() -> String {
+    engine_start_command().join(" ")
+}
+
+/// Poll until the engine answers (anything but [`State::EngineDown`]) or
+/// `limit` passes; the last state read either way.
+fn wait_for_engine(run: Runner, limit: Duration) -> State {
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        let current = state(run);
+        if !matches!(current, State::EngineDown(_)) || std::time::Instant::now() >= deadline {
+            return current;
+        }
+        std::thread::sleep(Duration::from_secs(1));
     }
 }
 
@@ -332,10 +406,13 @@ fn install_docker_remedy() -> Remedy {
     }
 }
 
-fn start_docker_remedy() -> Remedy {
+fn start_engine_remedy(detail: &str) -> Remedy {
+    let start = args_line();
     Remedy {
-        message: "The container engine is installed but not running. Start Docker Desktop (or `podman machine start` for Podman), wait until it reports running, then run `sensei doctor --fix` again.".into(),
-        script: "docker desktop start".into(),
+        message: format!(
+            "The container engine is not running and sensei could not start it: {detail}. Start it (`{start}`), wait until it reports running, then run `sensei doctor --fix` again."
+        ),
+        script: start,
         url: None,
     }
 }
@@ -427,6 +504,7 @@ mod tests {
             port: || Ok(55432),
             credentials: || None,
             create: |p| panic!("unexpected create on {p}"),
+            start_engine: || panic!("unexpected engine start"),
         }
     }
     fn human(o: ResolveOutcome) -> Remedy {
@@ -493,10 +571,45 @@ mod tests {
         assert!(human(r.resolve(&[])).script.contains("Docker.DockerDesktop"));
     }
 
+    /// #95: a stopped engine (the Podman machine after a reboot or a sleep) is
+    /// started, then the container, then Postgres is waited for — no hand.
     #[test]
-    fn a_stopped_engine_asks_to_start_docker() {
-        let r = resolver(|a| if a[0] == "info" { fail("no engine") } else { ok("27") }, || Ok(()));
-        assert_eq!(human(r.resolve(&[])).script, "docker desktop start");
+    fn a_stopped_engine_is_started_then_the_container() {
+        static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let r = DockerPostgresResolver {
+            start_engine: || {
+                STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+            ..resolver(
+                |a| match a {
+                    ["info"] if !STARTED.load(std::sync::atomic::Ordering::SeqCst) => {
+                        fail("Cannot connect to Podman")
+                    }
+                    ["ps", ..] => ok("sensei-pg\texited"),
+                    ["start", "sensei-pg"] => ok("sensei-pg"),
+                    ["exec", "sensei-pg", "pg_isready", ..] => ok(""),
+                    ["--version"] | ["info"] => ok("5"),
+                    other => panic!("unexpected engine call {other:?}"),
+                },
+                || Ok(()),
+            )
+        };
+        assert!(matches!(r.resolve(&[]), ResolveOutcome::Resolved));
+        assert!(STARTED.load(std::sync::atomic::Ordering::SeqCst), "the engine was started");
+    }
+
+    /// An engine that cannot be started is a remedy carrying the engine's own
+    /// reason, naming the command that starts the engine installed here.
+    #[test]
+    fn a_failed_engine_start_is_a_remedy_carrying_its_reason() {
+        let r = DockerPostgresResolver {
+            start_engine: || Err("VM failed to boot".into()),
+            ..resolver(|a| if a[0] == "info" { fail("no engine") } else { ok("5") }, || Ok(()))
+        };
+        let remedy = human(r.resolve(&[]));
+        assert!(remedy.message.contains("VM failed to boot"), "{}", remedy.message);
+        assert_eq!(remedy.script, engine_start_command().join(" "));
     }
 
     #[test]
