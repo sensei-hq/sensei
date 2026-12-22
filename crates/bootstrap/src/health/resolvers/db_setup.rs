@@ -255,9 +255,9 @@ mod tests {
             "sensei",
             detail.to_string(),
             false,
-            Some(&running("postgresql@18", 18)),
+            Some(&running("postgresql@19", 19)),
         );
-        assert_eq!(r.script, "brew install pgvector && brew services start postgresql@18");
+        assert_eq!(r.script, "brew install pgvector && brew services start postgresql@19");
     }
 
     #[test]
