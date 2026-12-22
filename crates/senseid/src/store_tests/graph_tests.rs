@@ -284,15 +284,28 @@ async fn god_node_ids_rank_by_adjacency_not_by_a_stored_column() {
         .await
         .unwrap();
 
-    let (god,): (Vec<uuid::Uuid>,) = query_as(
-            "SELECT god_node_ids FROM inference.communities WHERE folder_id=$1 ORDER BY community_id LIMIT 1")
-            .bind(fid).fetch_one(s.pool()).await.unwrap();
+    // The subject is the HUB'S community, wherever the partition put it:
+    // this graph's modularity ties between one community and a split, and
+    // the deterministic Leiden order takes the split — reading row 1 by
+    // community_id tested the partition, not the ranking.
+    let rows: Vec<(Vec<uuid::Uuid>,)> =
+        query_as("SELECT god_node_ids FROM inference.communities WHERE folder_id=$1")
+            .bind(fid)
+            .fetch_all(s.pool())
+            .await
+            .unwrap();
+    let god = rows
+        .iter()
+        .map(|(g,)| g)
+        .find(|g| g.contains(&hub))
+        .expect("the hub's community lists it among its god nodes");
     assert_eq!(
         god.first(),
         Some(&hub),
-        "the hub ranks first from the adjacency, despite being last by natural key"
+        "the hub ranks first within its community from the adjacency, \
+         despite being last by natural key"
     );
-    assert!(god.len() <= 5, "at most 5 god nodes per community");
+    assert!(rows.iter().all(|(g,)| g.len() <= 5), "at most 5 god nodes per community");
 
     s.delete_nodes_by_folder(&fid).await.unwrap();
 }

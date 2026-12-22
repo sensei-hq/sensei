@@ -398,27 +398,30 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
     // Table-driven gateway config (#76): load routers/models/chains from the
     // `gateway.*` tables. A load error is logged and degrades to the in-code
     // baseline rather than failing daemon startup.
-    let db_config =
+    let (db_config, router_kinds) =
         match sensei_engine::gateway_setup::config_loader::load_gateway_config(&pg).await {
-            Ok(Some(cfg)) => {
-                tracing::info!(
-                    "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
-                    cfg.routers.len(),
-                    cfg.models.len(),
-                    cfg.chains.len()
-                );
-                Some(cfg)
-            }
-            Ok(None) => {
-                tracing::info!("Gateway: no chains in DB — falling back to baseline config");
-                None
-            }
+            Ok(loaded) => match loaded.config {
+                Some(cfg) => {
+                    tracing::info!(
+                        "Gateway: loaded table-driven config ({} routers, {} models, {} chains)",
+                        cfg.routers.len(),
+                        cfg.models.len(),
+                        cfg.chains.len()
+                    );
+                    (Some(cfg), loaded.router_kinds)
+                }
+                None => {
+                    tracing::info!("Gateway: no chains in DB — falling back to baseline config");
+                    (None, loaded.router_kinds)
+                }
+            },
             Err(e) => {
                 tracing::warn!("Gateway: failed to load table-driven config ({e}); using baseline");
-                None
+                (None, std::collections::HashMap::new())
             }
         };
-    let (gateway, provisioning) = sensei_engine::gateway_setup::init::init_gateway(db_config).await;
+    let (gateway, provisioning) =
+        sensei_engine::gateway_setup::init::init_gateway(db_config, &router_kinds).await;
 
     // One toggle-config read at boot. A read FAILURE is not absence: it is
     // said (warn) and the manifest stands for that layer — never a silent
@@ -701,6 +704,23 @@ async fn boot(state: Arc<SharedState>, task_queue: Arc<TaskQueue>, task_ctx: Arc
     sensei_engine::tasks::activity_pruner::spawn(Arc::new(state.pg.clone()));
     // Git-history retention (#224) — the only thing that deletes a commit.
     sensei_engine::tasks::git_history_pruner::spawn(Arc::new(state.pg.clone()));
+    // Builds-volume reclaim (sensei-core #30 phase 3): fails open when there
+    // is no builds volume on this machine; removes only stale `.stale-*`
+    // set-asides past `builds_volume.keep_days`.
+    sensei_engine::tasks::builds_reclaim::spawn(Arc::new(state.pg.clone()));
+    // Builds-volume report warm-up (#30): the cold report walks the
+    // volume's folder sizes (minutes on a populated volume); compute it
+    // at boot so the first /api/builds call serves the cache.
+    {
+        let warm_state = state.clone();
+        tokio::spawn(async move {
+            crate::api::handlers::builds::warm(warm_state).await;
+        });
+    }
+    // Builds-volume linking (sensei-core #30 phase 2): silently links new
+    // workspaces and repairs broken links once the volume exists; opted
+    // out per watch-root exclusions. Never creates the volume.
+    sensei_engine::tasks::builds_link::spawn(Arc::new(state.pg.clone()));
 
     // Capture-spool drain: hook events that failed to reach the daemon (daemon
     // down, or a POST slower than the hook's 2s budget) are dead-lettered to

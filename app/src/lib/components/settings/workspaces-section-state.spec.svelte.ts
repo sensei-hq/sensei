@@ -16,6 +16,7 @@ import {
   roleOptions,
   matchesSearch,
   partitionWorkspaces,
+  summarizeGroupResults,
   WorkspacesSectionState,
   repositoriesOf,
 } from './workspaces-section-state.svelte.js';
@@ -154,6 +155,15 @@ describe('WorkspacesSectionState', () => {
     tryListWorkspaces: async () => ({ ok: true as const, data: workspaces }),
     tryUpdateFolder: async () => ({ ok: true as const, data: undefined }),
     tryUpdateWorkspace: async () => ({ ok: true as const, data: undefined }),
+    tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+    tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+    tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+    tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+    tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+    tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+    tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+    tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+    tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
   });
 
   it('reports a failed load as an error, not as no workspaces', async () => {
@@ -162,6 +172,15 @@ describe('WorkspacesSectionState', () => {
       tryListWorkspaces: async () => ({ ok: false as const, error: { status: 500, message: 'boom' } }),
       tryUpdateFolder: async () => ({ ok: true as const, data: undefined }),
       tryUpdateWorkspace: async () => ({ ok: true as const, data: undefined }),
+      tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+      tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+      tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
     });
     expect(s.error).toContain('boom');
     expect(s.loading).toBe(false);
@@ -240,5 +259,400 @@ describe('WorkspacesSectionState', () => {
     await s.rename(api, 'sensei', 'oops');
     expect(s.workspaces[0].name).toBe('sensei core');
     expect(s.renameError).toContain('down');
+  });
+
+  describe('membership (#19 phase 2.1)', () => {
+    const memberFolder = folder({
+      id: 'root',
+      name: 'sensei',
+      path: '/w/sensei',
+      kind: 'git',
+      repository_id: 'repo-1',
+    });
+    const wsx = workspace({ id: 'ws1', name: 'one', folders: [memberFolder] });
+    const empty2 = workspace({ id: 'ws2', name: 'two', folders: [] });
+
+    it('removes a repository by canonical id, optimistically', async () => {
+      const removed: Array<[string, string]> = [];
+      const api = {
+        ...okApi([wsx]),
+        tryUnlinkRepository: async (w: string, r: string) => {
+          removed.push([w, r]);
+          return { ok: true as const, data: { ok: true } };
+        },
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.removeRepository(api, 'ws1', 'root');
+      expect(removed).toEqual([['ws1', 'repo-1']]);
+      expect(repositoriesOf(s.workspaces[0])).toEqual([]);
+      expect(s.membershipError).toBeNull();
+    });
+
+    it('rolls a removal back and says so when the daemon refuses', async () => {
+      const api = {
+        ...okApi([wsx]),
+        tryUnlinkRepository: async () => ({
+          ok: false as const,
+          error: { status: 500, message: 'down' },
+        }),
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.removeRepository(api, 'ws1', 'root');
+      expect(repositoriesOf(s.workspaces[0]).map((f) => f.id)).toEqual(['root']);
+      expect(s.membershipError).toContain('down');
+      expect(s.saveNotice).toMatchObject({
+        tone: 'fault',
+        title: expect.stringMatching(/^Couldn't remove /),
+      });
+    });
+
+    it('adds a repository by id and reloads the truth', async () => {
+      const linked: string[] = [];
+      let lists = 0;
+      const api = {
+        tryListWorkspaces: async () => {
+          lists += 1;
+          return { ok: true as const, data: [wsx, empty2] };
+        },
+        tryUpdateFolder: async () => ({ ok: true as const, data: undefined }),
+        tryUpdateWorkspace: async () => ({ ok: true as const, data: undefined }),
+        tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryLinkRepository: async (_w: string, r: string) => {
+          linked.push(r);
+          return { ok: true as const, data: { ok: true } };
+        },
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.addRepository(api, 'ws2', 'repo-9');
+      expect(linked).toEqual(['repo-9']);
+      expect(lists).toBe(2); // initial load plus the post-add reload
+    });
+
+    it('merges a workspace into its target by id and reloads', async () => {
+      const merged: Array<[string, string[]]> = [];
+      const api = {
+        ...okApi([wsx, empty2]),
+        tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async (t: string, sources: string[]) => {
+          merged.push([t, sources]);
+          return { ok: true as const, data: { ok: true } };
+        },
+        tryListCandidateRepositories: async () => ({ ok: true as const, data: [] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.mergeInto(api, 'ws1', 'ws2');
+      expect(merged).toEqual([['ws2', ['ws1']]]);
+    });
+
+    it('loads candidates once per workspace and caches them', async () => {
+      let calls = 0;
+      const api = {
+        ...okApi([wsx]),
+        tryUnlinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryLinkRepository: async () => ({ ok: true as const, data: { ok: true } }),
+        tryMergeWorkspaces: async () => ({ ok: true as const, data: { ok: true } }),
+      tryGetScanRoots: async () => ({ ok: true as const, data: [] }),
+      tryGroupWorkspaceTogether: async () => ({ ok: true as const, data: { ok: true, workspace_id: '', watch_root: '', results: [] } }),
+      tryListWorkspaceProposals: async () => ({ ok: true as const, data: [] }),
+      tryAcceptWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true, proposal_id: '', workspace_id: '', workspace_created: true, workspace_name: '', linked: [], not_local: [], link_errors: [], team_suggestion: null } }),
+      tryDismissWorkspaceProposal: async () => ({ ok: true as const, data: { ok: true } }),
+        tryListCandidateRepositories: async () => {
+          calls += 1;
+          return {
+            ok: true as const,
+            data: [{ id: 'repo-9', repo_key: 'github.com/o/r', name: 'r' }],
+          };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadCandidates(api, 'ws1');
+      await s.loadCandidates(api, 'ws1');
+      expect(calls).toBe(1);
+      expect(s.candidatesFor('ws1')?.map((c) => c.id)).toEqual(['repo-9']);
+      expect(s.candidatesFor('ws2')).toBeUndefined(); // not loaded ≠ empty
+    });
+  });
+
+  describe('group together (#19 phase 2.2)', () => {
+    const roots = [
+      { id: 'root-1', path: '/home/u/Developer', name: 'Developer', status: 'watching' as const, excluded: [], repos_found: 3, scanned: true, modified_at: '' },
+      { id: 'root-2', path: '/home/u/Work', name: 'Work', status: 'watching' as const, excluded: [], repos_found: 1, scanned: true, modified_at: '' },
+    ];
+
+    it('loads watch roots once and defaults a workspace to the first root', async () => {
+      let calls = 0;
+      const api = {
+        ...okApi([sensei]),
+        tryGetScanRoots: async () => {
+          calls += 1;
+          return { ok: true as const, data: roots };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      expect(s.watchRoots).toBeNull();
+      expect(s.groupRootFor('ws1')).toBe('');
+      await s.loadWatchRoots(api);
+      await s.loadWatchRoots(api);
+      expect(calls).toBe(1);
+      expect(s.groupRootFor('ws1')).toBe('root-1');
+      s.groupRootId['ws1'] = 'root-2';
+      expect(s.groupRootFor('ws1')).toBe('root-2');
+    });
+
+    it('reports a failed roots load instead of caching an empty list', async () => {
+      const api = {
+        ...okApi([sensei]),
+        tryGetScanRoots: async () => ({ ok: false as const, error: { status: 500, message: 'roots down' } }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadWatchRoots(api);
+      expect(s.watchRoots).toBeNull();
+      expect(s.membershipError).toContain('roots down');
+    });
+
+    it('groups with the chosen root and clone flag, then reloads', async () => {
+      const seen: Array<[string, string, boolean]> = [];
+      let loads = 0;
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaces: async () => {
+          loads += 1;
+          return { ok: true as const, data: [sensei] };
+        },
+        tryGetScanRoots: async () => ({ ok: true as const, data: roots }),
+        tryGroupWorkspaceTogether: async (ws: string, root: string, clone: boolean) => {
+          seen.push([ws, root, clone]);
+          return {
+            ok: true as const,
+            data: {
+              ok: true,
+              workspace_id: ws,
+              watch_root: '/home/u/Work',
+              results: [{ repo_key: 'github.com/o/r', action: 'moved' as const, to: '/home/u/Work/ws/r' }],
+            },
+          };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadWatchRoots(api);
+      s.groupRootId['sensei'] = 'root-2';
+      s.groupCloneMissing = true;
+      await s.groupTogether(api, s.workspaces[0]);
+      expect(seen).toEqual([['sensei', 'root-2', true]]);
+      expect(s.membershipError).toBeNull();
+      expect(loads).toBe(2); // initial load + reload after grouping
+    });
+
+    it('surfaces missing members and per-repo errors in the notice', async () => {
+      const api = {
+        ...okApi([sensei]),
+        tryGetScanRoots: async () => ({ ok: true as const, data: roots }),
+        tryGroupWorkspaceTogether: async () => ({
+          ok: true as const,
+          data: {
+            ok: true,
+            workspace_id: 'ws1',
+            watch_root: '/home/u/Developer',
+            results: [
+              { repo_key: 'github.com/o/a', action: 'moved' as const },
+              { repo_key: 'github.com/o/b', action: 'missing_local' as const },
+              { repo_key: 'github.com/o/c', action: 'error' as const, error: 'cross-device move' },
+            ],
+          },
+        }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadWatchRoots(api);
+      await s.groupTogether(api, s.workspaces[0]);
+      expect(s.membershipError).toContain('cross-device move');
+      expect(s.saveNotice?.title).toContain('hit errors');
+    });
+
+    it('loads proposals once and keeps failures retryable', async () => {
+      const proposal = {
+        id: 'prop-1',
+        owner: 'acme',
+        provider: 'github',
+        repo_keys: ['github.com/acme/api', 'github.com/acme/web'],
+        active_repos: 2,
+        last_activity_at: '2026-12-01T10:00:00Z',
+        status: 'open' as const,
+        workspace_id: null,
+        created_at: '2026-12-10T00:00:00Z',
+      };
+      let calls = 0;
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => {
+          calls += 1;
+          return { ok: true as const, data: [proposal] };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      expect(s.proposals).toBeNull();
+      await s.loadProposals(api);
+      await s.loadProposals(api);
+      expect(calls).toBe(1);
+      expect(s.proposals?.map((p) => p.id)).toEqual(['prop-1']);
+
+      const failing = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => ({
+          ok: false as const,
+          error: { status: 500, message: 'suggestions down' },
+        }),
+      };
+      const s2 = new WorkspacesSectionState();
+      await s2.load(failing);
+      await s2.loadProposals(failing);
+      expect(s2.proposals).toBeNull();
+      expect(s2.membershipError).toContain('suggestions down');
+    });
+
+    it('accepts a proposal with the edited name and holds the team suggestion', async () => {
+      const proposal = {
+        id: 'prop-1',
+        owner: 'acme',
+        provider: 'github',
+        repo_keys: ['github.com/acme/api'],
+        active_repos: 1,
+        last_activity_at: null,
+        status: 'open' as const,
+        workspace_id: null,
+        created_at: '2026-12-10T00:00:00Z',
+      };
+      const seen: Array<[string, string | undefined]> = [];
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => ({ ok: true as const, data: [proposal] }),
+        tryAcceptWorkspaceProposal: async (id: string, name?: string) => {
+          seen.push([id, name]);
+          return {
+            ok: true as const,
+            data: {
+              ok: true,
+              proposal_id: id,
+              workspace_id: 'ws-new',
+              workspace_created: true,
+              workspace_name: name ?? '',
+              linked: ['github.com/acme/api'],
+              not_local: [],
+              link_errors: [],
+              team_suggestion: {
+                org: 'acme',
+                suggested_slug: 'my-team',
+                url: 'https://github.com/orgs/acme/teams/new',
+              },
+            },
+          };
+        },
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadProposals(api);
+      s.proposalNames['prop-1'] = 'My Team';
+      await s.acceptProposal(api, s.proposals![0]);
+      expect(seen).toEqual([['prop-1', 'My Team']]);
+      expect(s.teamSuggestion?.suggested_slug).toBe('my-team');
+      expect(s.proposals).toEqual([]);
+      expect(s.membershipError).toBeNull();
+    });
+
+    it('dismisses a proposal and drops its card; failures surface', async () => {
+      const proposal = {
+        id: 'prop-1',
+        owner: 'acme',
+        provider: 'github',
+        repo_keys: ['github.com/acme/api'],
+        active_repos: 1,
+        last_activity_at: null,
+        status: 'open' as const,
+        workspace_id: null,
+        created_at: '2026-12-10T00:00:00Z',
+      };
+      const api = {
+        ...okApi([sensei]),
+        tryListWorkspaceProposals: async () => ({ ok: true as const, data: [proposal] }),
+      };
+      const s = new WorkspacesSectionState();
+      await s.load(api);
+      await s.loadProposals(api);
+      await s.dismissProposal(api, s.proposals![0]);
+      expect(s.proposals).toEqual([]);
+
+      const failing = {
+        ...api,
+        tryDismissWorkspaceProposal: async () => ({
+          ok: false as const,
+          error: { status: 409, message: 'already decided' },
+        }),
+      };
+      const s2 = new WorkspacesSectionState();
+      await s2.load(failing);
+      await s2.loadProposals(failing);
+      await s2.dismissProposal(failing, s2.proposals![0]);
+      expect(s2.proposals?.map((p) => p.id)).toEqual(['prop-1']);
+      expect(s2.membershipError).toContain('already decided');
+    });
+
+    it('labels a null-key result by name, never "null"', () => {
+      const s = summarizeGroupResults([
+        { repo_key: null, name: 'local-thing', action: 'missing_local' },
+        { repo_key: null, action: 'error', error: 'boom' },
+      ]);
+      expect(s.missing).toEqual(['local-thing']);
+      expect(s.errors).toEqual(['(unnamed repository): boom']);
+    });
+
+    it('summarizes a run by outcome', () => {
+      const s = summarizeGroupResults([
+        { repo_key: 'a', action: 'moved' },
+        { repo_key: 'b', action: 'cloned' },
+        { repo_key: 'c', action: 'already_grouped' },
+        { repo_key: 'd', action: 'missing_local' },
+        { repo_key: 'e', action: 'error', error: 'boom' },
+      ]);
+      expect(s).toEqual({
+        moved: 1,
+        cloned: 1,
+        alreadyGrouped: 1,
+        missing: ['d'],
+        errors: ['e: boom'],
+      });
+    });
   });
 });

@@ -22,7 +22,7 @@ use crate::health::resolvers::daemon_start::DaemonStartResolver;
 use crate::health::resolvers::db_setup::DatabaseResolver;
 use crate::health::resolvers::windows::{
     CredentialedDatabaseResolver, DockerPostgresResolver, OLLAMA_PACKAGE, SenseiWindowsResolver,
-    WingetInstallResolver, create_container, credentials_problem,
+    WingetInstallResolver, create_container, credentials_problem, start_engine,
 };
 use crate::health::types::{ComponentId, PackageManagerId, Platform, Remedy};
 use sensei_foundation::config::{OLLAMA_PORT, SenseiConfig};
@@ -90,6 +90,7 @@ impl PlatformProvider for WindowsProvider {
                 port: sensei_foundation::config::postgres_port,
                 credentials: credentials_problem,
                 create: create_container,
+                start_engine,
             }),
             Box::new(WingetInstallResolver {
                 id: "ollama_winget",

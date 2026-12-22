@@ -105,7 +105,7 @@ export function mapLibraries(libs: LibEntry[], config: Record<string, unknown>):
 /** Fetch all wizard data from daemon in parallel. */
 export async function loadWizardData(port: number): Promise<WizardLoadData> {
   const api = senseiApi(port);
-  const [configRead, familiesRead, rootsRead, workspacesRead, libsRead, instrumentsRead, routers] = await Promise.all([
+  const [configRead, familiesRead, rootsRead, workspacesRead, libsRead, instrumentsRead, routers, assistantAuth] = await Promise.all([
     // Error-propagating: the config says whether setup is complete, and a
     // fallback `{}` reads as "incomplete" — sending a set-up user back to setup.
     api.tryGetConfig(),
@@ -115,6 +115,7 @@ export async function loadWizardData(port: number): Promise<WizardLoadData> {
     api.tryGetLibs(),
     api.tryListInstruments(),
     api.tryListGatewayRouters(),
+    api.tryListAssistantAuth(),
   ]);
 
   if (!configRead.ok) {
@@ -140,6 +141,10 @@ export async function loadWizardData(port: number): Promise<WizardLoadData> {
     mcps: instruments.mcps,
     routers: routers.ok ? routers.data.routers : null,
     routersError: routers.ok ? null : failureReason(routers.error),
+    // Advisory only: a failed auth read leaves the cards without auth
+    // state, never blocks the wizard (#286 applies to seeding reads).
+    assistantAuth: assistantAuth.ok ? assistantAuth.data.assistants : null,
+    assistantAuthError: assistantAuth.ok ? null : failureReason(assistantAuth.error),
   };
 }
 

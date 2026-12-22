@@ -3,7 +3,7 @@
 //
 // Setup (globalSetup-cold.ts) has already:
 //   • dropped sensei_e2e
-//   • stopped postgresql@17 + ollama
+//   • stopped postgresql (latest) + ollama
 //   • launched Sensei.app without pre-starting senseid
 //
 // What we assert:

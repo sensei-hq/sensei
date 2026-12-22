@@ -53,7 +53,7 @@
       remedy: "Check that the sensei daemon is running, then retry. Health shows which part is down.",
       service: "the sensei daemon",
     });
-    const banner = $derived(daemonBanner(daemonHealth.dbMode, appState.configError, daemonHealth.down));
+    const banner = $derived(daemonBanner(daemonHealth.dbMode, daemonHealth.configError, daemonHealth.down));
 
     // Which window this is decides what it does beyond its own pages: the
     // global work is the main window's alone (a second copy in Settings opened

@@ -11,7 +11,7 @@ import type {
   LibEntry, LibCapability, LibPage, SessionData, SessionsDigest,
   WorkspaceMemory, DriftItem, PatternEntry, Recommendation,
   WorkspaceListItem,
-  KnowledgeSource, NewKnowledgeSourceBody, SyncStats,
+  KnowledgeSource, NewKnowledgeSourceBody, SyncStats, WorkflowConfigView,
   DojoMembership, DojoBindingSuggestion, DojoUpgradesResponse, CollectivePreferences,
   ShareReviewResponse, PublishBatchOutcome,
   McpToolCallResult, MemoryShareBatch, ImpactVerdictEntry,
@@ -34,7 +34,8 @@ import type {
 import type {
   MemoryListResponse, MemoryDetail, ContextResponse,
   ProposalCreateBody, MemoryCreateBody, OutcomeBody, OutcomesBatchResponse,
-  DaemonWatchRoot, DaemonWorkspace,
+  DaemonWatchRoot, DaemonWorkspace, CanonicalRepository, GroupTogetherResponse,
+  WorkspaceProposal, AcceptProposalResponse,
 } from './setup/contracts.js';
 import type {
   ConsolidatedRuleset, ConsolidateResult,
@@ -166,6 +167,18 @@ export function senseiApi(port: number) {
     }
   }
 
+  /** Text sibling of `tryGet` for the Markdown push endpoints (the refocus
+   *  pack): the daemon's rendered text verbatim, or its error. */
+  async function tryGetText(path: string): Promise<ApiResult<string>> {
+    try {
+      const res = await fetch(`${base}${path}`);
+      if (res.ok) return { ok: true, data: await res.text() };
+      return { ok: false, error: await failureFrom(res) };
+    } catch (e) {
+      return { ok: false, error: { status: 0, message: e instanceof Error ? e.message : 'Network error' } };
+    }
+  }
+
   async function tryPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
     try {
       const res = await fetch(`${base}${path}`, {
@@ -281,6 +294,56 @@ export function senseiApi(port: number) {
       tryPut(`/api/workspaces/${enc(id)}`, patch),
 
     tryDeleteWorkspace: (id: string) => tryDelete(`/api/workspaces/${enc(id)}`),
+
+    /** Workspace membership (#19 phase 2.1): link/unlink one canonical
+     *  repository, list a workspace's add-candidates, and merge a
+     *  workspace into a target. Results stay loud — callers roll back
+     *  optimistic UI on failure. */
+    tryLinkRepository: (workspaceId: string, repositoryId: string) =>
+      tryPost<{ ok: boolean; linked: boolean }>(`/api/workspaces/${enc(workspaceId)}/repositories`, {
+        repository_id: repositoryId,
+      }),
+    tryUnlinkRepository: (workspaceId: string, repositoryId: string) =>
+      tryDeleteJson<{ ok: boolean; removed: boolean }>(
+        `/api/workspaces/${enc(workspaceId)}/repositories/${enc(repositoryId)}`,
+      ),
+    tryListCandidateRepositories: async (
+      workspaceId: string,
+    ): Promise<ApiResult<CanonicalRepository[]>> => {
+      const r = await tryGet<{ candidates: CanonicalRepository[] }>(
+        `/api/workspaces/${enc(workspaceId)}/candidate-repositories`,
+      );
+      return r.ok ? { ok: true, data: r.data.candidates } : r;
+    },
+    tryMergeWorkspaces: (targetId: string, sourceIds: string[]) =>
+      tryPost<{ ok: boolean; merged: number }>('/api/workspaces/merge', {
+        target: targetId,
+        sources: sourceIds,
+      }),
+    /** Physically gather a workspace's repositories under a watch root
+     *  (`<root>/<workspace>/<repo>`, #19 2.2). Per-repository outcomes
+     *  ride in `results` — a partial run is data, not a transport error. */
+    tryGroupWorkspaceTogether: (workspaceId: string, watchRootId: string, cloneMissing: boolean) =>
+      tryPost<GroupTogetherResponse>(`/api/workspaces/${enc(workspaceId)}/group-together`, {
+        watch_root_id: watchRootId,
+        clone_missing: cloneMissing,
+      }),
+    /** Dōjō workspace suggestions (#19 2.3): list held proposals, accept
+     *  one (creates + links), dismiss one (terminal). */
+    tryListWorkspaceProposals: async (
+      status: string = 'open',
+    ): Promise<ApiResult<WorkspaceProposal[]>> => {
+      const r = await tryGet<{ proposals: WorkspaceProposal[] }>(
+        `/api/workspace-proposals?status=${enc(status)}`,
+      );
+      return r.ok ? { ok: true, data: r.data.proposals } : r;
+    },
+    tryAcceptWorkspaceProposal: (proposalId: string, name?: string) =>
+      tryPost<AcceptProposalResponse>(`/api/workspace-proposals/${enc(proposalId)}/accept`, {
+        ...(name ? { name } : {}),
+      }),
+    tryDismissWorkspaceProposal: (proposalId: string) =>
+      tryPost<{ ok: boolean; status: string }>(`/api/workspace-proposals/${enc(proposalId)}/dismiss`, {}),
 
     /** Error-propagating reads/writes for Settings · Workspaces (#271): a failed
      *  load is an error state, never an empty list, and a role save that fails
@@ -948,14 +1011,34 @@ export function senseiApi(port: number) {
     tryListGatewayRouters: () =>
       tryGet<{ routers: import('./setup/contracts').DaemonRouter[] }>('/api/gateway/routers'),
 
-    setGatewayRouterKey: (id: string, key: string) =>
+    setGatewayRouterKey: (id: string, key: string, kind?: string) =>
       tryPost<{ ok: boolean; configured: boolean }>(
         `/api/gateway/routers/${enc(id)}/key`,
-        { key },
+        kind ? { key, kind } : { key },
       ),
 
     clearGatewayRouterKey: (id: string) =>
       tryDelete(`/api/gateway/routers/${enc(id)}/key`),
+
+    /** Transition one router's credential kind (openspec
+     *  assistant-auth-modes). A refusal (409) arrives as an error
+     *  result whose message names the remedy. */
+    setGatewayRouterAuthMode: (id: string, mode: string, reason?: string) =>
+      tryPost<import('./setup/contracts').DaemonAuthTransitionReply>(
+        `/api/gateway/routers/${enc(id)}/auth-mode`,
+        { mode, reason: reason ?? null },
+      ),
+
+    /** Every assistant's auth mode, drift, and auth-health checks. */
+    tryListAssistantAuth: () =>
+      tryGet<{ assistants: import('./setup/contracts').DaemonAssistantAuth[] }>('/api/assistants/auth'),
+
+    /** Transition one assistant's credential kind. */
+    setAssistantAuthMode: (assistantId: string, mode: string, reason?: string) =>
+      tryPost<import('./setup/contracts').DaemonAuthTransitionReply>(
+        '/api/assistants/auth-mode',
+        { assistant_id: assistantId, mode, reason: reason ?? null },
+      ),
 
     // Model Assignments — chains carry an optional `role` column; a
     // chain-with-a-role IS the role assignment. Utility chains
@@ -1151,6 +1234,18 @@ export function senseiApi(port: number) {
     // ── Knowledge plane — federation sources ─────────────────────────────
     /** Registered knowledge sources (#288: a failure is an error, not "none"). */
     tryListKnowledgeSources: () => tryGet<{ sources: KnowledgeSource[] }>('/api/knowledge/sources'),
+
+    /** The compaction refocus pack as Markdown (#47): guardrails + workflow
+     *  state + memory + tooling for a folder, in one read. */
+    /** The resolved workflow config for a workspace (#76): ACP overrides
+     *  (from its `preferred_acp`) over global settings over defaults. */
+    tryGetWorkflowConfig: (workspace: string) =>
+      tryGet<WorkflowConfigView>(`/api/workflow/config?workspace=${enc(workspace)}`),
+
+    tryGetRefocus: (folder: string, workspace: string) => {
+      const qs = new URLSearchParams({ folder, workspace });
+      return tryGetText(`/api/knowledge/refocus?${qs}`);
+    },
 
     createKnowledgeSource: (body: NewKnowledgeSourceBody) =>
       tryPost<KnowledgeSource>('/api/knowledge/sources', body),

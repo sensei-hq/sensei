@@ -4,6 +4,9 @@
 //! that doesn't exist (lost when `_legacy/database.rs` was deleted).
 
 use crate::health::resolver::{ResolveOutcome, Resolver};
+use crate::health::resolvers::postgres_install::{
+    MIN_MAJOR, PREFERRED_MAJOR, PgCandidate, preferred_formula, started_pg_candidate,
+};
 use crate::health::types::{ComponentId, Remedy};
 use sensei_foundation::database;
 
@@ -26,9 +29,12 @@ impl Resolver for DatabaseResolver {
     fn resolve(&self, _targets: &[ComponentId]) -> ResolveOutcome {
         match database::setup(&self.db_name, APP_VERSION) {
             Ok(()) => ResolveOutcome::Resolved,
-            Err(e) => {
-                ResolveOutcome::NeedsHumanAction(db_failed_remedy(&self.db_name, e, cfg!(windows)))
-            }
+            Err(e) => ResolveOutcome::NeedsHumanAction(db_failed_remedy(
+                &self.db_name,
+                e,
+                cfg!(windows),
+                started_pg_candidate().as_ref(),
+            )),
         }
     }
 
@@ -37,11 +43,19 @@ impl Resolver for DatabaseResolver {
             &self.db_name,
             "post-resolve check still failing".to_string(),
             cfg!(windows),
+            started_pg_candidate().as_ref(),
         )
     }
 }
 
-fn db_failed_remedy(db_name: &str, detail: String, windows: bool) -> Remedy {
+/// `running` is the PostgreSQL actually serving (started candidate),
+/// when detection found one — the pgvector remedy is state-aware on it.
+fn db_failed_remedy(
+    db_name: &str,
+    detail: String,
+    windows: bool,
+    running: Option<&PgCandidate>,
+) -> Remedy {
     // Password-auth failure (checked first: a deploy-wrapped auth error still
     // lands here) points at the host login (#7), never at database creation.
     if detail.contains("password authentication failed") {
@@ -64,23 +78,30 @@ fn db_failed_remedy(db_name: &str, detail: String, windows: bool) -> Remedy {
     // remedy that fixes it (link the keg-only formula, or install
     // postgres if it's genuinely missing).
     if detail.contains(" not installed") {
+        let preferred = preferred_formula();
         return Remedy {
             message: format!(
-                "Postgres CLI tools are not visible to the daemon ({detail}). Install PostgreSQL or, if you already have a keg-only version, link it (e.g. `brew link --force postgresql@17`) so psql/createdb land in /opt/homebrew/bin."
+                "Postgres CLI tools are not visible to the daemon ({detail}). Install PostgreSQL {PREFERRED_MAJOR}+ (17 is the minimum) or, if you already have a keg-only version, link it (e.g. `brew link --force {preferred}`) so psql/createdb land in /opt/homebrew/bin."
             ),
-            script: "brew install postgresql@17 && brew link --force postgresql@17".to_string(),
+            script: format!("brew install {preferred} && brew link --force {preferred}"),
             url: None,
         };
     }
-    // Postgres is up but has no pgvector files (installed or started outside
-    // the postgres resolver, which installs the formula alongside it).
+    // Postgres is up but the server cannot load `vector`. Two shapes: the
+    // pgvector formula was never installed, or it was installed but its
+    // bottle has no build for the running server's major (current
+    // pgvector bottles cover 18/19 only, so a PG17 server stays broken
+    // through any number of `brew install pgvector` retries — it exits 0
+    // "already installed" and changes nothing). The remedy is state-aware
+    // on the detected running major: switch only when it is behind the
+    // preferred latest, and stop only that detected service.
     if detail.contains("vector.control") || detail.contains("extension \"vector\" is not available")
     {
         return Remedy {
             message: format!(
-                "PostgreSQL is running but the pgvector extension is not installed ({detail}). Install it, then re-run the health check."
+                "PostgreSQL is running but the pgvector extension is not available to it ({detail}). The installed pgvector build may have no library for the running server's major. Align PostgreSQL and pgvector on the latest supported major ({MIN_MAJOR} is the minimum supported) with the script below — it installs pgvector, stops only the detected older service if one is running, and starts the aligned one. If the old data directory holds data you need, migrate it first (pg_upgrade or dump/restore) — the script leaves it untouched. Then re-run the health check."
             ),
-            script: "brew install pgvector".to_string(),
+            script: pgvector_switch_script(running),
             url: None,
         };
     }
@@ -126,6 +147,31 @@ fn db_failed_remedy(db_name: &str, detail: String, windows: bool) -> Remedy {
     }
 }
 
+/// State-aware script aligning server + pgvector:
+/// - running major behind the preferred latest: install latest +
+///   pgvector, stop only the detected running service (`;` so a
+///   stop failure cannot abort the start), start latest;
+/// - running major already current: pgvector install only, start
+///   the running service — no switch, no stop;
+/// - nothing detected (clean box): install latest + pgvector, start
+///   latest — no stop line for a service that does not exist.
+///
+/// The old data directory is never touched — migrating it stays the
+/// user's explicit step, named in the remedy message.
+fn pgvector_switch_script(running: Option<&PgCandidate>) -> String {
+    let preferred = preferred_formula();
+    match running {
+        Some(candidate) if candidate.major < PREFERRED_MAJOR => format!(
+            "brew install {preferred} pgvector && brew services stop {}; brew services start {preferred}",
+            candidate.formula
+        ),
+        Some(candidate) => {
+            format!("brew install pgvector && brew services start {}", candidate.formula)
+        }
+        None => format!("brew install {preferred} pgvector && brew services start {preferred}"),
+    }
+}
+
 /// Reset the database role's password to the `.env` value, through the
 /// trusted in-container path (the container's own socket, not the port).
 fn host_login_reset_script() -> String {
@@ -148,9 +194,13 @@ mod tests {
         assert_eq!(r.resolves(), &[ComponentId::Database]);
     }
 
+    fn running(formula: &str, major: u32) -> PgCandidate {
+        PgCandidate { formula: formula.to_string(), major }
+    }
+
     #[test]
     fn failed_remedy_uses_db_name_in_script() {
-        let r = db_failed_remedy("sensei_test", "bang".to_string(), false);
+        let r = db_failed_remedy("sensei_test", "bang".to_string(), false, None);
         assert_eq!(r.script, "createdb sensei_test");
         assert!(r.message.contains("bang"));
         assert!(
@@ -160,16 +210,54 @@ mod tests {
     }
 
     #[test]
-    fn failed_remedy_for_missing_vector_extension_installs_pgvector() {
+    fn failed_remedy_for_missing_vector_extension_aligns_server_and_pgvector() {
         // psql's message when the server has no pgvector files (PG 17).
+        // `brew install pgvector` alone is a no-op here when the bottle
+        // has no build for the running major (it exits 0 "already
+        // installed"), so the remedy must switch to a supported major,
+        // not repeat that install.
         let detail = "failed to enable pgvector: ERROR:  extension \"vector\" is not available\n\
             DETAIL:  Could not open extension control file \
             \"/home/linuxbrew/.linuxbrew/opt/postgresql@17/share/postgresql@17/extension/vector.control\": \
             No such file or directory.";
-        let r = db_failed_remedy("sensei", detail.to_string(), false);
-        assert_eq!(r.script, "brew install pgvector");
+        let r = db_failed_remedy(
+            "sensei",
+            detail.to_string(),
+            false,
+            Some(&running("postgresql@17", 17)),
+        );
+        assert_eq!(
+            r.script,
+            "brew install postgresql pgvector && brew services stop postgresql@17; \
+             brew services start postgresql"
+        );
         assert!(r.message.contains("pgvector"));
+        assert!(r.message.contains("17 is the minimum"));
         assert!(!r.script.contains("createdb"));
+    }
+
+    #[test]
+    fn failed_remedy_for_missing_vector_on_a_clean_box_never_stops_anything() {
+        // Nothing detected running: the script installs latest + pgvector
+        // and starts it — no stop line for a service that does not exist.
+        let detail = "failed to enable pgvector: ERROR:  extension \"vector\" is not available";
+        let r = db_failed_remedy("sensei", detail.to_string(), false, None);
+        assert_eq!(r.script, "brew install postgresql pgvector && brew services start postgresql");
+        assert!(!r.script.contains("stop"), "{}", r.script);
+    }
+
+    #[test]
+    fn failed_remedy_for_missing_vector_on_a_current_major_only_installs_pgvector() {
+        // Running major already current: no switch, no stop — pgvector
+        // install plus starting the detected service.
+        let detail = "failed to enable pgvector: ERROR:  extension \"vector\" is not available";
+        let r = db_failed_remedy(
+            "sensei",
+            detail.to_string(),
+            false,
+            Some(&running("postgresql@19", 19)),
+        );
+        assert_eq!(r.script, "brew install pgvector && brew services start postgresql@19");
     }
 
     #[test]
@@ -197,6 +285,7 @@ mod tests {
             "dbd database connection failed: password authentication failed for user \"sensei\""
                 .to_string(),
             true,
+            None,
         );
         assert!(!r.script.contains("createdb"), "{}", r.script);
         assert!(r.script.contains("ALTER ROLE"), "{}", r.script);
@@ -210,6 +299,7 @@ mod tests {
             "sensei_test",
             "dbd reconcile failed: connection reset".to_string(),
             true,
+            None,
         );
         assert!(!r.script.contains("createdb"), "{}", r.script);
         assert!(r.message.contains("host login"), "{}", r.message);
@@ -218,8 +308,12 @@ mod tests {
     // #8: create-step failures on Windows never suggest a host createdb.
     #[test]
     fn failed_remedy_for_create_on_windows_never_suggests_host_createdb() {
-        let r =
-            db_failed_remedy("sensei_test", "createdb sensei_test failed: boom".to_string(), true);
+        let r = db_failed_remedy(
+            "sensei_test",
+            "createdb sensei_test failed: boom".to_string(),
+            true,
+            None,
+        );
         assert!(!r.script.contains("createdb"), "{}", r.script);
         assert_eq!(r.script, "sensei doctor --fix");
     }
@@ -227,7 +321,7 @@ mod tests {
     // #8: off Windows the manual create remains for the check step.
     #[test]
     fn failed_remedy_off_windows_keeps_manual_create() {
-        let r = db_failed_remedy("sensei_test", "bang".to_string(), false);
+        let r = db_failed_remedy("sensei_test", "bang".to_string(), false, None);
         assert_eq!(r.script, "createdb sensei_test");
     }
 
@@ -240,9 +334,9 @@ mod tests {
         // it succeeds, and the resolver still fails next pass. The
         // remedy should instead point at the actual cause — link or
         // install postgresql so the daemon can see it.
-        let r = db_failed_remedy("sensei_test", "psql not installed".to_string(), false);
-        assert!(r.script.contains("brew install postgresql"));
-        assert!(r.script.contains("brew link"));
+        let r = db_failed_remedy("sensei_test", "psql not installed".to_string(), false, None);
+        assert!(r.script.contains("brew install postgresql &&"));
+        assert!(r.script.contains("brew link --force postgresql"));
         assert!(r.message.contains("not visible to the daemon"));
         // The DB-name-specific `createdb` script should NOT appear here.
         assert!(

@@ -13,7 +13,7 @@
 //! flow, which is the correct outcome.
 
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     response::Json,
 };
 use serde::Deserialize;
@@ -1115,6 +1115,18 @@ pub(crate) async fn orgs(
                         .collect()
                 })
                 .unwrap_or_default();
+            // Tag this persona's memberships with the orgs its token can
+            // see, so binding inference can suggest workspaces (#19 1.1).
+            // Fail-open: the list itself is the provisioning input; a
+            // tagging failure is logged, never served as an empty list.
+            let slugs: Vec<String> =
+                orgs.iter().filter_map(|o| o["login"].as_str().map(str::to_owned)).collect();
+            if let Err(e) =
+                sensei_engine::dojo::memberships::tag_orgs_for_persona(&state.pg, &persona, &slugs)
+                    .await
+            {
+                tracing::warn!(persona = %persona, error = %e, "orgs: membership org tagging failed");
+            }
             Json(serde_json::json!({ "ok": true, "persona": persona, "orgs": orgs }))
         }
         Ok(r) => {
@@ -1131,6 +1143,372 @@ pub(crate) async fn orgs(
             Json(serde_json::json!({ "ok": false, "persona": persona, "error": e.to_string() }))
         }
     }
+}
+
+/// `GET /api/auth/teams?persona=…&org=…` — the GitHub teams of one org this
+/// persona's token can see (#19 phase 1.2). A team is a workspace identity:
+/// connect proposes the workspace from the team's repo list. Same token
+/// contract as `orgs` (fails loudly without one); needs `read:org`.
+#[derive(Deserialize)]
+pub(crate) struct TeamQuery {
+    #[serde(default)]
+    persona: Option<String>,
+    org: String,
+}
+
+pub(crate) async fn teams(
+    State(state): State<AppState>,
+    Query(q): Query<TeamQuery>,
+) -> Json<serde_json::Value> {
+    let persona = match requested_persona(&state, q.persona.clone()).await {
+        Ok(persona) => persona,
+        Err(e) => return no_persona(e),
+    };
+    if !valid_github_slug(&q.org) {
+        return Json(serde_json::json!({
+            "ok": false, "persona": persona, "error": "invalid org slug",
+        }));
+    }
+    let token = match provider_token_for_persona(&persona).await {
+        Ok(t) => t,
+        Err(e) => return e,
+    };
+    let base = format!("https://api.github.com/orgs/{}/teams", q.org);
+    match github_list_all(&state, &persona, &token, &base).await {
+        Ok(rows) => {
+            let body = serde_json::Value::Array(rows);
+            Json(serde_json::json!({
+                "ok": true, "persona": persona, "org": q.org,
+                "teams": parse_github_teams(&body),
+            }))
+        }
+        Err(e) => e,
+    }
+}
+
+/// `GET /api/auth/team-repos/{org}/{team}?persona=…` — the repositories one
+/// GitHub team owns (#19 phase 1.2), with clone URLs for connect/clone.
+pub(crate) async fn team_repos(
+    State(state): State<AppState>,
+    Path((org, team)): Path<(String, String)>,
+    Query(p): Query<PersonaQuery>,
+) -> Json<serde_json::Value> {
+    let persona = match requested_persona(&state, p.persona.clone()).await {
+        Ok(persona) => persona,
+        Err(e) => return no_persona(e),
+    };
+    if !valid_github_slug(&org) || !valid_github_slug(&team) {
+        return Json(serde_json::json!({
+            "ok": false, "persona": persona, "error": "invalid org or team slug",
+        }));
+    }
+    let token = match provider_token_for_persona(&persona).await {
+        Ok(t) => t,
+        Err(e) => return e,
+    };
+    let base = format!("https://api.github.com/orgs/{org}/teams/{team}/repos");
+    match github_list_all(&state, &persona, &token, &base).await {
+        Ok(rows) => {
+            let body = serde_json::Value::Array(rows);
+            Json(serde_json::json!({
+                "ok": true, "persona": persona, "org": org, "team": team,
+                "repos": parse_github_repos(&body),
+            }))
+        }
+        Err(e) => e,
+    }
+}
+
+/// `POST /api/auth/connect-team` — connect a GitHub team as a workspace
+/// (#19 phases 1.3/1.4): repos already cloned locally link into the
+/// workspace by normalized remote; with `clone_missing` + `watch_root_id`
+/// the rest clone under that watch root (`<root>/<team>/<repo>`, or
+/// `<root>/<repo>` for a single-repo team) and enqueue their first scan.
+/// Cloned repos link on the NEXT connect, once the scan has registered
+/// them — the response keeps `matched` and `cloned` distinct.
+#[derive(Deserialize)]
+pub(crate) struct ConnectTeamBody {
+    #[serde(default)]
+    persona: Option<String>,
+    org: String,
+    team: String,
+    /// Workspace name; defaults to the team slug.
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    watch_root_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    clone_missing: bool,
+}
+
+pub(crate) async fn connect_team(
+    State(state): State<AppState>,
+    Json(b): Json<ConnectTeamBody>,
+) -> Json<serde_json::Value> {
+    let persona = match requested_persona(&state, b.persona.clone()).await {
+        Ok(persona) => persona,
+        Err(e) => return no_persona(e),
+    };
+    if !valid_github_slug(&b.org) || !valid_github_slug(&b.team) {
+        return Json(serde_json::json!({
+            "ok": false, "persona": persona, "error": "invalid org or team slug",
+        }));
+    }
+    let token = match provider_token_for_persona(&persona).await {
+        Ok(t) => t,
+        Err(e) => return e,
+    };
+    let base = format!("https://api.github.com/orgs/{}/teams/{}/repos", b.org, b.team);
+    let rows = match github_list_all(&state, &persona, &token, &base).await {
+        Ok(rows) => rows,
+        Err(e) => return e,
+    };
+    let parsed = parse_github_repos(&serde_json::Value::Array(rows));
+    let repos: Vec<sensei_engine::dojo::team_connect::TeamRepo> = parsed
+        .iter()
+        .map(|r| sensei_engine::dojo::team_connect::TeamRepo {
+            name: value_str(r, "name").to_string(),
+            full_name: value_str(r, "full_name").to_string(),
+            clone_url: value_str(r, "clone_url").to_string(),
+            default_branch: r["default_branch"].as_str().map(str::to_string),
+        })
+        .collect();
+
+    let workspace_name = b.name.clone().unwrap_or_else(|| b.team.clone());
+    let report =
+        match sensei_engine::dojo::team_connect::connect_team(&state.pg, &workspace_name, &repos)
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                return Json(serde_json::json!({
+                    "ok": false, "persona": persona, "error": e,
+                }));
+            }
+        };
+
+    let mut cloned: Vec<String> = Vec::new();
+    let mut clone_errors: Vec<serde_json::Value> = Vec::new();
+    if b.clone_missing {
+        let root_id = match b.watch_root_id {
+            Some(id) => id,
+            None => {
+                return Json(serde_json::json!({
+                    "ok": false, "persona": persona,
+                    "error": "clone_missing needs watch_root_id",
+                    "workspace_id": report.workspace_id,
+                    "matched": report.matched,
+                    "missing": report.missing.iter().map(|r| r.name.clone()).collect::<Vec<_>>(),
+                }));
+            }
+        };
+        let root_path = match state.pg.get_watch_root(&root_id).await {
+            Ok(Some((path, _))) => path,
+            Ok(None) => {
+                return Json(serde_json::json!({
+                    "ok": false, "persona": persona, "error": "watch root not found",
+                }));
+            }
+            Err(e) => {
+                return Json(serde_json::json!({
+                    "ok": false, "persona": persona, "error": e,
+                }));
+            }
+        };
+        let slug = if repos.len() > 1 { Some(b.team.as_str()) } else { None };
+        for repo in &report.missing {
+            let dest = sensei_engine::dojo::team_connect::clone_dest(
+                std::path::Path::new(&root_path),
+                slug,
+                &repo.name,
+            );
+            match sensei_engine::dojo::team_connect::clone_repository(&repo.clone_url, &dest).await
+            {
+                Ok(()) => {
+                    let task = sensei_engine::tasks::Task::for_folder(
+                        sensei_engine::tasks::TaskKind::ProcessGitFolder,
+                        &dest.to_string_lossy(),
+                    );
+                    state.task_queue.enqueue(task).await;
+                    cloned.push(repo.name.clone());
+                }
+                Err(e) => {
+                    clone_errors.push(serde_json::json!({ "repo": repo.name, "error": e }));
+                }
+            }
+        }
+    }
+
+    Json(serde_json::json!({
+        "ok": true,
+        "persona": persona,
+        "workspace_id": report.workspace_id,
+        "workspace_created": report.workspace_created,
+        "matched": report.matched,
+        "missing": report.missing.iter().map(|r| r.name.clone()).collect::<Vec<_>>(),
+        "cloned": cloned,
+        "clone_errors": clone_errors,
+    }))
+}
+
+fn value_str<'a>(v: &'a serde_json::Value, key: &str) -> &'a str {
+    // Genuine empty: a missing GitHub field reads as "", and the empty
+    // clone_url/name then fails normalization downstream (missing list),
+    // never a fabricated repo.
+    #[allow(clippy::manual_unwrap_or_default)]
+    match v[key].as_str() {
+        Some(s) => s,
+        None => "",
+    }
+}
+
+/// The stored provider token for a persona, or the same loud error `orgs`
+/// serves — never an empty success a caller could mistake for "no teams".
+async fn provider_token_for_persona(persona: &str) -> Result<String, Json<serde_json::Value>> {
+    let who = persona.to_string();
+    match tokio::task::spawn_blocking(move || session::load_provider_token(&who)).await {
+        Ok(Ok(t)) => Ok(t),
+        _ => Err(Json(serde_json::json!({
+            "ok": false,
+            "persona": persona,
+            "error": "no GitHub token stored for this persona — sign in again to capture one",
+            "detail": "the provider token is returned only at the exchange; a session created before it was captured has none",
+        }))),
+    }
+}
+
+/// Every row of a GitHub list endpoint, paged at 100/page (20 pages max —
+/// past that the listing is truncated, which `orgs` never promised either).
+/// Each response also feeds the forge-token observer, like `orgs` does.
+async fn github_list_all(
+    state: &AppState,
+    persona: &str,
+    token: &str,
+    base: &str,
+) -> Result<Vec<serde_json::Value>, Json<serde_json::Value>> {
+    const PAGE: usize = 100;
+    let mut rows = Vec::new();
+    for page in 1..=20u32 {
+        let resp = sensei_engine::http::http_client()
+            .get(github_page_url(base, page))
+            .header("Authorization", format!("Bearer {token}"))
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "sensei")
+            .send()
+            .await;
+        if let Ok(r) = resp.as_ref() {
+            let status = r.status().as_u16();
+            let exp = r
+                .headers()
+                .get(sensei_engine::dojo_client::forge_token::EXPIRY_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            sensei_engine::dojo_client::forge_token::observe(
+                &state.pg,
+                persona,
+                Some(status),
+                exp.as_deref(),
+            )
+            .await;
+        }
+        match resp {
+            Ok(r) if r.status().is_success() => {
+                let body: serde_json::Value = match r.json().await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return Err(Json(serde_json::json!({
+                            "ok": false, "persona": persona,
+                            "error": "GitHub returned an unreadable response",
+                            "detail": e.to_string(),
+                        })));
+                    }
+                };
+                let Some(items) = body.as_array() else {
+                    return Err(Json(serde_json::json!({
+                        "ok": false, "persona": persona,
+                        "error": "GitHub returned a non-list response",
+                    })));
+                };
+                let n = items.len();
+                rows.extend(items.iter().cloned());
+                if n < PAGE {
+                    break;
+                }
+            }
+            Ok(r) => {
+                let status = r.status().as_u16();
+                let detail = match r.text().await {
+                    Ok(t) => t,
+                    Err(e) => {
+                        return Err(Json(serde_json::json!({
+                            "ok": false, "persona": persona,
+                            "error": "GitHub list request failed",
+                            "status": status, "detail": e.to_string(),
+                        })));
+                    }
+                };
+                return Err(Json(serde_json::json!({
+                    "ok": false, "persona": persona,
+                    "error": "GitHub rejected the list request",
+                    "status": status, "detail": detail,
+                })));
+            }
+            Err(e) => {
+                return Err(Json(serde_json::json!({
+                    "ok": false, "persona": persona, "error": e.to_string(),
+                })));
+            }
+        }
+    }
+    Ok(rows)
+}
+
+fn github_page_url(base: &str, page: u32) -> String {
+    format!("{base}?per_page=100&page={page}")
+}
+
+/// GitHub login/team slugs only — anything else could reshape the URL path.
+fn valid_github_slug(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn parse_github_teams(body: &serde_json::Value) -> Vec<serde_json::Value> {
+    let Some(rows) = body.as_array() else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|t| {
+            let slug = t["slug"].as_str()?;
+            Some(serde_json::json!({
+                "slug": slug,
+                "name": t["name"].as_str().unwrap_or(slug),
+                "id": t["id"].clone(),
+            }))
+        })
+        .collect()
+}
+
+fn parse_github_repos(body: &serde_json::Value) -> Vec<serde_json::Value> {
+    let Some(rows) = body.as_array() else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|r| {
+            let full_name = r["full_name"].as_str()?;
+            let clone_url = r["clone_url"].as_str()?;
+            Some(serde_json::json!({
+                "name": r["name"].as_str().unwrap_or(full_name),
+                "full_name": full_name,
+                "clone_url": clone_url,
+                "ssh_url": r["ssh_url"].clone(),
+                "private": r["private"].clone(),
+                "default_branch": r["default_branch"].clone(),
+            }))
+        })
+        .collect()
 }
 
 /// Record the verified GitHub identity for a persona, and adopt the account's
@@ -2005,5 +2383,65 @@ mod tests {
         assert!(stub.hits() >= 1, "the exchange went to the stub");
         assert_eq!(creds.refresh_token.as_deref(), Some("rt-T1"));
         assert_eq!(creds.minted_registry.as_deref(), Some(stub.url.as_str()), "{body}");
+    }
+}
+
+#[cfg(test)]
+mod teams_parse_tests {
+    use super::{github_page_url, parse_github_repos, parse_github_teams, valid_github_slug};
+
+    #[test]
+    fn teams_map_to_slug_name_id_and_skip_malformed_rows() {
+        let body = serde_json::json!([
+            { "slug": "storysmith", "name": "StorySmith", "id": 42, "description": "x" },
+            { "name": "no slug" },
+            { "slug": "core", "name": "Core", "id": 7 },
+        ]);
+        let got = parse_github_teams(&body);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0]["slug"], "storysmith");
+        assert_eq!(got[0]["name"], "StorySmith");
+        assert_eq!(got[0]["id"], 42);
+        assert!(got[0].get("description").is_none(), "wire keeps only the mapped fields");
+    }
+
+    #[test]
+    fn team_repos_map_clone_urls_and_skip_malformed_rows() {
+        let body = serde_json::json!([
+            {
+                "name": "smith-story",
+                "full_name": "sensei-hq/smith-story",
+                "clone_url": "https://github.com/sensei-hq/smith-story.git",
+                "ssh_url": "git@github.com:sensei-hq/smith-story.git",
+                "private": true,
+                "default_branch": "develop",
+            },
+            { "name": "broken" },
+        ]);
+        let got = parse_github_repos(&body);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0]["full_name"], "sensei-hq/smith-story");
+        assert_eq!(got[0]["clone_url"], "https://github.com/sensei-hq/smith-story.git");
+        assert_eq!(got[0]["default_branch"], "develop");
+        assert_eq!(got[0]["private"], true);
+    }
+
+    #[test]
+    fn page_urls_carry_per_page_and_page() {
+        assert_eq!(
+            github_page_url("https://api.github.com/orgs/sensei-hq/teams", 2),
+            "https://api.github.com/orgs/sensei-hq/teams?per_page=100&page=2"
+        );
+    }
+
+    #[test]
+    fn slug_validation_accepts_github_logins_and_rejects_paths() {
+        assert!(valid_github_slug("sensei-hq"));
+        assert!(valid_github_slug("StorySmith"));
+        assert!(!valid_github_slug(""));
+        assert!(!valid_github_slug("../etc"));
+        assert!(!valid_github_slug("a/b"));
+        assert!(!valid_github_slug("a b"));
+        assert!(!valid_github_slug("-leading"));
     }
 }

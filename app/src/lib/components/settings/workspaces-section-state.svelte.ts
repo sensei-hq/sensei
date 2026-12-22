@@ -12,7 +12,17 @@
 // `[]`, which read as "no workspaces" — a fabricated empty.
 import { failureNotice } from '@sensei/ui';
 import { failureReason, type ApiResult } from '$lib/api.js';
-import type { DaemonWorkspace, DaemonWorkspaceFolder } from '$lib/setup/contracts.js';
+import type {
+  AcceptProposalResponse,
+  CanonicalRepository,
+  DaemonWatchRoot,
+  DaemonWorkspace,
+  DaemonWorkspaceFolder,
+  GroupTogetherResult,
+  GroupTogetherResponse,
+  TeamSuggestion,
+  WorkspaceProposal,
+} from '$lib/setup/contracts.js';
 import { ROLES } from '$lib/setup/types.js';
 import type { GlyphMode } from '$lib/glyphs';
 
@@ -71,11 +81,30 @@ export function matchesSearch(p: DaemonWorkspace, query: string): boolean {
   );
 }
 
-/** The two calls the screen needs, injected so the state is testable. */
+/** The calls the screen needs, injected so the state is testable. */
 export interface WorkspacesApi {
   tryListWorkspaces: () => Promise<ApiResult<DaemonWorkspace[]>>;
   tryUpdateFolder: (id: string, patch: { role?: string | null }) => Promise<ApiResult<void>>;
   tryUpdateWorkspace: (id: string, patch: object) => Promise<ApiResult<void>>;
+  /** Membership (#19 phase 2.1): link/unlink one canonical repository. */
+  tryLinkRepository: (workspaceId: string, repositoryId: string) => Promise<ApiResult<unknown>>;
+  tryUnlinkRepository: (workspaceId: string, repositoryId: string) => Promise<ApiResult<unknown>>;
+  tryListCandidateRepositories: (workspaceId: string) => Promise<ApiResult<CanonicalRepository[]>>;
+  tryMergeWorkspaces: (targetId: string, sourceIds: string[]) => Promise<ApiResult<unknown>>;
+  /** Watch roots + group-together (#19 2.2). */
+  tryGetScanRoots: () => Promise<ApiResult<DaemonWatchRoot[]>>;
+  tryGroupWorkspaceTogether: (
+    workspaceId: string,
+    watchRootId: string,
+    cloneMissing: boolean,
+  ) => Promise<ApiResult<GroupTogetherResponse>>;
+  /** Dōjō workspace suggestions (#19 2.3). */
+  tryListWorkspaceProposals: (status?: string) => Promise<ApiResult<WorkspaceProposal[]>>;
+  tryAcceptWorkspaceProposal: (
+    proposalId: string,
+    name?: string,
+  ) => Promise<ApiResult<AcceptProposalResponse>>;
+  tryDismissWorkspaceProposal: (proposalId: string) => Promise<ApiResult<unknown>>;
 }
 
 export class WorkspacesSectionState {
@@ -86,6 +115,36 @@ export class WorkspacesSectionState {
   roleError = $state<string | null>(null);
   /** The last failed rename, shown until the next attempt. */
   renameError = $state<string | null>(null);
+  /** The last failed membership change (remove/add/merge, #19 2.1). */
+  membershipError = $state<string | null>(null);
+  /** Add-picker candidates per workspace, loaded lazily on first use. */
+  candidates = $state<Record<string, CanonicalRepository[]>>({});
+  /** Membership control arm/open state (#19 2.1): removal and merge are
+   *  two-click (arm, then confirm) so a stray click never detaches or
+   *  absorbs a workspace. Lives here because the component's `state`
+   *  prop name collides with the `$state` rune. */
+  confirmRemoveId = $state<string | null>(null);
+  addOpenForId = $state<string | null>(null);
+  mergeForId = $state<string | null>(null);
+  mergeArmedId = $state<string | null>(null);
+  mergeTarget = $state<Record<string, string>>({});
+  /** Watch roots for the group-together picker — `null` until loaded,
+   *  which is NOT an empty root list (a failed load stays retryable). */
+  watchRoots = $state<DaemonWatchRoot[] | null>(null);
+  /** Per-workspace chosen group-together root; unset = the first root. */
+  groupRootId = $state<Record<string, string>>({});
+  /** Whether group-together clones members that are not on disk. */
+  groupCloneMissing = $state(false);
+  /** Two-click arm for group-together, like removal (#19 2.2). */
+  groupArmedId = $state<string | null>(null);
+  /** Open dōjō workspace suggestions (#19 2.3) — `null` until loaded,
+   *  which is NOT an empty list. */
+  proposals = $state<WorkspaceProposal[] | null>(null);
+  /** Per-proposal workspace name being edited before accepting. */
+  proposalNames = $state<Record<string, string>>({});
+  /** The GitHub team suggestion from the last accepted proposal, shown
+   *  until dismissed (#19 2.3). */
+  teamSuggestion = $state<TeamSuggestion | null>(null);
   /** What the last failed save names, and why — for its Notice. */
   #saveTitle = $state<string | null>(null);
   #saveWhy = $state<string | null>(null);
@@ -153,6 +212,261 @@ export class WorkspacesSectionState {
       this.#saveWhy = failureReason(res.error);
     }
   }
+
+  /** The add-picker candidates for a workspace — `undefined` until
+   *  loaded, which is NOT the same as an empty candidate list. */
+  candidatesFor(workspaceId: string): CanonicalRepository[] | undefined {
+    return this.candidates[workspaceId];
+  }
+
+  /** Load a workspace's add-candidates once; a failure is a Notice, not
+   *  a cached empty (the next focus retries). */
+  async loadCandidates(api: WorkspacesApi, workspaceId: string): Promise<void> {
+    if (workspaceId in this.candidates) return;
+    const res = await api.tryListCandidateRepositories(workspaceId);
+    if (res.ok) {
+      this.candidates[workspaceId] = res.data;
+    } else {
+      this.#membershipFail(`Couldn't list repositories to add`, failureReason(res.error));
+    }
+  }
+
+  /** Remove a folder's canonical repository from its workspace (#19 2.1):
+   *  optimistic — every folder row of that repository leaves the card at
+   *  once, and comes back if the daemon refuses. */
+  async removeRepository(
+    api: WorkspacesApi,
+    workspaceId: string,
+    folderId: string,
+  ): Promise<void> {
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    const folder = ws?.folders.find((f) => f.id === folderId);
+    if (!ws || !folder) return;
+    const repositoryId = folder.repository_id;
+    if (!repositoryId) {
+      this.#membershipFail(
+        `Couldn't remove ${folder.name}`,
+        'it has no canonical repository id yet — rescan the folder first',
+      );
+      return;
+    }
+    const previous = ws.folders;
+    ws.folders = ws.folders.filter((f) => f.repository_id !== repositoryId);
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryUnlinkRepository(workspaceId, repositoryId);
+    if (!res.ok) {
+      ws.folders = previous;
+      this.#membershipFail(
+        `Couldn't remove ${folder.name} from ${ws.name}`,
+        failureReason(res.error),
+      );
+    } else {
+      delete this.candidates[workspaceId];
+    }
+  }
+
+  /** Add a canonical repository to a workspace (#19 2.1): links, drops
+   *  the stale candidate cache, and reloads so the card shows the
+   *  repository's real folder rows. */
+  async addRepository(
+    api: WorkspacesApi,
+    workspaceId: string,
+    repositoryId: string,
+  ): Promise<void> {
+    if (!repositoryId) return;
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryLinkRepository(workspaceId, repositoryId);
+    if (!res.ok) {
+      this.#membershipFail(`Couldn't add that repository`, failureReason(res.error));
+      return;
+    }
+    delete this.candidates[workspaceId];
+    await this.load(api);
+  }
+
+  /** Merge one workspace into another (#19 2.1): the source workspace
+   *  is absorbed by the target. Reloads on success; a refusal is a
+   *  Notice and nothing reloads. */
+  async mergeInto(
+    api: WorkspacesApi,
+    sourceId: string,
+    targetId: string,
+  ): Promise<void> {
+    if (sourceId === targetId) return;
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryMergeWorkspaces(targetId, [sourceId]);
+    if (!res.ok) {
+      const src = this.workspaces.find((w) => w.id === sourceId)?.name ?? 'workspace';
+      const tgt = this.workspaces.find((w) => w.id === targetId)?.name ?? 'target';
+      this.#membershipFail(
+        `Couldn't merge ${src} into ${tgt}`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    await this.load(api);
+  }
+
+  /** Load the watch roots once for the group-together picker; a failure
+   *  is a Notice and leaves `watchRoots` null so the next focus retries. */
+  async loadWatchRoots(api: WorkspacesApi): Promise<void> {
+    if (this.watchRoots !== null) return;
+    const res = await api.tryGetScanRoots();
+    if (res.ok) {
+      this.watchRoots = res.data;
+    } else {
+      this.#membershipFail(`Couldn't list watch roots`, failureReason(res.error));
+    }
+  }
+
+  /** The root a group-together run for this workspace would use: the
+   *  chosen one, else the first loaded root, else ''. */
+  groupRootFor(workspaceId: string): string {
+    const chosen = this.groupRootId[workspaceId];
+    if (chosen !== undefined && chosen !== '') return chosen;
+    if (this.watchRoots !== null && this.watchRoots.length > 0) return this.watchRoots[0].id;
+    return '';
+  }
+
+  /** Gather a workspace's repositories under the chosen watch root
+   *  (#19 2.2): directories move (or clone, when asked); the card list
+   *  reloads so new paths show. Partial outcomes — missing members,
+   *  per-repo errors — are reported in the summary, never hidden. */
+  async groupTogether(api: WorkspacesApi, workspace: DaemonWorkspace): Promise<void> {
+    const rootId = this.groupRootFor(workspace.id);
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    if (rootId === '') {
+      this.#membershipFail(
+        `Couldn't group ${workspace.name} together`,
+        'no watch root is loaded yet — try again in a moment',
+      );
+      return;
+    }
+    const res = await api.tryGroupWorkspaceTogether(workspace.id, rootId, this.groupCloneMissing);
+    if (!res.ok) {
+      this.#membershipFail(
+        `Couldn't group ${workspace.name} together`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    const summary = summarizeGroupResults(res.data.results);
+    if (summary.errors.length > 0) {
+      this.#membershipFail(
+        `Grouping ${workspace.name} hit errors`,
+        `${summary.errors[0]} (${summaryLine(summary)})`,
+      );
+    } else if (summary.missing.length > 0) {
+      this.#membershipFail(
+        `Grouped ${workspace.name} — some members are not on disk`,
+        `${summaryLine(summary)}. Not on disk: ${summary.missing.join(', ')} — enable “clone missing” to fetch them.`,
+      );
+    }
+    this.groupArmedId = null;
+    await this.load(api);
+  }
+
+  /** Load open proposals once; a failure is a Notice and leaves
+   *  `proposals` null so the next focus retries (#19 2.3). */
+  async loadProposals(api: WorkspacesApi): Promise<void> {
+    if (this.proposals !== null) return;
+    const res = await api.tryListWorkspaceProposals();
+    if (res.ok) {
+      this.proposals = res.data;
+    } else {
+      this.#membershipFail(`Couldn't list workspace suggestions`, failureReason(res.error));
+    }
+  }
+
+  /** Accept a proposal (#19 2.3): the daemon creates/reuses the
+   *  workspace and links the local repos; the team suggestion (when
+   *  the service made one) is held for the banner. Proposal and
+   *  workspace lists both reload so cards reflect the new state. */
+  async acceptProposal(api: WorkspacesApi, proposal: WorkspaceProposal): Promise<void> {
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const name = this.proposalNames[proposal.id]?.trim() || proposal.owner;
+    const res = await api.tryAcceptWorkspaceProposal(proposal.id, name);
+    if (!res.ok) {
+      this.#membershipFail(
+        `Couldn't accept the ${proposal.owner} suggestion`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    this.teamSuggestion = res.data.team_suggestion;
+    if (this.proposals !== null) {
+      this.proposals = this.proposals.filter((p) => p.id !== proposal.id);
+    }
+    await this.load(api);
+  }
+
+  /** Dismiss a proposal (#19 2.3): terminal — the same group will not
+   *  be offered again. The card leaves the list at once. */
+  async dismissProposal(api: WorkspacesApi, proposal: WorkspaceProposal): Promise<void> {
+    this.membershipError = null;
+    this.#saveTitle = null;
+    this.#saveWhy = null;
+    const res = await api.tryDismissWorkspaceProposal(proposal.id);
+    if (!res.ok) {
+      this.#membershipFail(
+        `Couldn't dismiss the ${proposal.owner} suggestion`,
+        failureReason(res.error),
+      );
+      return;
+    }
+    if (this.proposals !== null) {
+      this.proposals = this.proposals.filter((p) => p.id !== proposal.id);
+    }
+  }
+
+  #membershipFail(title: string, why: string): void {
+    this.membershipError = `${title}: ${why}`;
+    this.#saveTitle = title;
+    this.#saveWhy = why;
+  }
+}
+
+/** A result's human label: its repo_key, else its name (remote-less
+ *  repositories have no key), else a plain unnamed marker. */
+function resultLabel(r: GroupTogetherResult): string {
+  return r.repo_key ?? r.name ?? '(unnamed repository)';
+}
+
+/** Pure: counts and member lists of a group-together run's outcomes. */
+export function summarizeGroupResults(results: GroupTogetherResult[]): {
+  moved: number;
+  cloned: number;
+  alreadyGrouped: number;
+  missing: string[];
+  errors: string[];
+} {
+  const missing: string[] = [];
+  const errors: string[] = [];
+  let moved = 0;
+  let cloned = 0;
+  let alreadyGrouped = 0;
+  for (const r of results) {
+    if (r.action === 'moved') moved += 1;
+    else if (r.action === 'cloned') cloned += 1;
+    else if (r.action === 'already_grouped') alreadyGrouped += 1;
+    else if (r.action === 'missing_local') missing.push(resultLabel(r));
+    else errors.push(r.error ? `${resultLabel(r)}: ${r.error}` : resultLabel(r));
+  }
+  return { moved, cloned, alreadyGrouped, missing, errors };
+}
+
+function summaryLine(s: ReturnType<typeof summarizeGroupResults>): string {
+  return `${s.moved} moved, ${s.cloned} cloned, ${s.alreadyGrouped} already grouped`;
 }
 
 /** The role picker's items for a glyph mode (#133). */

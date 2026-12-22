@@ -1,5 +1,6 @@
 pub(crate) mod addons;
 pub(crate) mod auth;
+pub(crate) mod builds;
 pub(crate) mod checker;
 pub(crate) mod codebase;
 pub(crate) mod config;
@@ -43,6 +44,7 @@ pub(crate) mod tools_health;
 pub(crate) mod trackers;
 pub(crate) mod upgrades;
 pub(crate) mod verdicts;
+pub(crate) mod workflow;
 pub(crate) mod workspace;
 pub(crate) mod workspace_detail;
 

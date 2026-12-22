@@ -100,7 +100,13 @@ describe('detailLine', () => {
 
   it('says a checkout on an untracked branch keeps its graph on this machine', () => {
     expect(detailLine(graph({ state: 'skipped', last_error: 'not_a_tracked_branch' }))).toBe(
-      'this branch is not one the dōjō tracks, so its graph stays on this machine',
+      'this branch is not tracked for this repository, so its graph stays on this machine',
+    );
+  });
+
+  it('says a locally tracked branch the dōjō has not accepted yet is waiting on the dōjō', () => {
+    expect(detailLine(graph({ state: 'skipped', last_error: 'not_in_dojo_plan' }))).toBe(
+      'this branch is tracked locally but the dōjō has not accepted it for sync yet',
     );
   });
 

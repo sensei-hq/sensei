@@ -4,6 +4,7 @@
     import { ShellScreen } from '@sensei/ui';
     import { KANJI_ICONS } from '$lib/glyph-vocabulary';
     import { Button, Select } from '@rokkit/ui';
+    import { untrack } from 'svelte';
     import { appState } from '$lib/appstate.svelte.js';
     import { senseiApi } from '$lib/api.js';
     import { page } from '$app/state';
@@ -22,6 +23,7 @@
         type EditableWorkspace,
     } from './about-metadata-state.svelte.js';
     import { AboutReads } from './about-reads-state.svelte.js';
+    import { WorkflowSectionState } from './about-workflow-state.svelte.js';
 
     let { data } = $props();
     let p = $derived(data.workspace);
@@ -31,6 +33,12 @@
     // Retry for each that fails. Re-created on navigation, so a Retry still in
     // flight never lands on the next workspace.
     const reads = $derived(new AboutReads(data, () => senseiApi(appState.port), workspaceId));
+
+    // The resolved workflow config (#76): ACP overrides from this
+    // workspace's preferred_acp over globals over defaults, seeded
+    // from the loader's read with its own Retry.
+    const workflowState = new WorkflowSectionState();
+    workflowState.seed(untrack(() => data.workflow));
 
     // R3 workspace→Dōjō binding. The view model (confirmed | inferred | empty) is
     // resolved in the state module; the confirm action + its client-side
@@ -266,6 +274,53 @@
                     </li>
                 {/each}
             </ul>
+        </section>
+
+        <section class="mt-5">
+            <h3 class="text-xs font-semibold text-ink-soft m-0 mb-2 uppercase tracking-wide">
+                Workflow
+            </h3>
+            {#if workflowState.notice}
+                <Notice size="inline" bare expanded {...workflowState.notice} />
+                <Button
+                    class="mt-2"
+                    onclick={() => void workflowState.reload(senseiApi(appState.port), workspaceId)}
+                >
+                    Retry
+                </Button>
+            {:else if workflowState.config}
+                <p class="text-sm text-ink-soft m-0 mb-2">
+                    ACP overrides: {workflowState.config.acp ?? 'none — global defaults'}
+                </p>
+                <dl class="m-0 text-sm">
+                    <div class="flex gap-3 py-1.5 border-b border-paper-edge">
+                        <dt class="font-semibold shrink-0">Issue tool</dt>
+                        <dd class="m-0">{workflowState.config.issue_tool}</dd>
+                    </div>
+                    <div class="flex gap-3 py-1.5 border-b border-paper-edge">
+                        <dt class="font-semibold shrink-0">Spec tool</dt>
+                        <dd class="m-0">{workflowState.config.spec_tool}</dd>
+                    </div>
+                    <div class="flex gap-3 py-1.5 border-b border-paper-edge">
+                        <dt class="font-semibold shrink-0">Flow</dt>
+                        <dd class="m-0">{workflowState.config.flow} · {workflowState.config.parallel}</dd>
+                    </div>
+                    <div class="flex gap-3 py-1.5 border-b border-paper-edge">
+                        <dt class="font-semibold shrink-0">PR approval</dt>
+                        <dd class="m-0">{workflowState.config.pr_approval}</dd>
+                    </div>
+                    <div class="flex gap-3 py-1.5 border-b border-paper-edge">
+                        <dt class="font-semibold shrink-0">Command approval</dt>
+                        <dd class="m-0">{workflowState.config.command_approval}</dd>
+                    </div>
+                    <div class="flex gap-3 py-1.5">
+                        <dt class="font-semibold shrink-0">Reviews</dt>
+                        <dd class="m-0">
+                            depth: {workflowState.config.review_depth} · adversarial: {workflowState.config.review_adversarial}
+                        </dd>
+                    </div>
+                </dl>
+            {/if}
         </section>
 
         {#if p?.stack}

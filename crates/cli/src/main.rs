@@ -9,6 +9,7 @@ use sensei_foundation::{
 };
 
 mod auth;
+mod auth_mode;
 mod doctor;
 mod managed;
 mod release;
@@ -66,6 +67,19 @@ enum Commands {
         persona: Option<String>,
     },
 
+    /// Assistant/gateway auth modes: list current modes, or transition one
+    /// surface between api-key and subscription (`router:<id>` /
+    /// `assistant:<id>`). No arguments lists every surface's mode.
+    AuthMode {
+        /// Surface to transition, e.g. `router:anthropic` or `assistant:claude-code`.
+        surface: Option<String>,
+        /// Target mode: `subscription` or `api-key`.
+        mode: Option<String>,
+        /// Optional reason recorded with the transition.
+        #[arg(long)]
+        reason: Option<String>,
+    },
+
     /// Initialize sensei — sets up MCP, commands, skills, agents, mindsets
     Init {
         /// Scope: user (global ~/.claude/) or project (repo .claude/)
@@ -90,6 +104,28 @@ enum Commands {
         /// Also remove data (sessions, indexes, workspace artifacts)
         #[arg(long)]
         purge: bool,
+    },
+
+    /// Uninstall sensei: stop the daemon, restore assistant configs,
+    /// remove the app and (via Homebrew, when brew-managed) the
+    /// binaries. Data and prerequisites are kept unless asked.
+    Uninstall {
+        /// Also delete sensei data: daemon purge (sessions/indexes) and
+        /// ~/.sensei. With --uninstall-prereqs, PostgreSQL data
+        /// directories are deleted too.
+        #[arg(long)]
+        purge_data: bool,
+        /// Also uninstall prerequisite formulas (postgresql*, pgvector,
+        /// ollama) via Homebrew after stopping their services.
+        #[arg(long)]
+        uninstall_prereqs: bool,
+        /// Keep assistant (ACP) configurations as sensei left them,
+        /// instead of restoring them via `remove all`.
+        #[arg(long)]
+        keep_assistant_configs: bool,
+        /// Skip the confirmation prompt.
+        #[arg(short, long)]
+        yes: bool,
     },
 
     /// Start the sensei daemon
@@ -159,6 +195,14 @@ enum Commands {
     Models {
         #[command(subcommand)]
         cmd: ModelsCommands,
+    },
+
+    /// Builds volume (the isolated build-output volume, e.g. /Volumes/Builds):
+    /// report linked state, create the volume, or run a linking/reclaim
+    /// pass now instead of waiting for the daemon's scheduled ticks.
+    Builds {
+        #[command(subcommand)]
+        cmd: BuildsCommands,
     },
 
     /// Imported transcripts: list files gone from disk, or rebuild one as
@@ -298,6 +342,28 @@ enum ModelsCommands {
     Status,
 }
 
+/// `sensei builds <cmd>` — the isolated builds volume (sensei-core #30),
+/// through the daemon. `setup` is the exception: creating the volume is
+/// host onboarding (sudo diskutil), so it runs in-process exactly like
+/// the `doctor --fix` builds section.
+#[derive(Subcommand)]
+enum BuildsCommands {
+    /// Show the builds-volume report: volume, per-workspace linked
+    /// state, and the reclaim plan (what a reclaim pass would clear).
+    Status,
+    /// Create the builds volume if it is missing (one-time approval;
+    /// the same flow as `sensei doctor --fix`'s builds section).
+    /// Afterwards the daemon links workspaces silently.
+    Setup,
+    /// Run one linking pass now — the scheduled builds_link tick, on
+    /// demand: unlinked workspaces move to the volume and link back.
+    Link,
+    /// Run one reclaim pass now — the scheduled builds_reclaim tick, on
+    /// demand: stale volume copies past the keep-days setting are
+    /// deleted. Asks for confirmation first.
+    Reclaim,
+}
+
 /// Daemon route the `upgrade` subcommand POSTs to. Kept as a const so the code
 /// path and its parse/target test share one source of truth.
 const UPGRADE_ENDPOINT: &str = "/api/assistants/upgrade";
@@ -323,6 +389,21 @@ fn main() -> ExitCode {
             // No subcommand and no --upgrade → show help rather than erroring.
             let _ = <Cli as clap::CommandFactory>::command().print_help();
             println!();
+        }
+        Some(Commands::AuthMode { surface, mode, reason }) => {
+            let code = match (surface.as_deref(), mode.as_deref()) {
+                (None, None) => auth_mode::run_list(),
+                (Some(surface), Some(mode)) => {
+                    auth_mode::run_transition(surface, mode, reason.as_deref())
+                }
+                _ => {
+                    eprintln!(
+                        "usage: sensei auth-mode [router:<id>|assistant:<id> <subscription|api-key>] [--reason <text>]"
+                    );
+                    2
+                }
+            };
+            std::process::exit(code);
         }
         Some(Commands::Auth { action, persona }) => {
             let act = match action.as_str() {
@@ -352,6 +433,12 @@ fn main() -> ExitCode {
         Some(Commands::Remove { target, name, purge }) => {
             remove_cmd(&target, name.as_deref(), purge)
         }
+        Some(Commands::Uninstall {
+            purge_data,
+            uninstall_prereqs,
+            keep_assistant_configs,
+            yes,
+        }) => uninstall_cmd(purge_data, uninstall_prereqs, keep_assistant_configs, yes),
         Some(Commands::Start { port }) => {
             let port = port.unwrap_or_else(|| cfg().daemon_port);
             // On Windows `sensei start` registers the logon task (#505 D2).
@@ -379,6 +466,14 @@ fn main() -> ExitCode {
         Some(Commands::Models { cmd }) => match cmd {
             ModelsCommands::Pull { id } => models_pull(&id),
             ModelsCommands::Status => models_status(),
+        },
+        Some(Commands::Builds { cmd }) => match cmd {
+            BuildsCommands::Status => builds_status_cmd(),
+            BuildsCommands::Setup => {
+                return ExitCode::from(doctor::print_builds_section(true) as u8);
+            }
+            BuildsCommands::Link => builds_pass_cmd("link"),
+            BuildsCommands::Reclaim => builds_reclaim_cmd(),
         },
         Some(Commands::Transcript { cmd }) => return transcript_cmd(cmd),
         Some(Commands::AddLib { name, url }) => add_lib(&name, url.as_deref()),
@@ -898,6 +993,235 @@ fn resolve_acp_id(name: &str) -> Option<String> {
         std::process::exit(1);
     }
     id
+}
+
+/// What an uninstall will do, one line per step — the plan the
+/// confirmation shows and the summary repeats. Pure so the tier
+/// combinations are unit-testable without touching the machine.
+fn uninstall_plan(
+    purge_data: bool,
+    uninstall_prereqs: bool,
+    keep_assistant_configs: bool,
+) -> Vec<String> {
+    let mut plan = vec!["Stop the sensei daemon (service + direct stop)".to_string()];
+    if purge_data {
+        plan.push("Purge sensei data via the daemon (sessions, indexes, artifacts)".into());
+    }
+    if !keep_assistant_configs {
+        plan.push("Restore assistant (ACP) configurations via remove all".into());
+    }
+    plan.push("Remove /Applications/Sensei.app when present".into());
+    if uninstall_prereqs {
+        plan.push(
+            "Uninstall prerequisite formulas via Homebrew (postgresql*, pgvector, ollama)".into(),
+        );
+        if purge_data {
+            plan.push("Delete PostgreSQL data directories (var/postgresql*)".into());
+        }
+    }
+    plan.push("Uninstall the sensei brew formula when brew-managed".into());
+    if purge_data {
+        plan.push(format!(
+            "Delete {} (sensei config, logs, snapshots)",
+            cfg().sensei_dir().display()
+        ));
+    } else {
+        plan.push(format!(
+            "Keep {} untouched (pass --purge-data to delete)",
+            cfg().sensei_dir().display()
+        ));
+    }
+    plan
+}
+
+fn run_capture(program: &str, args: &[&str]) -> (bool, String) {
+    match std::process::Command::new(program).args(args).output() {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            (out.status.success(), text)
+        }
+        Err(e) => (false, e.to_string()),
+    }
+}
+
+fn brew_prefix() -> Option<PathBuf> {
+    let brew = sensei_foundation::util::which_binary("brew")?;
+    let (ok, out) = run_capture(&brew, &["--prefix"]);
+    if !ok {
+        return None;
+    }
+    let prefix = out.trim().to_string();
+    (!prefix.is_empty()).then(|| PathBuf::from(prefix))
+}
+
+/// Daemon-side removal while the daemon is still up: restore assistant
+/// configs and/or purge data, exactly like `remove all` — minus its
+/// own prompt (uninstall already confirmed). Skipped with a note when
+/// no daemon answers (nothing to restore through; the ~/.sensei purge
+/// below still applies when asked).
+fn uninstall_daemon_remove(purge: bool) {
+    if !daemon_available() {
+        println!("  · daemon not running — assistant-config restore/purge skipped");
+        return;
+    }
+    match client()
+        .post(format!("{}/api/remove", daemon_url()))
+        .json(&serde_json::json!({ "purge": purge }))
+        .send()
+    {
+        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+            Ok(result) => print_report_lines(remove_all_report_lines(&result)),
+            Err(e) => eprintln!("  · daemon remove returned unreadable JSON ({e})"),
+        },
+        Ok(r) => eprintln!("  · daemon remove failed: HTTP {}", r.status()),
+        Err(e) => eprintln!("  · daemon remove failed: {e}"),
+    }
+}
+
+/// Stop the daemon for uninstall: service manager first (so autostart
+/// stays in sync), then the binary directly — the uninstall-shaped
+/// version of `daemon_cmd("stop")` without its process exit.
+fn stop_daemon_for_uninstall() {
+    use sensei_bootstrap::service::{Stopped, stop};
+    match stop() {
+        Ok(Stopped::Daemon) => {
+            println!("  ✓ daemon stopped (service)");
+            return;
+        }
+        Ok(Stopped::AutostartOnly) => {}
+        Err(e) => eprintln!("  · service stop unavailable ({e}) — stopping directly"),
+    }
+    let bin = daemon_bin();
+    match std::process::Command::new(&bin).arg("stop").status() {
+        Ok(_) => println!("  ✓ daemon stopped"),
+        Err(e) => eprintln!("  · could not stop the daemon ({e}) — it may already be stopped"),
+    }
+}
+
+/// Stop + uninstall the prerequisite formulas (postgresql*, pgvector,
+/// ollama). PostgreSQL gets a `pg_ctl stop` first: a postmaster whose
+/// formula was removed out from under it keeps serving on :5432 from
+/// the deleted keg and blocks the next install (learned the hard way).
+fn uninstall_prereq_formulas(purge_data: bool) {
+    let Some(brew) = sensei_foundation::util::which_binary("brew") else {
+        println!("  · Homebrew not found — prerequisite formulas left untouched");
+        return;
+    };
+    let Some(prefix) = brew_prefix() else {
+        println!("  · could not resolve the Homebrew prefix — prerequisites left untouched");
+        return;
+    };
+    let (ok, out) = run_capture(&brew, &["list", "--formula"]);
+    if !ok {
+        println!("  · `brew list --formula` failed — prerequisites left untouched");
+        return;
+    }
+    let present: Vec<String> = out
+        .lines()
+        .map(str::trim)
+        .filter(|f| f.starts_with("postgresql") || *f == "pgvector" || *f == "ollama")
+        .map(str::to_string)
+        .collect();
+    if present.is_empty() {
+        println!("  · no prerequisite formulas installed");
+        return;
+    }
+    for formula in present.iter().filter(|f| f.starts_with("postgresql")) {
+        let pg_ctl = prefix.join("opt").join(formula).join("bin/pg_ctl");
+        let datadir = prefix.join("var").join(formula);
+        if pg_ctl.exists() && datadir.exists() {
+            let (stopped, _) = run_capture(
+                pg_ctl.to_string_lossy().as_ref(),
+                &["-D", &datadir.to_string_lossy(), "stop", "-m", "fast"],
+            );
+            if stopped {
+                println!("  ✓ stopped {formula} postmaster");
+            }
+        }
+        let _ = run_capture(&brew, &["services", "stop", formula]);
+    }
+    let _ = run_capture(&brew, &["services", "stop", "ollama"]);
+    let args: Vec<&str> =
+        std::iter::once("uninstall").chain(present.iter().map(String::as_str)).collect();
+    let (ok, out) = run_capture(&brew, &args);
+    if ok {
+        println!("  ✓ uninstalled prerequisites: {}", present.join(", "));
+    } else {
+        eprintln!("  · `brew uninstall {}` failed:\n{}", present.join(" "), out.trim());
+    }
+    if purge_data && let Ok(entries) = std::fs::read_dir(prefix.join("var")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("postgresql") {
+                match std::fs::remove_dir_all(entry.path()) {
+                    Ok(()) => println!("  ✓ deleted {}", entry.path().display()),
+                    Err(e) => eprintln!("  · could not delete {}: {e}", entry.path().display()),
+                }
+            }
+        }
+    }
+}
+
+fn uninstall_cmd(
+    purge_data: bool,
+    uninstall_prereqs: bool,
+    keep_assistant_configs: bool,
+    yes: bool,
+) {
+    println!("=== sensei uninstall ===\n");
+    for line in uninstall_plan(purge_data, uninstall_prereqs, keep_assistant_configs) {
+        println!("  · {line}");
+    }
+    if !confirm("Uninstall sensei as listed above?", yes) {
+        println!("Cancelled — nothing removed.");
+        return;
+    }
+
+    if !keep_assistant_configs || purge_data {
+        uninstall_daemon_remove(purge_data);
+    }
+    stop_daemon_for_uninstall();
+
+    if std::env::consts::OS == "macos" {
+        let app = PathBuf::from("/Applications/Sensei.app");
+        if app.exists() {
+            match std::fs::remove_dir_all(&app) {
+                Ok(()) => println!("  ✓ removed {}", app.display()),
+                Err(e) => {
+                    eprintln!("  · could not remove {} ({e}) — remove it manually", app.display())
+                }
+            }
+        }
+    }
+
+    if uninstall_prereqs {
+        uninstall_prereq_formulas(purge_data);
+    }
+
+    if let Some(brew) = sensei_foundation::util::which_binary("brew") {
+        let (installed, _) = run_capture(&brew, &["list", "--versions", "sensei"]);
+        if installed {
+            let (ok, out) = run_capture(&brew, &["uninstall", "sensei"]);
+            if ok {
+                println!("  ✓ brew uninstall sensei");
+            } else {
+                eprintln!("  · `brew uninstall sensei` failed:\n{}", out.trim());
+            }
+        }
+    }
+
+    if purge_data {
+        let dir = cfg().sensei_dir();
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => println!("  ✓ deleted {}", dir.display()),
+            Err(e) => eprintln!("  · could not delete {}: {e}", dir.display()),
+        }
+    }
+
+    println!(
+        "\nDone. Reinstall with `brew install sensei-hq/tap/sensei` (or `make install` from a checkout)."
+    );
 }
 
 fn remove_cmd(target: &str, name: Option<&str>, purge: bool) {
@@ -1689,6 +2013,106 @@ fn models_status() {
     }
 }
 
+/// `sensei builds status` — GET the daemon's builds-volume report and
+/// print its summary. The report's first cold compute walks the volume
+/// (minutes on a large one), hence the long timeout; the daemon then
+/// serves it from its stale-while-revalidate cache.
+fn builds_status_cmd() {
+    ensure_daemon();
+    match client_with_timeout(300).get(format!("{}/api/builds", daemon_url())).send() {
+        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+            Ok(d) => {
+                for line in builds_status_lines(&d) {
+                    println!("{line}");
+                }
+            }
+            Err(e) => eprintln!("builds status failed: daemon returned unreadable JSON ({e})"),
+        },
+        Ok(r) => eprintln!("builds status failed: HTTP {}", r.status()),
+        Err(e) => eprintln!("builds status failed: {e}"),
+    }
+}
+
+/// One linking/reclaim pass, on demand: POSTs to the daemon trigger
+/// that runs the scheduled worker's own pass. A long timeout — a link
+/// pass moves real gigabytes.
+fn builds_pass_cmd(pass: &str) {
+    ensure_daemon();
+    match client_with_timeout(600).post(format!("{}/api/builds/{pass}", daemon_url())).send() {
+        Ok(r) if r.status().is_success() => {
+            println!("Builds {pass} pass complete — see `sensei builds status`.");
+        }
+        Ok(r) => {
+            let status = r.status();
+            match r.json::<serde_json::Value>() {
+                Ok(d) if d["error"].as_str().is_some() => {
+                    eprintln!("builds {pass} failed: {}", d["error"].as_str().unwrap_or_default());
+                }
+                _ => eprintln!("builds {pass} failed: HTTP {status}"),
+            }
+        }
+        Err(e) => eprintln!("builds {pass} failed: {e}"),
+    }
+}
+
+/// `sensei builds reclaim` — confirm first: a reclaim pass deletes
+/// stale volume copies, unlike linking (a move + symlink back).
+fn builds_reclaim_cmd() {
+    if !confirm(
+        "Reclaim stale build folders on the builds volume now? Copies past the keep-days setting are deleted.",
+        false,
+    ) {
+        println!("skipped — nothing reclaimed");
+        return;
+    }
+    builds_pass_cmd("reclaim");
+}
+
+/// The `builds status` summary lines over a `/api/builds` report.
+/// Pure over the JSON so the tally format is unit-testable without a
+/// daemon.
+fn builds_status_lines(d: &serde_json::Value) -> Vec<String> {
+    fn tally(items: &[serde_json::Value]) -> Vec<(String, usize)> {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for item in items {
+            let kind = item["state"]["kind"].as_str().unwrap_or("unknown").to_string();
+            match counts.iter_mut().find(|(k, _)| *k == kind) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((kind, 1)),
+            }
+        }
+        counts
+    }
+    fn section(label: &str, items: &[serde_json::Value]) -> String {
+        let parts: Vec<String> = tally(items).iter().map(|(k, n)| format!("{n} {k}")).collect();
+        format!("{label}: {} ({})", items.len(), parts.join(", "))
+    }
+    let items = |key: &str| d[key].as_array().cloned().unwrap_or_default();
+    let volume = d["volume"].as_str().unwrap_or("?");
+    let present = if d["volume_exists"].as_bool().unwrap_or(false) {
+        "present".to_string()
+    } else {
+        "missing — run `sensei builds setup`".to_string()
+    };
+    vec![
+        format!("Volume: {volume} ({present})"),
+        section("Workspaces", &items("workspaces")),
+        format!(
+            "node_modules: {} (opted {}), jvm targets: {} (opted {})",
+            items("node_modules").len(),
+            if d["node_modules_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
+            items("jvm_targets").len(),
+            if d["jvm_target_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
+        ),
+        format!(
+            "Reclaim: {} candidate(s), {} bytes reclaimable (keep {} day(s))",
+            items("reclaim_candidates").len(),
+            d["reclaimable_bytes"].as_u64().unwrap_or(0),
+            d["keep_days"].as_u64().unwrap_or(0),
+        ),
+    ]
+}
+
 /// Render a provision-status payload. Kept pure over the JSON so the table
 /// format is unit-testable without a daemon.
 ///
@@ -1879,6 +2303,60 @@ mod tests {
     }
 
     #[test]
+    fn builds_subcommands_parse() {
+        for (argv, want) in [
+            (vec!["sensei", "builds", "status"], "status"),
+            (vec!["sensei", "builds", "setup"], "setup"),
+            (vec!["sensei", "builds", "link"], "link"),
+            (vec!["sensei", "builds", "reclaim"], "reclaim"),
+        ] {
+            let cli = Cli::parse_from(argv);
+            match cli.command {
+                Some(Commands::Builds { cmd }) => {
+                    let got = match cmd {
+                        BuildsCommands::Status => "status",
+                        BuildsCommands::Setup => "setup",
+                        BuildsCommands::Link => "link",
+                        BuildsCommands::Reclaim => "reclaim",
+                    };
+                    assert_eq!(got, want);
+                }
+                other => panic!("expected Builds {want}, got {:?}", other.is_some()),
+            }
+        }
+    }
+
+    #[test]
+    fn builds_requires_a_subcommand() {
+        assert!(Cli::try_parse_from(["sensei", "builds"]).is_err());
+    }
+
+    #[test]
+    fn builds_status_lines_tally_the_report() {
+        let d = serde_json::json!({
+            "volume": "/Volumes/Builds",
+            "volume_exists": false,
+            "workspaces": [
+                {"state": {"kind": "linked"}},
+                {"state": {"kind": "linked"}},
+                {"state": {"kind": "unlinked"}},
+            ],
+            "node_modules_opted_in": true,
+            "node_modules": [{"state": {"kind": "absent"}}],
+            "jvm_target_opted_in": false,
+            "jvm_targets": [],
+            "reclaim_candidates": [{"path": "/Volumes/Builds/x"}],
+            "reclaimable_bytes": 2048,
+            "keep_days": 2,
+        });
+        let lines = builds_status_lines(&d);
+        assert_eq!(lines[0], "Volume: /Volumes/Builds (missing — run `sensei builds setup`)");
+        assert_eq!(lines[1], "Workspaces: 3 (2 linked, 1 unlinked)");
+        assert_eq!(lines[2], "node_modules: 1 (opted in), jvm targets: 0 (opted out)");
+        assert_eq!(lines[3], "Reclaim: 1 candidate(s), 2048 bytes reclaimable (keep 2 day(s))");
+    }
+
+    #[test]
     fn transcript_missing_subcommand_parses() {
         let cli = Cli::parse_from(["sensei", "transcript", "missing"]);
         assert!(matches!(
@@ -2018,6 +2496,45 @@ mod tests {
         }));
         assert_eq!(out, vec!["  ✓ Removed claude-code".to_string()]);
         assert_eq!(err, vec!["  ! re-detect installs: boom".to_string()]);
+    }
+
+    #[test]
+    fn uninstall_parses_flags_and_plan_reflects_tiers() {
+        let cli = Cli::parse_from(["sensei", "uninstall"]);
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Uninstall {
+                purge_data: false,
+                uninstall_prereqs: false,
+                keep_assistant_configs: false,
+                yes: false,
+            })
+        ));
+        let cli = Cli::parse_from([
+            "sensei",
+            "uninstall",
+            "--purge-data",
+            "--uninstall-prereqs",
+            "--keep-assistant-configs",
+            "-y",
+        ]);
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Uninstall {
+                purge_data: true,
+                uninstall_prereqs: true,
+                keep_assistant_configs: true,
+                yes: true,
+            })
+        ));
+        let full = uninstall_plan(true, true, false).join("\n");
+        assert!(full.contains("Purge sensei data"), "{full}");
+        assert!(full.contains("Delete PostgreSQL data directories"), "{full}");
+        assert!(full.contains("Restore assistant"), "{full}");
+        let bare = uninstall_plan(false, false, true).join("\n");
+        assert!(!bare.contains("Purge sensei data"), "{bare}");
+        assert!(!bare.contains("Restore assistant"), "{bare}");
+        assert!(bare.contains("Keep"), "{bare}");
     }
 
     #[test]

@@ -12,7 +12,7 @@ use super::workspace::TagBody;
 // One canonical name-or-uuid resolver (was duplicated here — see the #109 audit).
 // It returns Err(500) on a DB error and Ok(None) on a genuine miss, so callers
 // distinguish an outage from an unknown workspace instead of masking both as 404.
-use crate::api::util::resolve_workspace_uuid;
+use crate::api::util::{resolve_existing_workspace, resolve_workspace_uuid};
 
 // ── Solutions CRUD ──────────────────────────────────────────────────────────
 
@@ -322,6 +322,573 @@ pub(crate) async fn merge_workspaces(
     }
 
     Ok(Json(serde_json::json!({ "ok": true, "merged": merged })))
+}
+
+/// `POST /api/workspaces/{id}/repositories` — link one canonical repository
+/// into a workspace (#19 phase 2.1). Idempotent: `linked` is false when the
+/// junction row already existed. (Distinct from the legacy folder-name
+/// attach below: this takes the canonical `repositories.id`.)
+#[derive(Deserialize)]
+pub(crate) struct LinkRepositoryBody {
+    repository_id: String,
+}
+
+pub(crate) async fn link_repository(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<LinkRepositoryBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
+        (
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
+        )
+    })?;
+    let repository_id = uuid::Uuid::parse_str(&body.repository_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "repository_id is not a valid uuid"})),
+        )
+    })?;
+    let linked = state
+        .pg
+        .link_repository_to_workspace(&workspace_id, &repository_id, "manual")
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "link_repository failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
+        })?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "linked": linked,
+        "workspace_id": workspace_id,
+        "repository_id": repository_id,
+    })))
+}
+
+/// `DELETE /api/workspaces/{id}/repositories/{repository_id}` — remove one
+/// repository from a workspace (#19 phase 2.1). Junction row only: the
+/// repository and its folders survive. `removed` reports whether a row
+/// existed; unlinking a non-member is a 200 no-op.
+pub(crate) async fn unlink_repository(
+    State(state): State<AppState>,
+    Path((id, repository_id)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
+        (
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
+        )
+    })?;
+    let repository_id = uuid::Uuid::parse_str(&repository_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "repository_id is not a valid uuid"})),
+        )
+    })?;
+    let removed =
+        state.pg.unlink_repository_from_workspace(&workspace_id, &repository_id).await.map_err(
+            |e| {
+                tracing::error!(error = %e, "unlink_repository failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
+            },
+        )?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "removed": removed,
+        "workspace_id": workspace_id,
+        "repository_id": repository_id,
+    })))
+}
+
+/// `GET /api/workspaces/{id}/candidate-repositories` — canonical
+/// repositories NOT linked to this workspace: the membership picker's
+/// choices (#19 phase 2.1 UI).
+pub(crate) async fn candidate_repositories(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
+        (
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
+        )
+    })?;
+    let rows = state.pg.candidate_repositories_for_workspace(&workspace_id).await.map_err(|e| {
+        tracing::error!(error = %e, "candidate_repositories failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
+    })?;
+    let candidates: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(rid, repo_key, name)| {
+            serde_json::json!({ "id": rid, "repo_key": repo_key, "name": name })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "candidates": candidates,
+    })))
+}
+
+/// `GET /api/workspaces/{id}/issue-refs` — the workspace's live tracker
+/// issues as dojo-protocol `IssueRef`s (#19 phase 2.1 production mapping).
+pub(crate) async fn workspace_issue_refs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
+        (
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
+        )
+    })?;
+    let refs = sensei_engine::tracker::refs::issue_refs_for_workspace(&state.pg, workspace_id)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "workspace_issue_refs failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e})))
+        })?;
+    let refs = serde_json::to_value(&refs).map_err(|e| {
+        tracing::error!(error = %e, "workspace_issue_refs serialize failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e.to_string()})))
+    })?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "refs": refs,
+    })))
+}
+
+/// The folder segment for a workspace name in the group-together layout:
+/// lowercase alphanumerics joined by single hyphens ("" = unusable).
+fn workspace_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    slug.trim_matches('-').to_string()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct GroupTogetherBody {
+    watch_root_id: String,
+    #[serde(default)]
+    clone_missing: bool,
+}
+
+/// `POST /api/workspaces/{id}/group-together` — physically gather the
+/// workspace's repositories under `<watch_root>/<workspace>/<repo>`
+/// (#19 phase 2.2). Already-cloned members are renamed and their folder
+/// row follows; uncloned members clone when asked, else report
+/// `missing_local`. Membership (the junction) is untouched — this moves
+/// directories, not identity. Per-repository outcomes are listed, never
+/// hidden behind an overall ok.
+pub(crate) async fn group_workspace_together(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<GroupTogetherBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |msg: String| {
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": msg })))
+    };
+    let workspace_id = resolve_existing_workspace(&state, &id).await.map_err(|st| {
+        (
+            st,
+            Json(serde_json::json!({
+                "error": if st == StatusCode::NOT_FOUND {
+                    "workspace not found"
+                } else {
+                    "workspace resolution failed"
+                }
+            })),
+        )
+    })?;
+    let watch_root_id = uuid::Uuid::parse_str(&body.watch_root_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "watch_root_id is not a valid uuid"})),
+        )
+    })?;
+    let root_path = match state.pg.get_watch_root(&watch_root_id).await {
+        Ok(Some((path, _))) => path,
+        Ok(None) => {
+            return Err((
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({"error": "watch root not found"})),
+            ));
+        }
+        Err(e) => return Err(err(e)),
+    };
+    let members = state.pg.workspace_member_folders(&workspace_id).await.map_err(err)?;
+    let slug: Option<String> = if members.len() > 1 {
+        let listing = state.pg.workspace_listing(&workspace_id).await.map_err(err)?;
+        let name = match listing {
+            Some(value) => value["name"].as_str().map(str::to_string),
+            None => None,
+        };
+        let name = match name {
+            Some(n) => n,
+            None => {
+                return Err((
+                    StatusCode::NOT_FOUND,
+                    Json(serde_json::json!({"error": "workspace not found"})),
+                ));
+            }
+        };
+        let slug = workspace_slug(&name);
+        if slug.is_empty() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": format!("workspace name {name:?} cannot form a folder segment")
+                })),
+            ));
+        }
+        Some(slug)
+    } else {
+        None
+    };
+
+    let mut results: Vec<serde_json::Value> = Vec::new();
+    for (_rid, repo_key, name, remote_url, folder_id, abs_path) in members {
+        let dest = sensei_engine::dojo::team_connect::clone_dest(
+            std::path::Path::new(&root_path),
+            slug.as_deref(),
+            &name,
+        );
+        let dest_s = dest.to_string_lossy().into_owned();
+        match (folder_id, abs_path) {
+            (Some(fid), Some(cur)) => {
+                if std::path::Path::new(&cur) == dest {
+                    results.push(serde_json::json!({
+                        "repo_key": repo_key, "name": name, "action": "already_grouped", "to": cur,
+                    }));
+                    continue;
+                }
+                let outcome =
+                    move_member(&state, &repo_key, &name, fid, &cur, &dest, &dest_s).await;
+                results.push(outcome);
+            }
+            _ => {
+                if !body.clone_missing {
+                    results.push(serde_json::json!({
+                        "repo_key": repo_key, "name": name, "action": "missing_local",
+                    }));
+                    continue;
+                }
+                let url = match remote_url {
+                    Some(u) if !u.is_empty() => Some(u),
+                    _ => repo_key.as_ref().map(|key| format!("https://{key}.git")),
+                };
+                let Some(url) = url else {
+                    results.push(serde_json::json!({
+                        "repo_key": repo_key, "name": name, "action": "error",
+                        "error": "cannot clone: repository has no remote_url and no repo_key",
+                    }));
+                    continue;
+                };
+                match sensei_engine::dojo::team_connect::clone_repository(&url, &dest).await {
+                    Ok(()) => {
+                        enqueue_rescan(&state, &dest_s).await;
+                        results.push(serde_json::json!({
+                            "repo_key": repo_key, "name": name, "action": "cloned", "to": dest_s,
+                        }));
+                    }
+                    Err(e) => {
+                        results.push(serde_json::json!({
+                            "repo_key": repo_key, "name": name, "action": "error", "error": e,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "watch_root": root_path,
+        "results": results,
+    })))
+}
+
+/// Rename one member's directory into the layout and point its folder row
+/// at the new path, then enqueue the rescan that re-registers children.
+/// A rename that lands but whose row update fails still enqueues the
+/// rescan and reports the row problem — the directory is already moved.
+async fn move_member(
+    state: &AppState,
+    repo_key: &Option<String>,
+    name: &str,
+    folder_id: uuid::Uuid,
+    cur: &str,
+    dest: &std::path::Path,
+    dest_s: &str,
+) -> serde_json::Value {
+    if let Some(parent) = dest.parent()
+        && let Err(e) = std::fs::create_dir_all(parent)
+    {
+        return serde_json::json!({
+            "repo_key": repo_key, "name": name,
+            "action": "error",
+            "error": format!("create {}: {e}", parent.display()),
+            "from": cur,
+        });
+    }
+    match std::fs::rename(cur, dest) {
+        Ok(()) => match state.pg.set_folder_path(&folder_id, dest_s).await {
+            Ok(1) => {
+                enqueue_rescan(state, dest_s).await;
+                serde_json::json!({ "repo_key": repo_key, "name": name, "action": "moved", "from": cur, "to": dest_s })
+            }
+            Ok(n) => {
+                enqueue_rescan(state, dest_s).await;
+                serde_json::json!({
+                    "repo_key": repo_key, "name": name,
+                    "action": "error",
+                    "error": format!("moved on disk but folder row updated {n} times; rescan enqueued"),
+                    "from": cur, "to": dest_s,
+                })
+            }
+            Err(e) => {
+                enqueue_rescan(state, dest_s).await;
+                serde_json::json!({
+                    "repo_key": repo_key, "name": name,
+                    "action": "error",
+                    "error": format!("moved on disk but folder row update failed ({e}); rescan enqueued"),
+                    "from": cur, "to": dest_s,
+                })
+            }
+        },
+        Err(e) => serde_json::json!({
+            "repo_key": repo_key, "name": name,
+            "action": "error",
+            "error": format!("move {cur} -> {dest_s}: {e}"),
+            "from": cur,
+        }),
+    }
+}
+
+async fn enqueue_rescan(state: &AppState, path: &str) {
+    let task = sensei_engine::tasks::Task::for_folder(
+        sensei_engine::tasks::TaskKind::ProcessGitFolder,
+        path,
+    );
+    state.task_queue.enqueue(task).await;
+}
+
+/// `GET /api/workspace-proposals?status=open|accepted|dismissed` — the
+/// dōjō-suggested workspace groups held locally (#19 phase 2.3),
+/// newest first. Default status is `open`.
+#[derive(Deserialize)]
+pub(crate) struct ListProposalsQuery {
+    status: Option<String>,
+}
+
+fn proposal_json(row: &sensei_store::pg_store::sync::WorkspaceProposalRow) -> serde_json::Value {
+    serde_json::json!({
+        "id": row.id,
+        "owner": row.owner,
+        "provider": row.provider,
+        "repo_keys": row.repo_keys,
+        "active_repos": row.active_repos,
+        "last_activity_at": row.last_activity_at.map(|t| t.to_rfc3339()),
+        "status": row.status,
+        "workspace_id": row.workspace_id,
+        "created_at": row.created_at.to_rfc3339(),
+    })
+}
+
+async fn proposal_by_id(
+    pg: &sensei_store::pg_store::PgStore,
+    proposal_id: uuid::Uuid,
+) -> Result<Option<sensei_store::pg_store::sync::WorkspaceProposalRow>, String> {
+    for status in ["open", "accepted", "dismissed"] {
+        for row in pg.list_workspace_proposals(status).await? {
+            if row.id == proposal_id {
+                return Ok(Some(row));
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) async fn list_workspace_proposals(
+    State(state): State<AppState>,
+    Query(q): Query<ListProposalsQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |st: StatusCode, msg: String| (st, Json(serde_json::json!({ "error": msg })));
+    let status = q.status.as_deref().unwrap_or("open");
+    if !matches!(status, "open" | "accepted" | "dismissed") {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("unknown proposal status {status:?} — expected open, accepted, or dismissed"),
+        ));
+    }
+    let rows = state
+        .pg
+        .list_workspace_proposals(status)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let proposals: Vec<serde_json::Value> = rows.iter().map(proposal_json).collect();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "status": status,
+        "proposals": proposals,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AcceptProposalBody {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// `POST /api/workspace-proposals/{id}/accept` — create (or reuse) the
+/// workspace named by the body or the proposal's owner, link every
+/// proposed repository that exists locally (`manual` source), and mark
+/// the proposal accepted. Repositories the dojo knows but this machine
+/// has not cloned are reported in `not_local`, never fabricated. The
+/// response carries a GitHub team suggestion (deep link only — nothing
+/// is created on the forge) when the group is a GitHub one.
+pub(crate) async fn accept_workspace_proposal(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<AcceptProposalBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |st: StatusCode, msg: String| (st, Json(serde_json::json!({ "error": msg })));
+    let proposal_id = uuid::Uuid::parse_str(&id)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "proposal id is not a valid uuid".into()))?;
+    let proposal = proposal_by_id(&state.pg, proposal_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "workspace proposal not found".into()))?;
+    if proposal.status != "open" {
+        return Err(err(
+            StatusCode::CONFLICT,
+            format!("proposal already decided: {}", proposal.status),
+        ));
+    }
+    let name = match body.name.as_deref().map(str::trim) {
+        Some(n) if !n.is_empty() => n.to_string(),
+        _ => proposal.owner.clone(),
+    };
+    let (workspace_id, workspace_created) =
+        state
+            .pg
+            .get_or_create_workspace_by_name(&name)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let decided = state
+        .pg
+        .decide_workspace_proposal(&proposal_id, "accepted", Some(&workspace_id))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if !decided {
+        return Err(err(StatusCode::CONFLICT, "proposal was already decided".into()));
+    }
+    let mut linked: Vec<String> = Vec::new();
+    let mut not_local: Vec<String> = Vec::new();
+    let mut link_errors: Vec<serde_json::Value> = Vec::new();
+    for key in &proposal.repo_keys {
+        match state.pg.repository_id_for_key(key).await {
+            Ok(Some(repository_id)) => {
+                match state
+                    .pg
+                    .link_repository_to_workspace(&workspace_id, &repository_id, "manual")
+                    .await
+                {
+                    Ok(_) => linked.push(key.clone()),
+                    Err(e) => link_errors.push(serde_json::json!({ "repo_key": key, "error": e })),
+                }
+            }
+            Ok(None) => not_local.push(key.clone()),
+            Err(e) => link_errors.push(serde_json::json!({ "repo_key": key, "error": e })),
+        }
+    }
+    let team_suggestion = if proposal.provider == "github" {
+        let slug = workspace_slug(&name);
+        if slug.is_empty() {
+            None
+        } else {
+            Some(serde_json::json!({
+                "org": proposal.owner,
+                "suggested_slug": slug,
+                "url": format!("https://github.com/orgs/{}/teams/new", proposal.owner),
+            }))
+        }
+    } else {
+        None
+    };
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "proposal_id": proposal_id,
+        "workspace_id": workspace_id,
+        "workspace_created": workspace_created,
+        "workspace_name": name,
+        "linked": linked,
+        "not_local": not_local,
+        "link_errors": link_errors,
+        "team_suggestion": team_suggestion,
+    })))
+}
+
+/// `POST /api/workspace-proposals/{id}/dismiss` — terminally dismiss an
+/// open proposal. It will not be offered again by a later sync fetch.
+pub(crate) async fn dismiss_workspace_proposal(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let err = |st: StatusCode, msg: String| (st, Json(serde_json::json!({ "error": msg })));
+    let proposal_id = uuid::Uuid::parse_str(&id)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "proposal id is not a valid uuid".into()))?;
+    let decided = state
+        .pg
+        .decide_workspace_proposal(&proposal_id, "dismissed", None)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if decided {
+        return Ok(Json(serde_json::json!({
+            "ok": true,
+            "proposal_id": proposal_id,
+            "status": "dismissed",
+        })));
+    }
+    match proposal_by_id(&state.pg, proposal_id).await {
+        Ok(Some(row)) => {
+            Err(err(StatusCode::CONFLICT, format!("proposal already decided: {}", row.status)))
+        }
+        Ok(None) => Err(err(StatusCode::NOT_FOUND, "workspace proposal not found".into())),
+        Err(e) => Err(err(StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
 }
 
 pub(crate) async fn add_solution_repo(
