@@ -3,15 +3,20 @@
 #
 #   scripts/notary-key.sh <dest>
 #
-# Reads $APPLE_API_KEY_P8. The secret shows up in three shapes depending on
-# how it was pasted into GitHub: raw PEM text, base64-encoded PEM, or a bare
-# base64 DER body without headers. Writing any of them verbatim is what
-# notarytool rejects with `invalidPEMDocument`, so normalize to PEM here and
-# fail loudly if the result does not parse as a private key.
+# Reads $APPLE_API_KEY_P8. The secret shows up in several shapes depending on
+# how it was pasted into GitHub: raw PEM text, `\n`-escaped PEM on one line,
+# base64-encoded PEM, or a bare base64 DER body without headers. Writing any
+# of them verbatim is what notarytool rejects with `invalidPEMDocument`, so
+# normalize to PEM here and fail loudly if the result does not parse.
 set -euo pipefail
 
 dest="${1:?usage: notary-key.sh <dest>}"
 key_material="${APPLE_API_KEY_P8:?APPLE_API_KEY_P8 is not set}"
+# Escaped shape: literal `\n`s and no real newline. Unescape only that —
+# real PEM and base64 never contain a backslash, so nothing else is touched.
+if [[ "$key_material" == *'\n'* && "$key_material" != *$'\n'* ]]; then
+  key_material=$(printf '%b' "$key_material")
+fi
 tmp="${dest}.tmp.$$"
 trap 'rm -f "$tmp"' EXIT
 

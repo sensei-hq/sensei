@@ -19,6 +19,9 @@ fn script() -> PathBuf {
 /// `invalidPEMDocument` in the v0.30.0 release when written verbatim.
 const TEST_KEY_PEM: &str = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgpwwcVkV6q6UHgXGB\ncSUjUS3ctrwI9g1/SZGoLG0j8DahRANCAASEdUVlzYrnMeDH7LTZEfUKBSIHaT4l\nQXJD21lBFZYZdzxFys4eAlciiL2QkZPX7l4dPh28PoYzVDgIQynB0ZZc\n-----END PRIVATE KEY-----\n";
 const TEST_KEY_B64: &str = "LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR0hBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJHMHdhd0lCQVFRZ3B3d2NWa1Y2cTZVSGdYR0IKY1NValVTM2N0cndJOWcxL1NaR29MRzBqOERhaFJBTkNBQVNFZFVWbHpZcm5NZURIN0xUWkVmVUtCU0lIYVQ0bApRWEpEMjFsQkZaWVpkenhGeXM0ZUFsY2lpTDJRa1pQWDdsNGRQaDI4UG9ZelZEZ0lReW5CMFpaYwotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==";
+/// Same key as escaped PEM on one line — the shape actually stored in the
+/// repo secret (`%b` unescaping was the first fix attempted for it).
+const TEST_KEY_ESCAPED: &str = "-----BEGIN PRIVATE KEY-----\\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgpwwcVkV6q6UHgXGB\\ncSUjUS3ctrwI9g1/SZGoLG0j8DahRANCAASEdUVlzYrnMeDH7LTZEfUKBSIHaT4l\\nQXJD21lBFZYZdzxFys4eAlciiL2QkZPX7l4dPh28PoYzVDgIQynB0ZZc\\n-----END PRIVATE KEY-----\\n";
 
 /// Fakes: `xcrun notarytool submit` prints `{"id":"sub-1","status":"$STATUS"}`;
 /// `xcrun notarytool log` prints a fixed rejection log; `ditto` writes the zip.
@@ -126,6 +129,14 @@ fn a_base64_encoded_key_is_normalized_before_submit() {
     // rejected the base64 shape with `invalidPEMDocument`.
     let t = tempfile::tempdir().unwrap();
     let (o, calls) = run_with(t.path(), "Accepted", &["senseid"], TEST_KEY_B64);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(calls.contains("notarytool submit"), "{calls}");
+}
+
+#[test]
+fn an_escaped_pem_key_is_normalized_before_submit() {
+    let t = tempfile::tempdir().unwrap();
+    let (o, calls) = run_with(t.path(), "Accepted", &["senseid"], TEST_KEY_ESCAPED);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(calls.contains("notarytool submit"), "{calls}");
 }
