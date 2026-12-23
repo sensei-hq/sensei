@@ -10,9 +10,11 @@
     import { daemonHealth } from "$lib/daemon-health.svelte.js";
     import { glyphMode, setGlyphMode } from "$lib/glyphs";
     import { personaList } from "$lib/personas.svelte.js";
-    import { Banner, setStateDefaults, setViewStates } from "@sensei/ui";
+    import { Banner, Notice, setStateDefaults, setViewStates } from "@sensei/ui";
     import { daemonBanner } from "$lib/daemon-banner";
     import { windowDuties } from "$lib/window-duties.js";
+    import { updater } from "$lib/updater.svelte.js";
+    import type { UpdaterProgress } from "$lib/updater-notice.js";
     import { openSettingsWindow } from "$lib/stores/windows.svelte.js";
     import { AlertList } from "@rokkit/ui";
     import { alerts } from "@rokkit/states";
@@ -118,6 +120,16 @@
         // Tauri-only. A browser dev session has no opener plugin, and polling
         // there would report a standing nobody can act on.
         if (!hasTauri()) return () => daemonHealth.stop();
+        if (duties.handlesMenu) {
+            // Self-update (#83): a staged install routes to /upgrade first;
+            // otherwise the throttled launch check runs. The prompt renders
+            // under the daemon banner; the menu's Check for Updates arrives
+            // as an event below.
+            void updater.boot().then((needsUpgrade) => {
+                if (needsUpgrade) void goto("/upgrade", { replaceState: true });
+                else void updater.checkNow(false);
+            });
+        }
         if (duties.announcesIdentities) {
             personaList.onAttention = (text) =>
                 void alerts.push({ type: "warning", text, timeout: 8000, actions: openSettingsAction });
@@ -138,6 +150,12 @@
                     goto("/logs");
                 }).then((fn) => unlistens.push(fn));
                 listen<void>("open-identities", openIdentities).then((fn) => unlistens.push(fn));
+                listen<void>("update-check-requested", () => {
+                    void updater.checkNow(true);
+                }).then((fn) => unlistens.push(fn));
+                listen<UpdaterProgress>("updater-progress", (e) => {
+                    updater.applyProgress(e.payload);
+                }).then((fn) => unlistens.push(fn));
             }
             // A navigation for another window is that window's to take.
             listen<string>("dev-navigate", (e) => {
@@ -182,6 +200,9 @@
 
 <div class="h-dvh flex flex-col">
     <div class="shrink-0">{#if banner}<Banner bleed {...banner} data-daemon-banner />{/if}</div>
+    {#if duties.handlesMenu && updater.notice}
+        <div class="shrink-0 px-4 pt-2"><Notice size="inline" expanded {...updater.notice} data-updater-notice /></div>
+    {/if}
     {#if duties.announcesIdentities}
         <AlertList position="bottom-right" />
     {/if}
