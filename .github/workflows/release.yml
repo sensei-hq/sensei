@@ -233,6 +233,18 @@ jobs:
           scripts/notary-key.sh "$RUNNER_TEMP/notary.p8"
           echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
 
+      # #84: createUpdaterArtifacts is on in tauri.conf, so a missing signing
+      # key fails here with a plain message instead of mid-bundle — and an
+      # unsigned updatable artifact can never reach the release.
+      - name: The updater signing key is set
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set — refusing to build unsigned updater artifacts (#84)."
+            exit 1
+          fi
+
       - name: Build app
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
@@ -242,6 +254,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
           projectPath: app
           args: --target universal-apple-darwin
@@ -251,6 +264,17 @@ jobs:
         with:
           name: sensei-app-dmg
           path: app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+
+      # The updater artifact tauri-action stamps next to the .app (#84): the
+      # .app tarball the plugin downloads, verifies and swaps in.
+      - name: Upload updater artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sensei-app-updater-macos
+          path: |
+            app/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+            app/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+          if-no-files-found: error
 
   # ── Desktop app (Linux .deb) ───────────────────────────────────────────────
   # ubuntu-22.04, not -latest: the .deb links the runner's glibc, and 22.04's
@@ -284,15 +308,106 @@ jobs:
         working-directory: app
         run: bun install --frozen-lockfile
 
-      - name: Build .deb
+      # #84: the AppImage is the updater artifact (the plugin swaps it in
+      # place); the .deb stays the manual install. Signing key required —
+      # see the macOS job guard for why this fails loud.
+      - name: The updater signing key is set
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set — refusing to build unsigned updater artifacts (#84)."
+            exit 1
+          fi
+
+      - name: Build .deb and updater AppImage
         working-directory: app
-        run: bun run tauri build --bundles deb
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: bun run tauri build --bundles deb,appimage
 
       - name: Upload .deb
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: sensei-app-deb
           path: app/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+      - name: Upload updater artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sensei-app-updater-linux
+          path: |
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
+            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz
+            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz.sig
+          if-no-files-found: error
+
+  # ── Desktop app (Linux .deb + AppImage, arm64) ─────────────────────────────
+  # #84: the arm64 app bundle — CLI tarballs already cover arm64, the app did
+  # not. Native on ubuntu-24.04-arm, the same runner family the arm64 CLI
+  # tarball builds on, so the glibc floor matches across the arm64 assets.
+  build-app-linux-arm64:
+    needs: on-main
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          no-cache: true
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # master
+        with:
+          toolchain: stable
+
+      - name: Install Tauri's Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev patchelf clang libclang-dev cmake
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile
+
+      - name: The updater signing key is set
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set — refusing to build unsigned updater artifacts (#84)."
+            exit 1
+          fi
+
+      - name: Build .deb and updater AppImage
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: bun run tauri build --bundles deb,appimage
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sensei-app-deb-arm64
+          path: app/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+      - name: Upload updater artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sensei-app-updater-linux-arm64
+          path: |
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
+            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz
+            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz.sig
+          if-no-files-found: error
 
   # ── Desktop app (Windows installer, unsigned) ──────────────────────────────
   # Defined once in windows-installer.yml, which pull requests touching the
@@ -300,6 +415,8 @@ jobs:
   build-app-windows:
     needs: on-main
     uses: ./.github/workflows/windows-installer.yml
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
   # ── GitHub Release (all artifacts) ─────────────────────────────────────────
   # Published to sensei-hq/sensei-releases, the binaries-only download host: the
@@ -308,9 +425,15 @@ jobs:
   # fine-grained PAT with Contents: read/write on sensei-releases ONLY.
   # The notes are a fixed install block, not generated from commit titles.
   release:
-    needs: [on-main, build-daemon, build-app, build-app-linux, build-app-windows]
+    needs: [on-main, build-daemon, build-app, build-app-linux, build-app-linux-arm64, build-app-windows]
     runs-on: ubuntu-latest
     steps:
+      # Checkout first (it cleans the workspace): the manifest script below
+      # is repo code, and the artifact download must land after it.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
       - name: Download all artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -325,6 +448,17 @@ jobs:
             echo "::error::RELEASES_GITHUB_TOKEN is not set — binaries cannot be published to sensei-hq/sensei-releases."
             exit 1
           fi
+
+      # #84: the manifest is assembled from the downloaded artifacts and
+      # published in the same step as the assets it references — one API call,
+      # so latest.json can never point at assets that did not upload. The
+      # script fails loud on an unsigned artifact or an empty platform set.
+      - name: Assemble latest.json
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          python3 scripts/make-latest-json.py artifacts "$VERSION" "$TAG_NAME" artifacts/latest.json
 
       - name: Create GitHub Release on sensei-releases
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3
@@ -352,6 +486,8 @@ jobs:
             artifacts/*.exe
             artifacts/*.dmg
             artifacts/*.deb
+            artifacts/*.sig
+            artifacts/latest.json
 
   # ── Publish gateway to crates.io (independent) ────────────────────────────
   # TODO: uncomment when CARGO_REGISTRY_TOKEN secret is configured
