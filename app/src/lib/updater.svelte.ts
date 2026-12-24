@@ -41,7 +41,11 @@ class UpdaterState {
       const running = await getVersion();
       const staged = localStorage.getItem(STORAGE_KEYS.appVersion);
       return needsUpgradeRoute(staged, running);
-    } catch {
+    } catch (e) {
+      // No version verdict this launch: skip the upgrade route rather than
+      // guess one. The staged flag is untouched, so the next launch retries;
+      // the caller then runs the ordinary launch check.
+      console.error('[updater] boot version check failed; skipping upgrade route', e);
       return false;
     }
   }
