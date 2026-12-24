@@ -23,12 +23,15 @@ fn uptime_seconds() -> u64 {
 /// check, so it answers immediately even when `/health` (the full
 /// Foundation probe — Podman VM calls on Windows, the database, Ollama)
 /// takes seconds. `senseid status` and the CLI's alive/version probes use
-/// this; `/health` stays the full check the app renders.
+/// this; `/health` stays the full check the app renders. The pid is the
+/// daemon's own (#72): `senseid stop` ends the pid that answered, never
+/// a recycled pid from a stale pid file.
 pub(crate) async fn live() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "uptime_seconds": uptime_seconds(),
+        "pid": std::process::id(),
     }))
 }
 
