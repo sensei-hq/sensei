@@ -266,40 +266,131 @@ async fn run_foreground(port: u16) {
     std::fs::remove_file(&pid_path).ok();
 }
 
-async fn stop_daemon(port: u16) {
-    let client = reqwest::Client::new();
-    match client
-        .post(format!("http://127.0.0.1:{}/stop", port))
-        .timeout(std::time::Duration::from_secs(3))
-        .send()
-        .await
-    {
-        Ok(resp) if resp.status().is_success() => {
-            println!("senseid: stopped.");
-            std::fs::remove_file(sensei_dir().join("serve.pid")).ok();
-            return;
-        }
-        _ => {}
-    }
-    let pid_path = sensei_dir().join("serve.pid");
-    if let Ok(pid_str) = std::fs::read_to_string(&pid_path)
+fn pid_file_pid() -> Option<u32> {
+    if let Ok(pid_str) = std::fs::read_to_string(sensei_dir().join("serve.pid"))
         && let Ok(pid) = pid_str.trim().parse::<u32>()
     {
-        // The daemon did not answer /stop. SIGTERM on Unix still shuts it down
-        // gracefully; on Windows it is terminated (see `util::terminate`).
-        let ended = sensei_foundation::util::terminate(pid);
-        std::fs::remove_file(&pid_path).ok();
-        match ended {
-            Ok(()) => println!("senseid: did not answer /stop; ended pid {pid}"),
-            Err(e) => {
-                eprintln!("senseid: not running ({e}; removed the stale pid file)");
-                std::process::exit(1);
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+/// The pid `stop` may signal. A live answer's own pid wins over the pid
+/// file: a stale file can name a recycled pid belonging to an unrelated
+/// process, and a signal must never go there when the daemon itself has
+/// just told us who it is (#72).
+fn stop_pid(live_pid: Option<u32>, file_pid: Option<u32>) -> Option<u32> {
+    live_pid.or(file_pid)
+}
+
+async fn stop_daemon(port: u16) {
+    let pid_path = sensei_dir().join("serve.pid");
+    match probe_live(port, std::time::Duration::from_secs(3)).await {
+        LiveVerdict::Running(info) => {
+            // The daemon answered: it is running, whatever the pid file
+            // says — never report "not running" from here (#72). Ask it
+            // to stop first (full mode honours /stop; degraded mode
+            // answers 503), then end the pid it reported.
+            let client = reqwest::Client::new();
+            let stopped = if let Ok(resp) = client
+                .post(format!("http://127.0.0.1:{port}/stop"))
+                .timeout(std::time::Duration::from_secs(3))
+                .send()
+                .await
+            {
+                resp.status().is_success()
+            } else {
+                false
+            };
+            if stopped {
+                println!("senseid: stopped.");
+                std::fs::remove_file(&pid_path).ok();
+                return;
+            }
+            match stop_pid(info.pid, pid_file_pid()) {
+                Some(pid) => match sensei_foundation::util::terminate(pid) {
+                    Ok(()) => {
+                        println!("senseid: did not answer /stop; ended pid {pid}");
+                        std::fs::remove_file(&pid_path).ok();
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "senseid: running on :{port} but could not be ended ({e}); daemon left running — end it with: kill {pid}"
+                        );
+                        std::process::exit(1);
+                    }
+                },
+                None => {
+                    eprintln!(
+                        "senseid: running on :{port} but no pid is known (pid file {} missing or unreadable); daemon left running",
+                        pid_path.display()
+                    );
+                    std::process::exit(1);
+                }
             }
         }
-        return;
+        LiveVerdict::NotAnswering => {
+            // Too slow to answer even /live: possibly alive, possibly
+            // wedged. The pid file is the only lead — use it, but never
+            // report "not running" over a probe that merely timed out.
+            match pid_file_pid() {
+                Some(pid) => match sensei_foundation::util::terminate(pid) {
+                    Ok(()) => {
+                        println!("senseid: was not answering; ended pid {pid}");
+                        std::fs::remove_file(&pid_path).ok();
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "senseid: not answering on :{port} and pid {pid} could not be ended ({e}); daemon may still be running"
+                        );
+                        std::process::exit(1);
+                    }
+                },
+                None => {
+                    eprintln!(
+                        "senseid: not answering on :{port} and no usable pid file ({}); cannot confirm it is stopped — see `senseid logs`",
+                        pid_path.display()
+                    );
+                    std::process::exit(1);
+                }
+            }
+        }
+        LiveVerdict::NotRunning => {
+            // Nothing listening: the daemon is not running. Clean a stale
+            // pid file whose process is gone; leave one naming a live
+            // process in place and say so.
+            match pid_file_pid() {
+                Some(pid) if sensei_foundation::util::pid_alive(pid) => {
+                    eprintln!(
+                        "senseid: not running on :{port} (nothing answers, but pid {pid} from {} still exists)",
+                        pid_path.display()
+                    );
+                }
+                Some(_) => {
+                    std::fs::remove_file(&pid_path).ok();
+                    println!("senseid: not running (cleaned stale PID)");
+                }
+                None => {
+                    if pid_path.exists() {
+                        std::fs::remove_file(&pid_path).ok();
+                        println!("senseid: not running (cleaned stale PID)");
+                    } else {
+                        eprintln!("senseid: not running");
+                    }
+                }
+            }
+            std::process::exit(1);
+        }
     }
-    eprintln!("senseid: not running");
-    std::process::exit(1);
+}
+
+/// What a `/live` answer carries (#102, pid #72). Version is display-only;
+/// pid is the daemon's own identity — the one `stop` may signal.
+#[derive(Debug, PartialEq)]
+struct LiveInfo {
+    version: Option<String>,
+    pid: Option<u32>,
 }
 
 /// Outcome of one `/live` probe (#102). Only `NotRunning` — a refused
@@ -307,7 +398,7 @@ async fn stop_daemon(port: u16) {
 /// daemon too slow to answer is `NotAnswering` and keeps it.
 #[derive(Debug, PartialEq)]
 enum LiveVerdict {
-    Running(Option<String>),
+    Running(LiveInfo),
     NotRunning,
     NotAnswering,
 }
@@ -316,11 +407,14 @@ async fn probe_live(port: u16, timeout: std::time::Duration) -> LiveVerdict {
     let client = reqwest::Client::new();
     match client.get(format!("http://127.0.0.1:{port}/live")).timeout(timeout).send().await {
         Ok(resp) if resp.status().is_success() => {
-            let version = match resp.json::<serde_json::Value>().await {
-                Ok(v) => v.get("version").and_then(|v| v.as_str()).map(str::to_string),
-                Err(_) => None,
+            let info = match resp.json::<serde_json::Value>().await {
+                Ok(v) => LiveInfo {
+                    version: v.get("version").and_then(|v| v.as_str()).map(str::to_string),
+                    pid: v.get("pid").and_then(|p| p.as_u64()).and_then(|n| u32::try_from(n).ok()),
+                },
+                Err(_) => LiveInfo { version: None, pid: None },
             };
-            LiveVerdict::Running(version)
+            LiveVerdict::Running(info)
         }
         Ok(_) => LiveVerdict::NotAnswering,
         // A timeout is never proof of death — the pre-#102 probe ran the
@@ -333,13 +427,20 @@ async fn probe_live(port: u16, timeout: std::time::Duration) -> LiveVerdict {
 
 async fn check_status(port: u16) {
     match probe_live(port, std::time::Duration::from_secs(3)).await {
-        LiveVerdict::Running(version) => {
+        LiveVerdict::Running(info) => {
             println!("senseid: running on :{port}");
-            if let Some(v) = version {
+            if let Some(v) = info.version {
                 println!("  version: {v}");
             }
-            if let Ok(pid) = std::fs::read_to_string(sensei_dir().join("serve.pid")) {
-                println!("  pid: {}", pid.trim());
+            // The live pid is the daemon's own; the file is only a fallback
+            // for a daemon too old to report one (#72).
+            match info.pid {
+                Some(pid) => println!("  pid: {pid}"),
+                None => {
+                    if let Ok(pid) = std::fs::read_to_string(sensei_dir().join("serve.pid")) {
+                        println!("  pid: {}", pid.trim());
+                    }
+                }
             }
         }
         LiveVerdict::NotAnswering => {
@@ -372,7 +473,7 @@ async fn check_status(port: u16) {
 
 #[cfg(test)]
 mod status_tests {
-    use super::{LiveVerdict, probe_live};
+    use super::{LiveInfo, LiveVerdict, probe_live, stop_pid};
     use std::io::{Read, Write};
     use std::time::Duration;
 
@@ -426,15 +527,39 @@ mod status_tests {
     }
 
     #[tokio::test]
-    async fn an_answered_probe_is_running_with_its_version() {
+    async fn an_answered_probe_is_running_with_its_version_and_pid() {
+        let port = serve_once(http_response(
+            "200 OK",
+            r#"{"ok":true,"version":"9.9.9","uptime_seconds":3,"pid":4242}"#,
+        ));
+        assert_eq!(
+            probe_live(port, Duration::from_secs(2)).await,
+            LiveVerdict::Running(LiveInfo { version: Some("9.9.9".to_string()), pid: Some(4242) })
+        );
+    }
+
+    /// A daemon too old to report a pid still answers Running; pid stays
+    /// unknown and `stop` falls back to the pid file for that case only.
+    #[tokio::test]
+    async fn an_answered_probe_without_a_pid_reports_none() {
         let port = serve_once(http_response(
             "200 OK",
             r#"{"ok":true,"version":"9.9.9","uptime_seconds":3}"#,
         ));
         assert_eq!(
             probe_live(port, Duration::from_secs(2)).await,
-            LiveVerdict::Running(Some("9.9.9".to_string()))
+            LiveVerdict::Running(LiveInfo { version: Some("9.9.9".to_string()), pid: None })
         );
+    }
+
+    /// The live pid wins over a differing pid file: the file may name a
+    /// recycled pid, and `stop` must signal the daemon that answered (#72).
+    #[test]
+    fn stop_signals_the_live_pid_over_the_file() {
+        assert_eq!(stop_pid(Some(7), Some(9)), Some(7));
+        assert_eq!(stop_pid(Some(7), None), Some(7));
+        assert_eq!(stop_pid(None, Some(9)), Some(9));
+        assert_eq!(stop_pid(None, None), None);
     }
 
     #[tokio::test]

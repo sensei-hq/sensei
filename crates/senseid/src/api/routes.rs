@@ -4624,11 +4624,15 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!(json["version"].is_string(), "{json}");
         assert!(json["uptime_seconds"].is_number(), "{json}");
+        assert!(json["pid"].is_number(), "{json}");
         assert!(json.get("components").is_none(), "/live ran the component check: {json}");
     }
 
     /// Degraded mode serves `/live` too: the daemon is alive, only its
     /// database is down — exactly the distinction `status` must report.
+    /// `/live` also carries the daemon's own pid (#72): `senseid stop`
+    /// uses it to end the daemon that answered, never a pid recycled
+    /// from a stale pid file.
     #[tokio::test]
     async fn live_is_served_while_degraded() {
         let app = create_degraded_router(
@@ -4638,6 +4642,9 @@ mod tests {
         let resp =
             app.oneshot(local_request().uri("/live").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json["pid"].is_number(), "/live must report its pid: {json}");
     }
 
     /// With no provisioning supervisor (default build / non-embedded), the
