@@ -95,6 +95,8 @@ pub fn create_router(state: AppState) -> Router {
         // Health
         .route("/health", get(health::health))
         .route("/api/health", get(health::health))
+        // Cheap liveness for status/CLI probes (#102) — no component check.
+        .route("/live", get(health::live))
         .route("/api/watcher/status", get(health::watcher_status))
         .route("/api/watcher/unregister", axum::routing::post(health::watcher_unregister))
         // Scan events (SSE)
@@ -690,6 +692,7 @@ pub fn create_degraded_router(db_url: String, error: String) -> Router {
     Router::new()
         .route("/health", get(health::health))
         .route("/api/health", get(health::health))
+        .route("/live", get(health::live))
         .fallback(move || {
             let msg = fallback_msg.clone();
             async move {
@@ -4605,6 +4608,36 @@ mod tests {
             matches!(status, "ok" | "needs-action" | "checking" | "resolving"),
             "unexpected status {status}"
         );
+    }
+
+    /// `/live` is the cheap probe `senseid status` and the CLI use (#102):
+    /// version + uptime, and NO component check — the absence of
+    /// `components` is the proof, since `/health` carries five and takes
+    /// seconds on Windows (Podman VM calls behind a 3 s timeout).
+    #[tokio::test]
+    async fn live_skips_the_component_check() {
+        let (app, _) = test_app().await;
+        let resp =
+            app.oneshot(local_request().uri("/live").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json["version"].is_string(), "{json}");
+        assert!(json["uptime_seconds"].is_number(), "{json}");
+        assert!(json.get("components").is_none(), "/live ran the component check: {json}");
+    }
+
+    /// Degraded mode serves `/live` too: the daemon is alive, only its
+    /// database is down — exactly the distinction `status` must report.
+    #[tokio::test]
+    async fn live_is_served_while_degraded() {
+        let app = create_degraded_router(
+            "postgresql://localhost:5432/sensei".to_string(),
+            "pool timed out".to_string(),
+        );
+        let resp =
+            app.oneshot(local_request().uri("/live").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
     }
 
     /// With no provisioning supervisor (default build / non-embedded), the

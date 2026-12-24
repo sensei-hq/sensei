@@ -19,6 +19,19 @@ fn uptime_seconds() -> u64 {
     START_TIME.get().map(|t| t.elapsed().as_secs()).unwrap_or(0)
 }
 
+/// GET /live — cheap liveness (#102): version + uptime only, no component
+/// check, so it answers immediately even when `/health` (the full
+/// Foundation probe — Podman VM calls on Windows, the database, Ollama)
+/// takes seconds. `senseid status` and the CLI's alive/version probes use
+/// this; `/health` stays the full check the app renders.
+pub(crate) async fn live() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "uptime_seconds": uptime_seconds(),
+    }))
+}
+
 pub(crate) async fn health() -> Json<HealthPayload> {
     let mut payload = tokio::task::spawn_blocking(|| bootstrap::check(env!("CARGO_PKG_VERSION")))
         .await

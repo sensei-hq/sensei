@@ -506,8 +506,10 @@ fn client_with_timeout(secs: u64) -> reqwest::blocking::Client {
 }
 
 fn daemon_available() -> bool {
+    // /live, not /health: alive means answering, and the full component
+    // check behind /health legitimately takes seconds on Windows (#102).
     client()
-        .get(format!("{}/health", daemon_url()))
+        .get(format!("{}/live", daemon_url()))
         .send()
         .map(|r| r.status().is_success())
         .unwrap_or(false)
@@ -613,8 +615,9 @@ fn check_daemon_version(allow_restart: bool) {
 }
 
 fn get_daemon_version() -> String {
+    // /live carries the version without running the component check (#102).
     client()
-        .get(format!("{}/health", daemon_url()))
+        .get(format!("{}/live", daemon_url()))
         .send()
         .ok()
         .and_then(|r| r.json::<serde_json::Value>().ok())
