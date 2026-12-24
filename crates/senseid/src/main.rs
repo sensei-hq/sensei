@@ -302,26 +302,58 @@ async fn stop_daemon(port: u16) {
     std::process::exit(1);
 }
 
-async fn check_status(port: u16) {
+/// Outcome of one `/live` probe (#102). Only `NotRunning` — a refused
+/// connection, proof nothing is listening — may delete the PID file; a
+/// daemon too slow to answer is `NotAnswering` and keeps it.
+#[derive(Debug, PartialEq)]
+enum LiveVerdict {
+    Running(Option<String>),
+    NotRunning,
+    NotAnswering,
+}
+
+async fn probe_live(port: u16, timeout: std::time::Duration) -> LiveVerdict {
     let client = reqwest::Client::new();
-    match client
-        .get(format!("http://127.0.0.1:{}/health", port))
-        .timeout(std::time::Duration::from_secs(3))
-        .send()
-        .await
-    {
+    match client.get(format!("http://127.0.0.1:{port}/live")).timeout(timeout).send().await {
         Ok(resp) if resp.status().is_success() => {
-            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                println!("senseid: running on :{}", port);
-                if let Some(v) = json.get("version").and_then(|v| v.as_str()) {
-                    println!("  version: {}", v);
-                }
+            let version = match resp.json::<serde_json::Value>().await {
+                Ok(v) => v.get("version").and_then(|v| v.as_str()).map(str::to_string),
+                Err(_) => None,
+            };
+            LiveVerdict::Running(version)
+        }
+        Ok(_) => LiveVerdict::NotAnswering,
+        // A timeout is never proof of death — the pre-#102 probe ran the
+        // full component check, which legitimately exceeds 3 s on Windows.
+        Err(e) if e.is_timeout() => LiveVerdict::NotAnswering,
+        Err(e) if e.is_connect() => LiveVerdict::NotRunning,
+        Err(_) => LiveVerdict::NotAnswering,
+    }
+}
+
+async fn check_status(port: u16) {
+    match probe_live(port, std::time::Duration::from_secs(3)).await {
+        LiveVerdict::Running(version) => {
+            println!("senseid: running on :{port}");
+            if let Some(v) = version {
+                println!("  version: {v}");
             }
             if let Ok(pid) = std::fs::read_to_string(sensei_dir().join("serve.pid")) {
                 println!("  pid: {}", pid.trim());
             }
         }
-        _ => {
+        LiveVerdict::NotAnswering => {
+            // Something may well be listening — it is too slow to answer
+            // even the cheap probe. That is not "not running", and a live
+            // daemon's PID file is never deleted over it (#102).
+            println!(
+                "senseid: not answering on :{port} (still starting, or stuck — pid file left in place)"
+            );
+            if let Ok(pid) = std::fs::read_to_string(sensei_dir().join("serve.pid")) {
+                println!("  pid: {}", pid.trim());
+            }
+        }
+        LiveVerdict::NotRunning => {
             let pid_path = sensei_dir().join("serve.pid");
             if pid_path.exists() {
                 std::fs::remove_file(&pid_path).ok();
@@ -335,6 +367,80 @@ async fn check_status(port: u16) {
                 println!("  last start failed: {reason}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::{LiveVerdict, probe_live};
+    use std::io::{Read, Write};
+    use std::time::Duration;
+
+    /// One-shot loopback server: accepts a single connection and writes
+    /// `response`. An empty response holds the socket open without
+    /// answering — a probe against it must time out, not refuse.
+    fn serve_once(response: String) -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                if response.is_empty() {
+                    std::thread::sleep(Duration::from_secs(2));
+                } else {
+                    // Consume the request first: closing a socket with
+                    // unread client bytes RSTs the connection and can
+                    // discard this response before the client reads it.
+                    let mut request = [0u8; 4096];
+                    let _ = stream.read(&mut request);
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.flush();
+                }
+            }
+        });
+        port
+    }
+
+    fn http_response(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    /// Nothing listening: the only verdict allowed to delete the PID file.
+    #[tokio::test]
+    async fn a_refused_probe_is_not_running() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        assert_eq!(probe_live(port, Duration::from_secs(1)).await, LiveVerdict::NotRunning);
+    }
+
+    /// A daemon too slow to answer is "not answering", never "not running"
+    /// — and `check_status` leaves its PID file in place for exactly this
+    /// verdict (#102).
+    #[tokio::test]
+    async fn a_timed_out_probe_is_not_answering() {
+        let port = serve_once(String::new());
+        assert_eq!(probe_live(port, Duration::from_millis(50)).await, LiveVerdict::NotAnswering);
+    }
+
+    #[tokio::test]
+    async fn an_answered_probe_is_running_with_its_version() {
+        let port = serve_once(http_response(
+            "200 OK",
+            r#"{"ok":true,"version":"9.9.9","uptime_seconds":3}"#,
+        ));
+        assert_eq!(
+            probe_live(port, Duration::from_secs(2)).await,
+            LiveVerdict::Running(Some("9.9.9".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_error_response_is_not_answering() {
+        let port = serve_once(http_response("503 Service Unavailable", "nope"));
+        assert_eq!(probe_live(port, Duration::from_secs(2)).await, LiveVerdict::NotAnswering);
     }
 }
 
