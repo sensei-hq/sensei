@@ -9,6 +9,12 @@ name: Windows installer
 # found before a tag; and it can be run by hand to get a test build.
 on:
   workflow_call:
+    secrets:
+      # #84: the release passes the updater signing key so the NSIS build
+      # stamps its .sig. Optional because standalone test builds run without
+      # it (unsigned, no updater artifact — see the build step).
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
   workflow_dispatch:
   pull_request:
     paths:
@@ -61,12 +67,37 @@ jobs:
         working-directory: app
         run: bun install --frozen-lockfile
 
+      # #84: with the signing key the NSIS build also stamps the updater
+      # signature. A tagged release without the key fails loud; a standalone
+      # test build (dispatch/PR) builds unsigned with updater artifacts off
+      # — createUpdaterArtifacts is on in tauri.conf, and a keyless signed
+      # build would fail mid-bundle instead of testing the installer.
       - name: Build the installer
         working-directory: app
-        run: bun run tauri build --config src-tauri/installer.windows.conf.json --bundles nsis
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            if [ "$EVENT_NAME" = "push" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set — a tagged release must sign its updater artifacts (#84)."
+              exit 1
+            fi
+            echo "::warning::No updater signing key — test build without updater artifacts."
+            bun run tauri build --config src-tauri/installer.windows.conf.json --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          else
+            bun run tauri build --config src-tauri/installer.windows.conf.json --bundles nsis
+          fi
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: sensei-app-windows
           path: app/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+      # The updater signature (#84), present only on signed builds.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sensei-app-windows-updater
+          path: app/src-tauri/target/release/bundle/nsis/*.exe.sig
+          if-no-files-found: warn

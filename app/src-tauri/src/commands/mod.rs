@@ -6,3 +6,4 @@ pub mod logs;
 pub mod platform_info;
 pub mod repos;
 pub mod update;
+pub mod updater;
