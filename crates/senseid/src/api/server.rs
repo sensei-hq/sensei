@@ -72,6 +72,56 @@ fn degraded_startup_message(database_url: &str, error: &str) -> String {
     )
 }
 
+/// What to say when the daemon's own provisioning attempt failed.
+///
+/// The wait is over: this is a fault, it names the cause, and it points at
+/// `sensei doctor --fix` — the real provisioning path, which runs the same
+/// `database::setup`. Never a destructive command.
+fn provision_failure_message(db_name: &str, error: &str) -> String {
+    format!(
+        "[senseid] Database `{db_name}` does not exist yet and provisioning it failed: {error}\n  Hint: run `sensei doctor --fix` to provision the database."
+    )
+}
+
+/// Provision a missing database in the background (#68).
+///
+/// Provisioning mode used to be a claim with no actor: the daemon announced
+/// the database was "being provisioned" and the self-heal only reconnected,
+/// so a CLI-only first install waited forever. This runs the same
+/// `database::setup` the doctor resolver runs — create, pgvector, schema
+/// deploy — off the async runtime. The reconnect loop running beside it
+/// picks the database up and hot-swaps to full mode. A failure flips the
+/// mode to degraded with the cause recorded, never a silent retry loop
+/// re-announcing progress nobody observed.
+fn spawn_provisioning(db_name: String) {
+    tokio::spawn(async move {
+        let for_message = db_name.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            sensei_foundation::database::setup(&db_name, env!("CARGO_PKG_VERSION"))
+        })
+        .await;
+        match result {
+            Ok(Ok(())) => {
+                tracing::info!(
+                    "senseid: database `{for_message}` provisioned; self-heal switching to full mode"
+                );
+            }
+            Ok(Err(e)) => {
+                crate::api::resilience::mark_degraded();
+                let msg = provision_failure_message(&for_message, &e);
+                write_startup_error(&msg);
+                tracing::warn!("senseid: database provisioning failed: {e}");
+            }
+            Err(join_error) => {
+                crate::api::resilience::mark_degraded();
+                let msg = provision_failure_message(&for_message, &join_error.to_string());
+                write_startup_error(&msg);
+                tracing::warn!("senseid: database provisioning task failed: {join_error}");
+            }
+        }
+    });
+}
+
 /// What to say while the database is still being created.
 ///
 /// Deliberately carries NO remedy: nothing is broken and there is nothing for
@@ -236,6 +286,10 @@ pub async fn start_server(port: u16) -> std::io::Result<()> {
                         "senseid listening on :{} (provisioning — database being created; self-heal armed)",
                         port
                     );
+                    // The daemon is the provisioner (#68): without this
+                    // spawn, provisioning mode waited on an actor that a
+                    // CLI-only first install never sends.
+                    spawn_provisioning(cfg.db_name.clone());
                 } else {
                     write_startup_error(&msg);
                     crate::api::resilience::mark_degraded();
@@ -1033,7 +1087,7 @@ mod bind_host_tests {
 mod worker_count_tests {
     use super::{
         WORKER_DB_RESERVE, WORKER_FLOOR, db_url_startup_error, degraded_startup_message,
-        provisioning_startup_message, resolve_worker_count,
+        provision_failure_message, provisioning_startup_message, resolve_worker_count,
     };
 
     /// The cap is derived from the DB pool size, not hardcoded — assert it so a
@@ -1125,6 +1179,26 @@ mod worker_count_tests {
         // The cause is still reported — dropping the advice must not drop the
         // diagnosis with it.
         assert!(msg.contains("connection refused"), "the error must survive");
+    }
+
+    /// When the daemon's own provisioning attempt fails, the wait is over:
+    /// it is a fault, it names the cause, and it points at the real
+    /// provisioning path (`sensei doctor --fix` runs the same setup) —
+    /// never a destructive command, never the nonexistent
+    /// `sensei bootstrap` (#68).
+    #[test]
+    fn a_failed_provisioning_names_the_doctor_fix() {
+        let msg = provision_failure_message("sensei_e2e", "connection refused");
+        assert!(msg.contains("sensei_e2e"), "name the database: {msg}");
+        assert!(msg.contains("connection refused"), "the cause must survive: {msg}");
+        assert!(msg.contains("sensei doctor --fix"), "names the real path: {msg}");
+        for destructive in ["dbd reset", "dropdb", "DROP DATABASE", "TRUNCATE", "sensei bootstrap"]
+        {
+            assert!(
+                !msg.contains(destructive),
+                "provisioning advice must not mention `{destructive}`:\n{msg}"
+            );
+        }
     }
 
     /// A database that does not exist yet is a WAIT, not a fault — so its
