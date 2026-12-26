@@ -22,11 +22,13 @@ fn write_startup_error(msg: &str) {
 
 /// What to tell a user whose database exists and cannot be used.
 ///
-/// Names `sensei bootstrap` and NOTHING destructive. The earlier wording
+/// Names `sensei doctor --fix` and NOTHING destructive. The earlier wording
 /// offered `dbd reset` as a peer alternative, and `dbd reset` drops the
 /// workspace's managed objects — a data-loss command one copy-paste away from a
 /// daemon that has usually just lost a cold-boot race and will self-heal on its
 /// own. The safe path is idempotent, so it is the only one worth naming.
+/// (It previously named a `sensei bootstrap` subcommand that does not
+/// exist — a dead end for exactly the users who needed recovery, #69.)
 /// CORS for the app's own origins only (#334): a foreign page's preflight is
 /// not granted, so its browser never sends the write.
 ///
@@ -68,7 +70,7 @@ fn db_url_startup_error(error: &str) -> String {
 
 fn degraded_startup_message(database_url: &str, error: &str) -> String {
     format!(
-        "[senseid] Database connection failed after startup retries — daemon staying alive in degraded mode; it will self-heal automatically when the DB becomes reachable.\n  URL: {database_url}\n  Error: {error}\n  Hint: if it does not recover, run `sensei bootstrap` to provision the database."
+        "[senseid] Database connection failed after startup retries — daemon staying alive in degraded mode; it will self-heal automatically when the DB becomes reachable.\n  URL: {database_url}\n  Error: {error}\n  Hint: if it does not recover, run `sensei doctor --fix` to provision the database."
     )
 }
 
@@ -1153,10 +1155,11 @@ mod worker_count_tests {
     /// The degraded message used to end *"run `sensei bootstrap` (or
     /// `dbd reset`) to (re)provision the database"*. `dbd reset` DROPS the
     /// workspace's managed objects. Offering it as a peer alternative to
-    /// `sensei bootstrap` — which is the safe, idempotent path — puts data loss
+    /// `sensei doctor --fix` — the safe, idempotent path — puts data loss
     /// one copy-paste away from a daemon that may simply have lost a cold-boot
     /// race, and the daemon self-heals from that without anyone typing
-    /// anything.
+    /// anything. (`sensei bootstrap` never existed as a subcommand; naming
+    /// it was a dead end at the exact moment of recovery, #69.)
     ///
     /// MUTATION: put any of the named commands back and this goes red.
     #[test]
@@ -1169,13 +1172,14 @@ mod worker_count_tests {
     #[test]
     fn the_degraded_advice_never_proposes_dropping_the_database() {
         let msg = degraded_startup_message("postgres://localhost/sensei", "connection refused");
-        for destructive in ["dbd reset", "dropdb", "DROP DATABASE", "TRUNCATE"] {
+        for destructive in ["dbd reset", "dropdb", "DROP DATABASE", "TRUNCATE", "sensei bootstrap"]
+        {
             assert!(
                 !msg.contains(destructive),
                 "degraded advice must not mention `{destructive}`:\n{msg}"
             );
         }
-        assert!(msg.contains("sensei bootstrap"), "it should still name the SAFE path");
+        assert!(msg.contains("sensei doctor --fix"), "it should name the real SAFE path");
         // The cause is still reported — dropping the advice must not drop the
         // diagnosis with it.
         assert!(msg.contains("connection refused"), "the error must survive");
