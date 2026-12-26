@@ -22,7 +22,8 @@
 
 use crate::health::resolver::{ResolveOutcome, Resolver};
 use crate::health::resolvers::brew_helpers::{
-    brew_install_and_start_to_outcome, brew_install_to_outcome, brew_services_start,
+    BrewError, brew_install_and_start_to_outcome, brew_install_to_outcome, brew_services_start,
+    homebrew_install_remedy,
 };
 use crate::health::types::{ComponentId, Remedy};
 use sensei_foundation::util::which_binary;
@@ -189,7 +190,25 @@ impl Resolver for PostgresInstallResolver {
     }
 
     fn fallback_remedy(&self) -> Remedy {
-        postgres_fallback_remedy(&choose_live_candidate())
+        postgres_fallback_remedy(&choose_live_candidate(), cfg!(target_os = "linux"))
+    }
+}
+
+/// The remedy when no Homebrew is available to drive the install. On
+/// Linux that is the normal tarball case, and "install Homebrew" is the
+/// wrong answer there (#71): point at the distro's PostgreSQL packages.
+/// Elsewhere the Homebrew install script remains the path.
+fn postgres_no_brew_remedy(linux: bool) -> Remedy {
+    if linux {
+        Remedy {
+            message: format!(
+                "PostgreSQL isn't installed yet. Install PostgreSQL {PREFERRED_MAJOR}+ (17 is the minimum) and pgvector with your distro's package manager (e.g. Debian/Ubuntu: postgresql-17 + postgresql-17-pgvector; Fedora/RHEL: postgresql-server + pgvector; Arch: postgresql + pgvector), start the service, and make sure psql/pg_isready are on PATH, then run `sensei doctor --fix` again."
+            ),
+            script: "sensei doctor --fix".to_string(),
+            url: None,
+        }
+    } else {
+        homebrew_install_remedy()
     }
 }
 
@@ -199,6 +218,11 @@ impl Resolver for PostgresInstallResolver {
 fn resolve_candidate(candidate: &PgCandidate) -> ResolveOutcome {
     match brew_services_start(&candidate.formula) {
         Ok(()) => ResolveOutcome::Resolved,
+        // No Homebrew on Linux: the brew install path below can only
+        // answer "install Homebrew" — wrong for a tarball install (#71).
+        Err(BrewError::BrewNotFound) if cfg!(target_os = "linux") => {
+            ResolveOutcome::NeedsHumanAction(postgres_no_brew_remedy(true))
+        }
         Err(_) => brew_install_and_start_to_outcome(&candidate.formula, &[], &candidate.formula),
     }
 }
@@ -228,7 +252,19 @@ fn then_install_extensions(
 /// Most likely cause of a post-resolve check still failing: a versioned
 /// PostgreSQL formula is keg-only, so `pg_isready`/`psql` aren't symlinked
 /// onto PATH even after a successful install. Force-link, then restart.
-fn postgres_fallback_remedy(candidate: &PgCandidate) -> Remedy {
+fn postgres_fallback_remedy(candidate: &PgCandidate, linux: bool) -> Remedy {
+    if linux {
+        // No keg-only formulae on a distro install (#71): the equivalent
+        // check is service running + tools on PATH, then re-run doctor.
+        return Remedy {
+            message: format!(
+                "PostgreSQL didn't come up after install. Make sure your distro's PostgreSQL {}+ service is running and psql/pg_isready are on PATH, then run `sensei doctor --fix` again.",
+                candidate.major
+            ),
+            script: "sensei doctor --fix".to_string(),
+            url: None,
+        };
+    }
     Remedy {
         message: format!(
             "PostgreSQL didn't come up after install. The `{}` formula is keg-only, so its CLI tools (psql, pg_isready) need to be force-linked. Run the script below.",
@@ -363,10 +399,31 @@ mod tests {
 
     #[test]
     fn fallback_remedy_addresses_keg_only_link_for_the_chosen_major() {
-        let r = postgres_fallback_remedy(&cand(18));
+        let r = postgres_fallback_remedy(&cand(18), false);
         assert!(r.script.contains("brew link --force"));
         assert!(r.script.contains("postgresql@18"));
         assert!(r.script.contains("brew services restart"));
         assert!(r.message.contains("keg-only"));
+    }
+
+    // #71: on Linux without Homebrew, the missing-brew remedy for the
+    // Postgres component must point at the distro install, not brew.
+    #[test]
+    fn no_brew_remedy_on_linux_points_at_distro_postgres() {
+        let r = postgres_no_brew_remedy(true);
+        assert!(!r.script.contains("brew"), "{}", r.script);
+        assert!(!r.message.contains("brew"), "{}", r.message);
+        assert_eq!(r.script, "sensei doctor --fix");
+        assert!(r.message.contains("distro"), "{}", r.message);
+        let mac = postgres_no_brew_remedy(false);
+        assert!(mac.script.contains("Homebrew/install"), "{}", mac.script);
+    }
+
+    #[test]
+    fn fallback_remedy_on_linux_never_suggests_brew_link() {
+        let r = postgres_fallback_remedy(&cand(18), true);
+        assert_eq!(r.script, "sensei doctor --fix");
+        assert!(!r.script.contains("brew"), "{}", r.script);
+        assert!(!r.message.contains("brew"), "{}", r.message);
     }
 }

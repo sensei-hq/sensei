@@ -32,7 +32,7 @@ impl Resolver for DatabaseResolver {
             Err(e) => ResolveOutcome::NeedsHumanAction(db_failed_remedy(
                 &self.db_name,
                 e,
-                cfg!(windows),
+                db_platform(),
                 started_pg_candidate().as_ref(),
             )),
         }
@@ -42,9 +42,29 @@ impl Resolver for DatabaseResolver {
         db_failed_remedy(
             &self.db_name,
             "post-resolve check still failing".to_string(),
-            cfg!(windows),
+            db_platform(),
             started_pg_candidate().as_ref(),
         )
+    }
+}
+
+/// Which OS's remedy dialect applies (#71). A parameter (not cfg! inline)
+/// so every branch is testable on every platform: Linux installs have no
+/// Homebrew to point at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DbPlatform {
+    Windows,
+    Linux,
+    Macos,
+}
+
+fn db_platform() -> DbPlatform {
+    if cfg!(windows) {
+        DbPlatform::Windows
+    } else if cfg!(target_os = "linux") {
+        DbPlatform::Linux
+    } else {
+        DbPlatform::Macos
     }
 }
 
@@ -53,7 +73,7 @@ impl Resolver for DatabaseResolver {
 fn db_failed_remedy(
     db_name: &str,
     detail: String,
-    windows: bool,
+    platform: DbPlatform,
     running: Option<&PgCandidate>,
 ) -> Remedy {
     // Password-auth failure (checked first: a deploy-wrapped auth error still
@@ -78,6 +98,17 @@ fn db_failed_remedy(
     // remedy that fixes it (link the keg-only formula, or install
     // postgres if it's genuinely missing).
     if detail.contains(" not installed") {
+        // Linux tarball installs have no Homebrew (#71): point at the
+        // distro's packages and a doctor re-run, never at brew.
+        if platform == DbPlatform::Linux {
+            return Remedy {
+                message: format!(
+                    "Postgres CLI tools are not visible to the daemon ({detail}). Install PostgreSQL {PREFERRED_MAJOR}+ (17 is the minimum) and pgvector with your distro's package manager (e.g. Debian/Ubuntu: postgresql-17 + postgresql-17-pgvector, or your release's postgresql + postgresql-vector packages; Fedora/RHEL: postgresql-server + pgvector; Arch: postgresql + pgvector), start the PostgreSQL service, and make sure psql/createdb are on PATH. Then run `sensei doctor --fix` again."
+                ),
+                script: "sensei doctor --fix".to_string(),
+                url: None,
+            };
+        }
         let preferred = preferred_formula();
         return Remedy {
             message: format!(
@@ -97,6 +128,17 @@ fn db_failed_remedy(
     // preferred latest, and stop only that detected service.
     if detail.contains("vector.control") || detail.contains("extension \"vector\" is not available")
     {
+        // Linux: distro pgvector package matching the server major, then
+        // a doctor re-run — no Homebrew to drive the switch with (#71).
+        if platform == DbPlatform::Linux {
+            return Remedy {
+                message: format!(
+                    "PostgreSQL is running but the pgvector extension is not available to it ({detail}). Install your distro's pgvector package built for the running PostgreSQL major (17 is the minimum supported — align the server first if yours is older), restart PostgreSQL, then run `sensei doctor --fix` again. If the old data directory holds data you need, migrate it first (pg_upgrade or dump/restore) — nothing here touches it."
+                ),
+                script: "sensei doctor --fix".to_string(),
+                url: None,
+            };
+        }
         return Remedy {
             message: format!(
                 "PostgreSQL is running but the pgvector extension is not available to it ({detail}). The installed pgvector build may have no library for the running server's major. Align PostgreSQL and pgvector on the latest supported major ({MIN_MAJOR} is the minimum supported) with the script below — it installs pgvector, stops only the detected older service if one is running, and starts the aligned one. If the old data directory holds data you need, migrate it first (pg_upgrade or dump/restore) — the script leaves it untouched. Then re-run the health check."
@@ -118,7 +160,7 @@ fn db_failed_remedy(
     }
     // Create step on Windows: the tools live in the container, so a host
     // `createdb` cannot run there. Re-run the resolver instead (#8).
-    if windows && detail.contains("createdb ") {
+    if platform == DbPlatform::Windows && detail.contains("createdb ") {
         return Remedy {
             message: format!(
                 "Creating the database failed in the container ({detail}). The volume data is untouched; run `sensei doctor --fix` again to retry."
@@ -129,7 +171,7 @@ fn db_failed_remedy(
     }
     // Check step (or anything else unclassified): keep the manual create on
     // every OS but Windows, where no host `createdb` exists (#8).
-    if windows {
+    if platform == DbPlatform::Windows {
         return Remedy {
             message: format!(
                 "Couldn't set up the database automatically ({detail}). Make sure the sensei-pg container is running, then run `sensei doctor --fix` again."
@@ -200,7 +242,7 @@ mod tests {
 
     #[test]
     fn failed_remedy_uses_db_name_in_script() {
-        let r = db_failed_remedy("sensei_test", "bang".to_string(), false, None);
+        let r = db_failed_remedy("sensei_test", "bang".to_string(), DbPlatform::Macos, None);
         assert_eq!(r.script, "createdb sensei_test");
         assert!(r.message.contains("bang"));
         assert!(
@@ -223,7 +265,7 @@ mod tests {
         let r = db_failed_remedy(
             "sensei",
             detail.to_string(),
-            false,
+            DbPlatform::Macos,
             Some(&running("postgresql@17", 17)),
         );
         assert_eq!(
@@ -241,7 +283,7 @@ mod tests {
         // Nothing detected running: the script installs latest + pgvector
         // and starts it — no stop line for a service that does not exist.
         let detail = "failed to enable pgvector: ERROR:  extension \"vector\" is not available";
-        let r = db_failed_remedy("sensei", detail.to_string(), false, None);
+        let r = db_failed_remedy("sensei", detail.to_string(), DbPlatform::Macos, None);
         assert_eq!(r.script, "brew install postgresql pgvector && brew services start postgresql");
         assert!(!r.script.contains("stop"), "{}", r.script);
     }
@@ -254,7 +296,7 @@ mod tests {
         let r = db_failed_remedy(
             "sensei",
             detail.to_string(),
-            false,
+            DbPlatform::Macos,
             Some(&running("postgresql@19", 19)),
         );
         assert_eq!(r.script, "brew install pgvector && brew services start postgresql@19");
@@ -284,7 +326,7 @@ mod tests {
             "sensei_test",
             "dbd database connection failed: password authentication failed for user \"sensei\""
                 .to_string(),
-            true,
+            DbPlatform::Windows,
             None,
         );
         assert!(!r.script.contains("createdb"), "{}", r.script);
@@ -298,7 +340,7 @@ mod tests {
         let r = db_failed_remedy(
             "sensei_test",
             "dbd reconcile failed: connection reset".to_string(),
-            true,
+            DbPlatform::Windows,
             None,
         );
         assert!(!r.script.contains("createdb"), "{}", r.script);
@@ -311,7 +353,7 @@ mod tests {
         let r = db_failed_remedy(
             "sensei_test",
             "createdb sensei_test failed: boom".to_string(),
-            true,
+            DbPlatform::Windows,
             None,
         );
         assert!(!r.script.contains("createdb"), "{}", r.script);
@@ -321,7 +363,7 @@ mod tests {
     // #8: off Windows the manual create remains for the check step.
     #[test]
     fn failed_remedy_off_windows_keeps_manual_create() {
-        let r = db_failed_remedy("sensei_test", "bang".to_string(), false, None);
+        let r = db_failed_remedy("sensei_test", "bang".to_string(), DbPlatform::Macos, None);
         assert_eq!(r.script, "createdb sensei_test");
     }
 
@@ -334,7 +376,12 @@ mod tests {
         // it succeeds, and the resolver still fails next pass. The
         // remedy should instead point at the actual cause — link or
         // install postgresql so the daemon can see it.
-        let r = db_failed_remedy("sensei_test", "psql not installed".to_string(), false, None);
+        let r = db_failed_remedy(
+            "sensei_test",
+            "psql not installed".to_string(),
+            DbPlatform::Macos,
+            None,
+        );
         assert!(r.script.contains("brew install postgresql &&"));
         assert!(r.script.contains("brew link --force postgresql"));
         assert!(r.message.contains("not visible to the daemon"));
@@ -344,5 +391,39 @@ mod tests {
             "missing-binary remedy should not suggest createdb (which would run from the user's shell and confuse the loop): {}",
             r.script,
         );
+    }
+
+    // #71: on Linux the missing-binary remedy must not assume Homebrew —
+    // the tarball install has no brew at all. Distro/manual install steps
+    // plus a doctor re-run are the platform-appropriate guidance.
+    #[test]
+    fn failed_remedy_for_missing_pg_binary_on_linux_points_at_distro_install() {
+        let r = db_failed_remedy(
+            "sensei_test",
+            "psql not installed".to_string(),
+            DbPlatform::Linux,
+            None,
+        );
+        assert!(!r.script.contains("brew"), "{}", r.script);
+        assert!(!r.message.contains("brew"), "{}", r.message);
+        assert_eq!(r.script, "sensei doctor --fix");
+        assert!(r.message.contains("not visible to the daemon"), "{}", r.message);
+        assert!(r.message.contains("distro"), "{}", r.message);
+    }
+
+    #[test]
+    fn failed_remedy_for_missing_vector_on_linux_points_at_distro_pgvector() {
+        let detail = "failed to enable pgvector: ERROR:  extension \"vector\" is not available";
+        let r = db_failed_remedy(
+            "sensei",
+            detail.to_string(),
+            DbPlatform::Linux,
+            Some(&running("postgresql@17", 17)),
+        );
+        assert!(!r.script.contains("brew"), "{}", r.script);
+        assert!(!r.message.contains("brew"), "{}", r.message);
+        assert_eq!(r.script, "sensei doctor --fix");
+        assert!(r.message.contains("pgvector"), "{}", r.message);
+        assert!(r.message.contains("distro"), "{}", r.message);
     }
 }
