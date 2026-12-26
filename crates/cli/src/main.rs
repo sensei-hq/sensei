@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use sensei_foundation::{
@@ -517,8 +517,23 @@ fn daemon_available() -> bool {
 
 fn daemon_bin() -> PathBuf {
     let name = cfg().daemon_binary();
-    if let Some(p) = sensei_foundation::util::which_binary(name) {
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    resolve_daemon_bin(sensei_foundation::util::which_binary(name), exe_dir.as_deref(), name)
+}
+
+/// PATH (or brew-prefix) hit first; then the binary beside this
+/// executable — the tarball layout, where `./sensei` runs from the
+/// extracted folder with `senseid` next to it but nothing on PATH (#70).
+/// Bare name last, so the spawn error still names what was missing.
+fn resolve_daemon_bin(found: Option<String>, exe_dir: Option<&Path>, name: &str) -> PathBuf {
+    if let Some(p) = found {
         return PathBuf::from(p);
+    }
+    if let Some(dir) = exe_dir {
+        let sibling = dir.join(name);
+        if sibling.exists() {
+            return sibling;
+        }
     }
     PathBuf::from(name)
 }
@@ -2644,5 +2659,44 @@ mod tests {
             }
             _ => panic!("expected Scaffold baseline command"),
         }
+    }
+
+    // ── #70 tarball sibling: senseid beside the sensei executable ──────────
+
+    #[test]
+    fn daemon_bin_prefers_path_over_sibling() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("senseid"), "").unwrap();
+        assert_eq!(
+            super::resolve_daemon_bin(
+                Some("/brew/bin/senseid".to_string()),
+                Some(dir.path()),
+                "senseid"
+            ),
+            std::path::PathBuf::from("/brew/bin/senseid")
+        );
+    }
+
+    #[test]
+    fn daemon_bin_falls_back_to_sibling_when_path_misses() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("senseid"), "").unwrap();
+        assert_eq!(
+            super::resolve_daemon_bin(None, Some(dir.path()), "senseid"),
+            dir.path().join("senseid")
+        );
+    }
+
+    #[test]
+    fn daemon_bin_is_bare_name_when_no_sibling_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            super::resolve_daemon_bin(None, Some(dir.path()), "senseid"),
+            std::path::PathBuf::from("senseid")
+        );
+        assert_eq!(
+            super::resolve_daemon_bin(None, None, "senseid"),
+            std::path::PathBuf::from("senseid")
+        );
     }
 }
