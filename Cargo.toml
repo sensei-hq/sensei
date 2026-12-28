@@ -4,6 +4,7 @@ members = [
     "crates/cli",
     "crates/mcp",
     "crates/senseid",
+    "scripts/sign-manifest",
 ]
 resolver = "2"
 
