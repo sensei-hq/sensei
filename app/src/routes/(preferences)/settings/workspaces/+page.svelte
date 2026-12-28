@@ -9,7 +9,7 @@
 
   // The page owns the state so the header and the search can sit in the
   // screen's fixed header above the list (#271, #293).
-  const workspaces = new WorkspacesSectionState();
+  const workspaces = new WorkspacesSectionState(() => appState.notifyWorkspacesChanged());
   const api = senseiApi(appState.port);
   onMount(() => {
     void workspaces.load(api);

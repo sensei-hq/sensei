@@ -323,31 +323,87 @@ describe('AppState', () => {
     }
   });
 
-  // ── loadWorkspaceCount ───────────────────────────────────────
+  // ── loadWorkspaces: the one workspace-list store (#115) ──────────
 
-  it('workspaceCount starts null (no badge until loaded)', () => {
+  it('workspaces starts null and the count derives to null (no badge until loaded)', () => {
+    expect(state.workspaces).toBeNull();
+    expect(state.workspacesError).toBeNull();
     expect(state.workspaceCount).toBeNull();
   });
 
-  it('loadWorkspaceCount caches the number of workspaces from the daemon', async () => {
+  it('loadWorkspaces caches the list and the count derives from it', async () => {
     apiMock.tryListWorkspaces.mockResolvedValueOnce({ ok: true, data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
-    await state.loadWorkspaceCount();
+    const list = await state.loadWorkspaces();
+    expect(list.map((w) => w.id)).toEqual(['a', 'b', 'c']);
+    expect(state.workspaces).toHaveLength(3);
     expect(state.workspaceCount).toBe(3);
+    expect(state.workspacesError).toBeNull();
+  });
+
+  it('a second load reuses the cache — one read for badge, palette and loaders', async () => {
+    apiMock.tryListWorkspaces.mockClear();
+    await state.loadWorkspaces();
+    await state.loadWorkspaces();
+    expect(apiMock.tryListWorkspaces).toHaveBeenCalledTimes(1);
+  });
+
+  it('concurrent loads share one in-flight read', async () => {
+    apiMock.tryListWorkspaces.mockClear();
+    await Promise.all([state.loadWorkspaces(), state.loadWorkspaces()]);
+    expect(apiMock.tryListWorkspaces).toHaveBeenCalledTimes(1);
+  });
+
+  it('force re-reads past the cache', async () => {
+    apiMock.tryListWorkspaces.mockClear();
+    await state.loadWorkspaces();
+    apiMock.tryListWorkspaces.mockResolvedValueOnce({ ok: true, data: [{ id: 'a' }, { id: 'b' }] });
+    await state.loadWorkspaces(true);
+    expect(apiMock.tryListWorkspaces).toHaveBeenCalledTimes(2);
+    expect(state.workspaceCount).toBe(2);
   });
 
   // #288: a failed read used to leave the badge at 0 — "no workspaces".
-  it('loadWorkspaceCount leaves the count unknown (null) when the read fails', async () => {
+  it('a failed read leaves the list and count unknown (null) and says why', async () => {
     apiMock.tryListWorkspaces.mockResolvedValueOnce({ ok: false, error: { status: 503, message: 'Service Unavailable' } });
-    await state.loadWorkspaceCount();
+    const list = await state.loadWorkspaces();
+    expect(list).toEqual([]);
+    expect(state.workspaces).toBeNull();
+    expect(state.workspaceCount).toBeNull();
+    expect(state.workspacesError).toMatch(/Service Unavailable/);
+  });
+
+  it('a failed reload keeps the last good list and says why', async () => {
+    await state.loadWorkspaces();
+    apiMock.tryListWorkspaces.mockResolvedValueOnce({ ok: false, error: { status: 503, message: 'Service Unavailable' } });
+    await state.loadWorkspaces(true);
+    expect(state.workspaces).toEqual([]);
+    expect(state.workspacesError).toMatch(/Service Unavailable/);
+  });
+
+  it('is a no-op without Tauri (list stays null)', async () => {
+    const tauri = win.__TAURI__;
+    delete win.__TAURI__;
+    const list = await state.loadWorkspaces();
+    expect(list).toEqual([]);
+    expect(state.workspaces).toBeNull();
+    expect(state.workspaceCount).toBeNull();
+    win.__TAURI__ = tauri;
+  });
+
+  it('invalidateWorkspaces clears the store', async () => {
+    await state.loadWorkspaces();
+    state.invalidateWorkspaces();
+    expect(state.workspaces).toBeNull();
     expect(state.workspaceCount).toBeNull();
   });
 
-  it('loadWorkspaceCount is a no-op without Tauri (count stays null)', async () => {
-    const tauri = win.__TAURI__;
-    delete win.__TAURI__;
-    await state.loadWorkspaceCount();
-    expect(state.workspaceCount).toBeNull();
-    win.__TAURI__ = tauri;
+  it('notifyWorkspacesChanged reloads the store and fires the cross-window callback', async () => {
+    const heard = vi.fn();
+    state.onWorkspacesChanged = heard;
+    apiMock.tryListWorkspaces.mockResolvedValueOnce({ ok: true, data: [{ id: 'a' }] });
+    state.notifyWorkspacesChanged();
+    expect(heard).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(state.workspaces).toHaveLength(1));
   });
 
   // ── loadToggleStates (#549) ───────────────────────────────────────
@@ -396,7 +452,7 @@ describe('AppState', () => {
   });
 
   it('reset clears the cached workspace count', async () => {
-    state.workspaceCount = 7;
+    await state.loadWorkspaces();
     await state.reset();
     expect(state.workspaceCount).toBeNull();
   });
