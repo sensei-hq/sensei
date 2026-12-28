@@ -555,7 +555,18 @@ async fn build_full_app(pg: sensei_store::pg_store::PgStore) -> (axum::Router, A
     // rescan, scan resume), and any of them can stall behind another session's
     // locks; awaited here, they held `axum::serve` — every request, `/health`
     // included — for as long (40+ minutes on 2026-11-27).
-    let router = create_router(state.clone());
+    //
+    // A request stranded on a statement the database took with it when it
+    // restarted (a host sleep, sensei-core #35) answers 503 once the server is
+    // back, instead of holding its pool slot forever.
+    let (restarts_tx, restarts) = tokio::sync::watch::channel(0u64);
+    tokio::spawn(sensei_engine::tasks::ticker::watch_db_restarts(
+        Arc::new(state.pg.clone()),
+        restarts_tx,
+    ));
+    let router = create_router(state.clone()).layer(axum::middleware::from_fn(move |req, next| {
+        crate::api::db_restart::abandon_on_db_restart(restarts.clone(), req, next)
+    }));
     tokio::spawn(boot(state, task_queue.clone(), task_ctx));
     (router, task_queue)
 }
