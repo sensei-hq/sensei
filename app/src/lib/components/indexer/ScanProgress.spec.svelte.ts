@@ -147,6 +147,28 @@ describe('ScanProgress full', () => {
     expect(m.container.textContent).toContain('QUEUED');
   });
 
+  // #120: a dead stream behind hydrated data must not masquerade as a
+  // finished scan — the fault renders alongside the data.
+  it('shows a stream fault even when hydrated workspaces exist', () => {
+    const m = mount('full');
+    scanState.workspaces.add({
+      id: 'w', name: 'Lumen', status: 'active', autoDetected: true, confidence: 'high',
+      folders: [{ id: 'f', name: 'app', path: '/code/app', stack: [], filesTotal: 10, filesCompleted: 10, status: 'indexed' }],
+    });
+    scanning();
+    scanState.streamFault = 'the live stream dropped; reconnecting';
+    flushSync();
+    expect(m.container.textContent).toContain('Live updates paused');
+  });
+
+  it('mini marks a paused stream instead of bare counts', () => {
+    const m = mount('mini');
+    scanning();
+    scanState.streamFault = 'dropped';
+    flushSync();
+    expect(m.container.textContent).toContain('stream paused');
+  });
+
   it('before the run it offers Begin, which owns the run', () => {
     const m = mount('full');
     // Begin is offered but never clicked here: it would start a live run

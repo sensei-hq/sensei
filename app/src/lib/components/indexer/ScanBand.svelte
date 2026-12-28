@@ -11,6 +11,9 @@
     const failNotice = $derived(
         scanState.status === "error" ? failureNotice("Scan failed", scanState.error) : null,
     );
+    const streamFaultNotice = $derived(
+        scanState.streamFault ? failureNotice("Live updates paused", scanState.streamFault) : null,
+    );
 
     // Full-width but small-height: stats plus the latest activity, only while
     // the user expanded it and a run is live (or failed). Collapses itself
@@ -41,6 +44,9 @@
                 <span class="flex-1 min-w-0"><Notice size="inline" expanded {...failNotice} /></span>
             {:else if !scanState.daemonReachable}
                 <span class="text-warning font-medium">Daemon unreachable — retrying…</span>
+                <span class="flex-1"></span>
+            {:else if streamFaultNotice}
+                <span class="flex-1 min-w-0"><Notice size="inline" expanded {...streamFaultNotice} /></span>
                 <span class="flex-1"></span>
             {:else}
                 <span class="font-mono text-ink-soft tabular-nums whitespace-nowrap">
