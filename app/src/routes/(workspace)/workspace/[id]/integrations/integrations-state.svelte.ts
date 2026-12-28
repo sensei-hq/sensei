@@ -89,6 +89,11 @@ export const METRICS: ReadonlyArray<{ metric: TrackerMetric; label: string }> = 
   { metric: 'execution_hours', label: 'Execution hours' },
   { metric: 'lead_hours', label: 'Lead hours' },
   { metric: 'cost_per_prompt_cycle', label: 'Cost per prompt cycle (USD)' },
+  // Phase figures (core spec ticket-phase-inference P7), in phase order.
+  { metric: 'analyze_minutes', label: 'Analyze (minutes)' },
+  { metric: 'plan_minutes', label: 'Plan (minutes)' },
+  { metric: 'execute_minutes', label: 'Execute (minutes)' },
+  { metric: 'review_minutes', label: 'Review after submission (minutes)' },
 ];
 
 /** The row a refused save names (a duplicate names its second row), or `null`. */
