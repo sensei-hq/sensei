@@ -48,16 +48,8 @@ struct Cli {
 enum Commands {
     /// Forge credential — show its standing, or renew it in the browser
     Auth {
-        /// status | renew | renew-if-needed | approve  (default: status)
-        #[arg(default_value = "status")]
-        action: String,
-
-        /// Which persona's credential. Personas keep separate identities, and
-        /// each has its own token with its own expiry. Without it, `status` lists
-        /// every identity; `renew` and `approve` address the default identity —
-        /// the one owning the global git email.
-        #[arg(long)]
-        persona: Option<String>,
+        #[command(subcommand)]
+        cmd: Option<AuthCommands>,
     },
 
     /// Assistant/gateway auth modes: list current modes, or transition one
@@ -73,7 +65,9 @@ enum Commands {
         reason: Option<String>,
     },
 
-    /// Initialize sensei — sets up MCP, commands, skills, agents, mindsets
+    /// Initialize sensei for chosen assistants — first-time install of MCP,
+    /// commands, skills, agents, mindsets (refresh an existing install with
+    /// `upgrade`; diagnose/repair bootstrap state with `doctor --fix`)
     Init {
         /// Scope: user (global ~/.claude/) or project (repo .claude/)
         #[arg(long)]
@@ -143,6 +137,11 @@ enum Commands {
 
     /// Issue-tracker connections (Jira, GitLab, GitHub) for a workspace
     Tracker {
+        /// Workspace (uuid or exact name) — group-level, accepted before
+        /// or after the subcommand (#86).
+        #[arg(long, global = true)]
+        workspace: Option<String>,
+
         #[command(subcommand)]
         cmd: tracker::TrackerCmd,
     },
@@ -214,8 +213,10 @@ enum Commands {
         url: Option<String>,
     },
 
-    /// Diagnose bootstrap state: check + auto-fix dependencies with full
-    /// step-by-step trace output. Exits 0 if everything is healthy.
+    /// Diagnose and repair bootstrap state — daemon, database, builds
+    /// volume, engines, assistants — with full step-by-step trace output.
+    /// Exits 0 only when everything is healthy. (First-time install:
+    /// `init`; refresh after a sensei upgrade: `upgrade`.)
     Doctor {
         /// Attempt to auto-resolve failing adapters (reinstall plugin/marketplace).
         #[arg(long)]
@@ -226,10 +227,44 @@ enum Commands {
     /// assistant's sensei plugin/MCP so a new sensei binary doesn't leave a
     /// stale plugin behind. Claude Code runs `claude plugin update sensei`;
     /// file-based MCP assistants re-read their config on their own restart.
+    /// (First-time install: `init`; diagnose/repair: `doctor --fix`.)
     Upgrade {
         /// Target ACP (default: all detected). e.g. claude, cursor, zed
         #[arg(long)]
         acp: Option<String>,
+    },
+}
+
+/// `sensei auth <action>` subcommands (#86: real subcommands like every
+/// sibling command, not a stringly-typed positional). Bare `sensei auth`
+/// is `status` with no persona, as before.
+#[derive(Subcommand, Debug, PartialEq)]
+enum AuthCommands {
+    /// Show credential standing (every identity without --persona)
+    Status {
+        /// Which persona's credential. Personas keep separate identities, and
+        /// each has its own token with its own expiry. Without it, `status` lists
+        /// every identity.
+        #[arg(long)]
+        persona: Option<String>,
+    },
+    /// Renew the credential in the browser (default identity without --persona)
+    Renew {
+        /// Which persona's credential (default: the identity owning the global git email)
+        #[arg(long)]
+        persona: Option<String>,
+    },
+    /// Renew only when the credential is expired or not signed in
+    RenewIfNeeded {
+        /// Which persona's credential (default: the identity owning the global git email)
+        #[arg(long)]
+        persona: Option<String>,
+    },
+    /// Approve the pending authorization in the browser
+    Approve {
+        /// Which persona's credential (default: the identity owning the global git email)
+        #[arg(long)]
+        persona: Option<String>,
     },
 }
 
@@ -364,25 +399,23 @@ fn main() -> ExitCode {
             };
             std::process::exit(code);
         }
-        Some(Commands::Auth { action, persona }) => {
-            let act = match action.as_str() {
-                "status" => auth::AuthAction::Status,
-                "renew" => auth::AuthAction::Renew,
-                "renew-if-needed" => auth::AuthAction::RenewIfNeeded,
-                "approve" => auth::AuthAction::Approve,
-                other => {
-                    eprintln!(
-                        "unknown action `{other}` — use status, renew, renew-if-needed, or approve"
-                    );
-                    std::process::exit(2);
-                }
-            };
-            let code = match (act, persona.as_deref()) {
+        Some(Commands::Auth { cmd }) => {
+            let code = match cmd {
+                // Bare `sensei auth` is status with no persona, as before.
+                None => auth::run_list(),
                 // Every identity, not just the `default` slot (#295).
-                (auth::AuthAction::Status, None) => auth::run_list(),
-                // No --persona: the daemon resolves the default identity (#296).
-                (auth::AuthAction::Approve, p) => auth::run_approve(p),
-                (act, p) => auth::run(act, p),
+                Some(AuthCommands::Status { persona }) => match persona.as_deref() {
+                    // No --persona: the daemon resolves the default identity (#296).
+                    None => auth::run_list(),
+                    p => auth::run(auth::AuthAction::Status, p),
+                },
+                Some(AuthCommands::Approve { persona }) => auth::run_approve(persona.as_deref()),
+                Some(AuthCommands::Renew { persona }) => {
+                    auth::run(auth::AuthAction::Renew, persona.as_deref())
+                }
+                Some(AuthCommands::RenewIfNeeded { persona }) => {
+                    auth::run(auth::AuthAction::RenewIfNeeded, persona.as_deref())
+                }
             };
             std::process::exit(code);
         }
@@ -413,7 +446,15 @@ fn main() -> ExitCode {
             restart_daemon(port.unwrap_or_else(|| cfg().daemon_port))
         }
         Some(Commands::Status) => daemon_cmd("status", None),
-        Some(Commands::Tracker { cmd }) => std::process::exit(tracker::run(cmd)),
+        Some(Commands::Tracker { workspace, cmd }) => {
+            let Some(workspace) = workspace else {
+                eprintln!(
+                    "error: --workspace is required (pass it before or after the tracker subcommand)"
+                );
+                return ExitCode::from(2);
+            };
+            std::process::exit(tracker::run(cmd, &workspace))
+        }
         Some(Commands::Scan { path, force }) => scan(&path, force),
         Some(Commands::Scaffold { what, path }) => scaffold_cmd(what, path.as_deref()),
         Some(Commands::Index { cmd }) => match cmd {
@@ -2170,6 +2211,51 @@ mod tests {
         match cli.command {
             Some(Commands::Upgrade { acp }) => assert_eq!(acp.as_deref(), Some("claude")),
             _ => panic!("expected Upgrade command"),
+        }
+    }
+
+    // #86 item 4: auth actions are real subcommands (like every sibling
+    // command), not a stringly-typed positional.
+    #[test]
+    fn auth_subcommands_parse_with_persona() {
+        let cli = Cli::parse_from(["sensei", "auth"]);
+        match cli.command {
+            Some(Commands::Auth { cmd: None }) => {}
+            _ => panic!("bare auth keeps status default"),
+        }
+        let cli = Cli::parse_from(["sensei", "auth", "status", "--persona", "p1"]);
+        match cli.command {
+            Some(Commands::Auth { cmd: Some(AuthCommands::Status { persona }) }) => {
+                assert_eq!(persona.as_deref(), Some("p1"))
+            }
+            _ => panic!("expected Auth status"),
+        }
+        let cli = Cli::parse_from(["sensei", "auth", "renew-if-needed"]);
+        match cli.command {
+            Some(Commands::Auth { cmd: Some(AuthCommands::RenewIfNeeded { .. }) }) => {}
+            _ => panic!("expected Auth renew-if-needed"),
+        }
+        assert!(
+            Cli::try_parse_from(["sensei", "auth", "bogus"]).is_err(),
+            "unknown auth action is a clap error, not a manual exit-2 string match"
+        );
+    }
+
+    // #86 item 5: --workspace is group-level on `tracker` (global), usable
+    // before or after the subcommand, instead of repeated per-subcommand.
+    #[test]
+    fn tracker_workspace_is_group_global() {
+        for argv in [
+            vec!["sensei", "tracker", "--workspace", "p", "sync"],
+            vec!["sensei", "tracker", "sync", "--workspace", "p"],
+        ] {
+            let cli = Cli::parse_from(&argv);
+            match cli.command {
+                Some(Commands::Tracker { workspace, .. }) => {
+                    assert_eq!(workspace.as_deref(), Some("p"), "{argv:?}")
+                }
+                _ => panic!("expected Tracker with workspace"),
+            }
         }
     }
 

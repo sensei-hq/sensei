@@ -24,8 +24,6 @@ use serde_json::Value;
 /// What `sensei auth` was asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthAction {
-    /// Let the daemon read the stored session (#283): the macOS Keychain asks once.
-    Approve,
     /// Report the standing and exit. Never opens a browser.
     Status,
     /// Start the authorize flow now, whatever the standing.
@@ -115,7 +113,7 @@ pub fn standing_of(body: &Value) -> Standing {
 /// direct instruction and always acts.
 pub fn should_authorize(action: AuthAction, standing: &Standing) -> bool {
     match action {
-        AuthAction::Status | AuthAction::Approve => false,
+        AuthAction::Status => false,
         AuthAction::Renew => true,
         AuthAction::RenewIfNeeded => {
             matches!(standing, Standing::Dead | Standing::SignedOut | Standing::RenewalDue { .. })
