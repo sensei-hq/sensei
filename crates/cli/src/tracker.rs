@@ -49,32 +49,24 @@ pub enum TrackerCmd {
     },
     /// Sync the workspace's trackers now (one board with --board)
     Sync {
-        #[arg(long)]
-        workspace: String,
         /// Which of the workspace's boards: its board number or tracker id (needed when it has several)
         #[arg(long)]
         board: Option<String>,
     },
     /// Disconnect one of the workspace's boards (Jira itself is not changed)
     Disconnect {
-        #[arg(long)]
-        workspace: String,
         /// Which of the workspace's boards: its board number or tracker id (needed when it has several)
         #[arg(long)]
         board: Option<String>,
     },
     /// A board's sprints, with ticket counts and sessions in each window
     Sprints {
-        #[arg(long)]
-        workspace: String,
         /// Which of the workspace's boards: its board number or tracker id (needed when it has several)
         #[arg(long)]
         board: Option<String>,
     },
     /// Active AI time and tokens per ticket: a board's tickets, a sprint's, or one
     Usage {
-        #[arg(long)]
-        workspace: String,
         /// Which of the workspace's boards: its board number or tracker id (needed when it has several)
         #[arg(long)]
         board: Option<String>,
@@ -96,8 +88,6 @@ pub enum TrackerCmd {
 pub enum ConnectKind {
     /// Jira Cloud
     Jira {
-        #[arg(long)]
-        workspace: String,
         /// The board's address, e.g. https://acme.atlassian.net/jira/software/projects/AUTH/boards/42
         #[arg(long, conflicts_with_all = ["url", "board"])]
         board_url: Option<String>,
@@ -120,8 +110,6 @@ pub enum ConnectKind {
     /// GitLab: gitlab.com or a self-managed instance (https on the standard port).
     /// The token needs read_api; write-back also needs api.
     Gitlab {
-        #[arg(long)]
-        workspace: String,
         /// The group's or project's address, e.g. https://gitlab.example.com/acme/platform
         #[arg(long)]
         board_url: String,
@@ -137,8 +125,6 @@ pub enum ConnectKind {
     /// classic token with repo and read:project also works, but can write to every
     /// repository it reaches. Write-back also needs Issues: read and write.
     Github {
-        #[arg(long)]
-        workspace: String,
         /// The project's address, e.g. https://github.com/orgs/acme/projects/3
         #[arg(long)]
         board_url: String,
@@ -577,8 +563,8 @@ fn describe_common(
 }
 
 /// Run a tracker command against the local daemon; returns the exit code.
-pub fn run(cmd: TrackerCmd) -> i32 {
-    match execute(cmd) {
+pub fn run(cmd: TrackerCmd, workspace: &str) -> i32 {
+    match execute(cmd, workspace) {
         Ok(()) => 0,
         Err(msg) => {
             eprintln!("{msg}");
@@ -587,7 +573,7 @@ pub fn run(cmd: TrackerCmd) -> i32 {
     }
 }
 
-fn execute(cmd: TrackerCmd) -> Result<(), String> {
+fn execute(cmd: TrackerCmd, workspace: &str) -> Result<(), String> {
     let base = crate::daemon_url();
     let client = crate::client();
     let workspace_id = |input: &str| -> Result<String, String> {
@@ -602,9 +588,9 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
     };
     match cmd {
         TrackerCmd::Connect {
-            kind: ConnectKind::Jira { workspace, board_url, url, board, email, project_key, level },
+            kind: ConnectKind::Jira { board_url, url, board, email, project_key, level },
         } => {
-            let id = workspace_id(&workspace)?;
+            let id = workspace_id(workspace)?;
             let env = std::env::var(TOKEN_ENV).ok();
             if env.as_deref().is_none_or(|t| t.trim().is_empty()) {
                 eprintln!("Paste the Jira API token, then press Enter:");
@@ -622,10 +608,8 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
             // Two validation requests at up to 30 s each, plus the keyring.
             connect(&client, &base, &id, &body, 90, Provider::Jira)
         }
-        TrackerCmd::Connect {
-            kind: ConnectKind::Gitlab { workspace, board_url, confirm_host, level },
-        } => {
-            let id = workspace_id(&workspace)?;
+        TrackerCmd::Connect { kind: ConnectKind::Gitlab { board_url, confirm_host, level } } => {
+            let id = workspace_id(workspace)?;
             let env = std::env::var(GITLAB_TOKEN_ENV).ok();
             if env.as_deref().is_none_or(|t| t.trim().is_empty()) {
                 eprintln!(
@@ -637,10 +621,8 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
             // Up to five validation requests at 30 s each, plus the keyring.
             connect(&client, &base, &id, &body, 180, Provider::Gitlab)
         }
-        TrackerCmd::Connect {
-            kind: ConnectKind::Github { workspace, board_url, iteration_field, level },
-        } => {
-            let id = workspace_id(&workspace)?;
+        TrackerCmd::Connect { kind: ConnectKind::Github { board_url, iteration_field, level } } => {
+            let id = workspace_id(workspace)?;
             let env = std::env::var(GITHUB_TOKEN_ENV).ok();
             if env.as_deref().is_none_or(|t| t.trim().is_empty()) {
                 eprintln!(
@@ -653,8 +635,8 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
             // Up to three validation requests at 30 s each, plus the keyring.
             connect(&client, &base, &id, &body, 120, Provider::Github)
         }
-        TrackerCmd::Sync { workspace, board } => {
-            let id = workspace_id(&workspace)?;
+        TrackerCmd::Sync { board } => {
+            let id = workspace_id(workspace)?;
             let list = format!("{base}/api/workspaces/{id}/trackers");
             let trackers = get_json(&client, &list)?;
             let ids: Vec<String> = match board.as_deref() {
@@ -688,8 +670,8 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
             }
             Ok(())
         }
-        TrackerCmd::Disconnect { workspace, board } => {
-            let id = workspace_id(&workspace)?;
+        TrackerCmd::Disconnect { board } => {
+            let id = workspace_id(workspace)?;
             let resp = client
                 .delete(tracker_uri(&id, board.as_deref())?)
                 .send()
@@ -701,8 +683,8 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
             }
             Err(describe_error(status, &resp.json().unwrap_or(Value::Null)))
         }
-        TrackerCmd::Sprints { workspace, board } => {
-            let id = workspace_id(&workspace)?;
+        TrackerCmd::Sprints { board } => {
+            let id = workspace_id(workspace)?;
             let sprints =
                 get_json(&client, &format!("{}/sprints", tracker_uri(&id, board.as_deref())?))?;
             let rows: Vec<Vec<String>> = sprints
@@ -757,8 +739,8 @@ fn execute(cmd: TrackerCmd) -> Result<(), String> {
             );
             Ok(())
         }
-        TrackerCmd::Usage { workspace, board, sprint, backlog, key, by_repo } => {
-            let id = workspace_id(&workspace)?;
+        TrackerCmd::Usage { board, sprint, backlog, key, by_repo } => {
+            let id = workspace_id(workspace)?;
             let mut rows = Vec::new();
             let mut footer = Vec::new();
             if let Some(key) = key {
@@ -934,6 +916,9 @@ mod tests {
 
     #[derive(clap::Parser)]
     struct Probe {
+        #[arg(long, global = true)]
+        workspace: Option<String>,
+
         #[command(subcommand)]
         cmd: TrackerCmd,
     }
@@ -1042,13 +1027,10 @@ mod tests {
 
     #[test]
     fn sync_and_disconnect_take_a_workspace_and_optionally_a_board() {
-        assert_eq!(
-            parse(&["sync", "--workspace", "p"]).unwrap(),
-            TrackerCmd::Sync { workspace: "p".into(), board: None }
-        );
+        assert_eq!(parse(&["sync", "--workspace", "p"]).unwrap(), TrackerCmd::Sync { board: None });
         assert_eq!(
             parse(&["disconnect", "--workspace", "p", "--board", "42"]).unwrap(),
-            TrackerCmd::Disconnect { workspace: "p".into(), board: Some("42".into()) }
+            TrackerCmd::Disconnect { board: Some("42".into()) }
         );
     }
 
@@ -1358,12 +1340,11 @@ mod tests {
     fn sprints_and_usage_parse() {
         assert_eq!(
             parse(&["sprints", "--workspace", "p"]).unwrap(),
-            TrackerCmd::Sprints { workspace: "p".into(), board: None }
+            TrackerCmd::Sprints { board: None }
         );
         assert_eq!(
             parse(&["usage", "--workspace", "p", "AUTH-1", "--by-repo"]).unwrap(),
             TrackerCmd::Usage {
-                workspace: "p".into(),
                 board: None,
                 sprint: None,
                 backlog: false,
@@ -1374,7 +1355,6 @@ mod tests {
         assert_eq!(
             parse(&["usage", "--workspace", "p", "--board", "42", "--sprint", "Sprint 2"]).unwrap(),
             TrackerCmd::Usage {
-                workspace: "p".into(),
                 board: Some("42".into()),
                 sprint: Some("Sprint 2".into()),
                 backlog: false,
@@ -1470,7 +1450,6 @@ mod tests {
         assert_eq!(
             parse(&["usage", "--workspace", "p", "--board", "42", "--backlog"]).unwrap(),
             TrackerCmd::Usage {
-                workspace: "p".into(),
                 board: Some("42".into()),
                 sprint: None,
                 backlog: true,
