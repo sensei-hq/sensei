@@ -1,8 +1,39 @@
-//! Release tooling (#549): sign toggle manifests. Used by the release
-//! pipeline (and humans cutting a local signed manifest for e2e) — never
-//! by the daemon, which only verifies.
+//! `sign-manifest` — sign an unsigned toggle manifest (#549).
+//!
+//! Formerly `sensei release sign-manifest` in the shipped CLI; moved to
+//! repo tooling by the #86 CLI audit — signing keys must never be handled
+//! by the product binary users run. The daemon only verifies; this tool
+//! is for the release pipeline (and humans cutting a local signed
+//! manifest for e2e):
+//!
+//! ```sh
+//! cargo run -p sensei-sign-manifest -- \
+//!   --key-file <64-hex-secret-key-file> \
+//!   --unsigned <unsigned-manifest.json> \
+//!   --out <signed-manifest.json> \
+//!   --key-id <key-id>
+//! ```
 
+use clap::Parser;
 use sensei_foundation::toggles::{SignedManifest, ToggleManifest, sign_manifest};
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(name = "sign-manifest", about = "Sign an unsigned toggle manifest")]
+struct Args {
+    /// Path to the file holding the 64-hex-char secret key.
+    #[arg(long)]
+    key_file: String,
+    /// Unsigned manifest JSON (`{release, modules}`).
+    #[arg(long)]
+    unsigned: String,
+    /// Where to write the signed manifest JSON.
+    #[arg(long)]
+    out: String,
+    /// Key id recorded on the signature.
+    #[arg(long)]
+    key_id: String,
+}
 
 /// Sign unsigned manifest JSON with a hex-encoded ed25519 secret key,
 /// returning the signed-manifest JSON. Errors name the failure; nothing
@@ -22,6 +53,37 @@ pub fn sign_text(unsigned_json: &str, key_hex: &str, key_id: &str) -> Result<Str
     let sk = ed25519_dalek::SigningKey::from_bytes(&bytes);
     let signed: SignedManifest = sign_manifest(&manifest, &sk, key_id);
     serde_json::to_string_pretty(&signed).map_err(|e| format!("serialize failed: {e}"))
+}
+
+fn main() -> ExitCode {
+    let args = Args::parse();
+    let key = match std::fs::read_to_string(&args.key_file) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("sign-manifest: cannot read key file: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let manifest = match std::fs::read_to_string(&args.unsigned) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("sign-manifest: cannot read manifest: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let signed = match sign_text(&manifest, &key, &args.key_id) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("sign-manifest: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(e) = std::fs::write(&args.out, signed) {
+        eprintln!("sign-manifest: cannot write output: {e}");
+        return ExitCode::from(2);
+    }
+    println!("signed {} -> {} (key {})", args.unsigned, args.out, args.key_id);
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]
