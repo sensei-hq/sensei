@@ -581,24 +581,46 @@ fn print_engines_section(fix: bool) -> i32 {
 /// A missing volume is a warning, not a failure: declining the
 /// volume is a legitimate state (the daemon ticks stay no-ops).
 /// Exit pressure 1 only when an approved creation attempt fails.
+///
+/// Off macOS there is no setup to approve yet (core platform setup is
+/// sensei-core #51): a missing root is the same warning/skip as
+/// declining, never exit pressure — otherwise `doctor --fix` fails on
+/// Windows/Linux even when everything else is healthy (#88). When core
+/// setup lands, only the `supported` gate in the wrapper changes.
 pub(crate) fn print_builds_section(fix: bool) -> i32 {
+    use sensei_foundation::build_volume;
+    print_builds_section_with(fix, cfg!(target_os = "macos"), &build_volume::configured_root())
+}
+
+fn print_builds_section_with(fix: bool, supported: bool, root: &std::path::Path) -> i32 {
     use sensei_foundation::build_volume;
 
     println!();
     println!("{}", bold("Builds volume"));
-    let root = build_volume::configured_root();
-    if build_volume::exists(&root) {
+    if build_volume::exists(root) {
         println!("  {} {}", green("✓"), dim(&format!("{} ready", root.display())));
         return 0;
     }
     println!("  {} {}", yellow("⚠"), dim(&format!("{} missing", root.display())));
     if !fix {
         println!("{}", dim("    Rust build output stays on the main volume until it exists."));
-        println!("{}", dim("    Run `sensei doctor --fix` to create it: a one-time approval,"));
+        if supported {
+            println!("{}", dim("    Run `sensei doctor --fix` to create it: a one-time approval,"));
+            println!(
+                "{}",
+                dim("    after which linking is silent (opt out any time via folder exclusions).")
+            );
+        } else {
+            println!("{}", dim("    Builds volume setup is not available on this platform yet."));
+        }
+        return 0;
+    }
+    if !supported {
         println!(
             "{}",
-            dim("    after which linking is silent (opt out any time via folder exclusions).")
+            dim("    Skipped — builds volume setup is not available on this platform yet;")
         );
+        println!("{}", dim("    build output stays on the main volume."));
         return 0;
     }
 
@@ -609,7 +631,7 @@ pub(crate) fn print_builds_section(fix: bool) -> i32 {
             return 1;
         }
     };
-    let Some(name) = build_volume::volume_name(&root) else {
+    let Some(name) = build_volume::volume_name(root) else {
         println!(
             "    {} {}",
             red("✗"),
@@ -634,7 +656,7 @@ pub(crate) fn print_builds_section(fix: bool) -> i32 {
         return 0;
     }
     match build_volume::create_volume(&container.container, &name) {
-        Ok(()) if build_volume::exists(&root) => {
+        Ok(()) if build_volume::exists(root) => {
             println!("  {} {}", green("✓"), dim(&format!("{} created", root.display())));
             0
         }
@@ -860,6 +882,20 @@ mod tests {
         let joined = lines.join("\n");
         assert!(joined.contains("anthropic"), "{joined}");
         assert!(joined.contains("subscription"), "{joined}");
+    }
+
+    // #88: off macOS there is no builds-volume setup to drive (core
+    // platform setup is still open there), so a missing root is a
+    // warning/skip — like declining the volume — with NO exit pressure,
+    // with or without --fix. Before this, the stub error from the core
+    // macOS-only functions became pressure 1 and failed the whole
+    // doctor run on Windows/Linux.
+    #[test]
+    fn builds_section_on_unsupported_platform_is_a_warning_not_pressure() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("missing-builds");
+        assert_eq!(super::print_builds_section_with(true, false, &root), 0);
+        assert_eq!(super::print_builds_section_with(false, false, &root), 0);
     }
 
     #[test]
