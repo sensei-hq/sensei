@@ -18,7 +18,6 @@ sensei-bootstrap = { workspace = true }
 sensei-foundation = { workspace = true }
 tracing = { workspace = true }
 owo-colors = { version = "4", features = ["supports-colors"] }
-ed25519-dalek = "3"
 
 [dev-dependencies]
 tempfile = { workspace = true }
