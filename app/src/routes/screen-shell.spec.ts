@@ -75,6 +75,23 @@ describe('screens use a shared screen layout (#293, D87)', () => {
 		expect(all.filter((p) => !usesSharedLayout(p))).toEqual([]);
 	});
 
+	it('the workspace height chain is definite — h-full + min-h-0 at every link', () => {
+		// The root layout clips (overflow-hidden under a full-height banner
+		// column), so every ancestor between it and a screen's own scroller
+		// must carry a definite height: an auto-height link lets the shell
+		// grow with its content and the window clips the bottom with nothing
+		// to scroll (metrics/sessions regression). The observatory chain
+		// already complies; the workspace chain is pinned here.
+		const groupsRoot = withoutScripts(source('(workspace)/+layout.svelte'));
+		const groupDiv = groupsRoot.match(/<div\b[^>]*class="([^"]*)"[^>]*>/)?.[1] ?? '';
+		expect(groupDiv, '(workspace) group layout root carries h-full').toContain('h-full');
+		expect(groupDiv, '(workspace) group layout root carries min-h-0').toContain('min-h-0');
+
+		const idLayout = withoutScripts(source('(workspace)/workspace/[id]/+layout.svelte'));
+		const row = idLayout.match(/<div class="flex flex-1([^"]*)">/)?.[1] ?? '';
+		expect(row, '[id] layout flex row carries min-h-0').toContain('min-h-0');
+	});
+
 	it('the window layouts do not scroll — each screen body is the one scroller', () => {
 		const windows = ['(observatory)/+layout.svelte', '(workspace)/workspace/[id]/+layout.svelte'];
 		const scrolling = windows.filter((layout) => {

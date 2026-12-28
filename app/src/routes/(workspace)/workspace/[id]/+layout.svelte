@@ -49,7 +49,7 @@
         <span data-component="workspace-window-label" class="text-xs text-ink-faint">· workspace window</span>
     </div>
 
-    <div class="flex flex-1 overflow-hidden">
+    <div class="flex flex-1 min-h-0 overflow-hidden">
         <WorkspaceSidebar
             glyphs={glyphMode(appState.config)}
             workspaceId={data.workspaceId}
