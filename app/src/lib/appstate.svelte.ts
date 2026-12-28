@@ -12,6 +12,7 @@ import { wizardState } from './wizard-state.svelte.js';
 import { browserStorage, STORAGE_KEYS } from './storage-keys.js';
 import { DEFAULT_PORT } from './daemon-port.js';
 import { daemonHealth } from './daemon-health.svelte.js';
+import type { WorkspaceListItem } from './types.js';
 
 /** The one config entry that remembers every screen's panels (D87 §4). */
 export const VIEWS_KEY = 'ui.views';
@@ -98,11 +99,21 @@ export class AppState {
   }
   #retry: ReturnType<typeof setTimeout> | null = null;
 
-  /** Cached workspace count for the observatory rail badge. Workspaces change
-   *  rarely, so this is fetched once (on layout mount via loadWorkspaceCount)
-   *  and reused — the rail reads this rather than re-fetching on every
-   *  render. `null` until loaded → the badge stays hidden. */
-  workspaceCount = $state<number | null>(null);
+  /** The one workspace list (#115): every surface — rail badge, palette
+   *  commands, picker and index loaders — reads this store instead of
+   *  fetching its own snapshot. `null` until loaded → the badge stays hidden
+   *  and loaders fall back to the API. Mutations call
+   *  `notifyWorkspacesChanged()` so all windows converge. */
+  workspaces = $state<WorkspaceListItem[] | null>(null);
+  /** Why the last list read failed, or null. A failed reload keeps the last
+   *  good list; a failed first read leaves `workspaces` null (#288). */
+  workspacesError = $state<string | null>(null);
+  #workspacesInFlight: Promise<WorkspaceListItem[]> | null = null;
+
+  /** Rail-badge count, derived from the store — never a separate read. */
+  get workspaceCount(): number | null {
+    return this.workspaces?.length ?? null;
+  }
 
   /** Module toggle states (`{}` until loaded → nav fails open; #549).
    *  Fetched once (on layout mount via loadToggleStates) and passed into
@@ -131,6 +142,11 @@ export class AppState {
   /** Called with the keys of each config write the daemon stored, so the other
    *  windows (each holds its own copy) can re-read it. Set by the root layout. */
   onConfigSaved: ((keys: string[]) => void) | null = null;
+
+  /** Called when this window learns the workspace list changed (a mutation in
+   *  Settings), so the root layout can broadcast it — other windows re-read
+   *  their own store copy. Set by the root layout, like `onConfigSaved`. */
+  onWorkspacesChanged: (() => void) | null = null;
 
   get activeWorkspaceId(): string | null {
     return this.config['active_workspace'] || this.config['active_solution'] || null;
@@ -374,14 +390,46 @@ export class AppState {
   }
 
   /**
-   * Fetch + cache the workspace count for rail badges. No-op without Tauri
-   * (browser dev). A failed read leaves the count unknown (null — no badge),
-   * never 0, which read as "no workspaces" (#288); the rail must never block.
+   * Load the workspace list into the store — once, shared by every surface
+   * (#115). Cached reads return the store as-is; concurrent first loads share
+   * one in-flight read; `force` re-reads past the cache (after a mutation, or
+   * when another window broadcast a change). A failed read keeps the last
+   * good list (or null) and says why in `workspacesError` — never an empty
+   * list standing in for a failure (#288). No-op without Tauri (browser dev):
+   * returns the cached list or `[]`.
    */
-  async loadWorkspaceCount(): Promise<void> {
-    if (!hasTauri()) return;
-    const read = await senseiApi(this.port).tryListWorkspaces();
-    if (read.ok) this.workspaceCount = read.data.length;
+  async loadWorkspaces(force = false): Promise<WorkspaceListItem[]> {
+    if (!hasTauri()) return this.workspaces ?? [];
+    if (this.workspaces !== null && !force) return this.workspaces;
+    if (this.#workspacesInFlight) return this.#workspacesInFlight;
+    this.#workspacesInFlight = (async () => {
+      try {
+        const read = await senseiApi(this.port).tryListWorkspaces();
+        if (read.ok) {
+          this.workspaces = read.data;
+          this.workspacesError = null;
+        } else {
+          this.workspacesError = failureReason(read.error);
+        }
+        return this.workspaces ?? [];
+      } finally {
+        this.#workspacesInFlight = null;
+      }
+    })();
+    return this.#workspacesInFlight;
+  }
+
+  /** Drop the cached list; the next load re-reads. The badge hides until then. */
+  invalidateWorkspaces(): void {
+    this.workspaces = null;
+    this.workspacesError = null;
+  }
+
+  /** A workspace mutation landed in this window: re-read our store and tell
+   *  the root layout to broadcast, so other windows re-read theirs. */
+  notifyWorkspacesChanged(): void {
+    void this.loadWorkspaces(true);
+    this.onWorkspacesChanged?.();
   }
 
   /**
@@ -415,7 +463,8 @@ export class AppState {
   async reset() {
     this.config = {};
     this.loaded = false;
-    this.workspaceCount = null;
+    this.workspaces = null;
+    this.workspacesError = null;
     this.toggleStates = {};
     this.toggleLocalOverrides = [];
     this.addons = [];

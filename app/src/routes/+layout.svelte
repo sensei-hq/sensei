@@ -167,6 +167,12 @@
             listen<{ from: string }>("config-saved", (e) => {
                 if (e.payload.from !== label) void appState.load();
             }).then((fn) => unlistens.push(fn));
+            // The same for the workspace list (#115): a rename or membership
+            // change in Settings (its own window) re-reads every window's store.
+            appState.onWorkspacesChanged = () => void emit("workspaces-changed", { from: label });
+            listen<{ from: string }>("workspaces-changed", (e) => {
+                if (e.payload.from !== label) void appState.loadWorkspaces(true);
+            }).then((fn) => unlistens.push(fn));
             // The same for identities: the sidebar footer (main) and Settings · Dōjō
             // (settings window) each hold the identity state; a sign-in, an
             // approval or a new default in one is re-read by the other.
@@ -184,6 +190,7 @@
                 personaList.stop();
             }
             appState.onConfigSaved = null;
+            appState.onWorkspacesChanged = null;
             personaList.onChanged = null;
             personaList.onAttention = null;
         };

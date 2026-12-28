@@ -21,7 +21,10 @@ export interface DriftApi {
  * is the page's error; a workspace whose read failed is named in `unread`, never
  * counted as clean (#288).
  */
-export async function loadDriftAcross(api: DriftApi): Promise<{
+export async function loadDriftAcross(
+  api: DriftApi,
+  cachedWorkspaces?: Array<{ id: string; name: string }> | null,
+): Promise<{
   groups: DriftGroup[] | null;
   rollup: DriftRollup | null;
   unread: UnreadWorkspace[];
@@ -29,7 +32,11 @@ export async function loadDriftAcross(api: DriftApi): Promise<{
   indexedDocs: number | null;
   error: string | null;
 }> {
-  const list = await api.tryListWorkspaces();
+  // The app-wide workspace store when the page supplies it (#115); the API
+  // read only on a cold cache.
+  const list = cachedWorkspaces
+    ? { ok: true as const, data: cachedWorkspaces }
+    : await api.tryListWorkspaces();
   if (!list.ok) return { groups: null, rollup: null, unread: [], indexedDocs: null, error: failureReason(list.error) };
   const { read, unread } = await fanOutWorkspaces(list.data, (p) => api.tryGetWorkspaceDrift(p.id));
   const rows = read.flatMap(({ workspace, data }) => data.items.map((it) => toDriftRow(it, workspace)));

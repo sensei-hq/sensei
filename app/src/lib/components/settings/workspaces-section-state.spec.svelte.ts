@@ -261,6 +261,30 @@ describe('WorkspacesSectionState', () => {
     expect(s.renameError).toContain('down');
   });
 
+  // #115: an accepted mutation must reach the app-wide store (badge, palette,
+  // index) — a refused one must not.
+  it('fires onChanged only when the daemon accepted a mutation', async () => {
+    let fail = false;
+    const api = {
+      ...okApi([sensei]),
+      tryUpdateWorkspace: async () =>
+        fail
+          ? { ok: false as const, error: { status: 500, message: 'down' } }
+          : { ok: true as const, data: undefined },
+    };
+    let changes = 0;
+    const s = new WorkspacesSectionState(() => {
+      changes += 1;
+    });
+    await s.load(api);
+    expect(changes).toBe(0);
+    await s.rename(api, 'sensei', 'sensei core');
+    expect(changes).toBe(1);
+    fail = true;
+    await s.rename(api, 'sensei', 'oops');
+    expect(changes).toBe(1);
+  });
+
   describe('membership (#19 phase 2.1)', () => {
     const memberFolder = folder({
       id: 'root',
