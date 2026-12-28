@@ -314,6 +314,13 @@ export class ScanState {
   rootCount = $state(0);
   error = $state<string | null>(null);
   daemonReachable = $state(true);
+  /**
+   * Why the live stream is down, held separately from `daemonReachable`:
+   * the REST poller can prove the daemon answers while no live frame has
+   * arrived (#120) — conflating the two made a dead stream behind fresh
+   * hydrated data read as a finished scan. Cleared when the socket reopens.
+   */
+  streamFault = $state<string | null>(null);
   /** Latest queue counts from the poller — the mini band's numbers. */
   queueSnapshot = $state<QueueCounts | null>(null);
   /** Mini ↔ band: the footer's own UI state, session-scoped. */
@@ -390,6 +397,7 @@ export class ScanState {
     this.#unsub = this.source.events(
       (event) => this.#dispatch(event),
       () => {
+        this.streamFault = null;
         if (!this.#openedOnce) {
           this.#openedOnce = true;
           return;
@@ -400,8 +408,9 @@ export class ScanState {
           this.daemonReachable = false;
         });
       },
-      () => {
+      (reason) => {
         this.daemonReachable = false;
+        this.streamFault = reason;
       },
     );
     this.#attached = true;
@@ -484,6 +493,7 @@ export class ScanState {
     this.rootCount = 0;
     this.error = null;
     this.daemonReachable = true;
+    this.streamFault = null;
     this.queueSnapshot = null;
     this.status = 'idle';
     this.#attached = false;
@@ -498,9 +508,17 @@ export class ScanState {
    * folders — if a folder is in DB it has at least been registered, and
    * any in-flight folder will have its status corrected by the next
    * folder_update event.
+   *
+   * A reconnect re-hydrate MERGES with live state (#120): counts and
+   * in-flight status live frames already delivered must not be zeroed by
+   * REST rows that carry no counts. Daemon `expected_files` (discovered
+   * totals) and an 'indexed' status are authoritative where present.
    */
   async #hydrate(): Promise<void> {
     const workspaces = dataOrThrow(await this.source.readWorkspaces(), 'workspaces');
+    const live = new Map(
+      this.workspaces.items.flatMap((w) => w.folders.map((f) => [f.id, f] as const)),
+    );
     const items: ScanWorkspace[] = workspaces
       .filter((p) => (p.folders ?? []).length > 0)
       .map((p) => ({
@@ -509,16 +527,25 @@ export class ScanState {
         status: 'active' as const,
         autoDetected: true,
         confidence: 'high' as const,
-        folders: (p.folders ?? []).map((f) => ({
-          id: f.id,
-          name: f.name,
-          path: f.abs_path ?? f.path ?? '',
-          kind: f.kind,
-          stack: f.stack ?? [],
-          filesTotal: 0,
-          filesCompleted: 0,
-          status: (f.status as ScanWorkspaceFolder['status']) ?? 'indexed',
-        })),
+        folders: (p.folders ?? []).map((f) => {
+          const seen = live.get(f.id);
+          const expected = typeof f.expected_files === 'number' ? f.expected_files : 0;
+          const indexed = f.status === 'indexed';
+          return {
+            id: f.id,
+            name: f.name,
+            path: f.abs_path ?? f.path ?? '',
+            kind: f.kind,
+            stack: f.stack ?? [],
+            filesTotal: Math.max(expected, seen ? seen.filesTotal : 0),
+            filesCompleted: indexed
+              ? Math.max(expected, seen ? seen.filesCompleted : 0)
+              : (seen ? seen.filesCompleted : 0),
+            status: (indexed
+              ? 'indexed'
+              : (seen?.status ?? f.status ?? 'indexed')) as ScanWorkspaceFolder['status'],
+          };
+        }),
       }));
     this.workspaces.set(items);
     this.#hydrated = true;

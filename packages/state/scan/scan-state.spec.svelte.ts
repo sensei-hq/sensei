@@ -629,6 +629,60 @@ describe('ScanState.attach — passive observation', () => {
     st.reset();
   });
 
+  // #120: REST reachability (poller) must not clear a stream fault — the
+  // poller proving the daemon answers says nothing about live frames.
+  it('a stream fault is held separately from daemon reachability until the socket reopens', async () => {
+    const { source, stream } = cannedSource({ queues: [BUSY] });
+    const st = new ScanState(source);
+    await st.attach();
+    stream.onFault!('the live stream dropped; reconnecting');
+    expect(st.streamFault).toContain('dropped');
+    expect(st.daemonReachable).toBe(false);
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(st.daemonReachable).toBe(true);
+    expect(st.streamFault).toContain('dropped');
+    stream.onOpen!();
+    expect(st.streamFault).toBeNull();
+    st.reset();
+  });
+
+  // #120: a reconnect re-hydrate must not zero counts live frames delivered.
+  it('a reconnect hydrate preserves live folder counts and status', async () => {
+    const { source, stream } = cannedSource({ queues: [BUSY] });
+    source.readWorkspaces = vi.fn(async () => ({
+      ok: true as const,
+      data: [{ id: 'w1', name: 'Lumen', folders: [{ id: 'f1', name: 'app', abs_path: '/code/app' }] }],
+    }));
+    const st = new ScanState(source);
+    await st.attach();
+    stream.on!({
+      v: 1, id: 1, ts: '2026-11-21T10:00:00.000Z', entity: 'folder', action: 'update', key: 'f1',
+      data: { workspaceId: 'w1', id: 'f1', name: 'app', path: '/code/app', stack: [], filesTotal: 10, filesCompleted: 7, status: 'indexing' },
+    });
+    expect(st.workspaces.items[0]!.folders[0]).toMatchObject({ filesCompleted: 7, status: 'indexing' });
+
+    stream.onOpen!(); // reconnect: re-hydrate from the same REST rows (no counts)
+    await vi.advanceTimersByTimeAsync(0);
+    expect(st.workspaces.items[0]!.folders[0]).toMatchObject({ filesTotal: 10, filesCompleted: 7, status: 'indexing' });
+    st.reset();
+  });
+
+  // #120: folders the daemon already indexed hydrate with their real totals.
+  it('hydrate maps expected_files and indexed status to full counts', async () => {
+    const { source } = cannedSource({ queues: [BUSY] });
+    source.readWorkspaces = vi.fn(async () => ({
+      ok: true as const,
+      data: [{
+        id: 'w1', name: 'Lumen',
+        folders: [{ id: 'f1', name: 'app', abs_path: '/code/app', status: 'indexed', expected_files: 42 }],
+      }],
+    }));
+    const st = new ScanState(source);
+    await st.attach();
+    expect(st.workspaces.items[0]!.folders[0]).toMatchObject({ filesTotal: 42, filesCompleted: 42, status: 'indexed' });
+    st.reset();
+  });
+
   it('attach is idempotent while attached', async () => {
     const { source, stream } = cannedSource({ queues: [BUSY] });
     const st = new ScanState(source);

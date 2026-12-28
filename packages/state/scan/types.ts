@@ -76,6 +76,8 @@ export interface ScanDaemonWorkspace {
     path?: string;
     kind?: string;
     status?: string;
+    /** Files the scan discovered for this folder (daemon `list_folders`). */
+    expected_files?: number;
     stack?: string[];
   }>;
 }

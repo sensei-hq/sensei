@@ -8,6 +8,9 @@
     const activities = scanState.activities;
 
     const notice = $derived(failureNotice('The scan failed', scanState.error));
+    const streamFaultNotice = $derived(
+        scanState.streamFault ? failureNotice('Live updates paused', scanState.streamFault) : null,
+    );
 
     // Task-status colors used by the right-panel folder list. Status
     // transitions queued → indexing → indexed (or → failed), each shown
@@ -45,6 +48,10 @@
                 class="mb-4 p-2.5 rounded-md bg-warning-soft text-xs text-on-warning-soft"
             >
                 Daemon unreachable — retrying…
+            </div>
+        {:else if streamFaultNotice}
+            <div class="mb-4">
+                <Notice size="inline" expanded {...streamFaultNotice} />
             </div>
         {/if}
 
