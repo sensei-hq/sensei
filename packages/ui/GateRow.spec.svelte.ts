@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { mountComponent } from '$lib/test-mount.js';
 import GateRowHarness from './GateRow.harness.svelte';
-import type { Component } from '$lib/health-types.js';
+import type { Component } from './health-types.js';
 
 let cleanup: Array<() => void> = [];
 afterEach(() => { cleanup.forEach((fn) => fn()); cleanup = []; });

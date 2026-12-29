@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { ComponentStatus } from '$lib/health-types.js';
+  import type { ComponentStatus } from './health-types.js';
   import Spinner from './Spinner.svelte';
-  import { componentStatusView } from '$lib/health-status';
+  import { componentStatusView } from './health-status.js';
 
   interface Props {
     status: ComponentStatus;
@@ -31,6 +31,6 @@
   {:else if view.glyph === 'spinner'}
     <Spinner size={innerSize} tone="accent" />
   {:else if view.glyph === 'mark'}
-    <span class="font-kanji text-accent leading-none" style="font-size: {Math.round(size * 0.6)}px;">?</span>
+    <span class="font-kanji {view.text} leading-none" style="font-size: {Math.round(size * 0.6)}px;">?</span>
   {/if}
 </span>

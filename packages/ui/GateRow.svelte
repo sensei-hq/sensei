@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Component } from '$lib/health-types.js';
+  import type { Component } from './health-types.js';
   import StatusIndicator from './StatusIndicator.svelte';
-  import { componentStatusView } from '$lib/health-status';
+  import { componentStatusView } from './health-status.js';
 
   interface Props {
     gate: Component;

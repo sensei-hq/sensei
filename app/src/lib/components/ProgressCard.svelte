@@ -1,6 +1,6 @@
 <script lang="ts">
   import Eyebrow from './Eyebrow.svelte';
-  import Spinner from './Spinner.svelte';
+  import { Spinner } from '@sensei/ui';
 
   /**
    * A reusable progress card: label + trailing estimate, a progress bar, an
