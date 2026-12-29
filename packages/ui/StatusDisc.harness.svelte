@@ -1,6 +1,6 @@
 <script lang="ts">
   import StatusDisc from './StatusDisc.svelte';
-  import type { ComponentStatus } from '$lib/health-types.js';
+  import type { ComponentStatus } from './health-types.js';
 
   let { status, size = 20 }: {
     status: ComponentStatus;
