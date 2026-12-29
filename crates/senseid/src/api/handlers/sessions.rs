@@ -272,7 +272,10 @@ pub(crate) async fn update_session_handler(
 
 /// Accepts a hook payload from any assistant and stores it in activity.assistant_events.
 /// Called by hook scripts (sensei-hook.ts or equivalent) for every event type.
-/// Returns 200 OK always — hook scripts must not block on errors.
+/// Returns 200 with an ack body once stored; a failed insert answers
+/// 503 so the forwarder dead-letters the event to the capture spool
+/// instead of losing it (#66). Hook scripts POST detached, so a
+/// non-2xx can never block the assistant.
 pub(crate) async fn ingest_hook_event(
     State(state): State<AppState>,
     Json(mut payload): Json<serde_json::Value>,
@@ -287,10 +290,14 @@ pub(crate) async fn ingest_hook_event(
     let f = sensei_engine::tasks::capture_drain::hook_event_fields(&payload);
     let ts = chrono::Utc::now().timestamp_millis();
 
-    // Always return 200 so a DB hiccup never blocks the hook — but DON'T
-    // swallow the error silently: a failing capture insert is exactly how
-    // capture dies invisibly (the bug the capture watchdog exists to catch).
-    // Log it so it's inspectable in the daemon log / public.logs.
+    // A failed insert answers 503 (#66): the forwarders dead-letter
+    // on non-2xx (curl --fail / response not ok), and the drain
+    // replays the event exactly once. Returning 200 here used to
+    // lose the event permanently — the insert failed, the forwarder
+    // saw success, and nothing spooled a copy. The side effects
+    // below are skipped on failure for the same reason: they are
+    // part of storing the event, and the drain applies them on
+    // import (its insert-if-absent dedupe keeps replay exactly-once).
     if let Err(e) = state
         .pg
         .insert_hook_event(&HookEventRow {
@@ -306,6 +313,10 @@ pub(crate) async fn ingest_hook_event(
         .await
     {
         tracing::warn!(error = %e, event_type = f.event_type, family = f.family, "ingest_hook_event: insert failed");
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "ok": false, "error": e })),
+        );
     }
 
     // What the event says about its session beyond its own row (a usage-mod
@@ -681,6 +692,34 @@ mod tests {
         };
         let Json(body) = hook_nudge(State(state), Json(serde_json::json!({}))).await;
         assert_eq!(body["nudge"], serde_json::json!(false));
+    }
+
+    // #66: a failed insert must answer 503, not 200 — the hook
+    // forwarders dead-letter on non-2xx, so 200-on-failure silently
+    // loses the event. The healthy path stays 200 with an ack body.
+    #[tokio::test]
+    async fn hook_event_insert_failure_answers_503() {
+        let Some(state) = make_state().await else {
+            return;
+        };
+        let payload = serde_json::json!({
+            "session_id": "sess-66",
+            "assistant_family": "claude",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "cwd": "/tmp",
+        });
+        let (status, Json(body)) =
+            super::ingest_hook_event(State(state.clone()), Json(payload.clone())).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body["ok"], serde_json::json!(true));
+
+        // Force the insert to fail: a closed pool errors every query,
+        // the same shape as pool exhaustion in production.
+        state.pg.pool().close().await;
+        let (status, Json(body)) = super::ingest_hook_event(State(state), Json(payload)).await;
+        assert_eq!(status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["ok"], serde_json::json!(false));
     }
 }
 
