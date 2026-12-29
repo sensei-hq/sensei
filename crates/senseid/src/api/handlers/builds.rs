@@ -25,6 +25,7 @@ const ROOT_KEY: &str = "builds_volume.root";
 const KEEP_DAYS_KEY: &str = "builds_volume.keep_days";
 const NODE_MODULES_KEY: &str = "builds_volume.link_node_modules";
 const JVM_TARGET_KEY: &str = "builds_volume.link_jvm_target";
+const SWIFT_BUILD_KEY: &str = "builds_volume.link_swift_build";
 
 /// `$HOME/Developer` — `link-build-dir`'s name root, whatever root
 /// discovery started from.
@@ -121,6 +122,7 @@ fn report(
     keep_config: Option<String>,
     node_modules_config: Option<String>,
     jvm_target_config: Option<String>,
+    swift_build_config: Option<String>,
 ) -> serde_json::Value {
     let volume = builds_volume::resolve_volume_root(root_config);
     let keep_days = builds_volume::effective_keep_days(keep_config);
@@ -211,6 +213,35 @@ fn report(
         })
         .collect();
 
+    let swift_build_opted_in = builds_volume::swift_build_opted_in(swift_build_config);
+    let mut swift_packages: Vec<PathBuf> = Vec::new();
+    for r in &roots {
+        for p in builds_volume::discover_swift_packages(r) {
+            if !swift_packages.contains(&p) {
+                swift_packages.push(p);
+            }
+        }
+    }
+    swift_packages.sort();
+    let swift_builds: Vec<serde_json::Value> = swift_packages
+        .iter()
+        .map(|pkg| {
+            let st = builds_volume::swift_build_status(pkg, &volume, &name_root);
+            let (kind, detail) = match &st.state {
+                builds_volume::SwiftBuildState::Linked => ("linked", serde_json::Value::Null),
+                builds_volume::SwiftBuildState::OtherLink(t) => {
+                    ("other_link", serde_json::json!(t))
+                }
+                builds_volume::SwiftBuildState::Tracked => ("tracked", serde_json::Value::Null),
+                builds_volume::SwiftBuildState::Unlinked { size_bytes } => {
+                    ("unlinked", serde_json::json!({ "size_bytes": size_bytes }))
+                }
+                builds_volume::SwiftBuildState::Absent => ("absent", serde_json::Value::Null),
+            };
+            optin_dir_json(kind, detail, pkg, &st.volume_folder)
+        })
+        .collect();
+
     serde_json::json!({
         "volume": volume,
         "volume_exists": volume.is_dir(),
@@ -219,6 +250,8 @@ fn report(
         "node_modules": node_modules,
         "jvm_target_opted_in": jvm_target_opted_in,
         "jvm_targets": jvm_targets,
+        "swift_build_opted_in": swift_build_opted_in,
+        "swift_builds": swift_builds,
         "volume_folders": folders,
         "reclaim_candidates": candidates.iter().map(|c| serde_json::json!({
             "path": c.path,
@@ -283,8 +316,19 @@ async fn compute_and_store(state: &AppState) -> Result<serde_json::Value, Status
         tracing::error!(error = %e, "builds status: jvm target config failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
+    let swift_build_config = state.pg.get_config(SWIFT_BUILD_KEY).await.map_err(|e| {
+        tracing::error!(error = %e, "builds status: swift build config failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     let computed = tokio::task::spawn_blocking(move || {
-        report(roots, root_config, keep_config, node_modules_config, jvm_target_config)
+        report(
+            roots,
+            root_config,
+            keep_config,
+            node_modules_config,
+            jvm_target_config,
+            swift_build_config,
+        )
     })
     .await
     .map_err(|e| {

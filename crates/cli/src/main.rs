@@ -2076,11 +2076,13 @@ fn builds_status_lines(d: &serde_json::Value) -> Vec<String> {
         format!("Volume: {volume} ({present})"),
         section("Workspaces", &items("workspaces")),
         format!(
-            "node_modules: {} (opted {}), jvm targets: {} (opted {})",
+            "node_modules: {} (opted {}), jvm targets: {} (opted {}), swift builds: {} (opted {})",
             items("node_modules").len(),
             if d["node_modules_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
             items("jvm_targets").len(),
             if d["jvm_target_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
+            items("swift_builds").len(),
+            if d["swift_build_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
         ),
         format!(
             "Reclaim: {} candidate(s), {} bytes reclaimable (keep {} day(s))",
@@ -2368,6 +2370,8 @@ mod tests {
             "node_modules": [{"state": {"kind": "absent"}}],
             "jvm_target_opted_in": false,
             "jvm_targets": [],
+            "swift_build_opted_in": true,
+            "swift_builds": [{"state": {"kind": "unlinked"}}],
             "reclaim_candidates": [{"path": "/Volumes/Builds/x"}],
             "reclaimable_bytes": 2048,
             "keep_days": 2,
@@ -2375,7 +2379,10 @@ mod tests {
         let lines = builds_status_lines(&d);
         assert_eq!(lines[0], "Volume: /Volumes/Builds (missing — run `sensei builds setup`)");
         assert_eq!(lines[1], "Workspaces: 3 (2 linked, 1 unlinked)");
-        assert_eq!(lines[2], "node_modules: 1 (opted in), jvm targets: 0 (opted out)");
+        assert_eq!(
+            lines[2],
+            "node_modules: 1 (opted in), jvm targets: 0 (opted out), swift builds: 1 (opted in)"
+        );
         assert_eq!(lines[3], "Reclaim: 1 candidate(s), 2048 bytes reclaimable (keep 2 day(s))");
     }
 
