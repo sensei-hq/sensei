@@ -149,6 +149,19 @@ export class WorkspacesSectionState {
   #saveTitle = $state<string | null>(null);
   #saveWhy = $state<string | null>(null);
 
+  /** Called after a mutation the daemon accepted, so the app-wide workspace
+   *  store re-reads (#115). Injected: the page wires appState's notify, which
+   *  also broadcasts to the other windows. */
+  readonly #onChanged: (() => void) | undefined;
+
+  constructor(onChanged?: () => void) {
+    this.#onChanged = onChanged;
+  }
+
+  #changed(): void {
+    this.#onChanged?.();
+  }
+
   /** Notice props for a rename or role save the daemon refused (packages/ui/notice.js). */
   get saveNotice() {
     return this.#saveTitle ? failureNotice(this.#saveTitle, this.#saveWhy) : null;
@@ -191,6 +204,8 @@ export class WorkspacesSectionState {
       this.renameError = `Could not rename ${previous}: ${failureReason(res.error)}`;
       this.#saveTitle = `Couldn't rename ${previous}`;
       this.#saveWhy = failureReason(res.error);
+    } else {
+      this.#changed();
     }
   }
 
@@ -210,6 +225,8 @@ export class WorkspacesSectionState {
       this.roleError = `Could not save the role for ${target.name}: ${failureReason(res.error)}`;
       this.#saveTitle = `Couldn't save the role for ${target.name}`;
       this.#saveWhy = failureReason(res.error);
+    } else {
+      this.#changed();
     }
   }
 
@@ -264,6 +281,7 @@ export class WorkspacesSectionState {
       );
     } else {
       delete this.candidates[workspaceId];
+      this.#changed();
     }
   }
 
@@ -286,6 +304,7 @@ export class WorkspacesSectionState {
     }
     delete this.candidates[workspaceId];
     await this.load(api);
+    this.#changed();
   }
 
   /** Merge one workspace into another (#19 2.1): the source workspace
@@ -311,6 +330,7 @@ export class WorkspacesSectionState {
       return;
     }
     await this.load(api);
+    this.#changed();
   }
 
   /** Load the watch roots once for the group-together picker; a failure
@@ -372,6 +392,7 @@ export class WorkspacesSectionState {
     }
     this.groupArmedId = null;
     await this.load(api);
+    this.#changed();
   }
 
   /** Load open proposals once; a failure is a Notice and leaves
@@ -408,6 +429,7 @@ export class WorkspacesSectionState {
       this.proposals = this.proposals.filter((p) => p.id !== proposal.id);
     }
     await this.load(api);
+    this.#changed();
   }
 
   /** Dismiss a proposal (#19 2.3): terminal — the same group will not

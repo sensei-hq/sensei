@@ -29,6 +29,20 @@ describe('loadImpactAcross', () => {
     expect([d.error, d.buckets]).toEqual(['Service Unavailable', null]);
   });
 
+  // #115: the page supplies appState's store list — the loader must not
+  // re-read it (a list read that would fail here proves the seam).
+  it('a supplied store list replaces the list read', async () => {
+    const d = await loadImpactAcross(
+      api({
+        tryListWorkspaces: async () => {
+          throw new Error('must not be called');
+        },
+      }),
+      [{ id: 'a', name: 'alpha' }],
+    );
+    expect([d.error, d.total]).toEqual([null, 1]);
+  });
+
   it('a workspace whose read failed is named, not dropped silently', async () => {
     const d = await loadImpactAcross(api({ tryGetWorkspaceImpact: async (id) => (id === 'b' ? down : ok([row('a-1', 'positive')])) }));
     expect([d.total, d.unread]).toEqual([1, [{ name: 'beta', reason: 'Service Unavailable' }]]);

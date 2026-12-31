@@ -27,7 +27,7 @@ export default defineConfig({
   server: { fs: { allow: ['.', '../packages'] } },
   test: {
     // e2e/lib: the inspect harness's own pure helpers (#284).
-    include: ['src/**/*.spec.ts', 'src/**/*.spec.svelte.ts', 'e2e/lib/**/*.spec.ts', '../packages/codemap/**/*.spec.ts', '../packages/codemap/**/*.spec.svelte.ts', '../packages/state/**/*.spec.ts', '../packages/state/**/*.spec.svelte.ts'],
+    include: ['src/**/*.spec.ts', 'src/**/*.spec.svelte.ts', 'e2e/lib/**/*.spec.ts', '../packages/codemap/**/*.spec.ts', '../packages/codemap/**/*.spec.svelte.ts', '../packages/state/**/*.spec.ts', '../packages/state/**/*.spec.svelte.ts', '../packages/ui/**/*.spec.ts', '../packages/ui/**/*.spec.svelte.ts'],
     // jsdom lacks browser APIs @rokkit/chart needs: window.matchMedia at barrel
     // load (AnimatedPlot → svelte/motion), and ResizeObserver for the library's
     // self-sizing chart wrappers. Stub both so chart component tests can run.

@@ -28,3 +28,14 @@ export {
 export { setStateDefaults, useStateDefaults } from './state-defaults.js';
 export { setGlyphMode, useGlyphMode } from './glyph-mode.js';
 export { setViewStates, useViewStates } from './view-states.js';
+// The setup/health ledger set (#109): gate rows every shell renders alike.
+export { default as GateRow } from './GateRow.svelte';
+export { default as StatusIndicator } from './StatusIndicator.svelte';
+export { default as StatusDisc } from './StatusDisc.svelte';
+export { default as Spinner } from './Spinner.svelte';
+export { componentStatusView } from './health-status.js';
+/** @typedef {import('./health-types.js').Component} Component */
+/** @typedef {import('./health-types.js').ComponentId} ComponentId */
+/** @typedef {import('./health-types.js').ComponentStatus} ComponentStatus */
+/** @typedef {import('./health-types.js').PackageManagerId} PackageManagerId */
+/** @typedef {import('./health-status.js').ComponentStatusView} ComponentStatusView */

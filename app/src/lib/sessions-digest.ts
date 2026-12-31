@@ -27,7 +27,8 @@ export const CHART_VARIANTS: ChartVariant[] = ['trend', 'stream', 'bands', 'toke
 export type MiniMode = 'numbers' | 'trend' | 'stream' | 'bands' | 'pulse';
 export const MINI_MODES: MiniMode[] = ['numbers', 'trend', 'stream', 'bands', 'pulse'];
 
-/** Time-window chips. Each refetches `/api/sessions?range=`. */
+/** Time-window chips. A view filter over the one widest store pull — switching
+ *  range never refetches (#113). */
 export type SessionRange = '7d' | '30d' | '90d';
 export const SESSION_RANGES: SessionRange[] = ['7d', '30d', '90d'];
 
@@ -249,6 +250,23 @@ export function buildDays(range: SessionRange, now: Date = new Date()): string[]
     out.push(dayKeyFromDate(d));
   }
   return out;
+}
+
+/** The sessions belonging to a day-axis window, input order kept. A measured
+ *  session (its `activeByHour` is present) belongs when any hour it happened in
+ *  files into the axis — the same filing the bands chart draws, so the list
+ *  and the chart cover one population. An unmeasured session files by the day
+ *  it ended (`completedAt`, else `startedAt`), the only placement it has. An
+ *  empty-but-present `activeByHour` is measured-with-no-hours: placed nowhere. */
+export function sessionsInWindow<
+  T extends Pick<SessionRow, 'startedAt' | 'completedAt' | 'activeByHour'>,
+>(rows: T[], days: string[]): T[] {
+  const axis = new Set(days);
+  return rows.filter((r) =>
+    r.activeByHour
+      ? r.activeByHour.some(([hour]) => axis.has(hourBucketDay(hour)))
+      : axis.has(dayKey(r.completedAt ?? r.startedAt)),
+  );
 }
 
 /** Median of a numeric list (0 for empty). */

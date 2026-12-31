@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use sensei_foundation::{
@@ -12,7 +12,6 @@ mod auth;
 mod auth_mode;
 mod doctor;
 mod managed;
-mod release;
 mod scaffold;
 mod tracker;
 
@@ -39,12 +38,6 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// Upgrade sensei's integration for ALL detected assistants — a flag alias
-    /// for the `upgrade` subcommand, so `sensei --upgrade` refreshes every ACP's
-    /// plugin/MCP in one shot after a sensei upgrade.
-    #[arg(long)]
-    upgrade: bool,
-
     /// Daemon base URL — `host:port` or full `http://host:port`.
     /// Precedence: this flag > SENSEI_DAEMON_URL env > 127.0.0.1:7744.
     #[arg(long, value_name = "URL")]
@@ -55,16 +48,8 @@ struct Cli {
 enum Commands {
     /// Forge credential — show its standing, or renew it in the browser
     Auth {
-        /// status | renew | renew-if-needed | approve  (default: status)
-        #[arg(default_value = "status")]
-        action: String,
-
-        /// Which persona's credential. Personas keep separate identities, and
-        /// each has its own token with its own expiry. Without it, `status` lists
-        /// every identity; `renew` and `approve` address the default identity —
-        /// the one owning the global git email.
-        #[arg(long)]
-        persona: Option<String>,
+        #[command(subcommand)]
+        cmd: Option<AuthCommands>,
     },
 
     /// Assistant/gateway auth modes: list current modes, or transition one
@@ -80,7 +65,9 @@ enum Commands {
         reason: Option<String>,
     },
 
-    /// Initialize sensei — sets up MCP, commands, skills, agents, mindsets
+    /// Initialize sensei for chosen assistants — first-time install of MCP,
+    /// commands, skills, agents, mindsets (refresh an existing install with
+    /// `upgrade`; diagnose/repair bootstrap state with `doctor --fix`)
     Init {
         /// Scope: user (global ~/.claude/) or project (repo .claude/)
         #[arg(long)]
@@ -150,6 +137,11 @@ enum Commands {
 
     /// Issue-tracker connections (Jira, GitLab, GitHub) for a workspace
     Tracker {
+        /// Workspace (uuid or exact name) — group-level, accepted before
+        /// or after the subcommand (#86).
+        #[arg(long, global = true)]
+        workspace: Option<String>,
+
         #[command(subcommand)]
         cmd: tracker::TrackerCmd,
     },
@@ -221,8 +213,10 @@ enum Commands {
         url: Option<String>,
     },
 
-    /// Diagnose bootstrap state: check + auto-fix dependencies with full
-    /// step-by-step trace output. Exits 0 if everything is healthy.
+    /// Diagnose and repair bootstrap state — daemon, database, builds
+    /// volume, engines, assistants — with full step-by-step trace output.
+    /// Exits 0 only when everything is healthy. (First-time install:
+    /// `init`; refresh after a sensei upgrade: `upgrade`.)
     Doctor {
         /// Attempt to auto-resolve failing adapters (reinstall plugin/marketplace).
         #[arg(long)]
@@ -233,37 +227,44 @@ enum Commands {
     /// assistant's sensei plugin/MCP so a new sensei binary doesn't leave a
     /// stale plugin behind. Claude Code runs `claude plugin update sensei`;
     /// file-based MCP assistants re-read their config on their own restart.
+    /// (First-time install: `init`; diagnose/repair: `doctor --fix`.)
     Upgrade {
         /// Target ACP (default: all detected). e.g. claude, cursor, zed
         #[arg(long)]
         acp: Option<String>,
     },
-
-    /// Release tooling (signing lives here, never in the daemon)
-    Release {
-        #[command(subcommand)]
-        cmd: ReleaseCommands,
-    },
 }
 
-/// `sensei release <cmd>` — release pipeline helpers.
-#[derive(Subcommand)]
-enum ReleaseCommands {
-    /// Sign an unsigned toggle manifest with a hex ed25519 secret key.
-    /// The key NEVER lives in the repo — release CI holds it as a secret.
-    SignManifest {
-        /// Path to the file holding the 64-hex-char secret key.
+/// `sensei auth <action>` subcommands (#86: real subcommands like every
+/// sibling command, not a stringly-typed positional). Bare `sensei auth`
+/// is `status` with no persona, as before.
+#[derive(Subcommand, Debug, PartialEq)]
+enum AuthCommands {
+    /// Show credential standing (every identity without --persona)
+    Status {
+        /// Which persona's credential. Personas keep separate identities, and
+        /// each has its own token with its own expiry. Without it, `status` lists
+        /// every identity.
         #[arg(long)]
-        key_file: String,
-        /// Unsigned manifest JSON (`{release, modules}`).
+        persona: Option<String>,
+    },
+    /// Renew the credential in the browser (default identity without --persona)
+    Renew {
+        /// Which persona's credential (default: the identity owning the global git email)
         #[arg(long)]
-        unsigned: String,
-        /// Where to write the signed manifest JSON.
+        persona: Option<String>,
+    },
+    /// Renew only when the credential is expired or not signed in
+    RenewIfNeeded {
+        /// Which persona's credential (default: the identity owning the global git email)
         #[arg(long)]
-        out: String,
-        /// Key id recorded on the signature.
+        persona: Option<String>,
+    },
+    /// Approve the pending authorization in the browser
+    Approve {
+        /// Which persona's credential (default: the identity owning the global git email)
         #[arg(long)]
-        key_id: String,
+        persona: Option<String>,
     },
 }
 
@@ -377,16 +378,9 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let _ = DAEMON_BASE.set(sensei_foundation::daemon_url_with_flag(cli.daemon_url.as_deref()));
 
-    // `sensei --upgrade` (flag form) — refresh every detected assistant, the
-    // same all-ACP fan-out as the `upgrade` subcommand with no --acp.
-    if cli.upgrade && cli.command.is_none() {
-        upgrade_cmd(None);
-        return ExitCode::SUCCESS;
-    }
-
     match cli.command {
         None => {
-            // No subcommand and no --upgrade → show help rather than erroring.
+            // No subcommand → show help rather than erroring.
             let _ = <Cli as clap::CommandFactory>::command().print_help();
             println!();
         }
@@ -405,25 +399,23 @@ fn main() -> ExitCode {
             };
             std::process::exit(code);
         }
-        Some(Commands::Auth { action, persona }) => {
-            let act = match action.as_str() {
-                "status" => auth::AuthAction::Status,
-                "renew" => auth::AuthAction::Renew,
-                "renew-if-needed" => auth::AuthAction::RenewIfNeeded,
-                "approve" => auth::AuthAction::Approve,
-                other => {
-                    eprintln!(
-                        "unknown action `{other}` — use status, renew, renew-if-needed, or approve"
-                    );
-                    std::process::exit(2);
-                }
-            };
-            let code = match (act, persona.as_deref()) {
+        Some(Commands::Auth { cmd }) => {
+            let code = match cmd {
+                // Bare `sensei auth` is status with no persona, as before.
+                None => auth::run_list(),
                 // Every identity, not just the `default` slot (#295).
-                (auth::AuthAction::Status, None) => auth::run_list(),
-                // No --persona: the daemon resolves the default identity (#296).
-                (auth::AuthAction::Approve, p) => auth::run_approve(p),
-                (act, p) => auth::run(act, p),
+                Some(AuthCommands::Status { persona }) => match persona.as_deref() {
+                    // No --persona: the daemon resolves the default identity (#296).
+                    None => auth::run_list(),
+                    p => auth::run(auth::AuthAction::Status, p),
+                },
+                Some(AuthCommands::Approve { persona }) => auth::run_approve(persona.as_deref()),
+                Some(AuthCommands::Renew { persona }) => {
+                    auth::run(auth::AuthAction::Renew, persona.as_deref())
+                }
+                Some(AuthCommands::RenewIfNeeded { persona }) => {
+                    auth::run(auth::AuthAction::RenewIfNeeded, persona.as_deref())
+                }
             };
             std::process::exit(code);
         }
@@ -454,7 +446,15 @@ fn main() -> ExitCode {
             restart_daemon(port.unwrap_or_else(|| cfg().daemon_port))
         }
         Some(Commands::Status) => daemon_cmd("status", None),
-        Some(Commands::Tracker { cmd }) => std::process::exit(tracker::run(cmd)),
+        Some(Commands::Tracker { workspace, cmd }) => {
+            let Some(workspace) = workspace else {
+                eprintln!(
+                    "error: --workspace is required (pass it before or after the tracker subcommand)"
+                );
+                return ExitCode::from(2);
+            };
+            std::process::exit(tracker::run(cmd, &workspace))
+        }
         Some(Commands::Scan { path, force }) => scan(&path, force),
         Some(Commands::Scaffold { what, path }) => scaffold_cmd(what, path.as_deref()),
         Some(Commands::Index { cmd }) => match cmd {
@@ -479,11 +479,6 @@ fn main() -> ExitCode {
         Some(Commands::AddLib { name, url }) => add_lib(&name, url.as_deref()),
         Some(Commands::Doctor { fix }) => return ExitCode::from(doctor::run(fix) as u8),
         Some(Commands::Upgrade { acp }) => upgrade_cmd(acp.as_deref()),
-        Some(Commands::Release { cmd }) => match cmd {
-            ReleaseCommands::SignManifest { key_file, unsigned, out, key_id } => {
-                return sign_manifest_cmd(&key_file, &unsigned, &out, &key_id);
-            }
-        },
     }
     ExitCode::SUCCESS
 }
@@ -506,8 +501,10 @@ fn client_with_timeout(secs: u64) -> reqwest::blocking::Client {
 }
 
 fn daemon_available() -> bool {
+    // /live, not /health: alive means answering, and the full component
+    // check behind /health legitimately takes seconds on Windows (#102).
     client()
-        .get(format!("{}/health", daemon_url()))
+        .get(format!("{}/live", daemon_url()))
         .send()
         .map(|r| r.status().is_success())
         .unwrap_or(false)
@@ -515,8 +512,23 @@ fn daemon_available() -> bool {
 
 fn daemon_bin() -> PathBuf {
     let name = cfg().daemon_binary();
-    if let Some(p) = sensei_foundation::util::which_binary(name) {
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    resolve_daemon_bin(sensei_foundation::util::which_binary(name), exe_dir.as_deref(), name)
+}
+
+/// PATH (or brew-prefix) hit first; then the binary beside this
+/// executable — the tarball layout, where `./sensei` runs from the
+/// extracted folder with `senseid` next to it but nothing on PATH (#70).
+/// Bare name last, so the spawn error still names what was missing.
+fn resolve_daemon_bin(found: Option<String>, exe_dir: Option<&Path>, name: &str) -> PathBuf {
+    if let Some(p) = found {
         return PathBuf::from(p);
+    }
+    if let Some(dir) = exe_dir {
+        let sibling = dir.join(name);
+        if sibling.exists() {
+            return sibling;
+        }
     }
     PathBuf::from(name)
 }
@@ -613,8 +625,9 @@ fn check_daemon_version(allow_restart: bool) {
 }
 
 fn get_daemon_version() -> String {
+    // /live carries the version without running the component check (#102).
     client()
-        .get(format!("{}/health", daemon_url()))
+        .get(format!("{}/live", daemon_url()))
         .send()
         .ok()
         .and_then(|r| r.json::<serde_json::Value>().ok())
@@ -1317,41 +1330,6 @@ fn remove_all(purge: bool) {
     } else {
         println!("\nData preserved. To reinstall: {SENSEI_BIN} init");
     }
-}
-
-// ── Release ───────────────────────────────────────────────────────────────
-
-/// Sign an unsigned toggle manifest. Reads the secret key + unsigned JSON,
-/// writes the signed manifest. Exits non-zero with the reason on stderr on
-/// any failure — release CI must fail loudly, never ship unsigned.
-fn sign_manifest_cmd(key_file: &str, unsigned: &str, out: &str, key_id: &str) -> ExitCode {
-    let key = match std::fs::read_to_string(key_file) {
-        Ok(k) => k,
-        Err(e) => {
-            eprintln!("sign-manifest: cannot read key file: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let manifest = match std::fs::read_to_string(unsigned) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("sign-manifest: cannot read manifest: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let signed = match release::sign_text(&manifest, &key, key_id) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("sign-manifest: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(e) = std::fs::write(out, signed) {
-        eprintln!("sign-manifest: cannot write output: {e}");
-        return ExitCode::from(2);
-    }
-    println!("signed {unsigned} -> {out} (key {key_id})");
-    ExitCode::SUCCESS
 }
 
 // ── Upgrade ───────────────────────────────────────────────────────────────
@@ -2098,11 +2076,13 @@ fn builds_status_lines(d: &serde_json::Value) -> Vec<String> {
         format!("Volume: {volume} ({present})"),
         section("Workspaces", &items("workspaces")),
         format!(
-            "node_modules: {} (opted {}), jvm targets: {} (opted {})",
+            "node_modules: {} (opted {}), jvm targets: {} (opted {}), swift builds: {} (opted {})",
             items("node_modules").len(),
             if d["node_modules_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
             items("jvm_targets").len(),
             if d["jvm_target_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
+            items("swift_builds").len(),
+            if d["swift_build_opted_in"].as_bool().unwrap_or(false) { "in" } else { "out" },
         ),
         format!(
             "Reclaim: {} candidate(s), {} bytes reclaimable (keep {} day(s))",
@@ -2236,21 +2216,66 @@ mod tests {
         }
     }
 
+    // #86 item 4: auth actions are real subcommands (like every sibling
+    // command), not a stringly-typed positional.
     #[test]
-    fn upgrade_flag_parses_as_all_acp_shortcut() {
-        // `sensei --upgrade` (flag form Dev asked for) → no subcommand, flag
-        // set → main dispatches upgrade_cmd(None) = all detected assistants.
-        let cli = Cli::parse_from(["sensei", "--upgrade"]);
-        assert!(cli.upgrade, "--upgrade flag set");
-        assert!(cli.command.is_none(), "flag form carries no subcommand");
+    fn auth_subcommands_parse_with_persona() {
+        let cli = Cli::parse_from(["sensei", "auth"]);
+        match cli.command {
+            Some(Commands::Auth { cmd: None }) => {}
+            _ => panic!("bare auth keeps status default"),
+        }
+        let cli = Cli::parse_from(["sensei", "auth", "status", "--persona", "p1"]);
+        match cli.command {
+            Some(Commands::Auth { cmd: Some(AuthCommands::Status { persona }) }) => {
+                assert_eq!(persona.as_deref(), Some("p1"))
+            }
+            _ => panic!("expected Auth status"),
+        }
+        let cli = Cli::parse_from(["sensei", "auth", "renew-if-needed"]);
+        match cli.command {
+            Some(Commands::Auth { cmd: Some(AuthCommands::RenewIfNeeded { .. }) }) => {}
+            _ => panic!("expected Auth renew-if-needed"),
+        }
+        assert!(
+            Cli::try_parse_from(["sensei", "auth", "bogus"]).is_err(),
+            "unknown auth action is a clap error, not a manual exit-2 string match"
+        );
+    }
+
+    // #86 item 5: --workspace is group-level on `tracker` (global), usable
+    // before or after the subcommand, instead of repeated per-subcommand.
+    #[test]
+    fn tracker_workspace_is_group_global() {
+        for argv in [
+            vec!["sensei", "tracker", "--workspace", "p", "sync"],
+            vec!["sensei", "tracker", "sync", "--workspace", "p"],
+        ] {
+            let cli = Cli::parse_from(&argv);
+            match cli.command {
+                Some(Commands::Tracker { workspace, .. }) => {
+                    assert_eq!(workspace.as_deref(), Some("p"), "{argv:?}")
+                }
+                _ => panic!("expected Tracker with workspace"),
+            }
+        }
     }
 
     #[test]
-    fn bare_invocation_has_no_command_and_no_upgrade() {
-        // `sensei` alone → help path (command None, upgrade false), never a panic.
+    fn upgrade_flag_alias_is_dropped() {
+        // #86 audit: `--upgrade` duplicated the `upgrade` subcommand (same
+        // all-ACP refresh). One spelling only — the subcommand.
+        assert!(
+            Cli::try_parse_from(["sensei", "--upgrade"]).is_err(),
+            "--upgrade flag alias must not parse anymore"
+        );
+    }
+
+    #[test]
+    fn bare_invocation_has_no_command() {
+        // `sensei` alone → help path (command None), never a panic.
         let cli = Cli::parse_from(["sensei"]);
         assert!(cli.command.is_none());
-        assert!(!cli.upgrade);
     }
 
     #[test]
@@ -2345,6 +2370,8 @@ mod tests {
             "node_modules": [{"state": {"kind": "absent"}}],
             "jvm_target_opted_in": false,
             "jvm_targets": [],
+            "swift_build_opted_in": true,
+            "swift_builds": [{"state": {"kind": "unlinked"}}],
             "reclaim_candidates": [{"path": "/Volumes/Builds/x"}],
             "reclaimable_bytes": 2048,
             "keep_days": 2,
@@ -2352,7 +2379,10 @@ mod tests {
         let lines = builds_status_lines(&d);
         assert_eq!(lines[0], "Volume: /Volumes/Builds (missing — run `sensei builds setup`)");
         assert_eq!(lines[1], "Workspaces: 3 (2 linked, 1 unlinked)");
-        assert_eq!(lines[2], "node_modules: 1 (opted in), jvm targets: 0 (opted out)");
+        assert_eq!(
+            lines[2],
+            "node_modules: 1 (opted in), jvm targets: 0 (opted out), swift builds: 1 (opted in)"
+        );
         assert_eq!(lines[3], "Reclaim: 1 candidate(s), 2048 bytes reclaimable (keep 2 day(s))");
     }
 
@@ -2641,5 +2671,44 @@ mod tests {
             }
             _ => panic!("expected Scaffold baseline command"),
         }
+    }
+
+    // ── #70 tarball sibling: senseid beside the sensei executable ──────────
+
+    #[test]
+    fn daemon_bin_prefers_path_over_sibling() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("senseid"), "").unwrap();
+        assert_eq!(
+            super::resolve_daemon_bin(
+                Some("/brew/bin/senseid".to_string()),
+                Some(dir.path()),
+                "senseid"
+            ),
+            std::path::PathBuf::from("/brew/bin/senseid")
+        );
+    }
+
+    #[test]
+    fn daemon_bin_falls_back_to_sibling_when_path_misses() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("senseid"), "").unwrap();
+        assert_eq!(
+            super::resolve_daemon_bin(None, Some(dir.path()), "senseid"),
+            dir.path().join("senseid")
+        );
+    }
+
+    #[test]
+    fn daemon_bin_is_bare_name_when_no_sibling_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            super::resolve_daemon_bin(None, Some(dir.path()), "senseid"),
+            std::path::PathBuf::from("senseid")
+        );
+        assert_eq!(
+            super::resolve_daemon_bin(None, None, "senseid"),
+            std::path::PathBuf::from("senseid")
+        );
     }
 }

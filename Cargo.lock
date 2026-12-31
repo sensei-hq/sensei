@@ -1541,8 +1541,8 @@ dependencies = [
 
 [[package]]
 name = "dojo-protocol"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "serde",
  "serde_json",
@@ -4559,7 +4559,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sensei-bootstrap"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "chrono",
  "sensei-foundation",
@@ -4575,11 +4575,10 @@ dependencies = [
 
 [[package]]
 name = "sensei-cli"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "chrono",
  "clap",
- "ed25519-dalek",
  "owo-colors",
  "reqwest 0.12.28",
  "sensei-bootstrap",
@@ -4612,8 +4611,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-engine"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "async-trait",
  "axum",
@@ -4658,8 +4657,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-foundation"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4696,8 +4695,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-indexer"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "async-trait",
  "cc",
@@ -4795,8 +4794,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-logger"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "chrono",
  "reqwest 0.12.28",
@@ -4809,7 +4808,7 @@ dependencies = [
 
 [[package]]
 name = "sensei-mcp"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "reqwest 0.12.28",
  "sensei-bootstrap",
@@ -4820,8 +4819,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-model"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4844,9 +4843,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sensei-sign-manifest"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ed25519-dalek",
+ "sensei-foundation",
+ "serde_json",
+]
+
+[[package]]
 name = "sensei-store"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4870,8 +4879,8 @@ dependencies = [
 
 [[package]]
 name = "sensei-transcript"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "chrono",
  "dirs",
@@ -4887,15 +4896,15 @@ dependencies = [
 
 [[package]]
 name = "sensei-transcript-formats"
-version = "0.29.49"
-source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.49#4486088862c812edaa5790d6a0eec40932537e27"
+version = "0.29.54"
+source = "git+https://github.com/sensei-hq/sensei-core.git?tag=core-v0.29.54#3e2e604e581da5510400c58a48fa297a91f2cf7c"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "senseid"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -7130,9 +7139,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.16.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eee682d202a77e4a9f3b2c2bdf48a7b28af5c08c34ddf66f98c93e5e39464285"
+checksum = "2da099b19fd41254aef284ef9072100ec53f8f456bad64bd819155c333253b0b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -7176,14 +7185,14 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.16.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adf1bd45a81a103745b1757754762a26e8cd01e4532e4d6c8ec431624b80d1d6"
+checksum = "6dc816465340e04d4ee24d162b2884cc783a034fa2ab235a7542a6cc6250abdb"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 2.0.117",
+ "syn 3.0.6",
  "zbus_names",
  "zvariant",
  "zvariant_utils",
@@ -7191,13 +7200,22 @@ dependencies = [
 
 [[package]]
 name = "zbus_names"
-version = "4.3.2"
+version = "4.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7074f3e50b894eac91750142016d30d0a89be8e67dbfd9704fb875825760e52d"
+checksum = "812a12be4ead7a59e18ea8f047d08add0066b73bc62fc1467066a2472ae088dd"
 dependencies = [
  "serde",
  "winnow 1.0.3",
  "zvariant",
+]
+
+[[package]]
+name = "zcheapstr"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -7288,40 +7306,41 @@ checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
 
 [[package]]
 name = "zvariant"
-version = "5.12.0"
+version = "5.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a192a0bde63360d77a7523c833d4b4ce6070a927e2c53246e4c540b1a3e27be0"
+checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
 dependencies = [
  "endi",
  "enumflags2",
  "serde",
  "winnow 1.0.3",
+ "zcheapstr",
  "zvariant_derive",
  "zvariant_utils",
 ]
 
 [[package]]
 name = "zvariant_derive"
-version = "5.12.0"
+version = "5.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90bc6cde9c01c511074be97f7ccb6c19d0da89e3f8662e812e999dcfd4638737"
+checksum = "ef2672456ba1cb54b5eaec136e63135b3c7495fb938e53b28a62e633496d486d"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 2.0.117",
+ "syn 3.0.6",
  "zvariant_utils",
 ]
 
 [[package]]
 name = "zvariant_utils"
-version = "3.4.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e8535915cfa75547e559d8c68e8139909a4aeee076831e4ef7fc59d8172c4d6"
+checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
 dependencies = [
  "proc-macro2",
  "quote",
  "serde",
- "syn 2.0.117",
+ "syn 3.0.6",
  "winnow 1.0.3",
 ]

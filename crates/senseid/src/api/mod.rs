@@ -1,3 +1,4 @@
+pub(crate) mod db_restart;
 pub(crate) mod diagram_cache;
 pub(crate) mod handlers;
 pub(crate) mod origin_guard;

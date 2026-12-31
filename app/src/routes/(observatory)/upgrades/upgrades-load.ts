@@ -40,7 +40,10 @@ export function toUpgrade(r: Recommendation, workspace: { id: string; name: stri
  *  • every workspace's pending, installable recommendations — a list that could
  *    not be read is the lane's error; a workspace whose read failed is named.
  */
-export async function loadUpgrades(api: UpgradesApi): Promise<{
+export async function loadUpgrades(
+  api: UpgradesApi,
+  cachedWorkspaces?: Array<{ id: string; name: string }> | null,
+): Promise<{
   dojoUpgrades: DojoUpgrade[];
   dojoUnread: number;
   dojoError: string | null;
@@ -49,7 +52,12 @@ export async function loadUpgrades(api: UpgradesApi): Promise<{
   unread: UnreadWorkspace[];
   localError: string | null;
 }> {
-  const [dojoRead, list] = await Promise.all([api.tryGetUpgrades(), api.tryListWorkspaces()]);
+  // The app-wide workspace store when the page supplies it (#115); the API
+  // read only on a cold cache.
+  const listRead = cachedWorkspaces
+    ? Promise.resolve({ ok: true as const, data: cachedWorkspaces })
+    : api.tryListWorkspaces();
+  const [dojoRead, list] = await Promise.all([api.tryGetUpgrades(), listRead]);
   const dojo = readOutcome(dojoRead);
   const lane = { dojoUpgrades: dojo.data?.artifacts ?? [], dojoUnread: dojo.data?.unread_count ?? 0, dojoError: dojo.error };
   if (!list.ok) return { ...lane, buckets: null, total: 0, unread: [], localError: failureReason(list.error) };

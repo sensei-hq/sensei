@@ -90,21 +90,18 @@ describe('scanClient — failures', () => {
 
 describe('scanEvents — the socket', () => {
   it('opens the scan event stream', () => {
-    let opened = '';
+    // Fetch-stream transport (#120): the socket opens by fetching the URL.
+    const calls: string[] = [];
     vi.stubGlobal(
-      'EventSource',
-      class {
-        constructor(url: string) {
-          opened = url;
-        }
-        close() {}
-        addEventListener() {}
-        removeEventListener() {}
-      },
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        calls.push(String(input));
+        return { ok: true, status: 200, body: new ReadableStream({ start() {} }) } as Response;
+      }),
     );
     const socket = scanEvents(BASE);
     const teardown = socket.subscribe(() => {});
-    expect(opened).toBe(`${BASE}/api/scan/events`);
+    expect(calls).toEqual([`${BASE}/api/scan/events`]);
     teardown();
     socket.destroy();
   });

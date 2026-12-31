@@ -95,6 +95,8 @@ pub fn create_router(state: AppState) -> Router {
         // Health
         .route("/health", get(health::health))
         .route("/api/health", get(health::health))
+        // Cheap liveness for status/CLI probes (#102) — no component check.
+        .route("/live", get(health::live))
         .route("/api/watcher/status", get(health::watcher_status))
         .route("/api/watcher/unregister", axum::routing::post(health::watcher_unregister))
         // Scan events (SSE)
@@ -690,6 +692,7 @@ pub fn create_degraded_router(db_url: String, error: String) -> Router {
     Router::new()
         .route("/health", get(health::health))
         .route("/api/health", get(health::health))
+        .route("/live", get(health::live))
         .fallback(move || {
             let msg = fallback_msg.clone();
             async move {
@@ -2126,6 +2129,68 @@ mod tests {
         };
         assert_eq!(icon(here)["available"], true);
         assert_eq!(icon(gone)["available"], false, "its folder is not on disk");
+    }
+
+    /// Availability and serving must agree on the folder set: an icon whose
+    /// file lives under a NESTED folder (a repo inside the workspace root,
+    /// kind `folder`, not a `git` root) is listed `available` — the list
+    /// checks every folder — so the serve route must look there too, or the
+    /// app requests an image that answers 404 (a favicon found under a nested
+    /// repo folder while no root folder carries it at that path).
+    #[tokio::test]
+    async fn an_image_icon_under_a_nested_folder_is_served_not_just_available() {
+        let (app, state) = test_app().await;
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("repo");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("logo.svg"), "<svg/>").unwrap();
+        let uniq = uuid::Uuid::new_v4();
+        let (pid, root_fid) = sensei_store::pg_store::test_support::seed_workspace_folder_at(
+            &state.pg,
+            &uniq,
+            &dir.path().to_string_lossy(),
+        )
+        .await;
+        // Membership since #210 flows through the folder's repository: the
+        // nested folder carries the root folder's repository_id, so the
+        // folder_workspaces view resolves it into this workspace.
+        let (rid,): (uuid::Uuid,) =
+            sqlx_core::query_as::query_as("SELECT repository_id FROM sensei.folders WHERE id = $1")
+                .bind(root_fid)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id) \
+             VALUES('00000000-0000-0000-0000-000000000001', 'folder'::sensei.folder_kind, 'repo', 'repo', $1, $2)",
+        )
+        .bind(nested.to_string_lossy().to_string())
+        .bind(rid)
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+        state
+            .pg
+            .set_workspace_icon(
+                &pid,
+                &serde_json::json!({"kind": "image", "value": "logo.svg", "source": "logo_file"}),
+            )
+            .await
+            .unwrap();
+
+        let (st, body) = req(app.clone(), "GET", "/api/workspaces", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let icon = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == pid.to_string())
+            .unwrap()["icon"]
+            .clone();
+        assert_eq!(icon["available"], true, "the nested folder carries the logo");
+
+        let (st, _) = req(app, "GET", &format!("/api/workspaces/{pid}/icon"), None).await;
+        assert_eq!(st, StatusCode::OK, "available must mean servable");
     }
 
     /// The workspace window reads its one workspace, not all of them (it loaded
@@ -4605,6 +4670,43 @@ mod tests {
             matches!(status, "ok" | "needs-action" | "checking" | "resolving"),
             "unexpected status {status}"
         );
+    }
+
+    /// `/live` is the cheap probe `senseid status` and the CLI use (#102):
+    /// version + uptime, and NO component check — the absence of
+    /// `components` is the proof, since `/health` carries five and takes
+    /// seconds on Windows (Podman VM calls behind a 3 s timeout).
+    #[tokio::test]
+    async fn live_skips_the_component_check() {
+        let (app, _) = test_app().await;
+        let resp =
+            app.oneshot(local_request().uri("/live").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json["version"].is_string(), "{json}");
+        assert!(json["uptime_seconds"].is_number(), "{json}");
+        assert!(json["pid"].is_number(), "{json}");
+        assert!(json.get("components").is_none(), "/live ran the component check: {json}");
+    }
+
+    /// Degraded mode serves `/live` too: the daemon is alive, only its
+    /// database is down — exactly the distinction `status` must report.
+    /// `/live` also carries the daemon's own pid (#72): `senseid stop`
+    /// uses it to end the daemon that answered, never a pid recycled
+    /// from a stale pid file.
+    #[tokio::test]
+    async fn live_is_served_while_degraded() {
+        let app = create_degraded_router(
+            "postgresql://localhost:5432/sensei".to_string(),
+            "pool timed out".to_string(),
+        );
+        let resp =
+            app.oneshot(local_request().uri("/live").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json["pid"].is_number(), "/live must report its pid: {json}");
     }
 
     /// With no provisioning supervisor (default build / non-embedded), the

@@ -169,6 +169,41 @@ assert_json "returns valid JSON" "$output" \
   "import sys,json; d=json.load(sys.stdin); assert 'additional_context' in d"
 rm -f "$fallback"
 
+# ── send_telemetry: a daemon HTTP error dead-letters too (#66) ─────────────
+# curl without --fail exits 0 on a 503, so the event was acknowledged by
+# nobody and spooled nowhere. A scoped fake daemon answering 503 must
+# land the event in the JSONL fallback exactly like an unreachable one.
+# The muse dispatcher fans out per hook id, so this drives send_telemetry
+# directly — the function the fix touches.
+
+echo ""
+echo "=== send_telemetry (HTTP error dead-letters) ==="
+
+rm -f "$fallback"
+ERR_PORT=18092
+python3 -c '
+import http.server, sys
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = b"{\"ok\":false,\"error\":\"forced\"}"
+        self.send_response(503); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+' "$ERR_PORT" &
+FAKE_PID=$!
+sleep 0.3
+HOME="$TEMP_HOME" SENSEI_DAEMON_URL="http://127.0.0.1:${ERR_PORT}" \
+  bash -c 'source "$1"; send_telemetry "$2"' _ "$SCRIPT_DIR/_lib.sh" \
+  '{"event_type":"Notification","session_id":"err66"}'
+sleep 0.3
+kill "$FAKE_PID" 2>/dev/null || true
+wait "$FAKE_PID" 2>/dev/null || true
+assert_true "a 503 from the daemon dead-letters the event to the capture spool" \
+  "$([ -s "$fallback" ] && echo true || echo false)"
+rm -f "$fallback"
+
 # ── MCP server command ────────────────────────────────────────────────────────
 echo "=== mcp server command ==="
 assert_true "the MCP server is started as sensei-mcp, with no launcher script" \

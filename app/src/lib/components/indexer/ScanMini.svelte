@@ -47,6 +47,9 @@
                 onclick={() => (scanState.expanded = true)}
             >
                 <span class="block text-xs font-mono text-ink-soft tabular-nums">{summary}</span>
+                {#if scanState.streamFault}
+                    <span class="block text-xs text-warning mt-0.5">stream paused — reconnecting…</span>
+                {/if}
                 {#if pct !== null}
                     <span class="block h-1 bg-paper-mute rounded-sm overflow-hidden mt-1.5">
                         <span

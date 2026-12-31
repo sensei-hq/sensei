@@ -203,10 +203,14 @@ describe('the shell body is a flex column, so fill panes are bounded (#118)', ()
 		expect(bodyRule(readOrEmpty('../packages/ui/screen-shell.css'))).toMatch(
 			/flex-direction\s*:\s*column/,
 		);
+		expect(bodyRule(readOrEmpty('../packages/ui/screen-shell.css'))).toMatch(
+			/scrollbar-gutter\s*:\s*stable/,
+		);
 	});
 
 	it('the app stylesheet carries the same rule for a raw rokkit shell', () => {
 		expect(bodyRule(readOrEmpty('src/app.css'))).toMatch(/display\s*:\s*flex/);
 		expect(bodyRule(readOrEmpty('src/app.css'))).toMatch(/flex-direction\s*:\s*column/);
+		expect(bodyRule(readOrEmpty('src/app.css'))).toMatch(/scrollbar-gutter\s*:\s*stable/);
 	});
 });

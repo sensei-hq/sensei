@@ -19,8 +19,15 @@ export interface WorkspacesIndexApi {
  * fan-out — dormant and archived cards show neither an FTR stat nor a warning
  * dot. That collapses the fan-out from 2×N to 2×(active few).
  */
-export async function loadWorkspacesIndex(api: WorkspacesIndexApi) {
-  const list = await api.tryListWorkspaces();
+export async function loadWorkspacesIndex(
+  api: WorkspacesIndexApi,
+  cachedWorkspaces?: WorkspaceListItem[] | null,
+) {
+  // The app-wide workspace store when the page supplies it (#115); the API
+  // read only on a cold cache.
+  const list = cachedWorkspaces
+    ? { ok: true as const, data: cachedWorkspaces }
+    : await api.tryListWorkspaces();
   if (!list.ok) return { buckets: null, error: failureReason(list.error) };
   const cards = await Promise.all(
     list.data.map(async (p) => {

@@ -141,4 +141,5 @@ button {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    scrollbar-gutter: stable;
 }

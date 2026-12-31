@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-import { SessionsDigestState, sessionsFetcher, loadSessionsDigest, type DigestRead } from './sessions-digest.svelte.js';
-import type { ApiResult } from './api.js';
+import { SessionsDigestState, sessionsFetcher, loadSessionsDigest } from './sessions-digest.svelte.js';
 import type { HourActivity, SessionRow } from '$lib/types.js';
 
 const ok = <T,>(data: T) => ({ ok: true as const, data });
@@ -63,33 +62,76 @@ describe('SessionsDigestState — chart + mini-cycler', () => {
   });
 });
 
-describe('SessionsDigestState — range refetch', () => {
-  it('refetches, swaps the rows, moves the axis, and toggles loading', async () => {
-    let resolve!: (r: ApiResult<DigestRead>) => void;
-    const fetcher = vi.fn(
-      (_range: '7d' | '30d' | '90d') => new Promise<ApiResult<DigestRead>>((r) => (resolve = r)),
+describe('SessionsDigestState — range is a view filter over one store', () => {
+  const dayHour = (daysAgo: number) => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - daysAgo);
+    return Math.floor(d.getTime() / 3_600_000);
+  };
+  const isoDaysAgo = (n: number) => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - n);
+    return d.toISOString();
+  };
+
+  it('switching range filters the seeded store locally — the fetcher is never called', async () => {
+    const fetcher = vi.fn(none);
+    const s = new SessionsDigestState(
+      fetcher,
+      [
+        wire({ id: 'now', startedAt: isoDaysAgo(0) }),
+        wire({ id: 'ten', startedAt: isoDaysAgo(10), completedAt: isoDaysAgo(9) }),
+      ],
+      '7d',
     );
-    const s = new SessionsDigestState(fetcher, [wire({ id: 'a' })], '7d');
+    expect(s.sessions.map((x) => x.id)).toEqual(['now']);
 
-    const pending = s.setRange('30d');
-    // Range + loading flip synchronously; the fetch is in flight.
+    await s.setRange('30d');
     expect(s.range).toBe('30d');
-    expect(s.loading).toBe(true);
-    expect(fetcher).toHaveBeenCalledWith('30d');
-
-    resolve(read([wire({ id: 'b' }), wire({ id: 'c' })]));
-    await pending;
-
-    expect(s.loading).toBe(false);
-    expect(s.sessions.map((x) => x.id)).toEqual(['b', 'c']);
     expect(s.days).toHaveLength(30);
+    expect(s.sessions.map((x) => x.id)).toEqual(['now', 'ten']);
+    expect(s.loading).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('is a no-op when the range is unchanged — no redundant round-trip', async () => {
+  it('setting the same range is a no-op', async () => {
     const fetcher = vi.fn(none);
     const s = new SessionsDigestState(fetcher, [], '7d');
     await s.setRange('7d');
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  // The reported symptom (#113): 30d showed points inside the last 7 days
+  // that the 7d window lacked, collapsing it to one dot. From one store the
+  // shared days are identical in every view by construction.
+  it('the last 7 days read identically in the 7d and 30d views', async () => {
+    const hours: HourActivity[] = [
+      [dayHour(2), 3, 0, null, null],
+      [dayHour(0), 4, 1, 100, 10],
+    ];
+    const s = new SessionsDigestState(vi.fn(none), [], '7d', null, hours);
+    const week = s.turnDays;
+    expect(week.filter((d) => d.ftr != null)).toHaveLength(2);
+
+    await s.setRange('30d');
+    expect(s.turnDays.slice(-7)).toEqual(week);
+  });
+
+  it('files a session by its measured hours when it has them, else by when it ended', () => {
+    const s = new SessionsDigestState(
+      none,
+      [
+        wire({ id: 'measured-recent', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(0), activeByHour: [[dayHour(1), 30 * 60_000, 0]] }),
+        wire({ id: 'measured-old', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(15), activeByHour: [[dayHour(15), 30 * 60_000, 0]] }),
+        wire({ id: 'unmeasured-ended-recent', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(1), activeByHour: null }),
+        wire({ id: 'unmeasured-ended-old', startedAt: isoDaysAgo(40), completedAt: isoDaysAgo(35), activeByHour: null }),
+      ],
+      '7d',
+    );
+    expect(s.enriched.map((x) => x.id)).toEqual(['measured-recent', 'unmeasured-ended-recent']);
+    expect(s.totals.count).toBe(2);
   });
 });
 
@@ -101,17 +143,18 @@ describe('SessionsDigestState — a failed read', () => {
     expect([s.error, s.sessions]).toEqual(['Service Unavailable', []]);
   });
 
-  it('a failed range switch is an error, and drops the previous range\'s rows', async () => {
+  it('a failed retry is an error, and drops the store\'s rows', async () => {
     const s = new SessionsDigestState(async () => down, [wire({ id: 'a' })], '7d');
-    await s.setRange('90d');
-    expect([s.error, s.sessions, s.loading, s.range]).toEqual(['Service Unavailable', [], false, '90d']);
+    await s.retry();
+    expect([s.error, s.sessions, s.loading, s.range]).toEqual(['Service Unavailable', [], false, '7d']);
   });
 
-  it('retry() re-reads the current range and clears the error', async () => {
+  it('retry() re-pulls the widest store and clears the error', async () => {
     const fetcher = vi.fn(async () => read([wire({ id: 'b' })]));
     const s = new SessionsDigestState(fetcher, null, '30d', 'Service Unavailable');
     await s.retry();
-    expect(fetcher).toHaveBeenCalledWith('30d');
+    expect(fetcher).toHaveBeenCalledWith('90d');
+    // The 30d view filters the fresh store; the new row started today.
     expect([s.error, s.sessions.map((x) => x.id)]).toEqual([null, ['b']]);
   });
 });
@@ -132,17 +175,17 @@ describe('sessionsFetcher', () => {
   });
 });
 
-// A Sessions page opens on the workspace's recency (user, 2026-10-28): the widest window is
-// read to find the newest session, then the chosen range is read from the server.
+// A Sessions page opens on the workspace's recency (user, 2026-10-28): the widest pull
+// finds the newest session and seeds the store; the chosen range is the initial view.
 describe('loadSessionsDigest — the range follows recency', () => {
   const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
-  it('opens on 30 days when the newest session is ten days old, read from the server', async () => {
+  it('opens on 30 days when the newest session is ten days old — one widest pull, no second fetch', async () => {
     const asked: string[] = [];
     const rows = [wire({ id: 'old', startedAt: daysAgo(10) })];
     const fetcher = vi.fn(async (range: string) => { asked.push(range); return read(rows); });
     const d = await loadSessionsDigest(fetcher);
-    expect(asked).toEqual(['90d', '30d']);
+    expect(asked).toEqual(['90d']);
     expect(d.range).toBe('30d');
     expect(d.sessions).toEqual(rows);
     expect(d.error).toBeNull();
@@ -178,12 +221,15 @@ describe('SessionsDigestState — activity', () => {
 });
 
 describe('SessionsDigestState — turn days', () => {
-  it('derives each day\'s turns from the hours, and a range change re-reads them', async () => {
+  it('derives each day\'s turns from the store\'s hours, unchanged by a range switch', async () => {
     const hour = Math.floor(Date.now() / 3_600_000);
-    const s = new SessionsDigestState(async () => read([], [[hour, 9, 0, null, null]]), [], '7d', null, [[hour, 4, 1, 100, 10]]);
+    const fetcher = vi.fn(async () => read([], [[hour, 9, 0, null, null]]));
+    const s = new SessionsDigestState(fetcher, [], '7d', null, [[hour, 4, 1, 100, 10]]);
     expect(s.turnDays.at(-1)).toMatchObject({ turns: 4, corrections: 1, ftr: 0.75, tokens: 110 });
     await s.setRange('30d');
     expect(s.turnDays).toHaveLength(30);
-    expect(s.turnDays.at(-1)).toMatchObject({ turns: 9, tokens: null });
+    // Same store, wider axis — the day still reads 4 turns, not a refetch's 9.
+    expect(s.turnDays.at(-1)).toMatchObject({ turns: 4, corrections: 1, ftr: 0.75, tokens: 110 });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

@@ -15,13 +15,20 @@ export interface ImpactApi {
  * that could not be read is the page's error; a workspace whose read failed is
  * named in `unread` — not counted as a workspace with nothing measured (#288).
  */
-export async function loadImpactAcross(api: ImpactApi): Promise<{
+export async function loadImpactAcross(
+  api: ImpactApi,
+  cachedWorkspaces?: Array<{ id: string; name: string }> | null,
+): Promise<{
   buckets: ImpactBuckets | null;
   total: number;
   unread: UnreadWorkspace[];
   error: string | null;
 }> {
-  const list = await api.tryListWorkspaces();
+  // The app-wide workspace store when the page supplies it (#115); the API
+  // read only on a cold cache.
+  const list = cachedWorkspaces
+    ? { ok: true as const, data: cachedWorkspaces }
+    : await api.tryListWorkspaces();
   if (!list.ok) return { buckets: null, total: 0, unread: [], error: failureReason(list.error) };
   const { read, unread } = await fanOutWorkspaces(list.data, (p) => api.tryGetWorkspaceImpact(p.id));
   const rows = read.flatMap(({ workspace, data }) => data.map((r) => toImpactRow(r, workspace)));

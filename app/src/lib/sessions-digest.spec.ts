@@ -22,7 +22,7 @@ import {
   activeMinutes,
   CHART_VARIANTS,
   MINI_MODES,
-  SESSION_RANGES, rollingFtr, recencyRange, labelStride, bandsView, activityByDay, unmeasuredLine, sessionSpans, turnsByDay, axisTicks } from './sessions-digest.js';
+  SESSION_RANGES, rollingFtr, recencyRange, labelStride, bandsView, activityByDay, unmeasuredLine, sessionSpans, sessionsInWindow, turnsByDay, axisTicks } from './sessions-digest.js';
 
 // Fixed reference "now" (local July 8 2026, noon) so relative labels + day
 // buckets are deterministic regardless of the runner's timezone.
@@ -381,6 +381,37 @@ describe('activityByDay', () => {
     const a = activityByDay([old, unknown], days, NOW);
     expect(a.days.every((d) => d.agentMins === 0 && d.userMins === 0)).toBe(true);
     expect(a.unmeasured).toBe(1);
+  });
+});
+
+describe('sessionsInWindow', () => {
+  const week = buildDays('7d', NOW);
+  const ids = (rows: SessionRow[]) => sessionsInWindow(rows, week).map((r) => r.id);
+
+  it('files a measured session by its hours, not its start or end day', () => {
+    const rows = [
+      wire({ id: 'worked-in-week', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(15), activeByHour: [[hourOf(1, 10), 60_000, 0]] }),
+      wire({ id: 'ended-in-week-only-on-paper', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(0), activeByHour: [[hourOf(15, 10), 60_000, 0]] }),
+    ];
+    expect(ids(rows)).toEqual(['worked-in-week']);
+  });
+
+  it('files an unmeasured session by the day it ended, then by its start', () => {
+    const rows = [
+      wire({ id: 'ended', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(2), activeByHour: null }),
+      wire({ id: 'open-recent-start', startedAt: isoDaysAgo(3), completedAt: null, activeByHour: null }),
+      wire({ id: 'open-old-start', startedAt: isoDaysAgo(20), completedAt: null, activeByHour: null }),
+      wire({ id: 'ended-old', startedAt: isoDaysAgo(20), completedAt: isoDaysAgo(10), activeByHour: null }),
+    ];
+    expect(ids(rows)).toEqual(['ended', 'open-recent-start']);
+  });
+
+  it('places measured-with-no-hours and unparseable rows nowhere', () => {
+    const rows = [
+      wire({ id: 'measured-empty', activeByHour: [] }),
+      wire({ id: 'garbage-time', startedAt: 'not-a-date', completedAt: null, activeByHour: null }),
+    ];
+    expect(ids(rows)).toEqual([]);
   });
 });
 
