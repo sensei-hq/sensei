@@ -438,6 +438,29 @@ export async function clickAndExpectNav(
 export { shot } from './lib/shot';
 
 /**
+ * Evaluate, retrying harness timeouts. An evaluate landing while the webview
+ * is mid-navigation (boot splash → health → observatory) stalls until the
+ * 30s cap and reads as a wedge; the same script succeeds once the document
+ * settles. Only timeout-shaped failures retry — a real script error throws
+ * on the first attempt.
+ */
+async function evalWithRetry(
+  tauriPage: { evaluate: (script: string) => Promise<unknown> },
+  script: string,
+  tries = 5,
+): Promise<unknown> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await tauriPage.evaluate(script);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/timeout/i.test(msg) || attempt >= tries) throw e;
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+  }
+}
+
+/**
  * Record what the browser console would show as an error (user, 2026-10-27:
  * keep track of console errors): `console.error`, uncaught errors, unhandled
  * rejections, a fetch that fails or answers non-2xx, and a resource (an `<img>`,
@@ -445,7 +468,7 @@ export { shot } from './lib/shot';
  * the client, so the window and its hooks survive navigation. Idempotent.
  */
 export async function watchConsole(tauriPage: { evaluate: (script: string) => Promise<unknown> }): Promise<void> {
-  await tauriPage.evaluate(`(function () {
+  await evalWithRetry(tauriPage, `(function () {
     if (window.__consoleWatch) return 1;
     window.__consoleWatch = true;
     window.__consoleErrors = [];
@@ -478,7 +501,8 @@ export async function watchConsole(tauriPage: { evaluate: (script: string) => Pr
 export async function takeConsoleErrors(
   tauriPage: { evaluate: (script: string) => Promise<unknown> },
 ): Promise<Array<{ kind: string; text: string; at: string }>> {
-  const json = (await tauriPage.evaluate(
+  const json = (await evalWithRetry(
+    tauriPage,
     `JSON.stringify((window.__consoleErrors || []).splice(0))`,
   )) as string;
   return JSON.parse(json || '[]');

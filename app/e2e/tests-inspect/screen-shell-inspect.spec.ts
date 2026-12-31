@@ -118,6 +118,12 @@ const FRESH = {
 /** Navigate (once, anchor click — no reload in WKWebView) and wait for the new
  *  screen's scroller to be in the DOM and unprobed. */
 async function openScreen(page: Page, route: string, kind: Kind) {
+  // The path before the click: a fresh scroller only counts once navigation
+  // has MOVED (to the target, or through a redirect to its final route).
+  // Returning on the previous screen's still-unmarked body made the probe
+  // measure that screen and fail a healthy route with its overflow (#118
+  // inspect flake: metrics/churn_rate probed observatory.today at `/`).
+  const startPath = (await page.evaluate('location.pathname').catch(() => '')) as string;
   await page.evaluate(`(() => {
     const a = document.createElement('a');
     a.href = ${JSON.stringify(route)};
@@ -128,6 +134,7 @@ async function openScreen(page: Page, route: string, kind: Kind) {
   const fresh = FRESH[kind];
   const targetPath = route.split('?')[0];
   let atTargetSince = 0;
+  let movedSince = 0;
   for (const until = Date.now() + 75_000; Date.now() < until; ) {
     // A page busy mounting (a diagram lays its graph out on the main thread) cannot
     // answer; that is "not yet", not a failure.
@@ -138,14 +145,22 @@ async function openScreen(page: Page, route: string, kind: Kind) {
       .catch(() => null)) as string | null;
     if (state) {
       const { at, fresh: hasFresh } = JSON.parse(state) as { at: string; fresh: boolean };
-      if (hasFresh) return;
+      if (hasFresh && at === targetPath) return;
+      // Redirected route (bare diagrams → its default lens): accept the fresh
+      // scroller once the path has moved off the start path and settled.
+      if (hasFresh && at !== startPath) {
+        movedSince ||= Date.now();
+        if (Date.now() - movedSince > 1_000) return;
+      } else {
+        movedSince = 0;
+      }
       // A same-template parameter switch (metrics/<key> → metrics/<other>)
       // reuses the probed body node: the path moves but no fresh scroller
       // mounts. Once the path has settled on the target, unmark the reused
       // scroller so this screen is probed in its own right.
       if (at === targetPath) {
         atTargetSince ||= Date.now();
-        if (Date.now() - atTargetSince > 2_000) {
+        if (Date.now() - atTargetSince > 5_000) {
           await page.evaluate(
             `document.querySelectorAll('[data-probed]').forEach((el) => el.removeAttribute('data-probed'))`,
           );
@@ -164,10 +179,14 @@ async function openScreen(page: Page, route: string, kind: Kind) {
 }
 
 // ─── Probes (run inside the webview; each marks its scroller probed) ────────
+// Body selection takes the LAST unmarked shell body, not the first: during a
+// SPA swap the previous screen's body can still be mounted (and unmarked by
+// openScreen's fallback) ahead of the new one — probing it measured the old
+// screen and failed a healthy route (diagrams/schema after the canvases).
 
 /** Flow shell screen: spacer in the body, body scrolls, header stays, main never scrolls. */
 const FLOW_PROBE = `(() => {
-  const body = document.querySelector('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])');
+  const body = ((() => { const m = [...document.querySelectorAll('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])')]; return m[m.length - 1] ?? null; })());
   const screen = body?.closest('[data-component="screen"]') ?? body?.closest('[data-screen-shell]');
   const header = screen?.querySelector(':scope > [data-component="screen-header"]')
     ?? screen?.querySelector(':scope > [data-screen-header]');
@@ -197,7 +216,7 @@ const FLOW_PROBE = `(() => {
  *  while the shell body itself does not move. A pane whose height is indefinite
  *  expands past the viewport (bounded=false) — the #118 fill defeat. */
 const PANE_PROBE = `(() => {
-  const body = document.querySelector('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])');
+  const body = ((() => { const m = [...document.querySelectorAll('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])')]; return m[m.length - 1] ?? null; })());
   if (!body) return null;
   // Marked probed only once a pane is found (below): a screen still loading
   // must stay re-probeable, so the caller retries while this reports not found.
@@ -206,7 +225,15 @@ const PANE_PROBE = `(() => {
     return (s.overflowY === 'auto' || s.overflowY === 'scroll') && el.clientHeight > 0;
   });
   const pane = panes.find((el) => el.scrollHeight >= el.clientHeight) ?? panes[0];
-  if (!pane) return { paneFound: false, paneScrolled: 0, paneBounded: false, bodyScrolled: body.scrollTop };
+  // No pane: report the body's own overflow too. A fill screen in a steady
+  // short state (loading / error / none — e.g. the schema read failing under
+  // daemon skew) has nothing to scroll and must not fail as blocked; only
+  // content that OVERFLOWS the body without an inner pane is blocked.
+  if (!pane) return { paneFound: false, paneScrolled: 0, paneBounded: false, bodyScrolled: body.scrollTop, bodyOverflow: body.scrollHeight - body.clientHeight,
+    dbg: { innerH: innerHeight, path: location.pathname, bodies: document.querySelectorAll('[data-screen-body]').length,
+      shell: (() => { const sh = body.closest('[data-screen-shell]'); return sh ? { view: sh.getAttribute('data-view'), kids: [...sh.children].map((c) => Math.round(c.getBoundingClientRect().height)) } : null; })(),
+      states: ['schema-loading', 'schema-error', 'schema-none', 'schema-layout', 'schema-screen', 'diagram-budget'].map((t) => t + '=' + !!document.querySelector('[data-testid="' + t + '"]')).join(' '),
+      desc: [...body.querySelectorAll('*')].slice(0, 10).map((e) => (e.getAttribute('data-testid') || e.tagName) + ':' + e.clientHeight + '/' + getComputedStyle(e).overflowY).join(' ') } };
   body.setAttribute('data-probed', '');
   const rect = pane.getBoundingClientRect();
   const spacer = document.createElement('div');
@@ -222,12 +249,16 @@ const PANE_PROBE = `(() => {
   };
   pane.scrollTop = 0;
   spacer.remove();
+  // A just-mounted pane can clamp the scrollTop set above before WebKit has
+  // its overflow (scroll read back 0 while a settled pane scrolls fine):
+  // unmark so the caller's retry re-probes this body instead of failing it.
+  if (out.paneScrolled !== 1500) body.removeAttribute('data-probed');
   return out;
 })()`;
 
 /** Canvas fill screen: the canvas box fills the body but stays in the viewport. */
 const canvasProbe = (testid: string) => `(() => {
-  const body = document.querySelector('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])');
+  const body = ((() => { const m = [...document.querySelectorAll('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])')]; return m[m.length - 1] ?? null; })());
   if (!body) return null;
   const canvas = body.querySelector('[data-testid="${testid}"]');
   if (!canvas) return { canvasBounded: false, canvasFills: false };
@@ -368,7 +399,9 @@ test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (
       // The canvas mounts after its data load; retry while it is absent (the
       // probe leaves the body unprobed until the canvas is found).
       let r = (await tauriPage.evaluate(canvasProbe(canvasId))) as Probe & { canvasBounded?: boolean; canvasFills?: boolean };
-      for (let i = 0; r && 'canvasBounded' in r && !r.canvasBounded && i < 20; i++) {
+      // Retry also on a missing result: a probe landing during the navigation
+      // DOM swap sees no body yet (null), which must not end the wait early.
+      for (let i = 0; (!r || !('canvasBounded' in r) || !r.canvasBounded) && i < 20; i++) {
         await new Promise((res) => setTimeout(res, 1_500));
         r = (await tauriPage.evaluate(canvasProbe(canvasId))) as Probe & { canvasBounded?: boolean; canvasFills?: boolean };
       }
@@ -381,13 +414,15 @@ test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (
       // Panes mount after their data loads (the schema diagram lays out on the
       // main thread); retry while none is found — the probe leaves the body
       // unprobed until a pane appears.
-      let r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number };
-      for (let i = 0; r && 'paneFound' in r && !r.paneFound && i < 24; i++) {
+      let r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number; bodyOverflow?: number; dbg?: unknown };
+      // Retry also on a missing result (see canvas branch): a null during the
+      // navigation swap must not fail a screen that mounts moments later.
+      for (let i = 0; (!r || !('paneFound' in r) || !r.paneFound || r.paneScrolled !== 1500) && i < 24; i++) {
         await new Promise((res) => setTimeout(res, 1_500));
-        r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number };
+        r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number; bodyOverflow?: number; dbg?: unknown };
       }
       if (!r || !('paneFound' in r)) return failures.push(`${route}: no fill-pane probe result`);
-      if (!r.paneFound) failures.push(`${route}: fill screen has no inner pane scroller`);
+      if (!r.paneFound && (r.bodyOverflow ?? 0) > 1) failures.push(`${route}: fill screen content overflows the shell body with no inner pane scroller (overflow=${r.bodyOverflow}px) dbg=${JSON.stringify((r as { dbg?: unknown }).dbg ?? null)}`);
       else if (r.paneScrolled !== 1500) failures.push(`${route}: fill pane did not scroll (scrollTop=${r.paneScrolled})`);
       if (r.paneFound && !r.paneBounded) failures.push(`${route}: fill pane not bounded in viewport (#118 indefinite pane height)`);
       if (r.bodyScrolled !== 0) failures.push(`${route}: shell body scrolled under a fill screen (scrollTop=${r.bodyScrolled})`);

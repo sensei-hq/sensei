@@ -13,6 +13,7 @@ import { existsSync, unlinkSync, writeFileSync } from 'fs';
 import { createConnection } from 'net';
 import { resolve, join } from 'path';
 import { fileURLToPath } from 'url';
+import { PluginClient, TauriPage } from '@srsholmes/tauri-playwright';
 
 const __dirname = resolve(fileURLToPath(import.meta.url), '..');
 const APP_REPO = resolve(__dirname, '..');
@@ -78,6 +79,52 @@ export default async function globalSetup(): Promise<void> {
 
   console.log('[inspect] Waiting for Tauri socket...');
   await waitForSocket(SOCKET, 60_000);
-  await sleep(2000); // let the SvelteKit UI boot past the health gate
+
+  // Wait until the boot health gate SETTLES, not a fixed sleep: the socket
+  // appears ~100ms after spawn while boot navigations (splash → health →
+  // observatory) run for tens of seconds against the real daemon, and an
+  // evaluate landing mid-navigation stalls until the harness's 30s cap —
+  // every such evaluate read as a wedge. Poll the exposed health state
+  // (`__sensei_state__`, root layout) until it reports ok; on timeout warn
+  // and proceed (a needs-action boot is itself inspectable state).
+  //
+  // The first poll must NOT land in the splash → /health → / transition
+  // (~1-3s after spawn): an evaluate issued there wedges the plugin bridge
+  // for every later command (measured: 8×30s timeouts, bridge never
+  // recovers in-process). Hold off evaluating until 15s after the socket —
+  // the transition is long past — then poll.
+  console.log('[inspect] Waiting for the boot health gate to settle...');
+  await sleep(15_000);
+  const client = new PluginClient(SOCKET);
+  await client.connect();
+  try {
+    const page = new TauriPage(client);
+    const deadline = Date.now() + 180_000;
+    // Health ok alone is not settled: the gate then auto-navigates to `/`,
+    // and an evaluate landing during that navigation stalls the same way.
+    // Require ok AT `/`, twice in a row, before handing over.
+    let settledPolls = 0;
+    for (;;) {
+      const where = (await page
+        .evaluate(
+          `JSON.stringify({ s: window.__sensei_state__?.healthState?.status ?? '', p: location.pathname })`,
+        )
+        .catch(() => '')) as string;
+      let settled = false;
+      try {
+        const { s, p } = JSON.parse(where || '{}') as { s?: string; p?: string };
+        settled = s === 'ok' && p === '/';
+      } catch { /* not settled yet */ }
+      settledPolls = settled ? settledPolls + 1 : 0;
+      if (settledPolls >= 2) break;
+      if (Date.now() > deadline) {
+        console.log(`[inspect] boot gate did not settle in 180s (last=${where}); proceeding anyway`);
+        break;
+      }
+      await sleep(1_000);
+    }
+  } finally {
+    client.disconnect();
+  }
   console.log('[inspect] Ready.');
 }

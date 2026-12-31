@@ -13,6 +13,7 @@
     import ObservatorySidebar from './ObservatorySidebar.svelte';
     import { glyphMode } from '$lib/glyphs';
     import { buildNavItems } from './observatory-nav.js';
+    import { syncWorkspaceCommands } from '$lib/workspace-palette.js';
 
     let { children } = $props();
 
@@ -68,14 +69,10 @@
             }
             return;
         }
-        const unregister = commands.registerMany(
-            list.map((p) => ({
-                id: `workspace.open:${p.id}`,
-                label: `Open workspace · ${p.name}`,
-                group: 'Workspaces',
-                keywords: p.client ? [p.client] : undefined,
-                run: () => { void openWorkspaceWindow(p.id, p.name); },
-            })),
+        const unregister = syncWorkspaceCommands(
+            commands.registerMany.bind(commands),
+            list,
+            (id, name) => { void openWorkspaceWindow(id, name); },
         );
         return () => unregister();
     });
