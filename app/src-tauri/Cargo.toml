@@ -2,7 +2,7 @@
 
 [package]
 name = "sensei-desktop"
-version = "0.30.0"
+version = "0.31.0"
 edition = "2021"
 
 [features]
@@ -19,12 +19,13 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["macos-private-api", "devtools"] }
 tauri-plugin-shell = "2.6"
 tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shellexpand = "3"
 ureq = { version = "3", features = ["json"] }
 sensei-bootstrap = { path = "../../crates/bootstrap" }
-sensei-foundation = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.1" }
+sensei-foundation = { git = "https://github.com/sensei-hq/sensei-core.git", tag = "core-v0.29.54" }
 tauri-plugin-playwright = { version = "0.2", optional = true }
 chrono = { version = "0.4", features = ["serde"] }
 sysinfo = "0.34"

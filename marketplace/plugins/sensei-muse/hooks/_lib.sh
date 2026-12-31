@@ -58,7 +58,7 @@ send_telemetry() {
   fi
 
   (
-    if ! curl -sS -X POST "${DAEMON_URL}/hook/event" \
+    if ! curl -sS --fail -X POST "${DAEMON_URL}/hook/event" \
           -H "Content-Type: application/json" \
           -d "$enriched" \
           --connect-timeout 1 --max-time 2 >/dev/null 2>&1; then

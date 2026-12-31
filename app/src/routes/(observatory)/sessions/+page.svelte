@@ -1,7 +1,7 @@
 <script lang="ts">
   // Observatory · Sessions — every workspace's sessions, through the one Sessions
   // screen. No route param, so the state is seeded once from the load; the
-  // range chips refetch through it thereafter.
+  // range chips filter its store thereafter.
   import { untrack } from 'svelte';
   import { appState } from '$lib/appstate.svelte.js';
   import { senseiApi } from '$lib/api.js';

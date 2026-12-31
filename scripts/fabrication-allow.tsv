@@ -8,10 +8,10 @@ app/src/lib/personas.svelte.ts	T1	const res = await this.#deps.fetchPersonas().c
 app/src/lib/personas.svelte.ts	T1	const url = await this.#deps.startSignIn(slot, id.githubLogin).catch(() => null);	GENUINE-EMPTY	.catch( — surfaced: catch sets error/rejects	audit 2026-11-03 App. C	2026-11-03
 packages/state/scan/scan-state.svelte.ts	T3	(b.lastUpdated ?? 0) - (a.lastUpdated ?? 0)	GENUINE-EMPTY	?? 0 — arithmetic/sort identity	audit 2026-11-03 App. C	2026-11-03
 packages/state/scan/scan-state.svelte.ts	T3	.filter((p) => (p.folders ?? []).length > 0)	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
-packages/state/scan/scan-state.svelte.ts	T3	folders: (p.folders ?? []).map((f) => ({	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
+packages/state/scan/scan-state.svelte.ts	T3	folders: (p.folders ?? []).map((f) => {	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
 packages/state/scan/scan-state.svelte.ts	T3	stack: f.stack ?? [],	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
-app/src/lib/sessions-digest.svelte.ts	T3	this.hours = initialHours ?? [];	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
-app/src/lib/sessions-digest.svelte.ts	T3	this.sessions = initialSessions ?? [];	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
+app/src/lib/sessions-digest.svelte.ts	T3	this.storeHours = initialHours ?? [];	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
+app/src/lib/sessions-digest.svelte.ts	T3	this.storeSessions = initialSessions ?? [];	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
 app/src/lib/setup/loaders.ts	T3	(parsed.disabled ?? []).forEach(n => disabled.add(n));	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
 app/src/lib/setup/loaders.ts	T3	(parsed.wrapped ?? []).forEach(n => wrapped.add(n));	GENUINE-EMPTY	?? [] — optional field on successful value	audit 2026-11-03 App. C	2026-11-03
 app/src/lib/setup/loaders.ts	T3	pageCount: l.pageCount ?? 0,	PARSE-DEFAULT	?? 0 — optional wire/display field	audit 2026-11-03 App. C	2026-11-03
@@ -83,3 +83,7 @@ app/src/routes/(workspace)/workspace/[id]/tickets/tickets-state.svelte.ts	T3	for
 crates/bootstrap/src/health/resolvers/postgres_install.rs	R2	let output = Command::new(brew).arg("--prefix").output().ok()?;	GENUINE-EMPTY	.ok()? — version probe only: failure means unknown, never a presented result; the install path surfaces real brew errors	bootstrap pg>=17 review	2026-12-21
 crates/bootstrap/src/health/resolvers/postgres_install.rs	R2	let output = Command::new(brew).args(["services", "list"]).output().ok()?;	GENUINE-EMPTY	.ok()? — version probe only: failure means unknown, never a presented result; the install path surfaces real brew errors	bootstrap pg>=17 review	2026-12-21
 crates/bootstrap/src/health/resolvers/postgres_install.rs	R6	let Ok(entries) = std::fs::read_dir(&opt_dir) else {	GENUINE-EMPTY	let Ok( — no opt dir reads as no installed candidates; fresh-install path still applies	bootstrap pg>=17 review	2026-12-21
+crates/senseid/src/main.rs	R6	if let Ok(pid_str) = std::fs::read_to_string(sensei_dir().join("serve.pid"))	GENUINE-EMPTY	None = no pid known: stop falls back to the /live verdict and reports accurately, never presents None as a pid	impl #72 review	2026-12-24
+crates/senseid/src/main.rs	R6	let stopped = if let Ok(resp) = client	GENUINE-EMPTY	false = POST /stop did not succeed: control flow falls through to ending the live pid, never presented as stopped	impl #72 review	2026-12-24
+app/src/lib/appstate.svelte.ts	T3	if (!hasTauri()) return this.workspaces ?? [];	GENUINE-EMPTY	?? [] — no-Tauri browser-dev path returns cached list or empty; Tauri reads surface failures via workspacesError (#115)	impl #115 review	2026-12-28
+app/src/lib/appstate.svelte.ts	T3	return this.workspaces ?? [];	GENUINE-EMPTY	?? [] — failed read keeps last good list (or null) and reports via workspacesError, never empty-as-success (#115/#288)	impl #115 review	2026-12-28

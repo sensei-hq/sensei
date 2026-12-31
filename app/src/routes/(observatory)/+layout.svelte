@@ -9,7 +9,6 @@
     import { shortcuts } from '@rokkit/actions';
     import { CommandPalette } from '@rokkit/ui';
     import { appState } from '$lib/appstate.svelte.js';
-    import { senseiApi, failureReason } from '$lib/api.js';
     import { isSettingsPath, openSettingsWindow, openWorkspaceWindow } from '$lib/stores/windows.svelte.js';
     import ObservatorySidebar from './ObservatorySidebar.svelte';
     import { glyphMode } from '$lib/glyphs';
@@ -43,34 +42,42 @@
             ...navCommands,
         ]);
 
-        // Per-workspace "jump to workspace" commands load asynchronously.
-        let unregisterWorkspaces: (() => void) | undefined;
+        // The workspace list loads once into appState's store (#115): the rail
+        // badge derives its count from it, and the palette commands below
+        // re-register whenever the store changes. The port resolves first
+        // (appState.load), then the list reads through it.
         void (async () => {
             await appState.load();
-            // Cache the workspace count once for the rail badge (workspaces rarely change).
-            await appState.loadWorkspaceCount();
-            // A failed read registers no workspace commands and says why in the
-            // log — the palette offers actions, it asserts nothing (#288).
-            const read = await senseiApi(appState.port).tryListWorkspaces();
-            if (!read.ok) {
-                console.error('[observatory] workspace command load failed', failureReason(read.error));
-                return;
-            }
-            unregisterWorkspaces = commands.registerMany(
-                read.data.map((p) => ({
-                    id: `workspace.open:${p.id}`,
-                    label: `Open workspace · ${p.name}`,
-                    group: 'Workspaces',
-                    keywords: p.client ? [p.client] : undefined,
-                    run: () => { void openWorkspaceWindow(p.id, p.name); },
-                })),
-            );
+            await appState.loadWorkspaces();
         })();
 
         return () => {
             unregister();
-            unregisterWorkspaces?.();
         };
+    });
+
+    // Per-workspace "jump to workspace" palette commands, from the one store:
+    // they follow renames and new workspaces instead of a mount-time snapshot.
+    // A failed read registers nothing and says why in the log — the palette
+    // offers actions, it asserts nothing (#288).
+    $effect(() => {
+        const list = appState.workspaces;
+        if (list === null) {
+            if (appState.workspacesError) {
+                console.error('[observatory] workspace command load failed', appState.workspacesError);
+            }
+            return;
+        }
+        const unregister = commands.registerMany(
+            list.map((p) => ({
+                id: `workspace.open:${p.id}`,
+                label: `Open workspace · ${p.name}`,
+                group: 'Workspaces',
+                keywords: p.client ? [p.client] : undefined,
+                run: () => { void openWorkspaceWindow(p.id, p.name); },
+            })),
+        );
+        return () => unregister();
     });
 
     // Settings is its own window (user, 2026-10-27, as a Mac app's preferences

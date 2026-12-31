@@ -10,6 +10,7 @@ describe('componentStatusView', () => {
     expect(componentStatusView('ready')).toEqual({ label: null, text: 'text-success', border: 'border-success', glyph: 'check', dim: false });
     expect(componentStatusView('checking')).toEqual({ label: 'checking', text: 'text-accent', border: 'border-accent', glyph: 'spinner', dim: false });
     expect(componentStatusView('installing')).toEqual({ label: 'installing', text: 'text-accent', border: 'border-accent', glyph: 'spinner', dim: false });
+    expect(componentStatusView('warn')).toEqual({ label: 'needs you', text: 'text-warning', border: 'border-warning', glyph: 'mark', dim: false });
     expect(componentStatusView('failed')).toEqual({ label: 'blocked', text: 'text-accent', border: 'border-accent', glyph: 'mark', dim: false });
     expect(componentStatusView('pending')).toEqual({ label: null, text: 'text-ink-faint', border: 'border-ink-faint', glyph: null, dim: true });
   });
@@ -20,7 +21,7 @@ describe('componentStatusView', () => {
   });
 
   it('the numeral, label and disc of one row always share a colour', () => {
-    for (const s of ['pending', 'checking', 'installing', 'ready', 'failed'] as ComponentStatus[]) {
+    for (const s of ['pending', 'checking', 'installing', 'ready', 'warn', 'failed'] as ComponentStatus[]) {
       const v = componentStatusView(s);
       expect(v.border.replace('border-', 'text-'), s).toBe(v.text);
     }

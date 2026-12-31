@@ -130,6 +130,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             // Platform info (hardware, models, daemon port) — read-only helpers
             commands::platform_info::detect_hardware,
@@ -155,7 +156,8 @@ pub fn run() {
             commands::logs::get_log_sessions,
             // Update
             commands::update::run_upgrade_steps,
-            commands::update::check_for_update,
+            commands::updater::updater_check,
+            commands::updater::updater_install,
         ])
         .setup(move |app| {
             // ── Tracing subscriber → flog ────────────────────────────────

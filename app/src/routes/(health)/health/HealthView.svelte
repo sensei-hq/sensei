@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { HealthState } from '$lib/health-state.svelte.js';
-  import { PageHeader, StatusDisc, GateRow, ProgressCard } from '$lib/components';
+  import { PageHeader, ProgressCard } from '$lib/components';
+  import { GateRow, StatusDisc } from '@sensei/ui';
   import Header from './Header.svelte';
   import Footer from './Footer.svelte';
   import Remedy from './Remedy.svelte';

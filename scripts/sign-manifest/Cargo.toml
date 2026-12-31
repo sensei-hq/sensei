@@ -1,0 +1,16 @@
+[package]
+name = "sensei-sign-manifest"
+version = "0.1.0"
+edition = "2024"
+description = "Sign an unsigned toggle manifest (release tooling; formerly sensei release sign-manifest)"
+publish = false
+
+[[bin]]
+name = "sign-manifest"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+ed25519-dalek = "3"
+sensei-foundation = { workspace = true }
+serde_json = { workspace = true }

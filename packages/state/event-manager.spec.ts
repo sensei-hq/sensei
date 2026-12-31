@@ -1,143 +1,173 @@
 /**
- * Tests for the generic EventManager.
- * Uses a mock EventSource to verify subscribe/dispatch/reconnect behavior.
+ * Tests for the generic EventManager over its fetch-stream transport (#120).
+ *
+ * The manager used to ride the browser's EventSource; the replacement
+ * (fetch + ReadableStream) keeps the same subscribe/dispatch/reconnect
+ * interface but needs no EventSource global — which WKWebView delivery
+ * made suspect, and which made the manager untestable outside a browser.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventManager } from './event-manager.js';
 
-// ── Mock EventSource ─────────────────────────────────────────────────────────
+// ── Fake fetch streaming ─────────────────────────────────────────────────────
 
-class MockEventSource {
-  static instances: MockEventSource[] = [];
-  readyState = 0; // CONNECTING
-  onmessage: ((e: { data: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  onopen: (() => void) | null = null;
+class FakeStream {
+  stream: ReadableStream<Uint8Array>;
+  private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  private encoder = new TextEncoder();
 
-  constructor(public url: string) {
-    MockEventSource.instances.push(this);
-    // Simulate async open
-    setTimeout(() => { this.readyState = 1; }, 0); // OPEN
+  constructor() {
+    this.stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        this.controller = controller;
+      },
+    });
   }
 
-  close() {
-    this.readyState = 2; // CLOSED
+  push(text: string) {
+    this.controller?.enqueue(this.encoder.encode(text));
   }
 
-  // Test helper: simulate the socket opening (initial + every reconnect)
-  simulateOpen() {
-    this.readyState = 1;
-    this.onopen?.();
+  end() {
+    this.controller?.close();
   }
 
-  // Test helper: simulate a server-sent event
-  simulateMessage(data: string) {
-    this.onmessage?.({ data });
-  }
-
-  // Test helper: simulate an error
-  simulateError() {
-    this.onerror?.();
+  fail(error: unknown) {
+    this.controller?.error(error);
   }
 }
 
+type FetchCall = { url: string; init: RequestInit; stream: FakeStream };
+
+let calls: FetchCall[] = [];
+
+function fakeFetch(): typeof fetch {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const stream = new FakeStream();
+    calls.push({ url: String(input), init: init ?? {}, stream });
+    return { ok: true, status: 200, body: stream.stream } as Response;
+  }) as typeof fetch;
+}
+
+const frame = (data: string, id?: number) =>
+  `${id === undefined ? '' : `id: ${id}\n`}data: ${data}\n\n`;
+
+async function flush(): Promise<void> {
+  // Let the read loop drain queued chunks.
+  await vi.waitFor(() => {});
+  await new Promise((r) => setTimeout(r, 0));
+}
+
 beforeEach(() => {
-  MockEventSource.instances = [];
-  vi.stubGlobal('EventSource', MockEventSource);
+  calls = [];
+  vi.stubGlobal('fetch', fakeFetch());
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe('EventManager', () => {
-  it('connects when first subscriber added', () => {
+  it('connects with a fetch stream when the first subscriber arrives', async () => {
     const mgr = new EventManager<string>('http://test/sse', (d) => d);
-    expect(MockEventSource.instances).toHaveLength(0);
+    expect(calls).toHaveLength(0);
 
     mgr.subscribe(() => {});
-    expect(MockEventSource.instances).toHaveLength(1);
-    expect(MockEventSource.instances[0].url).toBe('http://test/sse');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('http://test/sse');
+    const headers = calls[0]!.init.headers as Record<string, string>;
+    expect(headers.Accept).toBe('text/event-stream');
+    mgr.destroy();
   });
 
-  it('dispatches parsed events to handlers', () => {
+  it('dispatches parsed events to handlers, across chunk boundaries', async () => {
     const mgr = new EventManager<{ type: string }>('http://test/sse', (d) => JSON.parse(d));
     const received: { type: string }[] = [];
-
     mgr.subscribe((e) => received.push(e));
 
-    const source = MockEventSource.instances[0];
-    source.simulateMessage('{"type":"file_indexed"}');
-    source.simulateMessage('{"type":"repo_done"}');
+    // One frame split across two reads must still dispatch whole.
+    calls[0]!.stream.push('data: {"type":"file_');
+    calls[0]!.stream.push('indexed"}\n\n');
+    await flush();
+    calls[0]!.stream.push(frame('{"type":"repo_done"}'));
+    await flush();
 
-    expect(received).toEqual([
-      { type: 'file_indexed' },
-      { type: 'repo_done' },
-    ]);
+    expect(received).toEqual([{ type: 'file_indexed' }, { type: 'repo_done' }]);
+    mgr.destroy();
   });
 
-  it('supports multiple subscribers', () => {
+  it('joins multi-line data blocks and ignores heartbeat comments', async () => {
+    const mgr = new EventManager<string>('http://test/sse', (d) => d);
+    const received: string[] = [];
+    mgr.subscribe((e) => received.push(e));
+
+    calls[0]!.stream.push(': stream-heartbeat\n\n');
+    calls[0]!.stream.push('data: first\ndata: second\n\n');
+    await flush();
+
+    expect(received).toEqual(['first\nsecond']);
+    mgr.destroy();
+  });
+
+  it('supports multiple subscribers over one connection', async () => {
     const mgr = new EventManager<string>('http://test/sse', (d) => d);
     const a: string[] = [];
     const b: string[] = [];
-
     mgr.subscribe((e) => a.push(e));
     mgr.subscribe((e) => b.push(e));
 
-    // Should reuse same connection
-    expect(MockEventSource.instances).toHaveLength(1);
-
-    MockEventSource.instances[0].simulateMessage('hello');
+    expect(calls).toHaveLength(1);
+    calls[0]!.stream.push(frame('hello'));
+    await flush();
     expect(a).toEqual(['hello']);
     expect(b).toEqual(['hello']);
+    mgr.destroy();
   });
 
-  it('unsubscribe stops receiving events', () => {
+  it('unsubscribe stops receiving events; last unsubscribe aborts the fetch', async () => {
     const mgr = new EventManager<string>('http://test/sse', (d) => d);
     const received: string[] = [];
 
     const unsub = mgr.subscribe((e) => received.push(e));
-    MockEventSource.instances[0].simulateMessage('first');
+    calls[0]!.stream.push(frame('first'));
+    await flush();
     unsub();
-    MockEventSource.instances[0].simulateMessage('second');
 
     expect(received).toEqual(['first']);
+    expect((calls[0]!.init.signal as AbortSignal).aborted).toBe(true);
+    expect(mgr.connected).toBe(false);
   });
 
-  it('disconnects when last subscriber removed', () => {
-    const mgr = new EventManager<string>('http://test/sse', (d) => d);
-    const unsub = mgr.subscribe(() => {});
-
-    const source = MockEventSource.instances[0];
-    expect(source.readyState).not.toBe(2); // not closed
-
-    unsub();
-    expect(source.readyState).toBe(2); // closed
-  });
-
-  it('destroy removes all handlers and closes', () => {
+  it('destroy removes all handlers and aborts', async () => {
     const mgr = new EventManager<string>('http://test/sse', (d) => d);
     mgr.subscribe(() => {});
     mgr.subscribe(() => {});
+    await flush();
 
     expect(mgr.subscriberCount).toBe(2);
     mgr.destroy();
     expect(mgr.subscriberCount).toBe(0);
-    expect(MockEventSource.instances[0].readyState).toBe(2);
+    expect((calls[0]!.init.signal as AbortSignal).aborted).toBe(true);
   });
 
-  it('skips a payload that fails to parse and still dispatches the next one', () => {
+  it('skips a payload that fails to parse and still dispatches the next one', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const mgr = new EventManager<object>('http://test/sse', (d) => JSON.parse(d));
     const received: object[] = [];
-
     mgr.subscribe((e) => received.push(e));
-    MockEventSource.instances[0].simulateMessage('not valid json');
-    MockEventSource.instances[0].simulateMessage('{"ok":true}');
+
+    calls[0]!.stream.push(frame('not valid json'));
+    calls[0]!.stream.push(frame('{"ok":true}'));
+    await flush();
 
     expect(received).toEqual([{ ok: true }]);
     warn.mockRestore();
+    mgr.destroy();
   });
 
-  it('reports a parse failure to the injected onError with the raw payload', () => {
+  it('reports a parse failure to the injected onError with the raw payload', async () => {
     const errors: { error: unknown; data: string }[] = [];
     const mgr = new EventManager<object>(
       'http://test/sse',
@@ -146,98 +176,111 @@ describe('EventManager', () => {
       (error, data) => errors.push({ error, data }),
     );
     const received: object[] = [];
-
     mgr.subscribe((e) => received.push(e));
-    MockEventSource.instances[0].simulateMessage('not valid json');
-    MockEventSource.instances[0].simulateMessage('{"ok":true}');
+
+    calls[0]!.stream.push(frame('not valid json'));
+    calls[0]!.stream.push(frame('{"ok":true}'));
+    await flush();
 
     expect(errors).toHaveLength(1);
-    expect(errors[0].data).toBe('not valid json');
-    expect(errors[0].error).toBeInstanceOf(SyntaxError);
+    expect(errors[0]!.data).toBe('not valid json');
+    expect(errors[0]!.error).toBeInstanceOf(SyntaxError);
     expect(received).toEqual([{ ok: true }]);
+    mgr.destroy();
   });
 
-  it('by default logs a parse failure with console.warn naming the URL', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const mgr = new EventManager<object>('http://test/sse', (d) => JSON.parse(d));
-
-    mgr.subscribe(() => {});
-    MockEventSource.instances[0].simulateMessage('not valid json');
-
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain('http://test/sse');
-    warn.mockRestore();
-  });
-
-  it('a throwing handler is not reported as a parse failure', () => {
-    // onError covers the parse step only; a handler bug must not be mislabelled.
+  it('a throwing handler is not a parse failure and does not stop other handlers', async () => {
     const errors: unknown[] = [];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const mgr = new EventManager<object>(
       'http://test/sse',
       (d) => JSON.parse(d),
       3000,
       (error) => errors.push(error),
     );
-    mgr.subscribe(() => { throw new Error('handler bug'); });
+    const received: object[] = [];
+    mgr.subscribe(() => {
+      throw new Error('handler bug');
+    });
+    mgr.subscribe((e) => received.push(e));
 
-    expect(() => MockEventSource.instances[0].simulateMessage('{"ok":true}')).toThrow('handler bug');
+    calls[0]!.stream.push(frame('{"ok":true}'));
+    calls[0]!.stream.push(frame('{"ok":false}'));
+    await flush();
+
+    expect(received).toEqual([{ ok: true }, { ok: false }]);
     expect(errors).toEqual([]);
-  });
-
-  it('reconnects on error when handlers exist', async () => {
-    vi.useFakeTimers();
-
-    const mgr = new EventManager<string>('http://test/sse', (d) => d, 100);
-    mgr.subscribe(() => {});
-
-    expect(MockEventSource.instances).toHaveLength(1);
-
-    // Simulate error
-    MockEventSource.instances[0].simulateError();
-    expect(MockEventSource.instances[0].readyState).toBe(2); // old closed
-
-    // Advance past reconnect delay
-    vi.advanceTimersByTime(150);
-    expect(MockEventSource.instances).toHaveLength(2); // new connection
-
-    vi.useRealTimers();
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
     mgr.destroy();
   });
 
-  it('reports socket errors outward so states can hold the fault', () => {
+  it('reconnects after the stream ends, resuming from the last event id', async () => {
+    const mgr = new EventManager<string>('http://test/sse', (d) => d, 10);
+    mgr.subscribe(() => {});
+    calls[0]!.stream.push(frame('one', 41));
+    await flush();
+    calls[0]!.stream.end();
+
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    const headers = calls[1]!.init.headers as Record<string, string>;
+    expect(headers['Last-Event-ID']).toBe('41');
+    mgr.destroy();
+  });
+
+  it('reports connection failures outward so states can hold the fault', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('refused');
+      }),
+    );
     const seen: string[] = [];
-    const mgr = new EventManager<string>('http://test/sse', (d) => d, 100);
+    const mgr = new EventManager<string>('http://test/sse', (d) => d, 10);
     mgr.onerror = () => seen.push('dropped');
-    mgr.subscribe(() => {});
-    MockEventSource.instances[0].simulateError();
-    expect(seen).toEqual(['dropped']);
-    mgr.destroy();
+    try {
+      mgr.subscribe(() => {});
+      // Every failed attempt reports (states hold the fault idempotently);
+      // at least one must land.
+      await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+      expect(seen.every((s) => s === 'dropped')).toBe(true);
+    } finally {
+      mgr.destroy();
+    }
   });
 
   it('does not reconnect after destroy', async () => {
-    vi.useFakeTimers();
-
-    const mgr = new EventManager<string>('http://test/sse', (d) => d, 100);
+    const mgr = new EventManager<string>('http://test/sse', (d) => d, 10);
     mgr.subscribe(() => {});
     mgr.destroy();
+    calls[0]!.stream.end();
 
-    MockEventSource.instances[0].simulateError();
-    vi.advanceTimersByTime(200);
-
-    // Should NOT have created a new connection
-    expect(MockEventSource.instances).toHaveLength(1);
-
-    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(calls).toHaveLength(1);
   });
 
-  it('fires onopen on every socket open (initial + reconnects)', () => {
-    // F8: routes re-read on reconnect (broadcast has no replay); the hook
-    // mirrors EventSource's own onopen shape.
-    const mgr = new EventManager<string>('http://test/sse', (d) => d);
+  it('fires onopen on every (re)connect', async () => {
+    const mgr = new EventManager<string>('http://test/sse', (d) => d, 10);
     const opened: number[] = [];
-    mgr.onopen = () => opened.push(MockEventSource.instances.length);
+    mgr.onopen = () => opened.push(calls.length);
     mgr.subscribe(() => {});
-    MockEventSource.instances[0].simulateOpen();
+    await flush();
     expect(opened).toEqual([1]);
+
+    calls[0]!.stream.end();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    await flush();
+    expect(opened).toEqual([1, 2]);
+    mgr.destroy();
+  });
+
+  it('ready() resolves once open and rejects when never connected', async () => {
+    const mgr = new EventManager<string>('http://test/sse', (d) => d);
+    await expect(mgr.ready(50)).rejects.toThrow('not connected');
+
+    mgr.subscribe(() => {});
+    await expect(mgr.ready(1000)).resolves.toBeUndefined();
+    expect(mgr.connected).toBe(true);
+    mgr.destroy();
   });
 });

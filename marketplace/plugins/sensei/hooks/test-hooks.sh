@@ -339,6 +339,40 @@ wait "$FAKE_PID" 2>/dev/null || true
 assert_true "a daemon outage is retried, not remembered as an answer" \
   "$([ "$(wc -c < "$COUNT_FILE" | tr -d ' ')" = "1" ] && echo true || echo false)"
 
+# ── send_telemetry: a daemon HTTP error dead-letters too (#66) ─────────────
+# curl without --fail exits 0 on a 503, so the event was acknowledged by
+# nobody and spooled nowhere. A scoped fake daemon answering 503 must
+# land the event in the JSONL fallback exactly like an unreachable one.
+
+echo ""
+echo "=== send_telemetry (HTTP error dead-letters) ==="
+
+rm -f "$fallback"
+ERR_SERVER='
+import http.server, sys
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = b"{\"ok\":false,\"error\":\"forced\"}"
+        self.send_response(503); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+'
+python3 -c "$ERR_SERVER" "$FAKE_NUDGE_PORT" &
+FAKE_PID=$!
+sleep 0.3
+printf '%s' '{"hook_event_name":"Notification","session_id":"err66"}' | \
+  HOME="$TEMP_HOME" CLAUDE_PROJECT_ROOT="$TEMP_REPO" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \
+  SENSEI_DAEMON_URL="http://127.0.0.1:${FAKE_NUDGE_PORT}" \
+  bash "$SCRIPT_DIR/forward" >/dev/null 2>&1
+sleep 0.3
+kill "$FAKE_PID" 2>/dev/null || true
+wait "$FAKE_PID" 2>/dev/null || true
+assert_true "a 503 from the daemon dead-letters the event to the capture spool" \
+  "$([ -s "$fallback" ] && echo true || echo false)"
+rm -f "$fallback"
+
 # ── MCP server command ───────────────────────────────────────────────────────
 
 # The MCP server is the installed sensei-mcp binary, found on PATH — no shell

@@ -77,7 +77,7 @@
         <p class="text-sm text-ink-mute leading-normal mt-1 mb-0 max-w-[720px]">
           {copy.sub}
         </p>
-        <!-- Range chips — each refetches /api/sessions?range= -->
+        <!-- Range chips — a view filter over the store's one widest pull (#113) -->
         <div class="flex items-center gap-2 mt-3" data-testid="range-chips">
           <span class="text-xs uppercase tracking-[0.14em] text-ink-faint">range</span>
           {#each SESSION_RANGES as r (r)}

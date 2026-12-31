@@ -48,15 +48,7 @@ pub fn run_upgrade_steps(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Update check (stub — requires signing key + latest.json in CI)
-// ---------------------------------------------------------------------------
-
-/// Emit a "check-for-update" event so the frontend can show update status.
-/// The actual download/install requires tauri-plugin-updater with a signing key.
-#[tauri::command]
-pub fn check_for_update(app: tauri::AppHandle) -> Result<(), String> {
-    flog::log("check_for_update called");
-    let _ = app.emit("update-check-requested", ());
-    Ok(())
-}
+// The check/download half lives in `commands::updater` (tauri-plugin-updater,
+// brew-aware); this module owns only the post-restart steps above. The
+// "Check for Updates…" menu item emits `update-check-requested`, which the
+// frontend answers by invoking `updater_check`.

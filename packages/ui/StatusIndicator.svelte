@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { ComponentStatus } from '$lib/health-types.js';
-  import { StatusDisc } from '$lib/components';
-  import { componentStatusView } from '$lib/health-status';
+  import type { ComponentStatus } from './health-types.js';
+  import StatusDisc from './StatusDisc.svelte';
+  import { componentStatusView } from './health-status.js';
 
   interface Props {
     status: ComponentStatus;
