@@ -7,8 +7,8 @@ Platform keys are the updater plugin's `{os}-{arch}` target strings:
   *.app.tar.gz            -> darwin-aarch64 AND darwin-x86_64 (one universal
                              binary serves both slices; the plugin asks by
                              the running slice's arch)
-  *_amd64.AppImage.tar.gz -> linux-x86_64
-  *_aarch64.AppImage.tar.gz -> linux-aarch64
+  *_amd64.AppImage[.tar.gz] -> linux-x86_64
+  *_aarch64.AppImage[.tar.gz] -> linux-aarch64
   *-setup.exe             -> windows-x86_64
 
 Every updater artifact must carry a sibling `.sig`; a missing signature or
@@ -28,9 +28,11 @@ from pathlib import Path
 def platforms_for(name: str) -> list[str]:
     if name.endswith(".app.tar.gz"):
         return ["darwin-aarch64", "darwin-x86_64"]
-    if name.endswith("_amd64.AppImage.tar.gz"):
+    # Current tauri signs the raw AppImage (no .tar.gz on Linux; the plugin
+    # swaps it in place); accept the legacy tarball spelling too.
+    if name.endswith(("_amd64.AppImage", "_amd64.AppImage.tar.gz")):
         return ["linux-x86_64"]
-    if name.endswith("_aarch64.AppImage.tar.gz"):
+    if name.endswith(("_aarch64.AppImage", "_aarch64.AppImage.tar.gz")):
         return ["linux-aarch64"]
     if name.endswith("-setup.exe"):
         return ["windows-x86_64"]

@@ -338,10 +338,8 @@ jobs:
         with:
           name: sensei-app-updater-linux
           path: |
-            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
-            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
-            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz
-            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz.sig
+            app/src-tauri/target/release/bundle/appimage/*.AppImage
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.sig
           if-no-files-found: error
 
   # ── Desktop app (Linux .deb + AppImage, arm64) ─────────────────────────────
@@ -403,10 +401,8 @@ jobs:
         with:
           name: sensei-app-updater-linux-arm64
           path: |
-            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
-            app/src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
-            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz
-            app/src-tauri/target/release/bundle/macos/*.AppImage.tar.gz.sig
+            app/src-tauri/target/release/bundle/appimage/*.AppImage
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.sig
           if-no-files-found: error
 
   # ── Desktop app (Windows installer, unsigned) ──────────────────────────────
@@ -482,6 +478,7 @@ jobs:
             Source: https://github.com/sensei-hq/sensei · Problems? Open an issue: https://github.com/sensei-hq/sensei/issues
           files: |
             artifacts/*.tar.gz
+            artifacts/*.AppImage
             artifacts/*.zip
             artifacts/*.exe
             artifacts/*.dmg
