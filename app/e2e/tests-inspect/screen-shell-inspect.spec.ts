@@ -117,6 +117,23 @@ const FRESH = {
 
 /** Navigate (once, anchor click — no reload in WKWebView) and wait for the new
  *  screen's scroller to be in the DOM and unprobed. */
+// Evaluate tolerating harness timeouts: a probe landing while the webview
+// main thread is busy (diagram layout, metrics detail mount) can outlast the
+// plugin's 30s cap even though the script itself is trivial. Retry the same
+// script a few times before giving up — the previous screen's flake class
+// (metrics/[key] eval timeouts, schema scroll clamp during mount).
+async function probeEval<T>(page: Page, script: string): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await page.evaluate(script)) as T;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/timeout/i.test(msg) || attempt >= 3) throw e;
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+  }
+}
+
 async function openScreen(page: Page, route: string, kind: Kind) {
   // The path before the click: a fresh scroller only counts once navigation
   // has MOVED (to the target, or through a redirect to its final route).
@@ -215,7 +232,7 @@ const FLOW_PROBE = `(() => {
 /** Fill-pane screen: the first inner pane scroller scrolls inside the viewport
  *  while the shell body itself does not move. A pane whose height is indefinite
  *  expands past the viewport (bounded=false) — the #118 fill defeat. */
-const PANE_PROBE = `(() => {
+const PANE_PROBE = `(async () => {
   const body = ((() => { const m = [...document.querySelectorAll('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])')]; return m[m.length - 1] ?? null; })());
   if (!body) return null;
   // Marked probed only once a pane is found (below): a screen still loading
@@ -241,11 +258,21 @@ const PANE_PROBE = `(() => {
   spacer.style.flexShrink = '0';
   pane.appendChild(spacer);
   pane.scrollTop = 1500;
+  let scrolled = pane.scrollTop;
+  // Just-mounted panes can clamp this first set before WebKit has the new
+  // overflow (the scroll lands a frame later): settle one frame + a beat,
+  // then set and read again before declaring the pane unscrollable.
+  if (scrolled !== 1500) {
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 250)));
+    pane.scrollTop = 1500;
+    scrolled = pane.scrollTop;
+  }
   const out = {
     paneFound: true,
-    paneScrolled: pane.scrollTop,
+    paneScrolled: scrolled,
     paneBounded: rect.bottom <= innerHeight + 1 && rect.top >= -1,
     bodyScrolled: body.scrollTop,
+    dbg: scrolled !== 1500 ? { pane: pane.getAttribute('data-testid') || pane.tagName, ch: pane.clientHeight, sh: pane.scrollHeight, smooth: getComputedStyle(pane).scrollBehavior, disp: getComputedStyle(pane).display, path: location.pathname } : undefined,
   };
   pane.scrollTop = 0;
   spacer.remove();
@@ -398,12 +425,19 @@ test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (
     if (canvasId) {
       // The canvas mounts after its data load; retry while it is absent (the
       // probe leaves the body unprobed until the canvas is found).
-      let r = (await tauriPage.evaluate(canvasProbe(canvasId))) as Probe & { canvasBounded?: boolean; canvasFills?: boolean };
+      let r = await probeEval<Probe & { canvasBounded?: boolean; canvasFills?: boolean }>(tauriPage, canvasProbe(canvasId));
       // Retry also on a missing result: a probe landing during the navigation
       // DOM swap sees no body yet (null), which must not end the wait early.
-      for (let i = 0; (!r || !('canvasBounded' in r) || !r.canvasBounded) && i < 20; i++) {
+      let canvasDeadline = Date.now() + 90_000;
+      for (let i = 0; (!r || !('canvasBounded' in r) || !r.canvasBounded) && Date.now() < canvasDeadline; i++) {
         await new Promise((res) => setTimeout(res, 1_500));
-        r = (await tauriPage.evaluate(canvasProbe(canvasId))) as Probe & { canvasBounded?: boolean; canvasFills?: boolean };
+        // Same boot-gate bounce recovery as the fill-pane loop below.
+        const atPath = await probeEval<string>(tauriPage, 'location.pathname').catch(() => null);
+        if (atPath !== null && atPath !== route.split(/[?#]/)[0]) {
+          await openScreen(tauriPage, url, kind).catch(() => {});
+          canvasDeadline = Date.now() + 90_000;
+        }
+        r = await probeEval<Probe & { canvasBounded?: boolean; canvasFills?: boolean }>(tauriPage, canvasProbe(canvasId)).catch(() => r);
       }
       if (!r || !('canvasBounded' in r)) return failures.push(`${route}: no canvas probe result`);
       if (!r.canvasBounded) failures.push(`${route}: diagram canvas not bounded in viewport`);
@@ -414,16 +448,31 @@ test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (
       // Panes mount after their data loads (the schema diagram lays out on the
       // main thread); retry while none is found — the probe leaves the body
       // unprobed until a pane appears.
-      let r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number; bodyOverflow?: number; dbg?: unknown };
+      type PaneResult = Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number; bodyOverflow?: number; dbg?: unknown };
+      let r = await probeEval<PaneResult>(tauriPage, PANE_PROBE);
       // Retry also on a missing result (see canvas branch): a null during the
       // navigation swap must not fail a screen that mounts moments later.
-      for (let i = 0; (!r || !('paneFound' in r) || !r.paneFound || r.paneScrolled !== 1500) && i < 24; i++) {
+      // Time-budgeted, not count-budgeted: a slow data load (schema read is
+      // ~13-19s against the real daemon) plus tolerant evaluates that can
+      // each burn a 30s cap must not exhaust a fixed iteration count early.
+      let paneDeadline = Date.now() + 120_000;
+      for (let i = 0; (!r || !('paneFound' in r) || !r.paneFound || r.paneScrolled !== 1500) && Date.now() < paneDeadline; i++) {
         await new Promise((res) => setTimeout(res, 1_500));
-        r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number; bodyOverflow?: number; dbg?: unknown };
+        // Bounce recovery: the boot gate re-runs on every navigation, so a
+        // transient daemon-health flap redirects this route to /health → /
+        // before the screen mounts (probed observatory.today at `/` for the
+        // whole budget). If we are no longer on the target path, re-issue
+        // the navigation and give the pane a fresh budget.
+        const atPath = await probeEval<string>(tauriPage, 'location.pathname').catch(() => null);
+        if (atPath !== null && atPath !== route.split(/[?#]/)[0]) {
+          await openScreen(tauriPage, url, kind).catch(() => {});
+          paneDeadline = Date.now() + 120_000;
+        }
+        r = await probeEval<PaneResult>(tauriPage, PANE_PROBE).catch(() => r);
       }
       if (!r || !('paneFound' in r)) return failures.push(`${route}: no fill-pane probe result`);
       if (!r.paneFound && (r.bodyOverflow ?? 0) > 1) failures.push(`${route}: fill screen content overflows the shell body with no inner pane scroller (overflow=${r.bodyOverflow}px) dbg=${JSON.stringify((r as { dbg?: unknown }).dbg ?? null)}`);
-      else if (r.paneScrolled !== 1500) failures.push(`${route}: fill pane did not scroll (scrollTop=${r.paneScrolled})`);
+      else if (r.paneScrolled !== 1500) failures.push(`${route}: fill pane did not scroll (scrollTop=${r.paneScrolled}) dbg=${JSON.stringify((r as { dbg?: unknown }).dbg ?? null)}`);
       if (r.paneFound && !r.paneBounded) failures.push(`${route}: fill pane not bounded in viewport (#118 indefinite pane height)`);
       if (r.bodyScrolled !== 0) failures.push(`${route}: shell body scrolled under a fill screen (scrollTop=${r.bodyScrolled})`);
       return;
