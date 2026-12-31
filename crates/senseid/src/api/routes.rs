@@ -2180,13 +2180,9 @@ mod tests {
 
         let (st, body) = req(app.clone(), "GET", "/api/workspaces", None).await;
         assert_eq!(st, StatusCode::OK);
-        let icon = body
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|w| w["id"] == pid.to_string())
-            .unwrap()["icon"]
-            .clone();
+        let icon =
+            body.as_array().unwrap().iter().find(|w| w["id"] == pid.to_string()).unwrap()["icon"]
+                .clone();
         assert_eq!(icon["available"], true, "the nested folder carries the logo");
 
         let (st, _) = req(app, "GET", &format!("/api/workspaces/{pid}/icon"), None).await;
