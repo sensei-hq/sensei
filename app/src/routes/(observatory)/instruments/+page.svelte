@@ -201,8 +201,10 @@
     </div>
     <!-- Body is full width; Playground/Replay use their own internal grids,
          Health gets horizontal padding so cards breathe but still reach the
-         edges (no centered max-w wrapper any more). -->
-    <div>
+         edges (no centered max-w wrapper any more). The wrapper is the fill
+         item under the tablist: bounded by the shell body (#118), so the
+         grids' flex-1 panes scroll themselves instead of expanding. -->
+    <div class="flex-1 min-h-0 flex flex-col">
 
         {#if ins.tab === "playground"}
             <!-- #84 T2 Playground — matches docs/mockups/Sensei/lib/instruments-simple.jsx
@@ -212,7 +214,7 @@
                  own first, its tools read from the server itself (Slice B's probe)
                  and run through it. -->
             {@const running = ins.executing}
-            <div class="grid grid-cols-[300px_1fr] min-h-[600px] border-t border-paper-edge" data-testid="playground-body">
+            <div class="grid grid-cols-[300px_1fr] flex-1 min-h-0 border-t border-paper-edge" data-testid="playground-body">
                 <!-- ── Left rail — search + MCP tree ────────────────────────────── -->
                 <aside class="bg-paper-soft border-r border-paper-edge flex flex-col overflow-hidden">
                     <!-- Search box -->
@@ -538,7 +540,7 @@
                     description="Tool calls from your assistant sessions appear here once sensei has captured at least one session."
                 />
             {:else}
-                <div class="grid grid-cols-[300px_1fr] min-h-[600px] border-t border-paper-edge">
+                <div class="grid grid-cols-[300px_1fr] flex-1 min-h-0 border-t border-paper-edge">
                     <!-- ── Left rail — session picker ─────────────────── -->
                     <aside class="bg-paper-soft border-r border-paper-edge overflow-auto">
                         <div class="text-xs uppercase tracking-wide text-ink-soft pt-3 pb-2 px-3">

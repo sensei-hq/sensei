@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { WizardState, routerKeyStatus, saveRouterKey } from './wizard-state.svelte.js';
+import { WizardState, routerKeyStatus, saveRouterKey, transitionRouterAuthMode } from './wizard-state.svelte.js';
 import { scanState } from './scan.js';
 import { mockWizardLoadData, mockWatchRoot, mockRouter, mockWorkspace, mockLibEntry } from './setup/mock-contracts.js';
 
@@ -667,6 +667,85 @@ describe('WizardState', () => {
       expect(r.saveState).toBe('idle');
       expect(r.saveError).toBe('');
     });
+
+    // openspec assistant-auth-modes: the card shows the configured
+    // credential kind; a daemon that predates auth_mode reads api_key.
+    it('hydrates each router auth mode, defaulting absent to api_key', () => {
+      const ws = new WizardState();
+      ws.hydrate(mockWizardLoadData({
+        routers: [
+          mockRouter({ id: 'anthropic', auth_mode: 'subscription' }),
+          mockRouter({ id: 'openai' }),
+          mockRouter({ id: 'ollama', needs_key: false, auth_mode: 'none' }),
+        ],
+      }));
+      expect(ws.inference.routers.map(r => r.authMode)).toEqual(['subscription', 'api_key', 'none']);
+    });
+
+    it('saving a key stores it in the current kind slot', async () => {
+      const calls: unknown[][] = [];
+      const api = {
+        setGatewayRouterKey: async (...args: unknown[]) => {
+          calls.push(args);
+          return { ok: true as const, data: { ok: true, configured: true } };
+        },
+      };
+      const ws = new WizardState();
+      ws.hydrate(mockWizardLoadData({ routers: [mockRouter({ id: 'anthropic', auth_mode: 'subscription' })] }));
+      const r = ws.inference.routers[0];
+      r.draftKey = 'tok-sub';
+      await saveRouterKey(r, api);
+      expect(calls).toEqual([['anthropic', 'tok-sub', 'subscription']]);
+      expect(r.saveState).toBe('done');
+    });
+
+    it('a committed transition updates the card mode', async () => {
+      const api = {
+        setGatewayRouterAuthMode: async () => ({
+          ok: true as const,
+          data: { outcome: 'committed' as const, from: 'api_key', to: 'subscription' },
+        }),
+      };
+      const ws = new WizardState();
+      ws.hydrate(mockWizardLoadData({ routers: [mockRouter({ id: 'anthropic' })] }));
+      const r = ws.inference.routers[0];
+      await transitionRouterAuthMode(r, api, 'subscription');
+      expect(r.authMode).toBe('subscription');
+      expect(r.saveState).toBe('done');
+    });
+
+    // openspec assistant-auth-modes: the Assistants step joins each
+    // family's auth standing — mode, shadow warning, drift.
+    it('joins assistant auth standing onto family views', () => {
+      const ws = new WizardState();
+      ws.hydrate(mockWizardLoadData({
+        assistantAuth: [{
+          id: 'claude', mode: 'subscription', drift: true, since: '2026-12-15T00:00:00Z',
+          last_transition: { from_mode: 'api_key', to_mode: 'subscription', actor: 'user', reason: null, created_at: '2026-12-15T00:00:00Z' },
+          checks: [{ id: 'auth.shadow', label: 'subscription not shadowed by api key', status: 'fail', detail: 'ANTHROPIC_API_KEY is set in the daemon environment and shadows the subscription login' }],
+        }],
+      }));
+      const view = ws.assistantView(ws.assistants.assistants[0]);
+      expect(view.authMode).toBe('subscription');
+      expect(view.shadow).toContain('ANTHROPIC_API_KEY');
+      expect(view.drift).toBe(true);
+    });
+
+    it('a refused transition keeps the mode and says why', async () => {
+      const api = {
+        setGatewayRouterAuthMode: async () => ({
+          ok: false as const,
+          error: { status: 409, message: 'target subscription credential does not resolve — set it first, then transition' },
+        }),
+      };
+      const ws = new WizardState();
+      ws.hydrate(mockWizardLoadData({ routers: [mockRouter({ id: 'anthropic' })] }));
+      const r = ws.inference.routers[0];
+      await transitionRouterAuthMode(r, api, 'subscription');
+      expect(r.authMode).toBe('api_key');
+      expect(r.saveState).toBe('failed');
+      expect(r.saveError).toContain('does not resolve');
+    });
   });
 });
 
@@ -775,13 +854,13 @@ describe('WizardState — assistant and workspace writes that fail (#304)', () =
 // Audit item 13 (2026-10-28): Settings · Providers carried a line-for-line copy of
 // the wizard's key save. One action, both callers.
 describe('saveRouterKey', () => {
-  const row = () => ({ id: 'openai', draftKey: '  sk-test  ', saveState: 'idle', saveError: '', configured: false, keyError: 'missing' } as never as Parameters<typeof saveRouterKey>[0]);
+  const row = () => ({ id: 'openai', authMode: 'api_key', draftKey: '  sk-test  ', saveState: 'idle', saveError: '', configured: false, keyError: 'missing' } as never as Parameters<typeof saveRouterKey>[0]);
 
   it('saves the trimmed key and clears the draft', async () => {
     const r = row();
     const api = { setGatewayRouterKey: vi.fn(async () => ({ ok: true, data: { configured: true } })) };
     await saveRouterKey(r, api as never);
-    expect(api.setGatewayRouterKey).toHaveBeenCalledWith('openai', 'sk-test');
+    expect(api.setGatewayRouterKey).toHaveBeenCalledWith('openai', 'sk-test', 'api_key');
     expect(r).toMatchObject({ saveState: 'done', configured: true, keyError: null, draftKey: '' });
   });
 

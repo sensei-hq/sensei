@@ -1,0 +1,12 @@
+/* The shell body is a flex column, so a fill screen's `flex-1 min-h-0` body
+   child is bounded by the body instead of sizing to its content (#118):
+   rokkit's [data-screen-body] is a block scroller, under which flex-sized
+   panes expand indefinitely and the shell body scrolls around them instead
+   of the panes scrolling themselves. Flow children (height auto) still grow
+   past the body and scroll with it. Imported by ShellScreen.svelte, the
+   sensei side of rokkit's ScreenShell (D87). */
+[data-screen-body] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

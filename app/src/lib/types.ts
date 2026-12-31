@@ -268,6 +268,21 @@ export interface ServerWorkspace {
 }
 
 /** Shape returned by GET /api/workspaces (workspace groups, not individual repos). */
+/** The resolved workflow config as the daemon serves it (#76): shipped
+ *  defaults under global `workflow.*` settings under the workspace's ACP
+ *  overrides; `acp` names the override source, null for globals only. */
+export interface WorkflowConfigView {
+  issue_tool: string;
+  spec_tool: string;
+  flow: string;
+  parallel: string;
+  pr_approval: string;
+  command_approval: string;
+  review_depth: string;
+  review_adversarial: string;
+  acp: string | null;
+}
+
 export interface WorkspaceListItem {
   id: string;
   name: string;
@@ -1850,7 +1865,24 @@ export interface TicketSdlc {
   time_variance_minutes: number | null;
   effort_cost: number | null;
   rework_cost: number | null;
+  /** Worked minutes per phase (ticket-phase-inference P5). */
+  analyze_minutes: number | null;
+  plan_minutes: number | null;
+  execute_minutes: number | null;
+  review_minutes: number | null;
+  /** Where each phase began, in phase order; empty while the phases are null (P6). */
+  phase_boundaries: PhaseBoundary[];
   reasons: SdlcReasons;
+}
+
+/** Where a ticket's phase began and why (ticket-phase-inference P6). */
+export interface PhaseBoundary {
+  phase: 'analyze' | 'plan' | 'execute' | 'review';
+  /** RFC 3339. */
+  at: string;
+  source: 'marker' | 'inferred' | 'clamped';
+  /** A stage-table entry name, or `slice`, `spec_edit`, `code_edit`, `pr_created`, `pushed`. */
+  evidence: string;
 }
 
 /** A sprint's replayed sets (S5), as counts. */
@@ -1960,7 +1992,11 @@ export type TrackerMetric =
   | 'worked_minutes'
   | 'execution_hours'
   | 'lead_hours'
-  | 'cost_per_prompt_cycle';
+  | 'cost_per_prompt_cycle'
+  | 'analyze_minutes'
+  | 'plan_minutes'
+  | 'execute_minutes'
+  | 'review_minutes';
 
 /** One mapped field (W7): `metric` is written into the tracker field `field_ref`. */
 export interface TrackerFieldMapping {
@@ -2091,7 +2127,7 @@ export interface TrackerTaskDetail {
   sessions: Array<{
     id: string;
     started_at: string | null;
-    links: Array<{ source: 'branch' | 'prompt' | 'commit'; matched_key: string; mentions: number }>;
+    links: Array<{ source: 'branch' | 'prompt' | 'fetch' | 'commit'; matched_key: string; mentions: number }>;
   }>;
 }
 

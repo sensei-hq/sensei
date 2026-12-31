@@ -62,6 +62,69 @@ export interface DaemonWorkspaceFolder {
   abs_path: string;
   kind: string;
   role: string | null;
+  /** Canonical `sensei.repositories.id` for git/subtree roots (#19 2.1);
+   *  null until the scan registers the repository. */
+  repository_id?: string | null;
+}
+
+/** One canonical repository as the membership picker lists it (#19 2.1). */
+export interface CanonicalRepository {
+  id: string;
+  /** Null for remote-less checkouts (no normalized remote key). */
+  repo_key: string | null;
+  name: string;
+}
+
+/** One member's outcome in a group-together run (#19 2.2). */
+export interface GroupTogetherResult {
+  repo_key: string | null;
+  name?: string;
+  action: 'moved' | 'cloned' | 'already_grouped' | 'missing_local' | 'error';
+  from?: string;
+  to?: string;
+  error?: string;
+}
+
+/** `POST /api/workspaces/{id}/group-together` response (#19 2.2). */
+export interface GroupTogetherResponse {
+  ok: boolean;
+  workspace_id: string;
+  watch_root: string;
+  results: GroupTogetherResult[];
+}
+
+/** One dōjō-suggested workspace group held locally (#19 2.3). */
+export interface WorkspaceProposal {
+  id: string;
+  owner: string;
+  provider: string;
+  repo_keys: string[];
+  active_repos: number;
+  last_activity_at: string | null;
+  status: 'open' | 'accepted' | 'dismissed';
+  workspace_id: string | null;
+  created_at: string;
+}
+
+/** The GitHub team suggestion carried by an accept response (#19 2.3):
+ *  a deep link only — nothing is created on the forge. */
+export interface TeamSuggestion {
+  org: string;
+  suggested_slug: string;
+  url: string;
+}
+
+/** `POST /api/workspace-proposals/{id}/accept` response (#19 2.3). */
+export interface AcceptProposalResponse {
+  ok: boolean;
+  proposal_id: string;
+  workspace_id: string;
+  workspace_created: boolean;
+  workspace_name: string;
+  linked: string[];
+  not_local: string[];
+  link_errors: Array<{ repo_key: string; error: string }>;
+  team_suggestion: TeamSuggestion | null;
 }
 
 /** A detected library — what `GET /api/libs` actually returns now. The
@@ -110,6 +173,49 @@ export interface DaemonRouter {
   configured: boolean | null;
   /** Why the key could not be read; `null` otherwise. */
   key_error?: string | null;
+  /** Configured credential kind (openspec assistant-auth-modes); absent
+   *  on a daemon predating the field — read as `api_key`. */
+  auth_mode?: string;
+}
+
+/** One credential flow a surface bills: pay-as-you-go key, or the
+ *  provider's subscription login/bearer credential. */
+export type AuthMode = 'api_key' | 'subscription';
+
+/** One committed transition, as the daemon reports it. */
+export interface DaemonAuthTransition {
+  from_mode: string;
+  to_mode: string;
+  actor: string;
+  reason: string | null;
+  created_at: string;
+}
+
+/** One auth-health check for an assistant's configured mode. */
+export interface DaemonAuthCheck {
+  id: string;
+  label: string;
+  status: 'ok' | 'warn' | 'fail' | 'unknown';
+  detail: string | null;
+}
+
+/** One assistant's auth standing (`GET /api/assistants/auth`). */
+export interface DaemonAssistantAuth {
+  id: string;
+  mode: string;
+  drift: boolean;
+  since: string | null;
+  last_transition: DaemonAuthTransition | null;
+  checks: DaemonAuthCheck[];
+}
+
+/** What a mode-transition POST answered: committed, already so, or —
+ *  on a refused transition — carried in the error result instead. */
+export interface DaemonAuthTransitionReply {
+  outcome: 'committed' | 'noop';
+  from?: string;
+  to?: string;
+  mode?: string;
 }
 
 /** One entry in a fallback chain's ordered model list. `routerName` is
@@ -186,6 +292,11 @@ export interface WizardLoadData {
   routers: DaemonRouter[] | null;
   /** Why the routers could not be read; `null` when they were. */
   routersError?: string | null;
+  /** Every assistant's auth standing (openspec assistant-auth-modes);
+   *  `null` when the read failed — the cards then show no auth state. */
+  assistantAuth: DaemonAssistantAuth[] | null;
+  /** Why the assistant auth standing could not be read; `null` when it was. */
+  assistantAuthError?: string | null;
 }
 
 // ── Knowledge plane (Phase 0) ─────────────────────────────────────────

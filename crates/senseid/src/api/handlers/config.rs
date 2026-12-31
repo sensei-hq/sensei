@@ -1,6 +1,6 @@
 use crate::api::state::AppState;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
@@ -303,6 +303,170 @@ pub(crate) async fn assistants_health(State(state): State<AppState>) -> Json<ser
         .map(|h| h.status)
         .fold(sensei_engine::assistants::CheckStatus::Ok, |acc, s| acc.worse(s));
     Json(serde_json::json!({ "status": overall, "adapters": report }))
+}
+
+/// Env-presence probe for assistant auth checks: production reads the
+/// daemon's own environment, never a value.
+fn env_present(key: &str) -> bool {
+    std::env::var_os(key).is_some_and(|v| !v.is_empty())
+}
+
+/// GET /api/assistants/auth — every assistant's configured auth mode,
+/// when it last transitioned, whether the config has drifted from the
+/// latest committed transition, and its auth-health checks for that
+/// mode (a shadowed subscription login fails its shadow check here).
+pub(crate) async fn assistants_auth(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    use sensei_engine::assistants::auth_statuses;
+    use sensei_store::pg_store::AUTH_MODES_CONFIG_KEY;
+
+    let raw = state.pg.get_config(AUTH_MODES_CONFIG_KEY).await.map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e })))
+    })?;
+    let modes = sensei_engine::auth_mode::parse_auth_modes(raw.as_deref());
+    // Adapter probes read the filesystem — off-runtime, like detect.
+    let statuses =
+        tokio::task::spawn_blocking(move || auth_statuses(&modes, &|k: &str| env_present(k)))
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(
+                        serde_json::json!({ "error": format!("assistant auth probe failed: {e}") }),
+                    ),
+                )
+            })?;
+
+    let mut assistants = Vec::with_capacity(statuses.len());
+    for (id, mode, checks) in statuses {
+        let latest = state.pg.latest_auth_transition("assistant", &id).await.map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e })))
+        })?;
+        let drift = latest.as_ref().is_some_and(|t| t.to_mode != mode.as_db());
+        assistants.push(serde_json::json!({
+            "id": id,
+            "mode": mode.as_db(),
+            "drift": drift,
+            "since": latest.as_ref().map(|t| t.created_at.clone()),
+            "last_transition": latest.as_ref().map(|t| serde_json::json!({
+                "from_mode": t.from_mode,
+                "to_mode": t.to_mode,
+                "actor": t.actor,
+                "reason": t.reason,
+                "created_at": t.created_at,
+            })),
+            "checks": checks,
+        }));
+    }
+    Ok(Json(serde_json::json!({ "assistants": assistants })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CostReportQuery {
+    #[serde(rename = "windowDays")]
+    pub window_days: Option<u32>,
+}
+
+/// GET /api/cost/report — recorded assistant usage split by credential
+/// kind over a trailing window (openspec assistant-auth-modes): the
+/// subscription side carries the configured plan's allocated fee, the
+/// api-key side tokens only. Usage is recorded by family
+/// (`sessions.acp_id`); a family's kind is its directly configured
+/// mode, else its members' explicit modes via `family_mode`.
+pub(crate) async fn cost_report(
+    State(state): State<AppState>,
+    Query(query): Query<CostReportQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    use sensei_engine::auth_mode::{AuthMode, family_mode, parse_auth_modes};
+    use sensei_engine::cost::{
+        COST_WINDOW_DAYS, SUBSCRIPTION_CONFIG_KEY, Subscription, split_cost_by_kind,
+    };
+    use sensei_store::pg_store::AUTH_MODES_CONFIG_KEY;
+
+    let err =
+        |e: String| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e })));
+    let window_days = query.window_days.unwrap_or(COST_WINDOW_DAYS).max(1);
+    let totals = state.pg.assistant_token_totals(window_days).await.map_err(err)?;
+    let raw_modes = state.pg.get_config(AUTH_MODES_CONFIG_KEY).await.map_err(err)?;
+    let modes = parse_auth_modes(raw_modes.as_deref());
+    // Family → member trait ids, for surfaces recorded by family name.
+    let families = tokio::task::spawn_blocking(sensei_engine::assistants::detect_families)
+        .await
+        .map_err(|e| err(format!("assistant probe failed: {e}")))?;
+
+    let surfaces: Vec<(String, AuthMode, i64)> = totals
+        .into_iter()
+        .map(|(acp_id, tokens)| {
+            let mode = match modes.get(&acp_id) {
+                Some(mode) => *mode,
+                None => families
+                    .iter()
+                    .find(|f| f.family == acp_id)
+                    .map(|f| {
+                        let members: Vec<String> = f.members.iter().map(|m| m.id.clone()).collect();
+                        family_mode(&modes, &members)
+                    })
+                    .unwrap_or(AuthMode::ApiKey),
+            };
+            (acp_id, mode, tokens)
+        })
+        .collect();
+    let plan_raw = state.pg.get_config(SUBSCRIPTION_CONFIG_KEY).await.map_err(err)?;
+    let plan = Subscription::parse(plan_raw.as_deref());
+    Ok(Json(serde_json::json!(split_cost_by_kind(&surfaces, plan.as_ref(), window_days))))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AssistantAuthModeBody {
+    pub assistant_id: String,
+    pub mode: String,
+    pub reason: Option<String>,
+}
+
+/// POST /api/assistants/auth-mode — transition one CLI assistant
+/// between `api_key` and `subscription`. The target must resolve
+/// first (subscription login on disk, or a healthy api-key check);
+/// a refusal changes neither the config nor the history.
+pub(crate) async fn set_assistant_auth_mode(
+    State(state): State<AppState>,
+    Json(body): Json<AssistantAuthModeBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    use crate::api::handlers::gateway_routers::{parse_requested_mode, transition_reply};
+    use sensei_engine::assistants::auth_target_resolvable;
+    use sensei_engine::auth_mode::{AuthSurface, transition_auth_mode};
+
+    let target = parse_requested_mode(&body.mode)?;
+    let probe_id = body.assistant_id.clone();
+    let resolvable = tokio::task::spawn_blocking(move || {
+        auth_target_resolvable(&probe_id, target, &|k: &str| env_present(k))
+    })
+    .await
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("assistant auth probe failed: {e}") })),
+        )
+    })?;
+    let Some(resolvable) = resolvable else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(
+                serde_json::json!({ "error": format!("unknown assistant {}", body.assistant_id) }),
+            ),
+        ));
+    };
+    let outcome = transition_auth_mode(
+        &state.pg,
+        &AuthSurface::Assistant(body.assistant_id.clone()),
+        target,
+        "user",
+        body.reason.as_deref(),
+        resolvable,
+    )
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e }))))?;
+    transition_reply(outcome)
 }
 
 #[derive(serde::Deserialize)]

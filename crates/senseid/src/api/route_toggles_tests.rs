@@ -36,6 +36,11 @@ fn is_core_plumbing(path: &str) -> bool {
         || path.starts_with("/api/toggles")
         // The nav's add-on list: entitlement is per entry, by module (relay spec E3).
         || path == "/api/addons"
+        // Builds-volume status (core #30): read-only disk diagnosis, like /health.
+        || path.starts_with("/api/builds")
+        // Workflow transport (#41/#42): config resolution + gated runs +
+        // approvals + atomic actions — daemon core plumbing like /api/state.
+        || path.starts_with("/api/workflow")
         || path.starts_with("/hook/")
 }
 

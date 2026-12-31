@@ -99,7 +99,8 @@ export function agreementLine(row: SyncStateRow): string {
 /** What each recorded skip reason means for the checkout it names (#225). The
  *  daemon records a code; a code is not something a reader should have to look up. */
 const SKIP_REASONS: Record<string, string> = {
-  not_a_tracked_branch: 'this branch is not one the dōjō tracks, so its graph stays on this machine',
+  not_a_tracked_branch: 'this branch is not tracked for this repository, so its graph stays on this machine',
+  not_in_dojo_plan: 'this branch is tracked locally but the dōjō has not accepted it for sync yet',
   index_not_current: 'the checkout moved to another branch since it was indexed; it syncs once re-indexed',
 };
 

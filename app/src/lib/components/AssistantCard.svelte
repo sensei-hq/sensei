@@ -38,6 +38,9 @@
   const error = $derived(view.error);
   const busy = $derived(view.busy);
   const status = $derived(view.header);
+  const authMode = $derived(view.authMode);
+  const shadow = $derived(view.shadow);
+  const drift = $derived(view.drift);
 
   /** Direct click on the switch. A no-op while busy or with nothing installed —
    *  the daemon would reject either. */
@@ -131,6 +134,20 @@
       </span>
     {/each}
   </div>
+
+  {#if authMode || shadow || drift}
+    <div class="auth-line">
+      {#if authMode}
+        <span class="auth-chip" data-auth-mode={authMode}>{authMode === 'subscription' ? 'subscription' : 'api key'}</span>
+      {/if}
+      {#if drift}
+        <span class="auth-drift">config drift</span>
+      {/if}
+      {#if shadow}
+        <span class="auth-shadow">{shadow}</span>
+      {/if}
+    </div>
+  {/if}
 
   {#if view.errorNotice}
     <Notice size="panel" {...view.errorNotice} primary={onRetry ? { label: 'Retry', onclick: () => onRetry?.(), name: 'retry' } : undefined} />
@@ -309,5 +326,28 @@
   }
   .switch-knob.on {
     left: 18px;
+  }
+  .auth-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .auth-chip {
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--paper-edge);
+    background: var(--paper-mute);
+    color: var(--ink-soft);
+  }
+  .auth-drift {
+    font-size: 11px;
+    color: var(--ink-mute);
+  }
+  .auth-shadow {
+    font-size: 11px;
+    color: var(--danger, var(--ink-mute));
   }
 </style>

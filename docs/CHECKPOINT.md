@@ -1,20 +1,37 @@
 # Checkpoint (current)
 
-**Slice:** Batch 14: core #16 Leiden shipped on develop + sensei #25 audit. Next: release ride-along or Batch 15.
-**Counts:** sensei 16 open, core 9 open (#16 auto-closes at release merge to main; builds-volume moved sensei#61 -> core#30, 2026-12-14).
+**Slice:** release v0.30.0 signing secrets repaired; org branch
+protection applied to public repos; local .env renamed to GitHub
+secret names. (#19/2.3 state carried below.)
 
-**Done (pushed):**
-- Core #16 Leiden (user decision 2026-12-13): spec 9692fd70, red tests 216c7d4c, impl 60ea00e2 (Closes #16), archive 7e463830, spec Purpose a7f2a08f — all on core develop, pushed. Deterministic in-house Leiden (local moving/refinement/aggregation, modularity) over weighted deduplicated adjacency; D4 invariants unchanged. graph_scan_end_to_end now asserts community membership stability instead of exact rank id (verified: membership {compute,helper,lib} intact, rank 3->4 after section split).
-- Sensei #25 audit comment posted (issuecomment-7698763697): tap 0.29.13 current, marketplace 0.29.13 both sides, docs_match_code gate nonexistent in all three repos (premise dissolved post-split), website PR #42 OPEN/MERGEABLE/checks green — merge stays user's tap.
-- Core doc tick 409cebe2 (resume cleanup). Gateway tick NOT committed: stale (predates #160 PR #191 merge), gateway lands via PRs, lane owns refresh — left unstaged as found.
+**Done:**
+- Org `APPLE_CERTIFICATE_PASSWORD` := local P12_PASSWORD (the
+  17.9KB blob pair; proven by local keychain import). Root .env
+  keys renamed: APPLE_CERTIFICATE_BASE64→APPLE_CERTIFICATE,
+  P12_PASSWORD→APPLE_CERTIFICATE_PASSWORD, legacy pair→*_LEGACY.
+- Org `APPLE_API_KEY_P8` := unescaped real PEM (env stored literal
+  \n escapes → notarytool invalidPEMDocument). Pairing proven by
+  read-only `notarytool history` rc=0; BASE64 key is an older
+  generation (401). Scripts hardened to printf %b (sensei
+  2ce8776ef on develop).
+- Run 51097315077 (tag v0.30.0) re-run after secret fixes; watch
+  for completion.
+- Branch protection: 19 public repos main (+booksmith develop),
+  force-push/deletion off, admin bypass kept, required checks =
+  latest main CI contexts. 14 private repos blocked by plan
+  (403 Pro/Team) — user accepted, revisit if made public.
 
-**Remaining / next candidates:**
-- Release ride-along: core patch (+ sensei companion) lands #16 on main; or Batch 15: core #18 Linux keychain decision, sensei #11 Linux window bug.
-- Website PR #42 merge + deploy (user tap), then close sensei #25.
-- Builds-volume feature moved to core#30 (was sensei#61); spec still in sensei openspec/changes/builds-volume.
+**Remaining / open:**
+- `/v1/you/suggestions` handler in dojo repo (not cloned here).
+- Live private-clone check (SSH) deferred.
+- Backlog wave 0 next: #274 (core-side close-outs).
+- Gateway requires 29 checks from one matrix run — prune if
+  path-filtered PRs block routinely. .env holds two API-key
+  generations; _ID/_BASE64 set is stale.
 
-**Next command:** user picks next core slice (release ride-along / #18 / #30); sensei parked core-first.
+**Next command:** `gh run view 51097315077 --repo sensei-hq/sensei`
+until the release attempt completes; then backlog #274.
 
-**Open (user taps):** website PR #42 merge; core hosted CI; fixed-name asset aliases (offered).
-
-**Known broken:** nothing in code. Flakes under load: watcher timing test (documented), dojo_sync offer test (passes standalone, verified 2026-12-14). Builds volume 91% full (13Gi avail; gateway target 42G, live lane — reclaim-space, never plain cargo clean in repo). Corpus tests need SENSEI_FRONT_ENDS as an absolute path locally.
+**Known-broken (pre-existing):** forge_mirror pull errors;
+`GET /api/index/doctor` hangs; SDLC panic `signals.rs:513`;
+dojo_outbox 1 row held since 2026-08-29.

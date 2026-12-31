@@ -955,10 +955,17 @@ pub(crate) async fn get_workspace_health(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let uuid = crate::api::util::resolve_existing_workspace(&state, &id).await?;
-    let health = state.pg.get_workspace_health(&uuid).await.map_err(|e| {
+    let mut health = state.pg.get_workspace_health(&uuid).await.map_err(|e| {
         tracing::error!(error = %e, workspace = %uuid, "get_workspace_health failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
+    // Builds-volume section (issue #30): this workspace's linked state,
+    // discovered from disk. Diagnostic only — merged when the health
+    // payload is an object, never allowed to fail the response.
+    let builds = crate::api::handlers::builds::workspace_builds_section(&state, &uuid).await;
+    if let Some(obj) = health.as_object_mut() {
+        obj.insert("builds".to_string(), builds);
+    }
     Ok(Json(health))
 }
 

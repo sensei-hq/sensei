@@ -336,7 +336,13 @@ pub(crate) async fn ingest_hook_event(
                     tracing::warn!(error = %e, event_type = f.event_type, "ingest_hook_event: record_session_event failed");
                 }
             }
-            Ok(None) => {} // cwd not under any indexed folder — nothing to attribute
+            // Not an error — a cwd outside every tracked repo is normal — but say so,
+            // or "my sessions aren't showing" can't be diagnosed from the log (#65).
+            Ok(None) => tracing::debug!(
+                cwd,
+                session = f.session_id,
+                "ingest_hook_event: cwd under no tracked folder; session not attributed"
+            ),
             Err(e) => tracing::warn!(error = %e, "ingest_hook_event: find_folder_for_path failed"),
         }
     }
@@ -455,7 +461,7 @@ pub(crate) struct StateQuery {
 /// inject — one `key: value` line per field that is actually set, in a stable
 /// order. Empty string when nothing is set (so the hook injects nothing rather
 /// than a stale mirror). This replaces the per-repo `.sensei/state.yaml`.
-fn workflow_state_md(ws: &serde_json::Value) -> String {
+pub(crate) fn workflow_state_md(ws: &serde_json::Value) -> String {
     const FIELDS: [&str; 6] = [
         "active_phase",
         "active_plan",

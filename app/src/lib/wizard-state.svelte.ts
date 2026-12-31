@@ -24,7 +24,7 @@ import { STORAGE_KEYS } from './storage-keys.js';
 import { guessUserName } from './setup/user-name.js';
 import { STAGES, type WizardStage } from '../routes/(config)/stages.js';
 import type {
-  DaemonAssistantFamily, DaemonWatchRoot, DaemonWorkspace,
+  DaemonAssistantAuth, DaemonAssistantFamily, DaemonWatchRoot, DaemonWorkspace,
   DaemonLibEntry, DaemonMcpEntry, PreferencesData,
   ScanBaseline, WizardLoadData,
   DaemonChain, SenseiRole,
@@ -59,6 +59,9 @@ export interface AssistantsSlice {
   /** Last-seen error message per family.part. Cleared on the next
    *  `configuring` transition so a retry resets the consolidated error. */
   partErrors: Record<string, Record<string, string>>;
+  /** Auth standing per family id (openspec assistant-auth-modes);
+   *  absent when the read failed or predates the endpoint. */
+  authById: Record<string, DaemonAssistantAuth>;
 }
 
 export interface RootsSlice {
@@ -97,9 +100,19 @@ export interface RouterEntry {
   /** `null` when the key is set but could not be read (#285). */
   configured: boolean | null;
   keyError: string | null;
+  /** Configured credential kind: which keychain slot this router bills
+   *  (`api_key` / `subscription` / `none` for local routers). */
+  authMode: string;
   draftKey: string;          // never sent until commit
   saveState: RouterSaveState;
   saveError: string;
+}
+
+/** A daemon `auth_mode` value as the card carries it: the two credential
+ *  kinds and `none` pass through; anything absent or unrecognized is
+ *  `api_key` — today's behavior everywhere (openspec assistant-auth-modes). */
+export function normalizeRouterAuthMode(raw: string | undefined): string {
+  return raw === 'subscription' || raw === 'none' ? raw : 'api_key';
 }
 
 /** How a router's key reads on its card (#285). */
@@ -127,11 +140,42 @@ export async function saveRouterKey(
   if (key.length === 0) return;
   router.saveState = 'saving';
   router.saveError = '';
-  const result = await api.setGatewayRouterKey(router.id, key);
+  // The key lands in the slot of the kind the card is configured for;
+  // the other kind's credential stays untouched for a switch back.
+  const kind = router.authMode === 'subscription' || router.authMode === 'api_key'
+    ? router.authMode
+    : undefined;
+  const result = await api.setGatewayRouterKey(router.id, key, kind);
   if (result.ok) {
     router.configured = result.data.configured;
     router.keyError = null;
     router.draftKey = '';
+    router.saveState = 'done';
+  } else {
+    router.saveState = 'failed';
+    router.saveError = result.error.message;
+  }
+}
+
+/**
+ * Transition one router between `api_key` and `subscription` through
+ * the daemon (openspec assistant-auth-modes). The daemon validates the
+ * target credential first: a refusal keeps the current mode and puts
+ * the daemon's remedy in `saveError`. A commit (or an already-so no-op)
+ * moves the card to the answered kind.
+ */
+export async function transitionRouterAuthMode(
+  router: RouterEntry,
+  api: Pick<SenseiApi, 'setGatewayRouterAuthMode'>,
+  target: string,
+): Promise<void> {
+  router.saveState = 'saving';
+  router.saveError = '';
+  const result = await api.setGatewayRouterAuthMode(router.id, target);
+  if (result.ok) {
+    router.authMode = result.data.outcome === 'committed'
+      ? (result.data.to ?? target)
+      : (result.data.mode ?? router.authMode);
     router.saveState = 'done';
   } else {
     router.saveState = 'failed';
@@ -340,6 +384,14 @@ export interface AssistantView {
   state: 'idle' | 'configuring' | 'failed' | 'done';
   configured: boolean;
   header: { text: string; tone: string; icon: 'spinner' | 'check' | 'cross' | null };
+  /** Configured credential kind from the daemon's auth standing;
+   *  `null` when not read (openspec assistant-auth-modes). */
+  authMode: string | null;
+  /** Failing shadow check's detail, when a subscription login is
+   *  shadowed by an API-key variable; else `null`. */
+  shadow: string | null;
+  /** Config disagrees with the last committed auth transition. */
+  drift: boolean;
 }
 
 /** Pure: one family's view from its live part statuses and errors — what
@@ -348,6 +400,7 @@ export function assistantViewOf(
   family: DaemonAssistantFamily,
   partStatus: Record<string, AssistantPartStatus> = {},
   partErrors: Record<string, string | undefined> = {},
+  auth: DaemonAssistantAuth | null = null,
 ): AssistantView {
   const parts = family.parts.map((p) => ({
     id: p.id,
@@ -396,7 +449,10 @@ export function assistantViewOf(
     errorNotice: enabled && !configuring ? failureNotice(`Couldn't configure ${family.name}`, error) : null,
     state,
     configured,
-    header
+    header,
+    authMode: auth?.mode ?? null,
+    shadow: auth?.checks.find(c => c.id === 'auth.shadow' && c.status === 'fail')?.detail ?? null,
+    drift: auth?.drift ?? false,
   };
 }
 
@@ -451,7 +507,7 @@ export class WizardState {
   }
 
   preferences = $state<PreferencesData>({ ...DEFAULT_PREFERENCES });
-  assistants  = $state<AssistantsSlice>({ assistants: [], partStatus: {}, partErrors: {} });
+  assistants  = $state<AssistantsSlice>({ assistants: [], partStatus: {}, partErrors: {}, authById: {} });
   roots       = $state<RootsSlice>({ roots: [], newPath: '' });
   /** What the last parent add consolidated, for the notice that says so. */
   lastConsolidation = $state<RootConsolidation | null>(null);
@@ -527,7 +583,12 @@ export class WizardState {
    * is the live parts once any has moved, else the daemon's word.
    */
   assistantView(family: DaemonAssistantFamily): AssistantView {
-    return assistantViewOf(family, this.assistants.partStatus[family.id], this.assistants.partErrors[family.id]);
+    return assistantViewOf(
+      family,
+      this.assistants.partStatus[family.id],
+      this.assistants.partErrors[family.id],
+      this.assistants.authById[family.id] ?? null,
+    );
   }
 
   /** What setup configured, as the Done page says it (audit 2026-10-28, item 15:
@@ -898,6 +959,11 @@ export class WizardState {
       })),
       partStatus,
       partErrors: {},
+      // A failed auth read (`null`) leaves the previous standing, like
+      // the routers list; the cards re-read on mount where it matters.
+      authById: data.assistantAuth
+        ? Object.fromEntries(data.assistantAuth.map(a => [a.id, a]))
+        : this.assistants.authById,
     };
 
     this.roots = { roots: [...data.roots], newPath: '' };
@@ -933,6 +999,7 @@ export class WizardState {
         needsKey: r.needs_key,
         configured: r.configured,
         keyError: r.key_error ?? null,
+        authMode: normalizeRouterAuthMode(r.auth_mode),
         draftKey: '',
         saveState: 'idle' as RouterSaveState,
         saveError: '',
@@ -1055,6 +1122,7 @@ export class WizardState {
           needsKey: r.needs_key,
           configured: r.configured,
         keyError: r.key_error ?? null,
+          authMode: normalizeRouterAuthMode(r.auth_mode),
           draftKey: prev?.draftKey ?? '',
           saveState: prev?.saveState ?? 'idle',
           saveError: prev?.saveError ?? '',

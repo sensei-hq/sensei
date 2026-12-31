@@ -1,7 +1,7 @@
 <script lang="ts">
     import Kanji from '$lib/components/Kanji.svelte';
   import { onMount } from 'svelte';
-  import { wizardState, routerKeyStatus, routerSaveNotice, saveRouterKey, type RouterEntry } from '$lib/wizard-state.svelte.js';
+  import { wizardState, routerKeyStatus, routerSaveNotice, saveRouterKey, transitionRouterAuthMode, type RouterEntry } from '$lib/wizard-state.svelte.js';
   import { Notice } from '@sensei/ui';
   import { Button } from '@rokkit/ui';
   import { SectionRead } from '$lib/section-read.svelte.js';
@@ -18,6 +18,13 @@
   /** Per-row inline save — the wizard's own key save (saveRouterKey); Settings
    *  has no Continue step, so each row saves on demand. */
   const saveKey = (router: RouterEntry) => saveRouterKey(router, senseiApi(appState.port));
+
+  /** Switch the card's credential kind (openspec assistant-auth-modes);
+   *  the daemon refuses until the target kind's credential resolves. */
+  const switchMode = (router: RouterEntry) =>
+    transitionRouterAuthMode(router, senseiApi(appState.port), router.authMode === 'subscription' ? 'api_key' : 'subscription');
+  const authModeLabel = (mode: string) =>
+    mode === 'subscription' ? 'subscription' : mode === 'none' ? 'local · no key' : 'api key';
 </script>
 
 <div class="max-w-[820px]">
@@ -77,6 +84,11 @@
             {#each router.capabilities as c}
               <span class="font-mono text-xs text-accent bg-paper-soft border border-accent rounded-sm px-1.5 py-0.5">{c}</span>
             {/each}
+            {#if router.authMode === 'subscription'}
+              <span data-auth-mode="subscription" class="font-mono text-xs text-on-success-soft bg-success-soft border border-success rounded-sm px-1.5 py-0.5">{authModeLabel(router.authMode)}</span>
+            {:else}
+              <span data-auth-mode={router.authMode} class="font-mono text-xs text-ink-soft bg-paper-soft border border-paper-edge rounded-sm px-1.5 py-0.5">{authModeLabel(router.authMode)}</span>
+            {/if}
           </div>
 
           {#if router.needsKey}
@@ -84,7 +96,9 @@
               <input
                 type="password"
                 bind:value={router.draftKey}
-                placeholder={router.configured !== false ? 'Update key (paste to replace)' : 'Paste API key (sk-...)'}
+                placeholder={router.authMode === 'subscription'
+                  ? (router.configured !== false ? 'Update subscription token (paste to replace)' : 'Paste subscription token')
+                  : router.configured !== false ? 'Update key (paste to replace)' : 'Paste API key (sk-...)'}
                 data-testid={`router-key-input-${router.id}`}
                 onkeydown={(e) => { if (e.key === 'Enter') void saveKey(router); }}
                 class="key-input flex-1 px-3 py-1.5 text-sm font-mono bg-paper-soft border border-paper-edge rounded-md text-ink focus:outline-none focus:border-accent"
@@ -107,6 +121,14 @@
                   label="Clear"
                 />
               {/if}
+              <Button
+                style="outline"
+                size="sm"
+                data-testid={`router-auth-mode-${router.id}`}
+                disabled={router.saveState === 'saving'}
+                onclick={() => switchMode(router)}
+                label={router.authMode === 'subscription' ? 'Use API key' : 'Use subscription'}
+              />
             </div>
             {#if routerSaveNotice(router)}
               <Notice size="inline" bare expanded {...routerSaveNotice(router)!} />

@@ -1,53 +1,123 @@
 /**
- * #293 against the REAL app: a screen on a shared layout reaches the bottom of
- * its window's <main> (a layout may keep tabs above it), <main> itself never
- * scrolls, and the header stays in place while the body scrolls. The body is
- * made taller than the window first, so the probe holds even for a screen with
- * little data.
+ * #293/#118 against the REAL app: EVERY screen scrolls. A shell screen's body
+ * is the one scroller under a header that stays put and never lets the window
+ * <main> scroll; a fill screen's panes scroll themselves inside bounded boxes
+ * while the shell body stays put; the wizard and health groups scroll in the
+ * scroller their layout/page owns, inside the viewport. The body/pane is made
+ * taller than the window first (a 4000px spacer), so the probe holds even for
+ * a screen with little data.
  *
- * Two layouts satisfy that: @sensei/ui's `Screen` (`data-component="screen…"`)
- * and, since D87, rokkit's `ScreenShell` (`data-screen…`). L0 sanctioned this
- * one edit, so a migrated screen is measured by the same probe; later
- * migrations inherit it unedited.
- * Run: `bun run test:inspect -- screen-shell`.
+ * Routes are DISCOVERED by walking `src/routes` for `+page.svelte` files
+ * (the unit guard's strip-scripts/has-markup rule), never curated: a new
+ * screen is probed the
+ * day it lands, and the test fails if any discovered route ends unprobed.
+ * Parameterised segments expand at runtime: `[id]` = the workspace named
+ * `sensei`, `[lens]` = every lens in diagrams-nav.ts, `[key]` = every metric
+ * key the daemon reports. `[name]` (installed add-ons) cannot be enumerated
+ * from routes; it is logged and skipped explicitly, the only allowed skip.
+ *
+ * Run: `bun run test:inspect -- screen-shell` (needs `make app-e2e-build` +
+ * the real daemon on :7744; override with SENSEI_PORT).
  */
+import { appendFileSync, readdirSync, readFileSync, statSync } from 'fs';
+import { dirname, join, relative, sep } from 'path';
+import { fileURLToPath } from 'url';
 import { expect, test } from '../fixtures';
-import { DAEMON_URL } from '../helpers';
 
-/** Workspace-scoped screens on `Screen`; grows as screens move (#293). */
-const WORKSPACE_SCREENS = [
-  'traceability', 'instruments', 'libraries', 'memories',
-  'diagrams/structure', 'diagrams/wheel', 'diagrams/zones', 'diagrams/matrix', 'diagrams/cycles',
-  'diagrams/coupling', 'diagrams/complexity', 'diagrams/schema',
-  'overview', 'about', 'patterns', 'impact', 'metrics', 'sessions',
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROUTES_DIR = join(HERE, '../../src/routes');
+const INSPECT_DAEMON_URL = `http://127.0.0.1:${process.env.SENSEI_PORT ?? 7744}`;
+
+// ─── Route discovery (mirrors src/routes/screen-shell.spec.ts) ─────────────
+
+const withoutScripts = (text: string) => {
+  let out = text;
+  for (let prev = ''; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, '');
+  }
+  return out;
+};
+
+function pageFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return pageFiles(path);
+    return name === '+page.svelte' ? [path] : [];
+  });
+}
+
+type Kind = 'shell' | 'config' | 'health';
+type Discovered = { template: string; kind: Kind };
+
+function discover(): Discovered[] {
+  const out: Discovered[] = [];
+  for (const file of pageFiles(ROUTES_DIR)) {
+    const text = readFileSync(file, 'utf8');
+    if (withoutScripts(text).trim() === '') continue; // redirect-only page, not a screen
+    const rel = relative(ROUTES_DIR, file).split(sep).join('/');
+    const kind: Kind = rel.startsWith('(config)/')
+      ? 'config'
+      : rel.startsWith('(health)/')
+        ? 'health'
+        : 'shell';
+    const segments = rel
+      .replace(/\/\+page\.svelte$/, '')
+      .split('/')
+      .filter((s) => !(s.startsWith('(') && s.endsWith(')')));
+    out.push({ template: `/${segments.join('/')}`.replace(/\/$/, '') || '/', kind });
+  }
+  return out.sort((a, b) => a.template.localeCompare(b.template));
+}
+
+function diagramLenses(): string[] {
+  const nav = readFileSync(
+    join(ROUTES_DIR, '(workspace)/workspace/[id]/diagrams/diagrams-nav.ts'),
+    'utf8',
+  );
+  return [...nav.matchAll(/lens:\s*'([a-z]+)'/g)].map((m) => m[1]);
+}
+
+// ─── Fill screens: panes scroll themselves, the shell body must not ────────
+// Design intent per screen (audit #118). A screen NOT listed here is probed as
+// a flow screen; misclassifying a fill screen as flow still passes the flow
+// probe (its body can scroll around a spacer), so the risk is a missed pane
+// check, never a false failure. Misclassifying flow as fill fails loudly.
+const FILL_PANE_TEMPLATES = [
+  '/workspace/[id]/diagrams/schema',
+  '/workspace/[id]/metrics/[key]',
+  '/impact',
+  '/insights',
+  '/instruments',
 ];
 
-/** Observatory screens on `Screen`, by path; grows as screens move (#293). */
-const OBSERVATORY_SCREENS = [
-  ...['assistants', 'dojo', 'extensions', 'general', 'inference', 'instruments', 'libraries', 'metrics', 'workspaces', 'providers', 'roots']
-    .map((s) => `/settings/${s}`),
-  '/dojo/connections', '/dojo/sharing', '/help', '/knowledge-sources', '/libraries', '/traceability', '/upgrades',
-  '/', '/impact', '/learnings', '/share-review',
-  '/activity-logs', '/consolidation', '/insights', '/instruments', '/workspaces', '/sessions',
-];
-
-type Probe = { fills: boolean; mainScrolls: boolean; headerMoved: number; bodyScrolled: number; fill: boolean } | null;
-
-/** What every screen must show: a `fill` screen's panes scroll themselves, so its
- *  body is not scrolled; any other body scrolls under a header that stays put. */
-const expected = (fill: boolean) => ({ fills: true, mainScrolls: false, headerMoved: 0, bodyScrolled: fill ? 0 : 1500, fill });
-
-/** A body not yet probed: the screen just navigated to, not the one before it —
- *  on either shared layout (`Screen`'s body, or the shell's). */
-const FRESH_BODY = '[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])';
+/** The bounded-canvas fill screens: assert the canvas box fits the viewport. */
+const CANVAS_TESTID: Record<string, string> = {
+  '/workspace/[id]/diagrams/[lens]': 'codemap-screen',
+};
 
 type Page = { evaluate: (script: string) => Promise<unknown> };
+type Probe =
+  | { fills: boolean; mainScrolls: boolean; headerMoved: number; bodyScrolled: number; fill: boolean }
+  | { paneFound: boolean; paneScrolled: number; paneBounded: boolean; bodyScrolled: number }
+  | { canvasBounded: boolean; canvasFills: boolean }
+  | { scrollerBottom: number; scrolled: number; chromeFits: boolean }
+  | null;
 
-/** Navigate and wait for the new screen's body to be in the DOM. */
-async function openScreen(page: Page, route: string) {
-  // Navigated ONCE and not awaited: re-issuing restarts a slow loader, and
-  // awaiting the navigation inside evaluate trips the harness's 30s call limit
-  // on a screen whose load is slower than that (workspace Instruments, #298).
+/** A scroller not yet probed: the screen just navigated to — shell body
+ *  (either shared layout), the wizard layout scroller, a health page scroller. */
+const FRESH = {
+  shell:
+    '[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])',
+  // The (config) layout scroller specifically (px-16 is its own class): a
+  // page-internal pane (the scan stage's task list) must not satisfy the wait.
+  config: 'div.overflow-y-auto.px-16:not([data-probed])',
+  health: 'main div.overflow-y-auto:not([data-probed]), main div.overflow-auto:not([data-probed])',
+} as const;
+
+/** Navigate (once, anchor click — no reload in WKWebView) and wait for the new
+ *  screen's scroller to be in the DOM and unprobed. */
+async function openScreen(page: Page, route: string, kind: Kind) {
   await page.evaluate(`(() => {
     const a = document.createElement('a');
     a.href = ${JSON.stringify(route)};
@@ -55,33 +125,59 @@ async function openScreen(page: Page, route: string) {
     a.click();
     a.remove();
   })()`);
-  for (const until = Date.now() + 120_000; Date.now() < until; ) {
+  const fresh = FRESH[kind];
+  const targetPath = route.split('?')[0];
+  let atTargetSince = 0;
+  for (const until = Date.now() + 75_000; Date.now() < until; ) {
     // A page busy mounting (a diagram lays its graph out on the main thread) cannot
     // answer; that is "not yet", not a failure.
-    const mounted = await page.evaluate(`!!document.querySelector('${FRESH_BODY}')`).catch(() => false);
-    if (mounted) return;
+    const state = (await page
+      .evaluate(
+        `JSON.stringify({ at: location.pathname, fresh: !!document.querySelector('${fresh}') })`,
+      )
+      .catch(() => null)) as string | null;
+    if (state) {
+      const { at, fresh: hasFresh } = JSON.parse(state) as { at: string; fresh: boolean };
+      if (hasFresh) return;
+      // A same-template parameter switch (metrics/<key> → metrics/<other>)
+      // reuses the probed body node: the path moves but no fresh scroller
+      // mounts. Once the path has settled on the target, unmark the reused
+      // scroller so this screen is probed in its own right.
+      if (at === targetPath) {
+        atTargetSince ||= Date.now();
+        if (Date.now() - atTargetSince > 2_000) {
+          await page.evaluate(
+            `document.querySelectorAll('[data-probed]').forEach((el) => el.removeAttribute('data-probed'))`,
+          );
+          return;
+        }
+      } else {
+        atTargetSince = 0;
+      }
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
   const where = await page.evaluate(
-    `JSON.stringify({ at: location.pathname, bodies: document.querySelectorAll('[data-component="screen-body"], [data-screen-body]').length, probed: document.querySelectorAll('[data-probed]').length, dialog: !!document.querySelector('[role="dialog"], dialog[open]') })`,
+    `JSON.stringify({ at: location.pathname, fresh: document.querySelectorAll('${fresh}').length, probed: document.querySelectorAll('[data-probed]').length, dialog: !!document.querySelector('[role="dialog"], dialog[open]') })`,
   );
-  throw new Error(`${route} never mounted a new screen body within 120s: ${where}`);
+  throw new Error(`${route} never mounted a fresh scroller within 75s: ${where}`);
 }
 
-const PROBE = `(() => {
+// ─── Probes (run inside the webview; each marks its scroller probed) ────────
+
+/** Flow shell screen: spacer in the body, body scrolls, header stays, main never scrolls. */
+const FLOW_PROBE = `(() => {
   const body = document.querySelector('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])');
-  // Whichever shared layout drew this screen: the shell is its own root, and its
-  // header is the title bar's band.
   const screen = body?.closest('[data-component="screen"]') ?? body?.closest('[data-screen-shell]');
   const header = screen?.querySelector(':scope > [data-component="screen-header"]')
     ?? screen?.querySelector(':scope > [data-screen-header]');
   const main = screen?.closest('main');
-  // Marked even when it fails, so the next screen is probed rather than this one again.
   body?.setAttribute('data-probed', '');
   if (!main || !screen || !header || !body) return null;
   const fill = body.dataset.fill === 'true';
   const spacer = document.createElement('div');
   spacer.style.height = '4000px';
+  spacer.style.flexShrink = '0'; // the body is a flex column (#118): an item would shrink to fit
   if (!fill) body.appendChild(spacer);
   const before = header.getBoundingClientRect().top;
   if (!fill) body.scrollTop = 1500;
@@ -97,30 +193,235 @@ const PROBE = `(() => {
   return out;
 })()`;
 
-test('screens on the shared layout keep the header fixed over one scroll body', async ({ tauriPage }) => {
-  test.setTimeout(600_000);
-  const workspaces: { id: string; name: string }[] = await (await fetch(`${DAEMON_URL}/api/workspaces`)).json();
+/** Fill-pane screen: the first inner pane scroller scrolls inside the viewport
+ *  while the shell body itself does not move. A pane whose height is indefinite
+ *  expands past the viewport (bounded=false) — the #118 fill defeat. */
+const PANE_PROBE = `(() => {
+  const body = document.querySelector('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])');
+  if (!body) return null;
+  // Marked probed only once a pane is found (below): a screen still loading
+  // must stay re-probeable, so the caller retries while this reports not found.
+  const panes = [...body.querySelectorAll('*')].filter((el) => {
+    const s = getComputedStyle(el);
+    return (s.overflowY === 'auto' || s.overflowY === 'scroll') && el.clientHeight > 0;
+  });
+  const pane = panes.find((el) => el.scrollHeight >= el.clientHeight) ?? panes[0];
+  if (!pane) return { paneFound: false, paneScrolled: 0, paneBounded: false, bodyScrolled: body.scrollTop };
+  body.setAttribute('data-probed', '');
+  const rect = pane.getBoundingClientRect();
+  const spacer = document.createElement('div');
+  spacer.style.height = '4000px';
+  spacer.style.flexShrink = '0';
+  pane.appendChild(spacer);
+  pane.scrollTop = 1500;
+  const out = {
+    paneFound: true,
+    paneScrolled: pane.scrollTop,
+    paneBounded: rect.bottom <= innerHeight + 1 && rect.top >= -1,
+    bodyScrolled: body.scrollTop,
+  };
+  pane.scrollTop = 0;
+  spacer.remove();
+  return out;
+})()`;
+
+/** Canvas fill screen: the canvas box fills the body but stays in the viewport. */
+const canvasProbe = (testid: string) => `(() => {
+  const body = document.querySelector('[data-component="screen-body"]:not([data-probed]), [data-screen-body]:not([data-probed])');
+  if (!body) return null;
+  const canvas = body.querySelector('[data-testid="${testid}"]');
+  if (!canvas) return { canvasBounded: false, canvasFills: false };
+  body.setAttribute('data-probed', '');
+  const r = canvas.getBoundingClientRect();
+  return {
+    canvasBounded: r.bottom <= innerHeight + 1 && r.top >= -1 && r.height > 0,
+    canvasFills: Math.abs(r.bottom - body.getBoundingClientRect().bottom) <= 2,
+  };
+})()`;
+
+/** Wizard/health screen: the layout/page-owned scroller scrolls inside the
+ *  viewport and the window chrome (wizard footer hairline when present) fits. */
+const SCROLLER_PROBE = `(() => {
+  const scroller = document.querySelector(
+    'div.overflow-y-auto.px-16:not([data-probed]), main div.overflow-y-auto:not([data-probed]), main div.overflow-auto:not([data-probed])',
+  );
+  if (!scroller) return null;
+  scroller.setAttribute('data-probed', '');
+  const spacer = document.createElement('div');
+  spacer.style.height = '4000px';
+  spacer.style.flexShrink = '0';
+  scroller.appendChild(spacer);
+  scroller.scrollTop = 1500;
+  const rect = scroller.getBoundingClientRect();
+  const nav = document.querySelector('[data-component="stage-nav"]');
+  const navBottom = nav ? nav.getBoundingClientRect().bottom : 0;
+  const out = {
+    scrollerBottom: rect.bottom,
+    scrollerClass: String(scroller.className).slice(0, 80),
+    scrolled: scroller.scrollTop,
+    chromeFits: navBottom <= innerHeight + 1,
+  };
+  scroller.scrollTop = 0;
+  spacer.remove();
+  return out;
+})()`;
+
+/** /logs: fill panes inside a non-shell page. */
+const LOGS_PANE_PROBE = `(() => {
+  const host = document.querySelector('main');
+  if (!host) return null;
+  host.setAttribute('data-probed', '');
+  const panes = [...host.querySelectorAll('*')].filter((el) => {
+    const s = getComputedStyle(el);
+    return (s.overflowY === 'auto' || s.overflowY === 'scroll') && el.clientHeight > 0;
+  });
+  const pane = panes.find((el) => el.scrollHeight >= el.clientHeight) ?? panes[0];
+  if (!pane) return { paneFound: false, paneScrolled: 0, paneBounded: false, bodyScrolled: 0 };
+  const rect = pane.getBoundingClientRect();
+  const spacer = document.createElement('div');
+  spacer.style.height = '4000px';
+  pane.appendChild(spacer);
+  pane.scrollTop = 1500;
+  const out = {
+    paneFound: true,
+    paneScrolled: pane.scrollTop,
+    paneBounded: rect.bottom <= innerHeight + 1 && rect.top >= -1,
+    bodyScrolled: 0,
+  };
+  pane.scrollTop = 0;
+  spacer.remove();
+  return out;
+})()`;
+
+// ─── The test ───────────────────────────────────────────────────────────────
+
+test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (#118)', async ({ tauriPage }) => {
+  test.setTimeout(1_200_000);
+  const workspaces: { id: string; name: string }[] = await (await fetch(`${INSPECT_DAEMON_URL}/api/workspaces`)).json();
   const sensei = workspaces.find((p) => p.name === 'sensei');
   test.skip(!sensei, 'no sensei workspace on this daemon');
-
-  const results: Record<string, Probe> = {};
   const metrics: { metrics: { metric: string }[] } = await (
-    await fetch(`${DAEMON_URL}/api/workspaces/${sensei!.id}/metrics`)
+    await fetch(`${INSPECT_DAEMON_URL}/api/workspaces/${sensei!.id}/metrics`)
   ).json();
-  const screens = [...WORKSPACE_SCREENS, ...metrics.metrics.slice(0, 1).map((m) => `metrics/${m.metric}`)];
-  for (const screen of screens) {
-    await openScreen(tauriPage, `/workspace/${sensei!.id}/${screen}`);
-    results[screen] = (await tauriPage.evaluate(PROBE)) as Probe;
+  const metricKeys = metrics.metrics.map((m) => m.metric);
+  const lenses = diagramLenses();
+  expect(lenses.length, 'diagram lenses discovered').toBeGreaterThan(0);
+
+  // Expand discovered templates to concrete routes.
+  const discovered = discover();
+  const routes: { route: string; template: string; kind: Kind }[] = [];
+  const skipped: string[] = [];
+  for (const { template, kind } of discovered) {
+    if (template.includes('[name]')) {
+      skipped.push(`${template} (installed add-on instance not enumerable from routes)`);
+      continue;
+    }
+    if (template.includes('[key]') && metricKeys.length === 0) {
+      skipped.push(`${template} (daemon reports no metric keys)`);
+      continue;
+    }
+    const expansions: string[] = [template];
+    const expand = (segment: string, values: string[]) => {
+      for (let i = expansions.length - 1; i >= 0; i--) {
+        if (!expansions[i].includes(segment)) continue;
+        const base = expansions[i];
+        expansions.splice(i, 1, ...values.map((v) => base.replace(segment, v)));
+      }
+    };
+    expand('[id]', [sensei!.id]);
+    expand('[lens]', lenses);
+    expand('[key]', metricKeys);
+    for (const route of expansions) routes.push({ route, template, kind });
   }
-  for (const path of OBSERVATORY_SCREENS) {
-    await openScreen(tauriPage, path);
-    results[path] = (await tauriPage.evaluate(PROBE)) as Probe;
+  console.log(`\n[inspect] discovered ${discovered.length} templates -> ${routes.length} routes; skipped: ${JSON.stringify(skipped)}`);
+
+  const failures: string[] = [];
+  const probe = async (route: string, template: string, kind: Kind) => {
+    // /health navigates away on its own once healthy unless ?auto=false (its
+    // cold-boot contract); the wizard needs ?force=1 past a complete setup.
+    const url =
+      kind === 'config'
+        ? `${route}?force=1`
+        : template === '/health'
+          ? `${route}?auto=false`
+          : route;
+    await openScreen(tauriPage, url, kind);
+    if (kind === 'config' || (kind === 'health' && template !== '/logs')) {
+      const r = (await tauriPage.evaluate(SCROLLER_PROBE)) as Probe & { scrollerBottom?: number };
+      const at = (await tauriPage.evaluate('innerHeight')) as number;
+      if (!r || !('scrolled' in r)) return failures.push(`${route}: no config/health scroller probe result`);
+      if (r.scrolled !== 1500) failures.push(`${route}: scroller did not scroll (scrollTop=${r.scrolled}, class=${(r as { scrollerClass?: string }).scrollerClass})`);
+      if ((r.scrollerBottom ?? 1e9) > at + 1) failures.push(`${route}: scroller bottom ${r.scrollerBottom} beyond viewport ${at} (class=${(r as { scrollerClass?: string }).scrollerClass})`);
+      if (!r.chromeFits) failures.push(`${route}: wizard chrome beyond viewport`);
+      return;
+    }
+    if (kind === 'health') {
+      const r = (await tauriPage.evaluate(LOGS_PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean };
+      if (!r || !('paneFound' in r)) return failures.push(`${route}: no logs pane probe result`);
+      if (!r.paneFound) failures.push(`${route}: no inner pane scroller`);
+      else if (r.paneScrolled !== 1500) failures.push(`${route}: logs pane did not scroll (scrollTop=${r.paneScrolled})`);
+      if (r.paneFound && !r.paneBounded) failures.push(`${route}: logs pane not bounded in viewport`);
+      return;
+    }
+    const canvasId = CANVAS_TESTID[template];
+    if (canvasId) {
+      // The canvas mounts after its data load; retry while it is absent (the
+      // probe leaves the body unprobed until the canvas is found).
+      let r = (await tauriPage.evaluate(canvasProbe(canvasId))) as Probe & { canvasBounded?: boolean; canvasFills?: boolean };
+      for (let i = 0; r && 'canvasBounded' in r && !r.canvasBounded && i < 20; i++) {
+        await new Promise((res) => setTimeout(res, 1_500));
+        r = (await tauriPage.evaluate(canvasProbe(canvasId))) as Probe & { canvasBounded?: boolean; canvasFills?: boolean };
+      }
+      if (!r || !('canvasBounded' in r)) return failures.push(`${route}: no canvas probe result`);
+      if (!r.canvasBounded) failures.push(`${route}: diagram canvas not bounded in viewport`);
+      if (!r.canvasFills) failures.push(`${route}: diagram canvas does not fill the shell body`);
+      return;
+    }
+    if (FILL_PANE_TEMPLATES.includes(template)) {
+      // Panes mount after their data loads (the schema diagram lays out on the
+      // main thread); retry while none is found — the probe leaves the body
+      // unprobed until a pane appears.
+      let r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number };
+      for (let i = 0; r && 'paneFound' in r && !r.paneFound && i < 24; i++) {
+        await new Promise((res) => setTimeout(res, 1_500));
+        r = (await tauriPage.evaluate(PANE_PROBE)) as Probe & { paneFound?: boolean; paneScrolled?: number; paneBounded?: boolean; bodyScrolled?: number };
+      }
+      if (!r || !('paneFound' in r)) return failures.push(`${route}: no fill-pane probe result`);
+      if (!r.paneFound) failures.push(`${route}: fill screen has no inner pane scroller`);
+      else if (r.paneScrolled !== 1500) failures.push(`${route}: fill pane did not scroll (scrollTop=${r.paneScrolled})`);
+      if (r.paneFound && !r.paneBounded) failures.push(`${route}: fill pane not bounded in viewport (#118 indefinite pane height)`);
+      if (r.bodyScrolled !== 0) failures.push(`${route}: shell body scrolled under a fill screen (scrollTop=${r.bodyScrolled})`);
+      return;
+    }
+    const r = (await tauriPage.evaluate(FLOW_PROBE)) as Probe & { fills?: boolean; mainScrolls?: boolean; headerMoved?: number; bodyScrolled?: number; fill?: boolean };
+    if (!r || !('fills' in r)) return failures.push(`${route}: no flow probe result (no shell body/header/main)`);
+    if (!r.fills) failures.push(`${route}: screen does not fill its window main`);
+    if (r.mainScrolls) failures.push(`${route}: window main scrolls`);
+    if (r.headerMoved !== 0) failures.push(`${route}: header moved ${r.headerMoved}px while body scrolled`);
+    if (!r.fill && r.bodyScrolled !== 1500) failures.push(`${route}: body did not scroll (scrollTop=${r.bodyScrolled})`);
+  };
+
+  // Progress goes to a file as well as the failure list: one test over every
+  // screen gives no per-screen output until it ends, and a stalled screen
+  // must be locatable from the log alone.
+  const progressLog = join(HERE, '../../test-results/screen-shell-progress.log');
+  const note = (line: string) => {
+    try {
+      appendFileSync(progressLog, `${line}\n`);
+    } catch { /* progress only */ }
+  };
+  note(`start ${routes.length} routes`);
+  for (const { route, template, kind } of routes) {
+    note(`probe ${route}`);
+    const before = failures.length;
+    try {
+      await probe(route, template, kind);
+    } catch (e) {
+      failures.push(`${route}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    for (const f of failures.slice(before)) note(`FAIL ${f}`);
+    note(`done ${route}${failures.length ? ` (${failures.length} failures so far)` : ''}`);
   }
-  console.log(`\n[inspect] screen shell ${JSON.stringify(results)}`);
-  expect(screens.length).toBeGreaterThan(WORKSPACE_SCREENS.length);
-  for (const screen of [...screens, ...OBSERVATORY_SCREENS]) {
-    expect(results[screen], screen).toEqual(expected(results[screen]?.fill ?? false));
-  }
-  // The list-and-detail screen is the fill one.
-  expect(screens.filter((s) => results[s]?.fill)).toEqual([screens.at(-1)]);
+  console.log(`\n[inspect] probed ${routes.length} routes; failures: ${JSON.stringify(failures)}`);
+  expect(failures, 'every discovered screen must scroll').toEqual([]);
 });

@@ -24,6 +24,21 @@ describe('Settings · Assistants — the stored installs', () => {
     expect(item?.querySelector('[data-detected-at]')?.textContent).toContain('detected today');
   });
 
+  // openspec assistant-auth-modes: the row shows its credential mode
+  // and names a shadowed subscription where anyone can see it.
+  it('shows the auth mode and a shadow warning on the row', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const shadowed = {
+      ...row, authMode: 'subscription', drift: false,
+      shadow: 'ANTHROPIC_API_KEY is set in the daemon environment and shadows the subscription login',
+    };
+    const m = mountComponent(Page, { data: { assistants: [shadowed], error: null, authError: null } } as never);
+    cleanup.push(m.destroy);
+    const item = m.container.querySelector('[data-assistant="claude"]');
+    expect(item?.textContent).toContain('subscription');
+    expect(item?.textContent).toContain('ANTHROPIC_API_KEY');
+  });
+
   it('"Detect again" posts the detection', async () => {
     const fetchSpy = vi.fn(async (_url: string, _init?: RequestInit) => new Response('[]', { status: 200 }));
     vi.stubGlobal('fetch', fetchSpy);

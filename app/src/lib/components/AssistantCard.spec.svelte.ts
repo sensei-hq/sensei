@@ -16,6 +16,7 @@ function mountCard(o: {
   parts: { id: string; label: string; status: AssistantPartStatus }[];
   error?: string;
   onRetry?: () => void;
+  auth?: { mode: string; drift: boolean; shadowDetail?: string };
 }) {
   const family = {
     id: o.id,
@@ -26,7 +27,13 @@ function mountCard(o: {
   };
   const status = Object.fromEntries(o.parts.map((p) => [p.id, p.status]));
   const errors = o.error ? { [o.parts[0]!.id]: o.error } : {};
-  return mountComponent(AssistantCard, { view: assistantViewOf(family as never, status, errors), onRetry: o.onRetry });
+  const auth = o.auth ? {
+    id: o.id, mode: o.auth.mode, drift: o.auth.drift, since: null, last_transition: null,
+    checks: o.auth.shadowDetail
+      ? [{ id: 'auth.shadow', label: 'subscription not shadowed by api key', status: 'fail' as const, detail: o.auth.shadowDetail }]
+      : [],
+  } : null;
+  return mountComponent(AssistantCard, { view: assistantViewOf(family as never, status, errors, auth), onRetry: o.onRetry });
 }
 
 let cleanup: Array<() => void> = [];
@@ -54,6 +61,19 @@ describe('AssistantCard', () => {
     const chips = root.querySelectorAll('.chip');
     expect(chips).toHaveLength(PARTS_CLAUDE.length);
     expect(chips[0].textContent).toContain('plugins');
+  });
+
+  // openspec assistant-auth-modes: the card shows the credential mode
+  // and names a shadowed subscription on the card itself.
+  it('shows the auth mode and shadow warning when auth standing is present', () => {
+    const m = mountCard({
+      id: 'claude', name: 'Claude', found: true, enabled: true, parts: PARTS_CLAUDE,
+      auth: { mode: 'subscription', drift: true, shadowDetail: 'ANTHROPIC_API_KEY is set and shadows the subscription login' },
+    });
+    cleanup.push(m.destroy);
+    const root = card(m, 'claude');
+    expect(root.textContent).toContain('subscription');
+    expect(root.textContent).toContain('ANTHROPIC_API_KEY');
   });
 
   it('renders "not found" header label when found=false', () => {

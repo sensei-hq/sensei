@@ -132,3 +132,13 @@ button {
 ::selection {
     background: color-mix(in oklch, var(--accent) 12%, transparent);
 }
+
+/* Shell body as a flex column (#118): a fill screen's flex-1/min-h-0 child is
+   bounded by the body instead of expanding past it. @sensei/ui's ShellScreen
+   ships the same rule (packages/ui/screen-shell.css); this copy covers a raw
+   rokkit ScreenShell (activity-logs) that bypasses the wrapper. */
+[data-screen-body] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { detectAgain, readAssistants, readExtensions, readPreferences } from './settings-reads';
+import type { DaemonAssistantAuth } from '$lib/setup/contracts';
 import { DEFAULT_PREFERENCES } from './preferences-form';
 
 const ok = <T,>(data: T) => ({ ok: true as const, data });
@@ -55,14 +56,59 @@ describe('readAssistants', () => {
     detected_at: '2026-11-19T09:00:00Z',
   };
   it('reads each stored install, with when it was detected', async () => {
-    const d = await readAssistants({ tryGetAssistantInstalls: async () => ok([row]) });
+    const d = await readAssistants({
+      tryGetAssistantInstalls: async () => ok([row]),
+      tryListAssistantAuth: async () => ok({ assistants: [] }),
+    });
     expect(d).toEqual({
-      assistants: [{ family: 'claude', name: 'Claude Code', kind: 'assistant', version: '2.1', installed: true, configured: true, detectedAt: '2026-11-19T09:00:00Z' }],
+      assistants: [{ family: 'claude', name: 'Claude Code', kind: 'assistant', version: '2.1', installed: true, configured: true, detectedAt: '2026-11-19T09:00:00Z', authMode: null, shadow: null, drift: false }],
       error: null,
+      authError: null,
     });
   });
   it('a failed read is an error, not "none detected"', async () => {
-    expect(await readAssistants({ tryGetAssistantInstalls: async () => down })).toEqual({ assistants: [], error: 'Service Unavailable' });
+    expect(await readAssistants({
+      tryGetAssistantInstalls: async () => down,
+      tryListAssistantAuth: async () => ok({ assistants: [] }),
+    })).toEqual({ assistants: [], error: 'Service Unavailable', authError: null });
+  });
+
+  // openspec assistant-auth-modes: each row joins the daemon's auth
+  // standing — configured mode, a shadowed subscription's warning,
+  // and config drift from the last committed transition.
+  it('joins auth mode, shadow warning, and drift onto each row', async () => {
+    const auth: { assistants: DaemonAssistantAuth[] } = {
+      assistants: [{
+        id: 'claude', mode: 'subscription', drift: true, since: '2026-12-15T00:00:00Z',
+        last_transition: { from_mode: 'api_key', to_mode: 'subscription', actor: 'user', reason: null, created_at: '2026-12-15T00:00:00Z' },
+        checks: [
+          { id: 'auth.subscription-login', label: 'subscription login detected', status: 'ok', detail: null },
+          { id: 'auth.shadow', label: 'subscription not shadowed by api key', status: 'fail', detail: 'ANTHROPIC_API_KEY is set in the daemon environment and shadows the subscription login' },
+        ],
+      }],
+    };
+    const d = await readAssistants({
+      tryGetAssistantInstalls: async () => ok([row]),
+      tryListAssistantAuth: async () => ok(auth),
+    });
+    expect(d.error).toBeNull();
+    expect(d.authError).toBeNull();
+    expect(d.assistants[0].authMode).toBe('subscription');
+    expect(d.assistants[0].shadow).toContain('ANTHROPIC_API_KEY');
+    expect(d.assistants[0].drift).toBe(true);
+  });
+
+  it('a failed auth read keeps the installs and names itself', async () => {
+    const d = await readAssistants({
+      tryGetAssistantInstalls: async () => ok([row]),
+      tryListAssistantAuth: async () => down,
+    });
+    expect(d.error).toBeNull();
+    expect(d.authError).toBe('Service Unavailable');
+    expect(d.assistants).toHaveLength(1);
+    expect(d.assistants[0].authMode).toBeNull();
+    expect(d.assistants[0].shadow).toBeNull();
+    expect(d.assistants[0].drift).toBe(false);
   });
 });
 

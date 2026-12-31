@@ -147,6 +147,8 @@ export const KANJI_ICONS = {
   '選': 'i-solar-checklist-minimalistic-bold-duotone',
   // 列 (a row, in order): Relay's backlog (#423).
   '列': 'i-solar-list-bold-duotone',
+  // 根 (root): the Grounding panel — the refocus pack (#47), as its rail mark.
+  '根': 'i-solar-shield-check-bold-duotone',
   // The dōjō's marks (#133 D2).
   '令': 'i-solar-flag-bold-duotone',
   '件': 'i-solar-clipboard-bold-duotone',

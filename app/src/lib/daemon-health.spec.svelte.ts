@@ -93,4 +93,50 @@ describe('DaemonHealth.poll', () => {
     expect(h.down).toBe(false);
     expect(h.dbMode).toBe('full');
   });
+
+  // The settings banner reads appState.configError, a different state
+  // source from this pool mode. When the pool recovers, settings must
+  // reload at that moment — not whenever the config retry timer fires.
+  it('reloads settings on the transition to full, not on steady full', async () => {
+    const { appState } = await import('./appstate.svelte.js');
+    const load = vi.spyOn(appState, 'load').mockResolvedValue(undefined);
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(JSON.stringify({ daemonDbMode: 'degraded' }), { status: 200 })),
+      );
+      const h = new DaemonHealth();
+      await h.poll();
+      expect(load).not.toHaveBeenCalled();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(JSON.stringify({ daemonDbMode: 'full' }), { status: 200 })),
+      );
+      await h.poll();
+      expect(load).toHaveBeenCalledTimes(1);
+      await h.poll();
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  // One shared banner state: AppState.configError is an accessor over
+  // this store's slot, so the config loader's writes and the banner's
+  // reads can never drift into two states (the lag this closes).
+  it('shares configError storage with AppState', async () => {
+    const { AppState } = await import('./appstate.svelte.js');
+    const { daemonHealth } = await import('./daemon-health.svelte.js');
+    try {
+      const s = new AppState(); // constructor resets the shared slot
+      expect(daemonHealth.configError).toBeNull();
+      s.configError = 'boom';
+      expect(daemonHealth.configError).toBe('boom');
+      expect(s.configError).toBe('boom');
+      daemonHealth.configError = null;
+      expect(s.configError).toBeNull();
+    } finally {
+      daemonHealth.configError = null;
+    }
+  });
 });

@@ -11,6 +11,7 @@ import { healthState } from './health-state.svelte.js';
 import { wizardState } from './wizard-state.svelte.js';
 import { browserStorage, STORAGE_KEYS } from './storage-keys.js';
 import { DEFAULT_PORT } from './daemon-port.js';
+import { daemonHealth } from './daemon-health.svelte.js';
 
 /** The one config entry that remembers every screen's panels (D87 §4). */
 export const VIEWS_KEY = 'ui.views';
@@ -78,8 +79,23 @@ export class AppState {
   port = $state(DEFAULT_PORT);
   config = $state<Record<string, string>>({});
   loaded = $state(false);
-  /** Why the last config read failed, or null. The config keeps its last good value. */
-  configError = $state<string | null>(null);
+  /** Why the last config read failed, or null. The config keeps its last good value.
+   *
+   *  Storage lives in `daemonHealth.configError` — the one shared
+   *  banner state (mode + down + configError). This accessor keeps the
+   *  existing readers/writers (`load()`, layout, specs) on that slot. */
+  get configError(): string | null {
+    return daemonHealth.configError;
+  }
+  set configError(value: string | null) {
+    daemonHealth.configError = value;
+  }
+
+  constructor() {
+    // A fresh instance starts from no banner error (the production
+    // singleton is constructed once, where this reset is a no-op).
+    daemonHealth.configError = null;
+  }
   #retry: ReturnType<typeof setTimeout> | null = null;
 
   /** Cached workspace count for the observatory rail badge. Workspaces change
@@ -340,6 +356,12 @@ export class AppState {
     }
 
     this.configError = null;
+    // A reload triggered elsewhere (e.g. daemon-health on pool recovery)
+    // may beat the pending retry to it — drop the now-redundant timer.
+    if (this.#retry) {
+      clearTimeout(this.#retry);
+      this.#retry = null;
+    }
     this.config = result.data;
     const views = readViews(result.data[VIEWS_KEY]);
     this.#views = views.views;

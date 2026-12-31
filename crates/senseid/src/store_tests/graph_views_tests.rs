@@ -92,17 +92,17 @@ async fn re_detect_discards_a_description_whose_cluster_changed() {
     .await
     .unwrap();
 
-    // Grow the graph so the hubs change: c becomes the hub of that community.
+    // Grow the graph so the hubs change: c links to BOTH a and b, making
+    // one cluster of three whose god set ([a, b, c] by degree tiebreak)
+    // differs from the old [a, b]. Links only INTO c (the old fixture)
+    // let the deterministic partition split {a, b} | {c, d} — {a, b} then
+    // legitimately keeps its description because its hubs did not change.
     let c = s
         .seed_node(&fid, "function", "c", "a.rs", None, Some("()"), Some(5), Some(6))
         .await
         .unwrap();
-    let d = s
-        .seed_node(&fid, "function", "d", "a.rs", None, Some("()"), Some(7), Some(8))
-        .await
-        .unwrap();
-    for src in [a, b, d] {
-        s.insert_edge(&fid, &src, sensei_store::pg_store::EdgeTarget::Node(&c), "calls")
+    for target in [a, b] {
+        s.insert_edge(&fid, &c, sensei_store::pg_store::EdgeTarget::Node(&target), "calls")
             .await
             .unwrap();
     }

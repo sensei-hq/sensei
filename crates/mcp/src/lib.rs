@@ -168,6 +168,7 @@ pub fn daemon_request_for_cwd(
         .or_else(|| knowledge_request(tool, args, repo_id, cwd))
         .or_else(|| run_control_request(tool, args, repo_id))
         .or_else(|| playbook_request(tool, args, repo_id))
+        .or_else(|| workflow_request(tool, args, repo_id, cwd))
     {
         return req;
     }
@@ -679,6 +680,84 @@ pub fn detect_host(
     })
 }
 
+/// Workflow transport (#41/#42): config resolution, gated runs,
+/// approval adjudication, and atomic issue/branch/worktree actions —
+/// thin REST mappings; the daemon owns decisions and side effects.
+fn workflow_request(
+    tool: &str,
+    args: &Value,
+    repo_id: &str,
+    cwd: &str,
+) -> Option<Option<DaemonRequest>> {
+    let workspace = args["workspace"].as_str().filter(|s| !s.is_empty()).unwrap_or(repo_id);
+    Some(match tool {
+        "get_workflow_config" => {
+            let mut req = DaemonRequest::get("/api/workflow/config");
+            if !workspace.is_empty() {
+                req = req.with_query("workspace", workspace);
+            }
+            Some(req)
+        }
+        "run_command" => {
+            let mut body = json!({ "argv": args["argv"].clone() });
+            let cwd_arg = args["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or(cwd);
+            if !cwd_arg.is_empty() {
+                body["cwd"] = json!(cwd_arg);
+            }
+            if !workspace.is_empty() {
+                body["workspace"] = json!(workspace);
+            }
+            Some(DaemonRequest::post_json("/api/workflow/run-command", body))
+        }
+        "list_command_approvals" => Some(DaemonRequest::get("/api/workflow/approvals")),
+        "decide_command_approval" => {
+            let id = args["id"]
+                .as_i64()
+                .map(|n| n.to_string())
+                .or_else(|| args["id"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            let mut body = json!({ "approve": args["approve"].as_bool().unwrap_or(false) });
+            if let Some(by) = args["decided_by"].as_str().filter(|s| !s.is_empty()) {
+                body["decided_by"] = json!(by);
+            }
+            Some(DaemonRequest::post_json(format!("/api/workflow/approvals/{id}/decide"), body))
+        }
+        "ensure_issue" => {
+            let mut body = json!({
+                "title": args["title"].as_str().unwrap_or(""),
+                "body": args["body"].as_str().unwrap_or(""),
+            });
+            let cwd_arg = args["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or(cwd);
+            if !cwd_arg.is_empty() {
+                body["cwd"] = json!(cwd_arg);
+            }
+            if !workspace.is_empty() {
+                body["workspace"] = json!(workspace);
+            }
+            Some(DaemonRequest::post_json("/api/workflow/issues", body))
+        }
+        "ensure_branch" => {
+            let mut body = json!({
+                "repo": args["repo"].as_str().unwrap_or(""),
+                "branch": args["branch"].as_str().unwrap_or(""),
+            });
+            if let Some(base) = args["base"].as_str().filter(|s| !s.is_empty()) {
+                body["base"] = json!(base);
+            }
+            Some(DaemonRequest::post_json("/api/workflow/branch", body))
+        }
+        "ensure_worktree" => Some(DaemonRequest::post_json(
+            "/api/workflow/worktree",
+            json!({
+                "repo": args["repo"].as_str().unwrap_or(""),
+                "path": args["path"].as_str().unwrap_or(""),
+                "branch": args["branch"].as_str().unwrap_or(""),
+            }),
+        )),
+        _ => return None,
+    })
+}
+
 /// Run control and the automated-run coordinator contract.
 /// `None` when `tool` is not one of them; the inner `None` is a tool the binary answers.
 fn run_control_request(tool: &str, args: &Value, repo_id: &str) -> Option<Option<DaemonRequest>> {
@@ -1035,8 +1114,18 @@ pub fn tool_module(name: &str) -> Option<&'static str> {
         | "accept_proposal"
         | "reject_proposal" => "learnings-knowledge",
         "create_session" | "update_session" => "sessions-analysis",
-        "get_workflow_state" | "update_phase" | "log_event" | "get_commands"
-        | "get_intake_guide" => "workflow-commands",
+        "get_workflow_state"
+        | "update_phase"
+        | "log_event"
+        | "get_commands"
+        | "get_intake_guide"
+        | "get_workflow_config"
+        | "run_command"
+        | "list_command_approvals"
+        | "decide_command_approval"
+        | "ensure_issue"
+        | "ensure_branch"
+        | "ensure_worktree" => "workflow-commands",
         "use_workspace"
         | "find_workspaces"
         | "list_workspaces"
@@ -1349,6 +1438,42 @@ fn full_catalog() -> Value {
                 ("workspace",  "string", "Workspace name. Defaults to current workspace."),
                 ("category", "string", "Canonical verb filter — test | build | lint | e2e | run | format | typecheck | bench | docs | dev | start."),
             ]),
+            // Workflow transport (#41/#42): config, gated runs, approvals,
+            // and the atomic actions the default flow is composed from.
+            tool("get_workflow_config", "Resolve the effective workflow config for this workspace — issue tool, spec tool, flow, parallel mode, PR approval, command approval, and review gates — with this ACP's overrides applied over global settings over shipped defaults. Call at task start to learn how work must proceed here.", &[], &[
+                ("workspace", "string", "Workspace name. Defaults to current workspace."),
+            ]),
+            tool("run_command", "Run a command through the workflow approval gate: allowlisted verification commands (cargo test/build/check/clippy/fmt, make test/check) run immediately; anything else parks as a pending approval and returns its id (adjudicate via decide_command_approval), or is refused outright in allowlist-only mode. Route every shell command you need executed through this so governance decides, not ad-hoc prompts.", &[
+                ("argv", "array", "Command argv as issued, e.g. [\"cargo\", \"test\"]"),
+            ], &[
+                ("cwd", "string", "Working directory. Defaults to the current directory."),
+                ("workspace", "string", "Workspace name for config resolution. Defaults to current workspace."),
+            ]),
+            tool("list_command_approvals", "List pending command approvals waiting for a human decision (oldest first).", &[], &[]),
+            tool("decide_command_approval", "Decide a pending command approval: approve runs the stored argv/cwd now and returns its output; deny records the refusal. The first recorded decision stands.", &[
+                ("id", "number", "Approval id from run_command or list_command_approvals"),
+                ("approve", "boolean", "true to run it now, false to deny it"),
+            ], &[
+                ("decided_by", "string", "Who is deciding (defaults to sensei-app)"),
+            ]),
+            tool("ensure_issue", "Find-or-create the tracking issue for confirmed work (by exact title, via the configured issue tool) and return its reference. Call before branching on new work.", &[
+                ("title", "string", "The issue title (exact-match lookup)"),
+                ("body", "string", "Issue body for creation"),
+            ], &[
+                ("cwd", "string", "Working directory for the tracker CLI. Defaults to the current directory."),
+                ("workspace", "string", "Workspace name for config resolution. Defaults to current workspace."),
+            ]),
+            tool("ensure_branch", "Create the flow branch from the base branch (default develop) unless it already exists. Returns whether it created it.", &[
+                ("repo", "string", "Repository path"),
+                ("branch", "string", "Branch name to create"),
+            ], &[
+                ("base", "string", "Base branch (default develop)"),
+            ]),
+            tool("ensure_worktree", "Add a git worktree for the branch at the given path unless one is already there. Returns whether it created it.", &[
+                ("repo", "string", "Repository path"),
+                ("path", "string", "Worktree path to create"),
+                ("branch", "string", "Branch to check out in the worktree"),
+            ], &[]),
             // Inference
             tool("infer", "Run inference using the gateway — chat, classify, summarize, or reason about text. Routes to the best available model automatically.", &[
                 ("prompt", "string", "The text prompt or question"),
@@ -2174,6 +2299,13 @@ mod tests {
         "resolve_risk_class",
         "get_rules",
         "get_commands",
+        "get_workflow_config",
+        "run_command",
+        "list_command_approvals",
+        "decide_command_approval",
+        "ensure_issue",
+        "ensure_branch",
+        "ensure_worktree",
         "infer",
         "embed",
         "gateway_status",

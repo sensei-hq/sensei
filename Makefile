@@ -267,17 +267,20 @@ test-app-e2e: app-e2e-build
 	cd app && trap 'pkill -f "instance e2e" 2>/dev/null || true' EXIT INT TERM; bun run test:e2e
 
 # Cold start: the health page resolves postgres, ollama and the daemon itself.
+# The service name is the unversioned formula (latest major), matching the
+# bootstrap resolver's fresh-install target — a pinned @<major> here drifts
+# whenever Homebrew's latest moves.
 _e2e-cold-pre:
 	@echo "[e2e-cold] Setup: drop sensei_e2e + stop postgres + ollama (prod sensei keeps running on 7744)"
-	-brew services start postgresql@17
+	-brew services start postgresql
 	@sleep 2
 	-dropdb --if-exists sensei_e2e
-	-brew services stop postgresql@17
+	-brew services stop postgresql
 	-brew services stop ollama
 
 _e2e-cold-post:
 	@echo "[e2e-cold] Teardown: restart postgres + ollama (prod sensei was never stopped)"
-	-brew services start postgresql@17
+	-brew services start postgresql
 	-brew services start ollama
 
 test-app-e2e-cold: app-e2e-build _e2e-cold-pre

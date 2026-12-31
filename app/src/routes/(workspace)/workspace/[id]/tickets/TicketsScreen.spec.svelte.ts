@@ -101,10 +101,26 @@ function api(over: Partial<SprintsApi> = {}): SprintsApi {
       data: {
         task: { key: 'AUTH-2', summary: 'Login', issue_type: 'Story', status: 'To Do', removed: false, assigned_to_me: null, writeback_status: null, writeback_at: null },
         usage: usage({ sessions: 1 }),
-        sdlc: ticketSdlc({ compile_defects: 1, runs_unknown: 2 }),
+        sdlc: ticketSdlc({
+          compile_defects: 1,
+          runs_unknown: 2,
+          phase_boundaries: [
+            { phase: 'analyze', at: '2026-10-02T09:00:00Z', source: 'inferred', evidence: 'slice' },
+            { phase: 'plan', at: '2026-10-02T09:20:00Z', source: 'marker', evidence: 'openspec-ff-change' },
+            { phase: 'execute', at: '2026-10-02T10:05:00Z', source: 'inferred', evidence: 'code_edit' },
+          ],
+        }),
         by_repo: [{ repository_id: 'r1', name: 'backend', usage: usage({ sessions: 1 }) }],
         sessions: [
-          { id: 'sess-1', started_at: '2026-10-02T09:00:00Z', links: [{ source: 'branch', matched_key: 'AUTH-2', mentions: 1 }] },
+          {
+            id: 'sess-1',
+            started_at: '2026-10-02T09:00:00Z',
+            links: [
+              { source: 'branch', matched_key: 'AUTH-2', mentions: 1 },
+              { source: 'prompt', matched_key: 'AUTH-2', mentions: 3 },
+            ],
+          },
+          { id: 'sess-2', started_at: '2026-10-02T10:00:00Z', links: [{ source: 'prompt', matched_key: 'AUTH-2', mentions: 1 }] },
         ],
       },
     }),
@@ -299,12 +315,23 @@ describe('SDLC figures (tracker-sdlc-metrics S8)', () => {
       'cost',
       'defects',
       'timing',
+      'phases',
       'rework',
     ]);
     expect(q('[data-sdlc="effort_cost"]')!.textContent).toBe('No AI sessions linked');
     expect(q('[data-sdlc="compile_defects"]')!.textContent).toBe('≥ 1');
     expect(q('[data-sdlc-row="defects"] [data-sdlc-note]')!.textContent).toBe('2 runs with unknown outcome');
     expect(group.textContent).not.toMatch(/no_sessions|null|NaN/);
+  });
+
+  it("the Phases row's note names its boundaries and counts the sessions' links by source (ticket-phase-inference P8)", async () => {
+    const { q } = await open();
+    q<HTMLButtonElement>('[data-ticket="AUTH-2"]')!.click();
+    await settle();
+    expect(q('[data-sdlc-row="phases"]')!.textContent).toContain('Phases');
+    expect(q('[data-sdlc-row="phases"] [data-sdlc-note]')!.textContent).toBe(
+      'plan from openspec-ff-change 04:20 · execute from first code edit 05:05 · links: 1 branch, 2 prompt',
+    );
   });
 
   it('has no SDLC lane row: sprint and board figures live in Delivery Metrics (B3)', async () => {

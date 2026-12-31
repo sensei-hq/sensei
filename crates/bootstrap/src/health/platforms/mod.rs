@@ -8,7 +8,7 @@ use crate::health::checkers::port::PortChecker;
 use std::time::Duration;
 
 // Port-checker timeouts are sized for the resolve-phase re-check.
-// `brew services start postgresql@17` takes 1-5s before the port
+// `brew services start postgresql@<major>` takes 1-5s before the port
 // is bound; `senseid start` daemonizes and binds within 1-2s.
 // The initial check (retry=false) uses a 400ms single-attempt probe
 // so closed ports report failed in ~ms instead of paying the full

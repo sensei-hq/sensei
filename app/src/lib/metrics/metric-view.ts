@@ -522,7 +522,8 @@ export function shortSessionId(id: string | null | undefined): string {
     return id && id.trim() ? id.trim().slice(0, 8) : METRIC_NONE;
 }
 
-const DAY_MONTHS = [
+/** Short English month names, January first. */
+export const DAY_MONTHS = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 

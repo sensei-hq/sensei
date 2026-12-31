@@ -20,7 +20,7 @@ burndown wave order. Cross-repo references are plain repo paths.
 
 | Wave | Item | Issue |
 |---|---|---|
-| 0 | #240 production metrics push not yet observed; #301 sign-in→sync live proof | sensei #19 |
+| 0 | #240 production metrics push; #301 sign-in→sync live proof | sensei #19 — verified + closed 2026-12-18 (ok tick 18:14, marks advanced; stable Sensei HQ signing) |
 | 0 | #184 (= archive #582) `sync_status` producer | core #5 — fixed by core `archive-defect-fixes` (core-v0.29.8) |
 | 3 | #293 steps 2–3: rokkit-first screens, dead code | shipped v0.29.11 (#41) |
 | 3 | #139 rokkit Toggle focus guard workaround (also UI walk 2) | shipped v0.29.9 (#42) |

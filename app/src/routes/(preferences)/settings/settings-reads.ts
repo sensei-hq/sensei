@@ -18,6 +18,14 @@ export type AssistantRow = {
   configured: boolean;
   /** When detection last ran for it (#455). */
   detectedAt: string;
+  /** Configured credential kind joined from the daemon's auth standing
+   *  (openspec assistant-auth-modes); `null` when not read. */
+  authMode: string | null;
+  /** The failing shadow check's detail — a subscription login an API-key
+   *  variable silently bills over — or `null` when unshadowed. */
+  shadow: string | null;
+  /** Config disagrees with the last committed transition. */
+  drift: boolean;
 };
 export type ExtensionRow = { name: string; kind: string; enabled: boolean | null };
 /** A row the daemon sent that cannot be listed: an item needs a name and a
@@ -44,21 +52,37 @@ export async function readPreferences(
   return name ? { prefs: { ...prefs, displayName: name }, error, prefilled: true } : { prefs, error, prefilled: false };
 }
 
-/** This machine's installs, as detection stored them (#455), or why they could not be read. */
+/** This machine's installs, as detection stored them (#455), joined to
+ *  each assistant's auth standing (mode, shadow, drift), or why either
+ *  read failed. A failed installs read is the page's error; a failed
+ *  auth read keeps the installs and names itself in `authError`. */
 export async function readAssistants(api: {
   tryGetAssistantInstalls: () => Promise<ApiResult<AssistantInstall[]>>;
-}): Promise<{ assistants: AssistantRow[]; error: string | null }> {
+  tryListAssistantAuth: () => Promise<ApiResult<{ assistants: import('$lib/setup/contracts').DaemonAssistantAuth[] }>>;
+}): Promise<{ assistants: AssistantRow[]; error: string | null; authError: string | null }> {
   const { data, error } = readOutcome(await api.tryGetAssistantInstalls());
-  const assistants = (data ?? []).map((a) => ({
-    family: a.id,
-    name: a.name,
-    kind: a.kind,
-    version: a.version,
-    installed: a.installed,
-    configured: a.configured,
-    detectedAt: a.detected_at,
-  }));
-  return { assistants, error };
+  if (!data) return { assistants: [], error, authError: null };
+
+  const auth = readOutcome(await api.tryListAssistantAuth());
+  const byId = new Map<string, import('$lib/setup/contracts').DaemonAssistantAuth>();
+  if (auth.data) for (const a of auth.data.assistants) byId.set(a.id, a);
+  const assistants = data.map((a) => {
+    const standing = byId.get(a.id);
+    const shadowCheck = standing?.checks.find((c) => c.id === 'auth.shadow' && c.status === 'fail');
+    return {
+      family: a.id,
+      name: a.name,
+      kind: a.kind,
+      version: a.version,
+      installed: a.installed,
+      configured: a.configured,
+      detectedAt: a.detected_at,
+      authMode: standing?.mode ?? null,
+      shadow: shadowCheck?.detail ?? null,
+      drift: standing?.drift ?? false,
+    };
+  });
+  return { assistants, error: null, authError: auth.error };
 }
 
 /** "detected today" / "detected 3 days ago" for a stored install (#455). */

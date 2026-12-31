@@ -842,6 +842,9 @@ pub(crate) struct RemoveRootQuery {
 ///   cascade would otherwise take the data with it.
 /// - `remove` PRUNES everything under the root — folders, repositories no other
 ///   checkout uses, workspaces left empty — then deletes the row.
+/// - `detach` (#19 1.6) HANDS its folders to the covering parent root (the
+///   longest registered ancestor) and deletes only the row — for a sub-root
+///   the parent already watches. No covering parent → 400.
 ///
 /// Anything else, including nothing, is a 400: a default would be a guess about
 /// the user's data.
@@ -854,6 +857,8 @@ pub(crate) async fn delete_watch_root(
     let keep = match q.repositories.as_deref() {
         Some("keep") => true,
         Some("remove") => false,
+        // Detach is decided on the path below; the value is unused there.
+        Some("detach") => false,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
     // Read the path BEFORE changing anything — afterwards there is nothing left
@@ -865,7 +870,26 @@ pub(crate) async fn delete_watch_root(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    let body = if keep {
+    let body = if q.repositories.as_deref() == Some("detach") {
+        let Some(parent_id) = state
+            .pg
+            .covering_watch_root(&path)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        else {
+            return Err(StatusCode::BAD_REQUEST);
+        };
+        let moved = state.pg.detach_watch_root(&uuid, &parent_id).await.map_err(|e| {
+            tracing::error!(error = %e, %uuid, "delete_watch_root: detach failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+        serde_json::json!({
+            "ok": true,
+            "detached": true,
+            "folders_moved": moved,
+            "parent_root_id": parent_id,
+        })
+    } else if keep {
         state.pg.update_watch_status(&uuid, "paused").await.map_err(|e| {
             tracing::error!(error = %e, %uuid, "delete_watch_root: pause failed");
             StatusCode::INTERNAL_SERVER_ERROR

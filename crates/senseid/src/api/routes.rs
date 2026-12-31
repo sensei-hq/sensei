@@ -7,6 +7,7 @@ use axum::{
 
 use crate::api::state::AppState;
 
+use crate::api::handlers::builds;
 use crate::api::handlers::checker;
 use crate::api::handlers::codebase;
 use crate::api::handlers::config;
@@ -40,6 +41,7 @@ use crate::api::handlers::share_review;
 use crate::api::handlers::stance;
 use crate::api::handlers::upgrades;
 use crate::api::handlers::verdicts;
+use crate::api::handlers::workflow;
 use crate::api::handlers::workspace;
 use crate::api::handlers::workspace_detail;
 
@@ -109,6 +111,7 @@ pub fn create_router(state: AppState) -> Router {
             "/api/gateway/routers/{id}/key",
             post(gateway_routers::set_router_key).delete(gateway_routers::clear_router_key),
         )
+        .route("/api/gateway/routers/{id}/auth-mode", post(gateway_routers::set_router_auth_mode))
         .route("/api/gateway/models", get(gateway_routers::list_all_models))
         .route("/api/gateway/chains", get(gateway_chains::list_chains))
         .route("/api/gateway/chains/{id}/role", put(gateway_chains::set_chain_role))
@@ -149,6 +152,23 @@ pub fn create_router(state: AppState) -> Router {
             get(observatory::list_solutions).post(observatory::create_solution),
         )
         .route("/api/workspaces/merge", post(observatory::merge_workspaces))
+        .route("/api/workspaces/{id}/repositories", post(observatory::link_repository))
+        .route(
+            "/api/workspaces/{id}/repositories/{repository_id}",
+            delete(observatory::unlink_repository),
+        )
+        .route("/api/workspaces/{id}/issue-refs", get(observatory::workspace_issue_refs))
+        .route(
+            "/api/workspaces/{id}/candidate-repositories",
+            get(observatory::candidate_repositories),
+        )
+        .route("/api/workspaces/{id}/group-together", post(observatory::group_workspace_together))
+        .route("/api/workspace-proposals", get(observatory::list_workspace_proposals))
+        .route("/api/workspace-proposals/{id}/accept", post(observatory::accept_workspace_proposal))
+        .route(
+            "/api/workspace-proposals/{id}/dismiss",
+            post(observatory::dismiss_workspace_proposal),
+        )
         .route(
             "/api/workspaces/{id}",
             get(observatory::get_solution)
@@ -299,6 +319,20 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/index", post(workspace::index_repo))
         .route("/api/index/status", get(workspace::task_status))
         .route("/api/index/doctor", get(workspace::index_doctor))
+        // Builds volume (issue #30): linked-state report + dry-run reclaim
+        // plan, plus the manual one-pass triggers behind `sensei builds`.
+        .route("/api/builds", get(builds::builds_status))
+        .route("/api/builds/link", post(builds::builds_link))
+        .route("/api/builds/reclaim", post(builds::builds_reclaim))
+        // Workflow transport (#41/#42): config resolution, gated command
+        // runs, approval adjudication, atomic issue/branch/worktree actions.
+        .route("/api/workflow/config", get(workflow::get_workflow_config))
+        .route("/api/workflow/run-command", post(workflow::run_command))
+        .route("/api/workflow/approvals", get(workflow::list_approvals))
+        .route("/api/workflow/approvals/{id}/decide", post(workflow::decide_approval))
+        .route("/api/workflow/issues", post(workflow::ensure_issue))
+        .route("/api/workflow/branch", post(workflow::ensure_branch))
+        .route("/api/workflow/worktree", post(workflow::ensure_worktree))
         // Same stream as /api/tasks/progress, under the older name the app still
         // uses. One handler, two routes — it was previously two byte-identical
         // handler functions, which is a drift waiting to happen.
@@ -324,6 +358,9 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/auth/personas/{label}/default", post(crate::api::handlers::auth::make_default))
         .route("/api/auth/keychain/approve", post(crate::api::handlers::auth::approve_keychain))
         .route("/api/auth/orgs", get(crate::api::handlers::auth::orgs))
+        .route("/api/auth/teams", get(crate::api::handlers::auth::teams))
+        .route("/api/auth/team-repos/{org}/{team}", get(crate::api::handlers::auth::team_repos))
+        .route("/api/auth/connect-team", post(crate::api::handlers::auth::connect_team))
         .route("/api/tasks/kinds", get(crate::api::handlers::tasks::list_kinds))
         .route("/api/tasks/queue", get(crate::api::handlers::tasks::queue_listing))
         .route("/api/tasks/abandoned", get(crate::api::handlers::tasks::abandoned))
@@ -441,6 +478,9 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/assistants/upgrade", post(config::assistant_upgrade))
         .route("/api/assistants/remove", post(config::assistant_remove))
         .route("/api/assistants/health", get(config::assistants_health))
+        .route("/api/assistants/auth", get(config::assistants_auth))
+        .route("/api/assistants/auth-mode", post(config::set_assistant_auth_mode))
+        .route("/api/cost/report", get(config::cost_report))
         .route("/api/assistants/resolve", post(config::assistants_resolve))
         // Installer — hooks, skills, commands, install/remove
         .route("/api/install", post(config::install_all))
@@ -556,6 +596,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/planner/generate", post(planner::generate_plan))
         .route("/api/checkers/run", post(checker::run_checkers))
         .route("/api/knowledge/rules", get(knowledge::get_rules))
+        .route("/api/knowledge/refocus", get(knowledge::get_refocus))
         .route("/api/knowledge/constitution", get(knowledge::get_constitution))
         .route("/api/knowledge/rules/materialize", post(knowledge::materialize_rules))
         .route("/api/knowledge/rules/consolidate", post(knowledge::consolidate_rules))
@@ -2446,6 +2487,449 @@ mod tests {
         assert!(state.pg.get_watch_root(&id).await.unwrap().is_none(), "the root row is gone");
     }
 
+    /// **DETACHING A SUB-ROOT HANDS ITS FOLDERS TO THE COVERING PARENT ROOT
+    /// AND DELETES ONLY THE ROW (#19 1.6).**
+    ///
+    /// The paused sub-roots under `~/Developer` were removable only by
+    /// hand-SQL: `keep` pauses (row stays), `remove` prunes the graph.
+    /// Detach is the third decision for a root whose parent already watches
+    /// the same tree. Mutations that must break this test: detach without a
+    /// covering parent succeeding, folders staying pointed at the deleted
+    /// row (cascade takes them), or the child row surviving.
+    #[tokio::test]
+    async fn detaching_a_sub_root_reassigns_its_folders_to_the_parent() {
+        let (app, state) = test_app().await;
+        let (parent_id, parent_root, _dir) = seed_root_with_two_repos(&app, &state).await;
+        let child_path = format!("{parent_root}/b");
+
+        let (status, body) = req(
+            app.clone(),
+            "POST",
+            "/api/scan/roots",
+            Some(serde_json::json!({ "path": child_path, "excluded": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let child_id = uuid::Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
+
+        // The b folder currently sits under the parent; hand it to the child
+        // root the way a scan under the sub-root would have.
+        sqlx_core::query::query("UPDATE sensei.folders SET root_id = $2 WHERE abs_path = $1")
+            .bind(&child_path)
+            .bind(child_id)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+
+        let (status, body) = req(
+            app.clone(),
+            "DELETE",
+            &format!("/api/scan/roots/{child_id}?repositories=detach"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["detached"], true, "{body}");
+        assert_eq!(body["folders_moved"], 1, "{body}");
+        assert!(folder_exists(&state, &child_path).await, "detach prunes nothing");
+        let (root_id,): (uuid::Uuid,) =
+            sqlx_core::query_as::query_as("SELECT root_id FROM sensei.folders WHERE abs_path = $1")
+                .bind(&child_path)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+        assert_eq!(root_id, parent_id, "the folder now belongs to the covering parent");
+        assert!(
+            state.pg.get_watch_root(&child_id).await.unwrap().is_none(),
+            "the sub-root row is gone"
+        );
+
+        // No covering parent → detach is not a decision that can be honoured.
+        let (status, _) = req(
+            app.clone(),
+            "DELETE",
+            &format!("/api/scan/roots/{parent_id}?repositories=detach"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "detach needs a covering parent root");
+
+        let _ =
+            req(app, "DELETE", &format!("/api/scan/roots/{parent_id}?repositories=remove"), None)
+                .await;
+    }
+
+    /// **WORKSPACE MEMBERSHIP ENDPOINTS LINK/UNLINK ONE REPOSITORY (#19 2.1).**
+    ///
+    /// Add is idempotent (manual source), remove reports whether a row
+    /// existed, and issue-refs on a trackerless workspace is an honest
+    /// empty list. Mutations that must break this test: silent re-link
+    /// duplicates, unlink deleting the repository row itself, or
+    /// issue-refs erroring instead of answering.
+    #[tokio::test]
+    async fn workspace_repository_link_unlink_and_issue_refs_endpoints() {
+        let (app, state) = test_app().await;
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let ws = state
+            .pg
+            .create_workspace(&format!("_test:membership:{uniq}"), None, None)
+            .await
+            .unwrap();
+        let (rid,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'member') RETURNING id",
+        )
+        .bind(format!("github.com/test/member-{uniq}"))
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/repositories"),
+            Some(serde_json::json!({ "repository_id": rid.to_string() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["linked"], true, "{body}");
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/repositories"),
+            Some(serde_json::json!({ "repository_id": rid.to_string() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["linked"], false, "re-linking is a no-op, not a duplicate");
+
+        let (st, body) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/candidate-repositories"), None)
+                .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let candidate_ids: Vec<&str> = body["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert!(
+            !candidate_ids.contains(&rid.to_string().as_str()),
+            "a linked repository is not offered as a candidate again: {body}"
+        );
+
+        let (st, body) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/issue-refs"), None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["refs"], serde_json::json!([]), "no trackers yet → empty refs");
+
+        let (st, body) =
+            req(app.clone(), "DELETE", &format!("/api/workspaces/{ws}/repositories/{rid}"), None)
+                .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["removed"], true, "{body}");
+
+        let (st, body) =
+            req(app.clone(), "GET", &format!("/api/workspaces/{ws}/candidate-repositories"), None)
+                .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let candidate_ids: Vec<&str> = body["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert!(
+            candidate_ids.contains(&rid.to_string().as_str()),
+            "an unlinked repository is offered as a candidate again: {body}"
+        );
+
+        let (st, body) =
+            req(app.clone(), "DELETE", &format!("/api/workspaces/{ws}/repositories/{rid}"), None)
+                .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["removed"], false, "second unlink finds nothing");
+
+        // Unlink never deletes the repository itself.
+        let (kept,): (bool,) = sqlx_core::query_as::query_as(
+            "SELECT EXISTS (SELECT 1 FROM sensei.repositories WHERE id = $1)",
+        )
+        .bind(rid)
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        assert!(kept);
+
+        sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
+            .bind(rid)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+        state.pg.delete_workspace(&ws).await.ok();
+    }
+
+    /// **GROUP-TOGETHER MOVES MEMBER FOLDERS UNDER THE ROOT LAYOUT (#19 2.2).**
+    ///
+    /// A cloned member's directory is renamed to
+    /// `<watch_root>/<workspace-slug>/<repo>` and its folder row follows;
+    /// an uncloned member reports `missing_local` when cloning was not
+    /// requested (never a silent skip). Mutations that must break this
+    /// test: moving without updating `folders.abs_path`, or grouping an
+    /// uncloned member without reporting it.
+    #[tokio::test]
+    async fn workspace_group_together_moves_folders_under_root_layout() {
+        let (app, state) = test_app().await;
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let base = std::env::temp_dir().join(format!("sensei-group-{uniq}"));
+        let root_dir = base.join("root");
+        let stray_dir = base.join("stray");
+        std::fs::create_dir_all(root_dir.join("placeholder")).unwrap();
+        let repo_a_dir = stray_dir.join("repo-a");
+        std::fs::create_dir_all(&repo_a_dir).unwrap();
+        std::fs::write(repo_a_dir.join("marker.txt"), b"a").unwrap();
+
+        let root_id = uuid::Uuid::new_v4();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) \
+             VALUES($1, $2, $3, 'watching'::sensei.watch_status)",
+        )
+        .bind(root_id)
+        .bind(root_dir.to_string_lossy().into_owned())
+        .bind(format!("group-root-{uniq}"))
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+
+        let ws =
+            state.pg.create_workspace(&format!("_test:group:{uniq}"), None, None).await.unwrap();
+        let (rid_a,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'repo-a') RETURNING id",
+        )
+        .bind(format!("github.com/test/repo-a-{uniq}"))
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        let folder_id = uuid::Uuid::new_v4();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.folders(id, root_id, kind, name, path, abs_path, repository_id) \
+             VALUES($1, $2, 'git'::sensei.folder_kind, 'repo-a', 'repo-a', $3, $4)",
+        )
+        .bind(folder_id)
+        .bind(root_id)
+        .bind(repo_a_dir.to_string_lossy().into_owned())
+        .bind(rid_a)
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+        state.pg.link_workspace_repository(&ws, &rid_a).await.unwrap();
+        let (rid_b,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, 'repo-b') RETURNING id",
+        )
+        .bind(format!("github.com/test/repo-b-{uniq}"))
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        state.pg.link_workspace_repository(&ws, &rid_b).await.unwrap();
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspaces/{ws}/group-together"),
+            Some(serde_json::json!({
+                "watch_root_id": root_id.to_string(),
+                "clone_missing": false,
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let results = body["results"].as_array().unwrap();
+        let by_key = |key: &str| {
+            results
+                .iter()
+                .find(|r| r["repo_key"].as_str() == Some(key))
+                .unwrap_or_else(|| panic!("no result for {key}: {body}"))
+                .clone()
+        };
+        let a = by_key(&format!("github.com/test/repo-a-{uniq}"));
+        assert_eq!(a["action"], "moved", "{a}");
+        let expected_to = root_dir.join(format!("test-group-{uniq}")).join("repo-a");
+        assert_eq!(a["to"].as_str(), Some(expected_to.to_string_lossy().as_ref()), "{a}");
+        assert!(expected_to.join("marker.txt").exists(), "the directory moved");
+        assert!(!repo_a_dir.exists(), "the old location is gone");
+        let (path,): (String,) =
+            sqlx_core::query_as::query_as("SELECT abs_path FROM sensei.folders WHERE id = $1")
+                .bind(folder_id)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+        assert_eq!(path, expected_to.to_string_lossy().into_owned());
+
+        let b = by_key(&format!("github.com/test/repo-b-{uniq}"));
+        assert_eq!(b["action"], "missing_local", "{b}");
+
+        // Junction membership is untouched by a disk move.
+        let members = state.pg.workspace_member_folders(&ws).await.unwrap();
+        assert_eq!(members.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&base);
+        sqlx_core::query::query("DELETE FROM sensei.folders_to_watch WHERE id = $1")
+            .bind(root_id)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+        sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id IN ($1, $2)")
+            .bind(rid_a)
+            .bind(rid_b)
+            .execute(state.pg.pool())
+            .await
+            .unwrap();
+        state.pg.delete_workspace(&ws).await.ok();
+    }
+
+    /// **ACCEPTING A PROPOSAL CREATES THE WORKSPACE, LINKS LOCAL REPOS,
+    /// AND SUGGESTS THE GITHUB TEAM (#19 2.3).**
+    ///
+    /// Repo keys the dojo knows but this machine has not cloned report
+    /// `not_local` — never fabricated rows. Deciding twice is a 409;
+    /// dismissing an unknown id is a 404. Mutations that must break
+    /// this test: linking a not-local repo, accepting twice, or
+    /// creating anything on the forge.
+    #[tokio::test]
+    async fn workspace_proposal_accept_links_repos_and_suggests_team() {
+        let (app, state) = test_app().await;
+        let uniq = uuid::Uuid::new_v4().simple().to_string();
+        let owner = format!("acme-{uniq}");
+        let key_a = format!("github.com/{owner}/api");
+        let key_b = format!("github.com/{owner}/web");
+        let key_missing = format!("github.com/{owner}/missing");
+        let mut repo_ids = Vec::new();
+        for (key, name) in [(&key_a, "api"), (&key_b, "web")] {
+            let (rid,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+                "INSERT INTO sensei.repositories (repo_key, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(key)
+            .bind(name)
+            .fetch_one(state.pg.pool())
+            .await
+            .unwrap();
+            repo_ids.push(rid);
+        }
+        let proposal = sensei_store::pg_store::sync::NewWorkspaceProposal {
+            signature: format!("sig-{uniq}"),
+            owner: owner.clone(),
+            provider: "github".to_string(),
+            repo_keys: vec![key_a.clone(), key_b.clone(), key_missing.clone()],
+            active_repos: 2,
+            last_activity_at: None,
+        };
+        state.pg.upsert_workspace_proposals(&[proposal]).await.unwrap();
+        let pid = state
+            .pg
+            .list_workspace_proposals("open")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| r.owner == owner)
+            .expect("seeded proposal")
+            .id;
+
+        let (st, body) = req(app.clone(), "GET", "/api/workspace-proposals", None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert!(
+            body["proposals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"].as_str() == Some(pid.to_string().as_str())),
+            "the open proposal is listed: {body}"
+        );
+
+        let (st, body) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspace-proposals/{pid}/accept"),
+            Some(serde_json::json!({ "name": "My Team" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["workspace_created"], true, "{body}");
+        assert_eq!(body["workspace_name"], "My Team", "{body}");
+        let linked: Vec<&str> =
+            body["linked"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert_eq!(linked.len(), 2, "{body}");
+        assert!(linked.contains(&key_a.as_str()) && linked.contains(&key_b.as_str()));
+        assert_eq!(body["not_local"], serde_json::json!([key_missing]), "{body}");
+        assert_eq!(body["team_suggestion"]["org"], owner, "{body}");
+        assert_eq!(body["team_suggestion"]["suggested_slug"], "my-team", "{body}");
+        assert!(body["team_suggestion"]["url"].as_str().unwrap().ends_with("/teams/new"), "{body}");
+        let ws_id: uuid::Uuid = body["workspace_id"].as_str().unwrap().parse().unwrap();
+        let members = state.pg.workspace_member_folders(&ws_id).await.unwrap();
+        assert_eq!(members.len(), 2, "exactly the local repos are linked");
+
+        let (st, _) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspace-proposals/{pid}/accept"),
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "a decided proposal cannot be accepted again");
+
+        // Dismiss path: a second proposal, dismissed, then 409 on repeat
+        // and 404 on an unknown id.
+        let p2 = sensei_store::pg_store::sync::NewWorkspaceProposal {
+            signature: format!("sig2-{uniq}"),
+            owner: owner.clone(),
+            provider: "github".to_string(),
+            repo_keys: vec![key_a.clone()],
+            active_repos: 1,
+            last_activity_at: None,
+        };
+        state.pg.upsert_workspace_proposals(&[p2]).await.unwrap();
+        let pid2 = state
+            .pg
+            .list_workspace_proposals("open")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| r.signature == format!("sig2-{uniq}"))
+            .expect("second proposal")
+            .id;
+        let (st, body) =
+            req(app.clone(), "POST", &format!("/api/workspace-proposals/{pid2}/dismiss"), None)
+                .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let (st, _) =
+            req(app.clone(), "POST", &format!("/api/workspace-proposals/{pid2}/dismiss"), None)
+                .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = req(
+            app.clone(),
+            "POST",
+            &format!("/api/workspace-proposals/{}/dismiss", uuid::Uuid::new_v4()),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        sqlx_core::query::query(
+            "DELETE FROM sensei.workspace_proposals WHERE signature IN ($1, $2)",
+        )
+        .bind(format!("sig-{uniq}"))
+        .bind(format!("sig2-{uniq}"))
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+        for rid in &repo_ids {
+            sqlx_core::query::query("DELETE FROM sensei.repositories WHERE id = $1")
+                .bind(rid)
+                .execute(state.pg.pool())
+                .await
+                .unwrap();
+        }
+        state.pg.delete_workspace(&ws_id).await.ok();
+    }
+
     /// `POST /api/repos/{id}/exclude` IS a prune now: it used to delete nodes and
     /// one folder row and add no exclusion, so the next scan brought it back.
     ///
@@ -2497,6 +2981,65 @@ mod tests {
             body["ok"], true,
             "empty 2xx body breaks the MCP JSON decoder that log_event relies on",
         );
+    }
+
+    /// A Windows hook whose cwd is a SUBFOLDER of a tracked repo is attributed to
+    /// it, whatever separator or drive-letter case the cwd carries
+    /// (sensei-core#34, sensei#65). Before core-v0.29.46 only an exact match on
+    /// the repo root resolved, so no session row was created and nothing logged.
+    #[tokio::test]
+    async fn hook_event_attributes_a_windows_subfolder_cwd() {
+        let (app, state) = test_app().await;
+        state.pg.execute_raw(
+            "INSERT INTO sensei.folders_to_watch(id, path, name, status) VALUES('00000000-0000-0000-0000-000000000001','/_test','_test','watching'::sensei.watch_status) ON CONFLICT DO NOTHING"
+        ).await.unwrap();
+        let (repo,): (uuid::Uuid,) = sqlx_core::query_as::query_as(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path) \
+             VALUES('00000000-0000-0000-0000-000000000001','git'::sensei.folder_kind,'hook-win','hook-win',$1) \
+             ON CONFLICT(abs_path) DO UPDATE SET kind = EXCLUDED.kind RETURNING id",
+        )
+        .bind(r"D:\_test\hook-win\app")
+        .fetch_one(state.pg.pool())
+        .await
+        .unwrap();
+        for (session, cwd) in [
+            ("_test-hook-win-bs", r"D:\_test\hook-win\app\backend"),
+            ("_test-hook-win-fwd", "d:/_test/hook-win/app/backend"),
+        ] {
+            state
+                .pg
+                .execute_raw(&format!(
+                    "DELETE FROM activity.sessions WHERE client_session_id = '{session}'"
+                ))
+                .await
+                .unwrap();
+            let (status, body) = req(
+                app.clone(),
+                "POST",
+                "/hook/event",
+                Some(serde_json::json!({
+                    "hook_event_name": "SessionStart",
+                    "session_id": session,
+                    "cwd": cwd,
+                })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let row: Option<(Option<uuid::Uuid>, Option<uuid::Uuid>)> =
+                sqlx_core::query_as::query_as(
+                    "SELECT folder_id, repo_folder_id FROM activity.sessions \
+                     WHERE client_session_id = $1",
+                )
+                .bind(session)
+                .fetch_optional(state.pg.pool())
+                .await
+                .unwrap();
+            assert_eq!(
+                row,
+                Some((Some(repo), Some(repo))),
+                "{cwd} attributes to the repo at D:\\…\\app"
+            );
+        }
     }
 
     /// Seed an ACTIVE `sensei.metrics` registry row for a metrics-endpoint test and
@@ -4971,6 +5514,227 @@ mod tests {
         assert!(json["nested_standalone"].is_number());
         assert!(json["duplicate_name_workspaces"].is_number());
         assert!(json["samples"].is_object());
+    }
+
+    #[tokio::test]
+    async fn builds_endpoint_returns_readonly_status_report() {
+        // Pin an empty volume via config so the report never walks the real one.
+        let vol = tempfile::tempdir().unwrap();
+        let (app, state) = test_app().await;
+        state.pg.set_config("builds_volume.root", &vol.path().to_string_lossy()).await.unwrap();
+        let resp = app
+            .oneshot(local_request().uri("/api/builds").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["volume"], vol.path().to_string_lossy().as_ref(), "{json}");
+        assert_eq!(json["volume_exists"], true, "{json}");
+        assert!(json["workspaces"].is_array(), "{json}");
+        assert!(json["volume_folders"].is_array(), "{json}");
+        assert!(json["reclaim_candidates"].is_array(), "{json}");
+        assert!(json["reclaimable_bytes"].is_number(), "{json}");
+        // Phase-4 opt-ins default off; sections exist either way.
+        assert_eq!(json["node_modules_opted_in"], false, "{json}");
+        assert!(json["node_modules"].is_array(), "{json}");
+        assert_eq!(json["jvm_target_opted_in"], false, "{json}");
+        assert!(json["jvm_targets"].is_array(), "{json}");
+    }
+
+    #[tokio::test]
+    async fn builds_link_and_reclaim_passes_are_ok_without_a_volume() {
+        // Manual triggers (`sensei builds link|reclaim`) run the scheduled
+        // workers' passes; with no volume configured there is nothing to
+        // do, and both must answer ok rather than error — the same
+        // fail-open no-op the tickers log and move on from.
+        let vol = tempfile::tempdir().unwrap();
+        let missing = vol.path().join("no-such-volume");
+        let (app, state) = test_app().await;
+        state.pg.set_config("builds_volume.root", &missing.to_string_lossy()).await.unwrap();
+        for uri in ["/api/builds/link", "/api/builds/reclaim"] {
+            let resp = app
+                .clone()
+                .oneshot(local_request().method("POST").uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["ok"], true, "{uri}: {json}");
+        }
+    }
+
+    #[tokio::test]
+    async fn refocus_returns_grounding_pack_markdown() {
+        let (app, state) = test_app().await;
+        let pid = state.pg.ensure_test_workspace("refocus").await.unwrap();
+        let name = state.pg.get_workspace(&pid).await.unwrap().unwrap()["name"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let abs_path = format!("/_test/refocus-{}/repo", uuid::Uuid::new_v4());
+        let root_id =
+            state.pg.add_watch_root(&abs_path, "refocus", &serde_json::json!([])).await.unwrap();
+        let folder_id = state
+            .pg
+            .upsert_folder(&sensei_store::pg_store::FolderRow {
+                root_id: &root_id,
+                kind: "git",
+                name: "repo",
+                path: "repo",
+                abs_path: &abs_path,
+                parent_id: None,
+                workspace_root_id: None,
+            })
+            .await
+            .unwrap();
+        sensei_store::pg_store::test_support::place_folder_in_workspace(
+            &state.pg, &folder_id, &pid, "repo",
+        )
+        .await
+        .unwrap();
+        state
+            .pg
+            .create_memory(&sensei_store::pg_store::MemoryRow {
+                workspace_id: None,
+                scope: "global",
+                scope_filter: None,
+                mem_type: "convention",
+                title: "_test:refocus-rule",
+                content: "refocus rule body",
+                impact: None,
+                session_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+        state
+            .pg
+            .insert_memory(&sensei_store::pg_store::InsertMemory {
+                workspace_id: Some(pid),
+                scope: "workspace".into(),
+                scope_filter: None,
+                mtype: "convention".into(),
+                title: "_test:refocus-memory".into(),
+                content: "refocus memory body".into(),
+                impact: None,
+                tags: vec![],
+                triage_signal: None,
+                status: "active".into(),
+                namespace_id: None,
+                enforcement: None,
+                origin: None,
+                source_id: None,
+                spine_slot: None,
+                feature: None,
+            })
+            .await
+            .unwrap();
+
+        let resp = app
+            .oneshot(
+                local_request()
+                    .uri(format!("/api/knowledge/refocus?folder={abs_path}&workspace={name}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("# Sensei refocus"), "{text}");
+        assert!(text.contains("## Guardrails"), "{text}");
+        assert!(
+            text.contains("Measure, then keep what helps"),
+            "constitution mandatory rule renders in the pack: {text}"
+        );
+        assert!(text.contains("## Memory"), "{text}");
+        assert!(text.contains("refocus memory body"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn workflow_config_resolves_acp_override_over_defaults() {
+        let (app, state) = test_app().await;
+        let pid = state.pg.ensure_test_workspace("workflowcfg").await.unwrap();
+        let name = state.pg.get_workspace(&pid).await.unwrap().unwrap()["name"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let pool = state.pg.pool().clone();
+        sqlx_core::query::query(
+            "UPDATE sensei.workspaces SET preferred_acp = 'claude-code' WHERE id = $1",
+        )
+        .bind(pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        state.pg.set_config("workflow.claude-code.spec_tool", "adr").await.unwrap();
+        state.pg.set_config("workflow.issue_tool", "jira").await.unwrap();
+
+        let (status, json) =
+            get_json(&app, &format!("/api/workflow/config?workspace={name}")).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["acp"], "claude-code");
+        assert_eq!(json["spec_tool"], "adr", "ACP-scoped key wins: {json}");
+        assert_eq!(json["issue_tool"], "jira", "global key applies where ACP has none: {json}");
+        assert_eq!(json["flow"], "git-flow", "unset keys take shipped defaults: {json}");
+    }
+
+    #[tokio::test]
+    async fn run_command_parks_pending_then_decide_denies() {
+        let (app, state) = test_app().await;
+        let _ = &state;
+        let resp = app
+            .clone()
+            .oneshot(
+                local_request()
+                    .method("POST")
+                    .uri("/api/workflow/run-command")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"argv":["rm","-rf","build"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "pending_approval", "{json}");
+        let id = json["id"].as_i64().unwrap();
+
+        let resp = app
+            .clone()
+            .oneshot(
+                local_request()
+                    .method("POST")
+                    .uri(format!("/api/workflow/approvals/{id}/decide"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"approve":false,"decided_by":"relay:test"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "denied", "{json}");
+
+        // Second decision on the same row conflicts (first decision stands).
+        let resp = app
+            .oneshot(
+                local_request()
+                    .method("POST")
+                    .uri(format!("/api/workflow/approvals/{id}/decide"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"approve":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -7964,5 +8728,354 @@ mod tests {
             Some(serde_json::json!({ "days": 7 })),
         )
         .await;
+    }
+
+    // ── Assistant auth modes (openspec assistant-auth-modes) ──────────
+
+    #[tokio::test]
+    async fn assistants_auth_endpoint_reports_modes_since_and_drift() {
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let prev_config = pg.get_config("assistants.auth_modes").await.unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#).await.unwrap();
+        let seeded = pg
+            .apply_auth_transition(sensei_store::pg_store::AuthTransitionWrite {
+                surface_kind: "assistant",
+                surface_id: "claude-code",
+                from_mode: "api_key",
+                to_mode: "subscription",
+                actor: "user",
+                reason: None,
+            })
+            .await
+            .unwrap();
+
+        let (_status, json) = req(app.clone(), "GET", "/api/assistants/auth", None).await;
+        let claude = json["assistants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "claude-code")
+            .expect("claude-code listed")
+            .clone();
+        assert_eq!(claude["mode"], "subscription");
+        assert_eq!(claude["drift"], false, "config and latest history agree");
+        assert!(claude["since"].is_string(), "since carries the transition time");
+        assert_eq!(claude["last_transition"]["to_mode"], "subscription");
+        assert!(claude["checks"].is_array());
+
+        // Drift: config edited behind the transition service's back.
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"api_key"}"#).await.unwrap();
+        let (status, json) = req(app, "GET", "/api/assistants/auth", None).await;
+        let claude = json["assistants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "claude-code")
+            .expect("claude-code listed")
+            .clone();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(claude["drift"], true, "config disagrees with the latest history row");
+
+        sqlx_core::query::query("DELETE FROM sensei.assistant_auth_transitions WHERE id = $1")
+            .bind(seeded.id)
+            .execute(pg.pool())
+            .await
+            .unwrap();
+        match prev_config {
+            Some(v) => pg.set_config("assistants.auth_modes", &v).await.unwrap(),
+            None => pg.delete_config("assistants.auth_modes").await.unwrap(),
+        }
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn assistant_auth_mode_rejects_unknown_assistant_and_bad_mode() {
+        let (app, _) = test_app().await;
+        let (status, _) = req(
+            app.clone(),
+            "POST",
+            "/api/assistants/auth-mode",
+            Some(serde_json::json!({ "assistant_id": "no-such", "mode": "subscription" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = req(
+            app,
+            "POST",
+            "/api/assistants/auth-mode",
+            Some(serde_json::json!({ "assistant_id": "claude-code", "mode": "bogus" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn assistant_auth_mode_commits_when_subscription_login_present() {
+        // HOME sandbox (foundation home_dir reads $HOME first): a fake
+        // ~/.claude/.credentials.json makes claude-code's probe fire.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+        std::fs::write(dir.path().join(".claude/.credentials.json"), "{}").unwrap();
+        let prev_home = std::env::var_os("HOME");
+        unsafe { std::env::set_var("HOME", dir.path()) };
+
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let prev_config = pg.get_config("assistants.auth_modes").await.unwrap();
+        pg.set_config("assistants.auth_modes", "{}").await.unwrap();
+        let (status, json) = req(
+            app,
+            "POST",
+            "/api/assistants/auth-mode",
+            Some(
+                serde_json::json!({ "assistant_id": "claude-code", "mode": "subscription", "reason": "auth-test" }),
+            ),
+        )
+        .await;
+        let latest = pg.latest_auth_transition("assistant", "claude-code").await.unwrap();
+        match prev_home {
+            Some(v) => unsafe { std::env::set_var("HOME", v) },
+            None => unsafe { std::env::remove_var("HOME") },
+        }
+        if let Some(row) = &latest {
+            sqlx_core::query::query("DELETE FROM sensei.assistant_auth_transitions WHERE id = $1")
+                .bind(row.id)
+                .execute(pg.pool())
+                .await
+                .unwrap();
+        }
+        match prev_config {
+            Some(v) => pg.set_config("assistants.auth_modes", &v).await.unwrap(),
+            None => pg.delete_config("assistants.auth_modes").await.unwrap(),
+        }
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["outcome"], "committed");
+        assert_eq!(json["to"], "subscription");
+        let row = latest.expect("the committed transition is in history");
+        assert_eq!(row.reason.as_deref(), Some("auth-test"));
+    }
+
+    fn keychain_kind_available() -> bool {
+        use sensei_engine::auth_mode::AuthMode;
+        sensei_engine::gateway_keys::set_key_for_mode("anthropic", AuthMode::Subscription, "probe")
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn router_auth_mode_transitions_both_ways_and_refuses_without_credential() {
+        if !keychain_kind_available() {
+            return; // headless CI without a keyring: nothing to transition with
+        }
+        use sensei_engine::auth_mode::AuthMode;
+
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let start = pg.router_auth_type("anthropic").await.unwrap().unwrap();
+        sensei_engine::gateway_keys::set_key_for_mode(
+            "anthropic",
+            AuthMode::Subscription,
+            "tok-sub",
+        )
+        .unwrap();
+
+        let (status, json) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/anthropic/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+        let after_sub = pg.router_auth_type("anthropic").await.unwrap();
+        let (status2, json2) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/anthropic/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+
+        // Back to api_key resolves iff a legacy/env credential exists.
+        let api_ok =
+            sensei_engine::gateway_keys::key_standing_for_mode("anthropic", AuthMode::ApiKey)
+                .usable("anthropic")
+                .is_some()
+                || std::env::var("ANTHROPIC_API_KEY").is_ok();
+        let (status3, json3) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/anthropic/auth-mode",
+            Some(serde_json::json!({ "mode": "api_key" })),
+        )
+        .await;
+        let after_back = pg.router_auth_type("anthropic").await.unwrap();
+
+        let (status404, _) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/no-such-router/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+
+        // Restore the seeded state before asserting.
+        if after_back.as_deref() != Some(start.as_str()) {
+            let cur = AuthMode::parse_db(after_back.as_deref().unwrap_or("api_key"))
+                .unwrap_or(AuthMode::ApiKey);
+            pg.apply_auth_transition(sensei_store::pg_store::AuthTransitionWrite {
+                surface_kind: "router",
+                surface_id: "anthropic",
+                from_mode: cur.as_db(),
+                to_mode: start.as_str(),
+                actor: "test-cleanup",
+                reason: None,
+            })
+            .await
+            .unwrap();
+        }
+        sensei_engine::gateway_keys::delete_key_for_mode("anthropic", AuthMode::Subscription)
+            .unwrap();
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["outcome"], "committed");
+        assert_eq!(after_sub.as_deref(), Some("subscription"));
+        assert_eq!(status2, StatusCode::OK, "{json2}");
+        assert_eq!(json2["outcome"], "noop", "same-mode transition is a no-op");
+        if api_ok {
+            assert_eq!(status3, StatusCode::OK, "{json3}");
+            assert_eq!(json3["outcome"], "committed");
+            assert_eq!(after_back.as_deref(), Some("api_key"));
+        } else {
+            assert_eq!(status3, StatusCode::CONFLICT, "{json3}");
+            assert_eq!(
+                after_back.as_deref(),
+                Some("subscription"),
+                "a refused transition leaves the mode unchanged"
+            );
+        }
+        assert_eq!(status404, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn router_auth_mode_refuses_unsupported_subscription_adapter() {
+        if !keychain_kind_available() {
+            return;
+        }
+        use sensei_engine::auth_mode::AuthMode;
+
+        let (app, _) = test_app().await;
+        sensei_engine::gateway_keys::set_key_for_mode("nvidia", AuthMode::Subscription, "tok-sub")
+            .unwrap();
+        let (status, json) = req(
+            app,
+            "POST",
+            "/api/gateway/routers/nvidia/auth-mode",
+            Some(serde_json::json!({ "mode": "subscription" })),
+        )
+        .await;
+        sensei_engine::gateway_keys::delete_key_for_mode("nvidia", AuthMode::Subscription).unwrap();
+        assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    }
+
+    #[tokio::test]
+    async fn routers_list_carries_auth_mode() {
+        let (app, _) = test_app().await;
+        let (status, json) = req(app, "GET", "/api/gateway/routers", None).await;
+        assert_eq!(status, StatusCode::OK);
+        for r in json["routers"].as_array().unwrap() {
+            assert!(r["auth_mode"].is_string(), "router {} lacks auth_mode", r["id"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn set_router_key_with_kind_stores_in_kind_slot() {
+        if !keychain_kind_available() {
+            return;
+        }
+        use sensei_engine::auth_mode::AuthMode;
+
+        let (app, _) = test_app().await;
+        let (status, json) = req(
+            app.clone(),
+            "POST",
+            "/api/gateway/routers/openai/key",
+            Some(serde_json::json!({ "key": "tok-kind", "kind": "subscription" })),
+        )
+        .await;
+        let stored =
+            sensei_engine::gateway_keys::get_key_for_mode("openai", AuthMode::Subscription);
+        let (bad_status, _) = req(
+            app,
+            "POST",
+            "/api/gateway/routers/openai/key",
+            Some(serde_json::json!({ "key": "tok-kind", "kind": "bogus" })),
+        )
+        .await;
+        sensei_engine::gateway_keys::delete_key_for_mode("openai", AuthMode::Subscription).unwrap();
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(stored.unwrap(), "tok-kind");
+        assert_eq!(bad_status, StatusCode::BAD_REQUEST);
+    }
+
+    // ── Cost split by credential kind (phase 5) ─────────────────────
+
+    #[tokio::test]
+    async fn cost_report_splits_tokens_by_credential_kind() {
+        let (app, state) = test_app().await;
+        let pg = &state.pg;
+        let prev_modes = pg.get_config("assistants.auth_modes").await.unwrap();
+        let prev_plan = pg.get_config("cost.subscription").await.unwrap();
+        pg.set_config("assistants.auth_modes", r#"{"claude-code":"subscription"}"#).await.unwrap();
+        pg.set_config("cost.subscription", r#"{"amount":200,"period":"monthly"}"#).await.unwrap();
+
+        let seed = |acp: &'static str, tin: i64, tout: i64, days_ago: i64| {
+            let pool = pg.pool().clone();
+            async move {
+                let row: (uuid::Uuid,) = sqlx_core::query_as::query_as(
+                    "INSERT INTO activity.sessions (acp_id, tokens_in, tokens_out, started_at)
+                     VALUES ($1, $2, $3, now() - ($4 || ' days')::interval) RETURNING id",
+                )
+                .bind(acp)
+                .bind(tin)
+                .bind(tout)
+                .bind(days_ago.to_string())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                row.0
+            }
+        };
+        let claude_id = seed("claude", 700, 300, 1).await;
+        let muse_id = seed("muse", 400, 100, 1).await;
+        let old_id = seed("claude", 9000, 9000, 90).await;
+
+        let (status, json) = req(app, "GET", "/api/cost/report?windowDays=30", None).await;
+
+        for id in [claude_id, muse_id, old_id] {
+            sqlx_core::query::query("DELETE FROM activity.sessions WHERE id = $1")
+                .bind(id)
+                .execute(pg.pool())
+                .await
+                .unwrap();
+        }
+        match prev_modes {
+            Some(v) => pg.set_config("assistants.auth_modes", &v).await.unwrap(),
+            None => pg.delete_config("assistants.auth_modes").await.unwrap(),
+        }
+        match prev_plan {
+            Some(v) => pg.set_config("cost.subscription", &v).await.unwrap(),
+            None => pg.delete_config("cost.subscription").await.unwrap(),
+        }
+
+        assert_eq!(status, StatusCode::OK, "{json}");
+        assert_eq!(json["subscription_tokens"], 1000, "claude in-window tokens only: {json}");
+        assert_eq!(json["api_key_tokens"], 500, "muse tokens: {json}");
+        let allocated = json["subscription_allocated"].as_f64().expect("plan figure present");
+        assert!((allocated - 200.0).abs() < 3.0, "≈ one month fee: {allocated}");
+        let surfaces = json["surfaces"].as_array().expect("per-surface breakdown");
+        let claude = surfaces.iter().find(|s| s["surface"] == "claude").expect("claude listed");
+        assert_eq!(claude["mode"], "subscription");
     }
 }

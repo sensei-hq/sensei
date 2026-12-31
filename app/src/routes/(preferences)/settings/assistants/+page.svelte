@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Notice, StateView } from '@sensei/ui';
+    import { Notice, StateView, failureNotice } from '@sensei/ui';
     import { Button } from '@rokkit/ui';
     import { appState } from "$lib/appstate.svelte.js";
     import { senseiApi } from "$lib/api.js";
@@ -16,6 +16,7 @@
     let { data } = $props();
     const assistants = $derived(data.assistants);
     const loadError = $derived(data.error);
+    const authError = $derived(data.authError);
 
     // "Detect again" (#455): probe and store, then re-read; a refusal says why.
     let detecting = $state(false);
@@ -27,6 +28,23 @@
         detecting = false;
         if (!detectError) await invalidateAll();
     }
+
+    // Credential-kind switch (openspec assistant-auth-modes): the daemon
+    // validates the target credential first; a refusal says why here.
+    let switching = $state<string | null>(null);
+    let authSwitchError = $state<string | null>(null);
+    async function switchAuth(asst: { family: string; authMode: string | null }) {
+        const target = asst.authMode === 'subscription' ? 'api_key' : 'subscription';
+        switching = asst.family;
+        authSwitchError = null;
+        const r = await senseiApi(appState.port).setAssistantAuthMode(asst.family, target);
+        switching = null;
+        if (r.ok) await invalidateAll();
+        else authSwitchError = r.error.message;
+    }
+    const authModeLabel = (mode: string) => (mode === 'subscription' ? 'subscription' : 'api key');
+    const authErrorNotice = $derived(authError ? failureNotice('Auth modes unavailable', authError) : null);
+    const authSwitchNotice = $derived(authSwitchError ? failureNotice('Auth mode not changed', authSwitchError) : null);
 </script>
 
 <!-- On the ScreenShell (D87 §9): the header's mark/title/eyebrow are the
@@ -57,6 +75,12 @@
 {#if detectNotice}
     <div class="mb-4"><Notice size="inline" expanded {...detectNotice} data-testid="detect-error" /></div>
   {/if}
+{#if authErrorNotice}
+    <div class="mb-4"><Notice size="inline" expanded {...authErrorNotice} /></div>
+  {/if}
+{#if authSwitchNotice}
+    <div class="mb-4"><Notice size="inline" expanded {...authSwitchNotice} data-testid="auth-switch-error" /></div>
+  {/if}
                 {#if assistants.length === 0}
                     <p class="text-sm text-ink-mute leading-normal">
                         No assistants detected. Run the setup wizard to configure
@@ -74,7 +98,26 @@
                                     <span class="text-xs text-ink-mute" data-detected-at={asst.detectedAt}
                                         >{asst.kind} · {detectedLabel(asst.detectedAt)}</span
                                     >
+                                    {#if asst.authMode}
+                                        <span class="text-xs font-mono" data-auth-mode={asst.authMode}>
+                                            {authModeLabel(asst.authMode)}{#if asst.drift} · config drift{/if}
+                                        </span>
+                                    {/if}
+                                    {#if asst.shadow}
+                                        <span class="text-xs" data-auth-shadow>{asst.shadow}</span>
+                                    {/if}
                                 </div>
+                                {#if asst.authMode}
+                                    <Button
+                                        style="outline"
+                                        size="sm"
+                                        data-action="switch-auth"
+                                        data-assistant-auth={asst.family}
+                                        loading={switching === asst.family}
+                                        onclick={() => switchAuth(asst)}
+                                        label={asst.authMode === 'subscription' ? 'Use API key' : 'Use subscription'}
+                                    />
+                                {/if}
                                 {#if asst.version}
                                     <span class="text-xs text-ink-mute font-mono"
                                         >{asst.version}</span

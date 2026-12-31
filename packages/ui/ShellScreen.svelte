@@ -18,6 +18,9 @@
   // The shell renders rokkit's cards from data, so it loads sensei's card
   // sizing itself (the shared StatCard loads it for direct usages).
   import './stat-card-sizing.css';
+  // The body is a flex column here, so a fill screen's flex-1/min-h-0 child is
+  // bounded by the body (#118); rokkit's block scroller left it indefinite.
+  import './screen-shell.css';
 
   // Everything rokkit takes, but the mode (from the glyph context), the panels
   // (from the store), and the view id (required here).

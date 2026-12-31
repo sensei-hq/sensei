@@ -10,7 +10,7 @@
 class Sensei < Formula
   desc "AI development intelligence — CLI, daemon, and MCP server"
   homepage "https://sensei-hq.com/sensei"
-  version "0.29.14"
+  version "0.30.0"
 
   # Release archives built by GitHub Actions (release.yml).
   # Each tarball contains a single directory named after the artifact
@@ -29,8 +29,13 @@ class Sensei < Formula
     sha256 "REPLACE_WITH_LINUX_X86_64_SHA256"
   end
 
-  # Runtime dep — sensei pins postgresql@17 so dev and prod use the same major.
-  depends_on "postgresql@17"
+  # Runtime dep — sensei requires PostgreSQL >= 17; bootstrap selects the
+  # newest installed major >= 17 (or starts the running one). 19 is the
+  # fresh-install pin: Homebrew's current latest major, which the pgvector
+  # formula builds for. Bump deliberately per release — tracking the
+  # unversioned formula here would flip majors on `brew upgrade` and
+  # orphan the data directory.
+  depends_on "postgresql@19"
 
   def install
     # Binaries live in the platform-specific subdirectory inside the tarball.

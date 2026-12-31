@@ -42,7 +42,8 @@ const TICKET_KEYS = [
   'build_failure_rate', 'mean_build_recovery_minutes', 'build_unrecovered', 'execution_hours',
   'lead_hours', 'on_hold_minutes', 'on_hold_count', 'on_hold_ratio', 'rework_minutes',
   'rework_cycles', 'post_review_rework_ratio', 'estimated_points', 'expected_minutes',
-  'time_variance_minutes', 'effort_cost', 'rework_cost',
+  'time_variance_minutes', 'effort_cost', 'rework_cost', 'analyze_minutes', 'plan_minutes',
+  'execute_minutes', 'review_minutes',
 ] as const;
 
 /** A ticket with no linked sessions: every figure null, each with `no_sessions`. */
@@ -52,6 +53,7 @@ export const ticketSdlc = (over: Partial<TicketSdlc> = {}): TicketSdlc => ({
   submitted_at: null,
   submitted_via: null,
   on_hold_by_reason: null,
+  phase_boundaries: [],
   reasons: Object.fromEntries(TICKET_KEYS.map((k) => [k, 'no_sessions'])),
   ...over,
 });
@@ -96,5 +98,6 @@ export const WORDS: Record<string, MetricReason> = Object.fromEntries(
     word('too_few_sprints', 'Too few sprints'),
     word('no_usage', 'No ticket has AI sessions'),
     word('not_derived', 'Signals not derived yet'),
+    word('phase_not_reached', 'Not reached yet'),
   ].map((w) => [w.code, w]),
 );
