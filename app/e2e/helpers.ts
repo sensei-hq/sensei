@@ -187,22 +187,40 @@ export async function navigateTo(
   tauriPage: { evaluate: (script: string) => Promise<unknown> },
   route: string,
 ): Promise<void> {
-  await tauriPage.evaluate(`
-    (async function() {
-      await new Promise(r => setTimeout(r, 200));
-      try {
-        var nav = await import('/node_modules/@sveltejs/kit/src/runtime/app/navigation.js');
-        await nav.goto(${JSON.stringify(route)});
-      } catch {
-        // Built Tauri app: anchor click triggers SvelteKit client-side routing
-        var a = document.createElement('a');
-        a.href = ${JSON.stringify(route)};
-        document.body.appendChild(a);
-        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        document.body.removeChild(a);
-      }
-    })()
-  `);
+  // Anchor click + path poll, never an awaited goto inside evaluate: goto
+  // resolves only after the route's loaders finish, and a screen whose
+  // layout blocks the main thread (diagrams) can outlast the plugin's 30s
+  // evaluate cap — the evaluate times out while the navigation is merely
+  // slow, and retrying re-issues the load into itself. The click returns
+  // immediately; short path polls (a busy main thread reads as a caught
+  // timeout = "not yet") wait for SvelteKit to commit the route, which is
+  // after its loaders finish — the old goto semantics, without the wedge.
+  const target = route.split(/[?#]/)[0];
+  const startPath = (await tauriPage.evaluate('location.pathname').catch(() => '')) as string;
+  await evalWithRetry(
+    tauriPage,
+    `(() => {
+      var a = document.createElement('a');
+      a.href = ${JSON.stringify(route)};
+      document.body.appendChild(a);
+      a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      document.body.removeChild(a);
+      return 'clicked';
+    })()`,
+  );
+  let movedSince = 0;
+  for (const until = Date.now() + 75_000; Date.now() < until; ) {
+    const at = (await tauriPage.evaluate('location.pathname').catch(() => null)) as string | null;
+    if (at === target) break;
+    // Redirected route: accept once the path moved off the start path and settled.
+    if (at !== null && at !== startPath) {
+      movedSince ||= Date.now();
+      if (Date.now() - movedSince > 1_000) break;
+    } else {
+      movedSince = 0;
+    }
+    await sleep(250);
+  }
   await sleep(800);
 }
 
