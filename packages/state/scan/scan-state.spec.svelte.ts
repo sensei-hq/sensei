@@ -91,6 +91,16 @@ describe('ScanWorkspaceState', () => {
     expect(state.totalFiles).toBe(1456);
   });
 
+  // A folder linked to two workspaces (a shared repo) must appear once in
+  // allFolders: the scan page keys its task list by folder id, and a
+  // duplicate key throws each_key_duplicate and logs a console error.
+  it('allFolders dedupes a folder shared by two workspaces', () => {
+    const state = new ScanWorkspaceState();
+    state.add(workspace('p1', 'Lumen', [folder('shared', 'shared-repo'), folder('f1', 'a')]));
+    state.add(workspace('p2', 'Other', [folder('shared', 'shared-repo'), folder('f2', 'b')]));
+    expect(state.allFolders.map((f) => f.id).sort()).toEqual(['f1', 'f2', 'shared']);
+  });
+
   it('workspacePath derives from folders', () => {
     const state = new ScanWorkspaceState();
     const p = workspace('p1', 'Lumen', [

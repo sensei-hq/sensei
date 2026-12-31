@@ -191,9 +191,16 @@ export class ScanWorkspaceState extends ReactiveStageContext<ScanWorkspace> {
    * touched by SSE) sort to the bottom.
    */
   get allFolders(): ScanWorkspaceFolder[] {
-    return this.items.flatMap(p => p.folders).sort((a, b) =>
-      (b.lastUpdated ?? 0) - (a.lastUpdated ?? 0)
-    );
+    // One folder can belong to several workspaces (a shared repo): dedupe by
+    // id (first occurrence wins) so the scan page's id-keyed task list never
+    // sees a duplicate key.
+    const seen = new Set<string>();
+    return this.items
+      .flatMap(p => p.folders)
+      .filter(f => (seen.has(f.id) ? false : (seen.add(f.id), true)))
+      .sort((a, b) =>
+        (b.lastUpdated ?? 0) - (a.lastUpdated ?? 0)
+      );
   }
 
   /**

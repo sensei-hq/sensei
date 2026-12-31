@@ -145,8 +145,12 @@ pub(crate) async fn get_workspace_icon(
 
 /// Resolve + read a workspace's image icon, or `None` (→ 404) when the icon is
 /// not an image, the path is unsafe, or the file is missing. The repo-relative
-/// `value` belongs to one of the workspace's repos, so each repo root is tried in
-/// turn; the disk work runs in `spawn_blocking`.
+/// `value` belongs to one of the workspace's repos, so each folder is tried in
+/// turn; the disk work runs in `spawn_blocking`. The folder set is every folder,
+/// not only repo roots — the same set the workspace list checks for
+/// `available` (`mark_icon_available`), so available always means servable: a
+/// logo inferred under a nested repo folder (kind `folder`) must serve, or the
+/// app requests an image that answers 404 and logs a console error for it.
 async fn serve_workspace_icon(state: &AppState, id: &str) -> Option<(&'static str, Vec<u8>)> {
     use sensei_engine::analysis::workspace_icon::{icon_content_type, serve_icon_from_roots};
 
@@ -165,7 +169,7 @@ async fn serve_workspace_icon(state: &AppState, id: &str) -> Option<(&'static st
 
     let roots: Vec<String> = state
         .pg
-        .list_root_folders_by_workspace(&uuid)
+        .list_folders_by_workspace(&uuid)
         .await
         .ok()?
         .iter()

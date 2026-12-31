@@ -2131,6 +2131,68 @@ mod tests {
         assert_eq!(icon(gone)["available"], false, "its folder is not on disk");
     }
 
+    /// Availability and serving must agree on the folder set: an icon whose
+    /// file lives under a NESTED folder (a repo inside the workspace root,
+    /// kind `folder`, not a `git` root) is listed `available` — the list
+    /// checks every folder — so the serve route must look there too, or the
+    /// app requests an image that answers 404 (a favicon found under a nested
+    /// repo folder while no root folder carries it at that path).
+    #[tokio::test]
+    async fn an_image_icon_under_a_nested_folder_is_served_not_just_available() {
+        let (app, state) = test_app().await;
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("repo");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("logo.svg"), "<svg/>").unwrap();
+        let uniq = uuid::Uuid::new_v4();
+        let (pid, root_fid) = sensei_store::pg_store::test_support::seed_workspace_folder_at(
+            &state.pg,
+            &uniq,
+            &dir.path().to_string_lossy(),
+        )
+        .await;
+        // Membership since #210 flows through the folder's repository: the
+        // nested folder carries the root folder's repository_id, so the
+        // folder_workspaces view resolves it into this workspace.
+        let (rid,): (uuid::Uuid,) =
+            sqlx_core::query_as::query_as("SELECT repository_id FROM sensei.folders WHERE id = $1")
+                .bind(root_fid)
+                .fetch_one(state.pg.pool())
+                .await
+                .unwrap();
+        sqlx_core::query::query(
+            "INSERT INTO sensei.folders(root_id, kind, name, path, abs_path, repository_id) \
+             VALUES('00000000-0000-0000-0000-000000000001', 'folder'::sensei.folder_kind, 'repo', 'repo', $1, $2)",
+        )
+        .bind(nested.to_string_lossy().to_string())
+        .bind(rid)
+        .execute(state.pg.pool())
+        .await
+        .unwrap();
+        state
+            .pg
+            .set_workspace_icon(
+                &pid,
+                &serde_json::json!({"kind": "image", "value": "logo.svg", "source": "logo_file"}),
+            )
+            .await
+            .unwrap();
+
+        let (st, body) = req(app.clone(), "GET", "/api/workspaces", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let icon = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == pid.to_string())
+            .unwrap()["icon"]
+            .clone();
+        assert_eq!(icon["available"], true, "the nested folder carries the logo");
+
+        let (st, _) = req(app, "GET", &format!("/api/workspaces/{pid}/icon"), None).await;
+        assert_eq!(st, StatusCode::OK, "available must mean servable");
+    }
+
     /// The workspace window reads its one workspace, not all of them (it loaded
     /// every workspace and a folder tree each — 4–11 s — to show one): the
     /// single read is the list's own entry for it, folders and icon included,
