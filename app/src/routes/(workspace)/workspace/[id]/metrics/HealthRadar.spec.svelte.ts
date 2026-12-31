@@ -63,4 +63,27 @@ describe('HealthRadar', () => {
     expect(bad.container.querySelector('[data-testid="health-score"]')?.className)
       .toContain('text-danger');
   });
+
+  // Console sweep (/metrics): the plot box must be definite-height from first
+  // paint, and must not mount rokkit's PlotSurface — its ResizeObserver +
+  // height:auto svg correcting square→320 in the mount frame looped RO
+  // notifications. Sensei's ChartCanvas host has no RO (fixed-attr svg).
+  it('pins the plot box to a definite height tracking the size prop', () => {
+    const { container } = mount({ components, score: 65, ratedMetrics: 4 });
+    const plot = container.querySelector('[data-testid="health-radar-plot"]') as HTMLElement;
+    expect(plot.style.height).toBe('320px');
+
+    const small = mount({ components, score: 65, ratedMetrics: 4, size: 240 });
+    const smallPlot = small.container.querySelector('[data-testid="health-radar-plot"]') as HTMLElement;
+    expect(smallPlot.style.height).toBe('240px');
+  });
+
+  it('renders no PlotSurface host (ResizeObserver-free chart)', () => {
+    const { container } = mount({ components, score: 65, ratedMetrics: 4 });
+    const plot = container.querySelector('[data-testid="health-radar-plot"]');
+    expect(plot?.querySelector('.plot-surface')).toBeNull();
+    const svg = plot?.querySelector('svg');
+    expect(svg?.getAttribute('width')).toBe('320');
+    expect(svg?.getAttribute('height')).toBe('320');
+  });
 });

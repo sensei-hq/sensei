@@ -10,7 +10,8 @@
   //
   // Pure template — ordering, axis specs and tone live in
   // $lib/metrics/health-radar.ts.
-  import { RadarChart } from '@rokkit/chart';
+  import { GeomRadar } from '@rokkit/chart';
+  import ChartCanvas from '$lib/components/ChartCanvas.svelte';
   import { toSpokes, toAxes, scoreTone } from '$lib/metrics/health-radar.js';
   import type { HealthComponent } from '$lib/metrics/health-radar.js';
 
@@ -31,7 +32,7 @@
   const axes = $derived(toAxes(spokes));
   const tone = $derived(score === null ? 'ink-soft' : scoreTone(score));
 
-  // RadarChart types its rows as the library's loose `Record<string, unknown>`,
+  // GeomRadar types its rows as the library's loose `Record<string, unknown>`, 
   // which a precise interface can't satisfy without an index signature. Casting
   // at this one boundary keeps `RadarSpoke` strict — typos are still caught in
   // health-radar.ts — instead of loosening the type everywhere it travels.
@@ -76,19 +77,33 @@
       No rated metrics yet. Signals appear here as they are computed.
     </p>
   {:else}
-    <div class="flex justify-center" data-testid="health-radar-plot">
-      <RadarChart
-        data={rows}
-        axis="metric"
-        value="rating"
-        {axes}
-        rings={5}
-        sharedDomain={true}
-        alpha={0.18}
+    <!-- Definite height from first paint: the plot svg is height:auto from
+         width and corrects square→320 a frame later; an auto-height wrapper
+         let that correction resize the page ancestors in the mount frame
+         (ResizeObserver loop error on /metrics). -->
+    <div class="flex justify-center" style="height: {size}px" data-testid="health-radar-plot">
+      <!-- ChartCanvas + GeomRadar, not rokkit's RadarChart: PlotSurface's
+           ResizeObserver + height:auto svg correcting square→plot-height in
+           the mount frame looped RO notifications on /metrics (console sweep).
+           The sensei host is RO-free: fixed-attr svg scaled by viewBox. -->
+      <ChartCanvas
+        {rows}
+        x="metric"
+        y="rating"
         width={size}
         height={size}
-        legend={false}
-      />
+        margin={{ top: 10, right: 10, bottom: 10, left: 10 }}
+        svgWidth={size}
+        svgHeight={size}
+      >
+        <GeomRadar
+          axis="metric"
+          value="rating"
+          {axes}
+          alpha={0.18}
+          options={{ grid: true, rings: 5, sharedDomain: true }}
+        />
+      </ChartCanvas>
     </div>
   {/if}
 </section>

@@ -154,7 +154,10 @@
                         Couldn’t load the health score — {healthRead.error}
                     </p>
                 {:else if healthRead.status === 'loading' || !health}
-                    <div aria-busy="true" class="h-40 rounded-lg bg-paper-soft animate-pulse">
+                    <!-- Height matches the loaded radar section (header + plot +
+                         padding ≈ 416px): a shorter skeleton grew the section on
+                         load and resized every chart below it in the mount frame. -->
+                    <div aria-busy="true" class="h-[416px] rounded-lg bg-paper-soft animate-pulse">
                         <span class="sr-only">Reading the health score</span>
                     </div>
                 {:else}
