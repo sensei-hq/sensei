@@ -837,7 +837,14 @@ export class WizardState {
    */
   async load(): Promise<boolean> {
     try {
-      const data = await loadWizardData(appState.port);
+      // Toggle states decide which reads the wizard may make (#549): a gated
+      // module's routes 404, and the wizard is a core flow — it seeds those
+      // stages empty (loadWizardData) instead of failing on them.
+      await appState.loadToggleStates();
+      const gatedModules = new Set(
+        Object.entries(appState.toggleStates).filter(([, on]) => !on).map(([m]) => m),
+      );
+      const data = await loadWizardData(appState.port, gatedModules);
       await this.hydrate(data);
       this.loaded = true;
       return true;
