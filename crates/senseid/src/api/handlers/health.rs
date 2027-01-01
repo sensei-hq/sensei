@@ -35,10 +35,47 @@ pub(crate) async fn live() -> Json<serde_json::Value> {
     }))
 }
 
+/// How long a `/health` probe result may be reused (#134). The probe spawns
+/// subprocesses (brew/pg_isready/psql) and costs ~0.5s; the app boot gate
+/// polls `/health` in a loop, so a short TTL collapses poll bursts to one
+/// probe per window. Uptime and `daemon_db_mode` are refreshed per
+/// response, so only the component snapshot ages — by at most this much.
+const HEALTH_TTL: std::time::Duration = std::time::Duration::from_millis(2_000);
+
+static HEALTH_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<Option<(std::time::Instant, HealthPayload)>>,
+> = std::sync::OnceLock::new();
+
+fn health_cache() -> &'static std::sync::Mutex<Option<(std::time::Instant, HealthPayload)>> {
+    HEALTH_CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn cache_fresh(cached_at: std::time::Instant, now: std::time::Instant) -> bool {
+    now.duration_since(cached_at) < HEALTH_TTL
+}
+
 pub(crate) async fn health() -> Json<HealthPayload> {
-    let mut payload = tokio::task::spawn_blocking(|| bootstrap::check(env!("CARGO_PKG_VERSION")))
-        .await
-        .expect("health check task panicked");
+    let now = std::time::Instant::now();
+    // Lock only to read/clone a fresh entry — never held across the probe
+    // await below (the handler future must stay Send).
+    let fresh_hit = {
+        let slot = health_cache().lock().expect("health cache poisoned");
+        match &*slot {
+            Some((at, cached)) if cache_fresh(*at, now) => Some(cached.clone()),
+            _ => None,
+        }
+    };
+    let mut payload = match fresh_hit {
+        Some(cached) => cached,
+        None => {
+            let probed =
+                tokio::task::spawn_blocking(|| bootstrap::check(env!("CARGO_PKG_VERSION")))
+                    .await
+                    .expect("health check task panicked");
+            *health_cache().lock().expect("health cache poisoned") = Some((now, probed.clone()));
+            probed
+        }
+    };
     payload.uptime_seconds = uptime_seconds();
     // Report the daemon's own DB-connection mode. The component probe above only
     // says whether Postgres is reachable; this says whether *this* daemon has a
@@ -101,5 +138,18 @@ pub(crate) async fn watcher_unregister(
         Json(serde_json::json!({ "ok": true, "unregistered": path }))
     } else {
         Json(serde_json::json!({ "error": "lock poisoned" }))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_is_fresh_within_ttl_and_stale_beyond_it() {
+        let t0 = std::time::Instant::now();
+        assert!(cache_fresh(t0, t0), "same instant is fresh");
+        assert!(cache_fresh(t0, t0 + HEALTH_TTL / 2), "half-TTL is fresh");
+        assert!(!cache_fresh(t0, t0 + HEALTH_TTL), "exactly TTL is stale");
+        assert!(!cache_fresh(t0, t0 + HEALTH_TTL * 2), "past TTL is stale");
     }
 }

@@ -4,9 +4,10 @@
  * Run: `bun run test:inspect -- metrics-norepo`.
  */
 import { expect, test } from '../fixtures';
-import { DAEMON_URL, navigateToScreen } from '../helpers';
+import { DAEMON_URL, navigateToScreen, daemonToggleStates } from '../helpers';
 
 test('a repo-less workspace says why it has no metrics', async ({ tauriPage }) => {
+  test.skip((await daemonToggleStates(DAEMON_URL))['metrics-impact'] === false, 'metrics-impact module off (v1 toggles)');
   const workspaces: { id: string; name: string; repos_count: number }[] = await (await fetch(`${DAEMON_URL}/api/workspaces`)).json();
   const none = workspaces.find((p) => p.repos_count === 0);
   const some = workspaces.find((p) => p.name === 'sensei' && p.repos_count > 0);

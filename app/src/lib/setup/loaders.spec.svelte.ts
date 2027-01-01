@@ -221,6 +221,46 @@ describe('loadWizardData — any other read that fails', () => {
   }
 });
 
+// Release toggles (#549): with libraries-docs / instruments-marketplace OFF
+// the daemon guard 404s those routes — the wizard (a core flow, not gated)
+// must not call them at all; the stages seed empty instead of rejecting.
+describe('loadWizardData — gated modules are not fetched', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function recordingFetch(called: string[]) {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      called.push(path);
+      const body = path === '/api/config' ? {}
+        : path === '/api/libs' ? { total: 2, libs: [{ name: 'a' }, { name: 'b' }] }
+        : path === '/api/instruments' ? { mcps: [{ id: 'x' }] }
+        : path === '/api/gateway/routers' ? { routers: [] }
+        : [];
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+  }
+
+  it('skips /api/libs and /api/instruments when their modules are off', async () => {
+    const called: string[] = [];
+    recordingFetch(called);
+    const data = await loadWizardData(7744, new Set(['libraries-docs', 'instruments-marketplace']));
+    expect(called).not.toContain('/api/libs');
+    expect(called).not.toContain('/api/instruments');
+    expect(data.libraries).toEqual({ total: 0, libs: [] });
+    expect(data.mcps).toEqual([]);
+  });
+
+  it('still fetches both when no module is gated', async () => {
+    const called: string[] = [];
+    recordingFetch(called);
+    const data = await loadWizardData(7744);
+    expect(called).toContain('/api/libs');
+    expect(called).toContain('/api/instruments');
+    expect(data.libraries.total).toBe(2);
+    expect(data.mcps).toEqual([{ id: 'x' }]);
+  });
+});
+
 // #455: first run stores this machine's installs — the assistants stage posts the
 // detection on entry, so the rows exist before Settings or the relay picker read them.
 describe('storeAssistantInstalls', () => {

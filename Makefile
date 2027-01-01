@@ -91,6 +91,7 @@ install-service: db-backup-essential crates
 	cp target/release/senseid    "$$DEST/senseid" && \
 	cp target/release/sensei     "$$DEST/sensei" && \
 	cp target/release/sensei-mcp "$$DEST/sensei-mcp" && \
+	if [ -f target/release/toggles.manifest.json ]; then cp target/release/toggles.manifest.json "$$DEST/"; fi && \
 	./scripts/codesign-local.sh "$$DEST/senseid" "$$DEST/sensei" "$$DEST/sensei-mcp" && \
 	echo "Overlaid fresh release binaries into $$DEST (codesigned)"
 	@echo "Restarting sensei service so the new daemon is live..."

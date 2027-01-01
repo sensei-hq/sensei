@@ -515,6 +515,45 @@ export async function watchConsole(tauriPage: { evaluate: (script: string) => Pr
   })()`);
 }
 
+/** Release-toggle states from the daemon (#549), for harness gating: specs
+ *  for v1-OFF modules skip instead of failing on the route guard's 403s.
+ *  Fails open (no states → nothing gated) when unreachable — the app nav
+ *  fails open the same way. */
+export async function daemonToggleStates(
+  daemonUrl: string,
+): Promise<Record<string, boolean>> {
+  try {
+    const r = await fetch(`${daemonUrl}/api/toggles/effective`);
+    if (!r.ok) return {};
+    const body = (await r.json()) as { states?: Record<string, boolean> };
+    return body.states ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** URL segments owned by each release-toggle module (mirrors the nav module
+ *  tags in observatory-nav.ts / workspace-sidebar-view.ts). Discovery sweeps
+ *  skip templates under an OFF module's segments. */
+export const MODULE_SEGMENTS: Record<string, string[]> = {
+  'metrics-impact': ['metrics', 'impact'],
+  'delivery-trackers': ['tickets', 'delivery', 'integrations'],
+  'libraries-docs': ['libraries'],
+  'instruments-marketplace': ['instruments'],
+};
+
+/** The OFF module owning `template`'s segments, or null when ungated/on. */
+export function templateGatedBy(
+  template: string,
+  states: Record<string, boolean>,
+): string | null {
+  const segments = template.split('/');
+  for (const [mod, segs] of Object.entries(MODULE_SEGMENTS)) {
+    if (states[mod] === false && segments.some((s) => segs.includes(s))) return mod;
+  }
+  return null;
+}
+
 /** The console errors recorded since the last call (which clears them). */
 export async function takeConsoleErrors(
   tauriPage: { evaluate: (script: string) => Promise<unknown> },

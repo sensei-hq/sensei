@@ -135,7 +135,28 @@ jobs:
         env:
           BUILD_TARGET: ${{ matrix.target }}
           FEATURES: ${{ matrix.embedded && '--features senseid/embedded-llama-cpp' || '' }}
+          # Compile-time release pubkey for toggle-manifest verification
+          # (#135). Public key — safe to commit; the signing half is the
+          # SENSEI_TOGGLES_SIGNING_KEY secret used below. Without this the
+          # daemon verifies against the DEV key and no shipped manifest
+          # would ever validate.
+          SENSEI_RELEASE_PUBKEY: 94bf5e54d012e0e8593a2eebb94e683b97d82681b6b891b696da4bd53adc966c
         run: cargo build --release --target "$BUILD_TARGET" -p senseid -p sensei-cli -p sensei-mcp $FEATURES
+
+      # #135: sign the embedded v1 toggle payload with the release key and
+      # ship toggles.manifest.json beside the binaries (the daemon reads it
+      # from the executable's directory; absent, it boots the embedded
+      # defaults — same states, but then a release cannot rotate them
+      # without a new binary). Secret reaches the step as env only and is
+      # deleted from disk immediately.
+      - name: Sign the toggle manifest
+        env:
+          SENSEI_TOGGLES_SIGNING_KEY: ${{ secrets.SENSEI_TOGGLES_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s' "$SENSEI_TOGGLES_SIGNING_KEY" > .toggles-key.hex
+          cargo run -q -p sensei-sign-manifest -- --key-file .toggles-key.hex --embedded-v1 --out toggles.manifest.json --key-id release-v1
+          rm -f .toggles-key.hex
 
       # #282: Developer ID signing and notarization, macOS legs only. An ad-hoc
       # signature changes every build, so every user was asked again for keychain
@@ -179,6 +200,7 @@ jobs:
           for bin in senseid sensei sensei-mcp; do
             cp "target/${BUILD_TARGET}/release/${bin}${ext}" "$ARTIFACT/"
           done
+          cp toggles.manifest.json "$ARTIFACT/"
           if [ "$RUNNER_OS" = "Windows" ]; then
             7z a -tzip "${ARTIFACT}.zip" "$ARTIFACT"
           else

@@ -102,8 +102,16 @@ export function mapLibraries(libs: LibEntry[], config: Record<string, unknown>):
   }));
 }
 
-/** Fetch all wizard data from daemon in parallel. */
-export async function loadWizardData(port: number): Promise<WizardLoadData> {
+/** Fetch all wizard data from daemon in parallel.
+ *
+ *  `gatedModules` are release-toggle modules the daemon reports OFF (#549):
+ *  their routes 404 at the guard, so the wizard — a core flow that is never
+ *  itself gated — must not call them. The gated stages seed empty instead
+ *  of rejecting the whole load. */
+export async function loadWizardData(
+  port: number,
+  gatedModules: ReadonlySet<string> = new Set(),
+): Promise<WizardLoadData> {
   const api = senseiApi(port);
   const [configRead, familiesRead, rootsRead, workspacesRead, libsRead, instrumentsRead, routers, assistantAuth] = await Promise.all([
     // Error-propagating: the config says whether setup is complete, and a
@@ -112,8 +120,12 @@ export async function loadWizardData(port: number): Promise<WizardLoadData> {
     api.tryDetectAssistantFamilies(),
     api.tryGetScanRoots(),
     api.tryListWorkspaces(),
-    api.tryGetLibs(),
-    api.tryListInstruments(),
+    gatedModules.has('libraries-docs')
+      ? Promise.resolve({ ok: true as const, data: { total: 0, libs: [] } })
+      : api.tryGetLibs(),
+    gatedModules.has('instruments-marketplace')
+      ? Promise.resolve({ ok: true as const, data: { total: 0, mcps: [], stack: [] } })
+      : api.tryListInstruments(),
     api.tryListGatewayRouters(),
     api.tryListAssistantAuth(),
   ]);

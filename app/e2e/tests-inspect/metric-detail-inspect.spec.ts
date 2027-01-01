@@ -5,12 +5,13 @@
  * the selection. Read-only. Run: `bun run test:inspect -- metric-detail`.
  */
 import { expect, test } from '../fixtures';
-import { DAEMON_URL, navigateToScreen } from '../helpers';
+import { DAEMON_URL, navigateToScreen, daemonToggleStates } from '../helpers';
 
 const json = async (path: string) => (await fetch(`${DAEMON_URL}${path}`)).json();
 const DAY = 86_400_000;
 
 test('metric detail windows the daemon series', async ({ tauriPage }) => {
+  test.skip((await daemonToggleStates(DAEMON_URL))['metrics-impact'] === false, 'metrics-impact module off (v1 toggles)');
   const workspaces: Array<{ id: string; name: string }> = await json('/api/workspaces');
   const sensei = workspaces.find((p) => p.name === 'sensei');
   test.skip(!sensei, 'no sensei workspace on this daemon');

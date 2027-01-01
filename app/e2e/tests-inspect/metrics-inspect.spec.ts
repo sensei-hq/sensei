@@ -5,7 +5,7 @@
  * eyeballed against live data. Run: `bun run test:inspect`.
  */
 import { test } from '../fixtures';
-import { navigateToScreen, DAEMON_URL, shot } from '../helpers';
+import { daemonToggleStates, navigateToScreen, DAEMON_URL, shot } from '../helpers';
 import { mkdirSync } from 'fs';
 
 const DIR = '/tmp/sensei-shots';
@@ -24,6 +24,7 @@ async function idForName(name: string): Promise<string | null> {
 test.describe('inspect real workspace metrics', () => {
   for (const name of WORKSPACES) {
     test(`metrics — ${name}`, async ({ tauriPage }) => {
+      test.skip((await daemonToggleStates(DAEMON_URL))['metrics-impact'] === false, 'metrics-impact module off (v1 toggles)');
       mkdirSync(DIR, { recursive: true });
 
       const id = await idForName(name);
