@@ -43,6 +43,10 @@ class Sensei < Formula
     bin.install "#{arch_dir}sensei"
     bin.install "#{arch_dir}senseid"
     bin.install "#{arch_dir}sensei-mcp"
+    # Signed release-toggle manifest (#135): the daemon reads it from the
+    # executable's own directory (keg bin/), so it must install beside the
+    # binaries — bin.install lands it there.
+    bin.install "#{arch_dir}toggles.manifest.json"
 
     # Adhoc codesign on macOS so the Tauri sidecar can spawn them.
     # (macOS Sequoia Code Signing Monitor at level 2 requires this.)

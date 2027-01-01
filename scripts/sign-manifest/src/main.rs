@@ -24,9 +24,15 @@ struct Args {
     /// Path to the file holding the 64-hex-char secret key.
     #[arg(long)]
     key_file: String,
-    /// Unsigned manifest JSON (`{release, modules}`).
+    /// Unsigned manifest JSON (`{release, modules}`). Required unless
+    /// `--embedded-v1` is given.
+    #[arg(long, required_unless_present = "embedded_v1")]
+    unsigned: Option<String>,
+    /// Sign the embedded v1 payload (foundation's compiled-in defaults)
+    /// instead of a file — what the release pipeline ships (#135), so the
+    /// signed states can never drift from the embedded fallback.
     #[arg(long)]
-    unsigned: String,
+    embedded_v1: bool,
     /// Where to write the signed manifest JSON.
     #[arg(long)]
     out: String,
@@ -64,11 +70,18 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let manifest = match std::fs::read_to_string(&args.unsigned) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("sign-manifest: cannot read manifest: {e}");
-            return ExitCode::from(2);
+    let (manifest, source) = if args.embedded_v1 {
+        let embedded = sensei_foundation::toggles::embedded_v1_manifest();
+        let json = serde_json::to_string(&embedded).expect("embedded v1 serializes");
+        (json, "embedded v1".to_string())
+    } else {
+        let path = args.unsigned.as_deref().expect("--unsigned required unless --embedded-v1");
+        match std::fs::read_to_string(path) {
+            Ok(m) => (m, path.to_string()),
+            Err(e) => {
+                eprintln!("sign-manifest: cannot read manifest: {e}");
+                return ExitCode::from(2);
+            }
         }
     };
     let signed = match sign_text(&manifest, &key, &args.key_id) {
@@ -82,7 +95,7 @@ fn main() -> ExitCode {
         eprintln!("sign-manifest: cannot write output: {e}");
         return ExitCode::from(2);
     }
-    println!("signed {} -> {} (key {})", args.unsigned, args.out, args.key_id);
+    println!("signed {} -> {} (key {})", source, args.out, args.key_id);
     ExitCode::SUCCESS
 }
 
@@ -93,6 +106,21 @@ mod tests {
     const UNSIGNED: &str = r#"{"release":"v1","modules":{"runs-planning":{"state":"on"}}}"#;
     // Ephemeral test secret — generated for these tests, used nowhere else.
     const SECRET: &str = "9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f9d61b19f";
+
+    #[test]
+    fn embedded_v1_signs_and_verifies_to_the_embedded_states() {
+        let embedded = sensei_foundation::toggles::embedded_v1_manifest();
+        let out =
+            sign_text(&serde_json::to_string(&embedded).unwrap(), SECRET, "release-v1").unwrap();
+        let signed: SignedManifest = serde_json::from_str(&out).unwrap();
+        let mut bytes = [0u8; 32];
+        for (i, chunk) in SECRET.as_bytes().chunks(2).enumerate() {
+            bytes[i] = u8::from_str_radix(std::str::from_utf8(chunk).unwrap(), 16).unwrap();
+        }
+        let vk = ed25519_dalek::SigningKey::from_bytes(&bytes).verifying_key();
+        let back = sensei_foundation::toggles::verify_manifest(&signed, &vk).unwrap();
+        assert_eq!(back, &embedded, "signed embedded v1 round-trips exactly");
+    }
 
     #[test]
     fn signed_output_verifies_under_the_matching_pubkey() {
