@@ -19,6 +19,20 @@ impl BinaryChecker {
     }
 }
 
+/// Process-wide version-probe cache (#134): `brew --version` and friends do
+/// not change between health polls, but spawning them costs tens of
+/// milliseconds each and `/health` probes on every request burst. Only
+/// successes are cached — a failed probe re-runs next time so a transient
+/// miss (or a fresh install) is seen immediately.
+static VERSION_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<(String, String), String>>,
+> = std::sync::OnceLock::new();
+
+fn version_cache() -> &'static std::sync::Mutex<std::collections::HashMap<(String, String), String>>
+{
+    VERSION_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 impl Checker for BinaryChecker {
     fn check(&self) -> CheckOutcome {
         tracing::debug!(check = "binary", binary = self.bin, "looking up on PATH");
@@ -55,6 +69,12 @@ impl Checker for BinaryChecker {
                 CheckOutcome::ready_no_version()
             }
             Some(arg) => {
+                let cache_key = (self.bin.to_string(), arg.to_string());
+                if let Some(v) =
+                    version_cache().lock().expect("version cache poisoned").get(&cache_key)
+                {
+                    return CheckOutcome::ready(v.clone());
+                }
                 tracing::debug!(check = "binary", binary = self.bin, arg = arg, path = %resolved, "probing version");
                 // Spawn the ABSOLUTE path from which_binary, not `self.bin`.
                 // Using `self.bin` would re-search the process's PATH and
@@ -77,6 +97,10 @@ impl Checker for BinaryChecker {
                         let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
                         let v = if raw.is_empty() { "unknown".to_string() } else { raw };
                         tracing::debug!(check = "binary", binary = self.bin, result = "ready", version = %v, "ready");
+                        version_cache()
+                            .lock()
+                            .expect("version cache poisoned")
+                            .insert(cache_key, v.clone());
                         CheckOutcome::ready(v)
                     }
                     TimedOutcome::Done(out) => {
