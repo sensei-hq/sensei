@@ -7,12 +7,13 @@
  * while it is up. Run: `bun run test:inspect -- instruments-store`.
  */
 import { expect, test } from '../fixtures';
-import { DAEMON_URL, navigateTo } from '../helpers';
+import { DAEMON_URL, navigateTo, daemonToggleStates } from '../helpers';
 
 const json = async (path: string) => (await fetch(`${DAEMON_URL}${path}`)).json();
 const errors = `document.querySelectorAll('[data-screen-state="error"], [data-testid="replay-detail-error"]').length`;
 
 test('instruments shows the daemon reads', async ({ tauriPage }) => {
+  test.skip((await daemonToggleStates(DAEMON_URL))['instruments-marketplace'] === false, 'instruments-marketplace module off (v1 toggles)');
   // Sensei's own server, as the assistant's config names it, and its tools as
   // the server itself lists them.
   const { servers } = await json('/api/instruments/mcp-servers');

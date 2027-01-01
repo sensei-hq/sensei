@@ -6,7 +6,7 @@
  * Run: `bun run test:inspect -- metrics-history`.
  */
 import { expect, test } from '../fixtures';
-import { DAEMON_URL, navigateToScreen, shot } from '../helpers';
+import { DAEMON_URL, navigateToScreen, shot, daemonToggleStates } from '../helpers';
 import { mkdirSync } from 'fs';
 
 const DIR = '/tmp/sensei-shots';
@@ -22,6 +22,7 @@ async function setConsent(source: string, consented: boolean) {
 }
 
 test('metrics name the assistants whose history is not read', async ({ tauriPage }) => {
+  test.skip((await daemonToggleStates(DAEMON_URL))['metrics-impact'] === false, 'metrics-impact module off (v1 toggles)');
   mkdirSync(DIR, { recursive: true });
   const workspaces: { id: string; name: string }[] = await (await fetch(`${DAEMON_URL}/api/workspaces`)).json();
   const sensei = workspaces.find((p) => p.name === 'sensei');

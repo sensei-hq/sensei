@@ -5,9 +5,10 @@
  * Run: `bun run test:inspect -- libraries`.
  */
 import { expect, test } from '../fixtures';
-import { DAEMON_URL, navigateTo } from '../helpers';
+import { DAEMON_URL, navigateTo, daemonToggleStates } from '../helpers';
 
 test('libraries shows the daemon reads', async ({ tauriPage }) => {
+  test.skip((await daemonToggleStates(DAEMON_URL))['libraries-docs'] === false, 'libraries-docs module off (v1 toggles)');
   const { libs } = await (await fetch(`${DAEMON_URL}/api/libs?`)).json();
   await navigateTo(tauriPage, '/libraries');
   await expect
@@ -33,6 +34,7 @@ test('libraries shows the daemon reads', async ({ tauriPage }) => {
 // #341: a library that ships a sensei.library.json shows what it provides —
 // its skills, agents and doc pages, as many as the daemon holds.
 test('a library shows the docs, skills and agents it provides', async ({ tauriPage }) => {
+  test.skip((await daemonToggleStates(DAEMON_URL))['libraries-docs'] === false, 'libraries-docs module off (v1 toggles)');
   const { libs } = await (await fetch(`${DAEMON_URL}/api/libs?`)).json();
   const lib = libs.find((l: { skillCount?: number }) => (l.skillCount ?? 0) > 0);
   expect(lib, 'a library with skills — rokkit, dbd or kavach').toBeTruthy();

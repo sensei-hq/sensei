@@ -23,6 +23,7 @@ import { appendFileSync, readdirSync, readFileSync, statSync } from 'fs';
 import { dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { expect, test } from '../fixtures';
+import { daemonToggleStates, templateGatedBy } from '../helpers';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = join(HERE, '../../src/routes');
@@ -358,10 +359,15 @@ test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (
   const workspaces: { id: string; name: string }[] = await (await fetch(`${INSPECT_DAEMON_URL}/api/workspaces`)).json();
   const sensei = workspaces.find((p) => p.name === 'sensei');
   test.skip(!sensei, 'no sensei workspace on this daemon');
-  const metrics: { metrics: { metric: string }[] } = await (
-    await fetch(`${INSPECT_DAEMON_URL}/api/workspaces/${sensei!.id}/metrics`)
-  ).json();
-  const metricKeys = metrics.metrics.map((m) => m.metric);
+  const toggleStates = await daemonToggleStates(INSPECT_DAEMON_URL);
+  const metricKeys: string[] =
+    toggleStates['metrics-impact'] === false
+      ? []
+      : (
+          await (
+            await fetch(`${INSPECT_DAEMON_URL}/api/workspaces/${sensei!.id}/metrics`)
+          ).json()
+        ).metrics.map((m: { metric: string }) => m.metric);
   const lenses = diagramLenses();
   expect(lenses.length, 'diagram lenses discovered').toBeGreaterThan(0);
 
@@ -372,6 +378,11 @@ test('every screen scrolls: shell bodies and fill panes bounded, headers fixed (
   for (const { template, kind } of discovered) {
     if (template.includes('[name]')) {
       skipped.push(`${template} (installed add-on instance not enumerable from routes)`);
+      continue;
+    }
+    const gatedBy = templateGatedBy(template, toggleStates);
+    if (gatedBy) {
+      skipped.push(`${template} (module ${gatedBy} off)`);
       continue;
     }
     if (template.includes('[key]') && metricKeys.length === 0) {
