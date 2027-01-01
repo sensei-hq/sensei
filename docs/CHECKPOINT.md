@@ -1,37 +1,39 @@
 # Checkpoint (current)
 
-**Slice:** release v0.30.0 signing secrets repaired; org branch
-protection applied to public repos; local .env renamed to GitHub
-secret names. (#19/2.3 state carried below.)
+**Slice:** #132 schema latency + toggle-defaults fix, consumed as
+sensei v0.31.2 (release in flight).
 
 **Done:**
-- Org `APPLE_CERTIFICATE_PASSWORD` := local P12_PASSWORD (the
-  17.9KB blob pair; proven by local keychain import). Root .env
-  keys renamed: APPLE_CERTIFICATE_BASE64→APPLE_CERTIFICATE,
-  P12_PASSWORD→APPLE_CERTIFICATE_PASSWORD, legacy pair→*_LEGACY.
-- Org `APPLE_API_KEY_P8` := unescaped real PEM (env stored literal
-  \n escapes → notarytool invalidPEMDocument). Pairing proven by
-  read-only `notarytool history` rc=0; BASE64 key is an older
-  generation (401). Scripts hardened to printf %b (sensei
-  2ce8776ef on develop).
-- Run 51097315077 (tag v0.30.0) re-run after secret fixes; watch
-  for completion.
-- Branch protection: 19 public repos main (+booksmith develop),
-  force-push/deletion off, admin bypass kept, required checks =
-  latest main CI contexts. 14 private repos blocked by plan
-  (403 Pro/Team) — user accepted, revisit if made public.
+- Root cause: `workspace_graph_version` probe 6.5s (linked-worktree
+  view expansion) on every diagram request. Core#75 two-step rewrite
+  → core-v0.29.55; core#76 embedded v1 toggle defaults (shipped
+  installs never got the manifest file → all modules on in prod) →
+  core-v0.29.56. Sensei pin bump PR #133 merged to develop.
+- `make bump v=patch` → v0.31.2 on develop (`1fbf88296`).
+- Triage toward v1: #86 status-commented (items 1,2,4,5 done; item 3
+  scaffold decision remains), #25 closed (sync verified), #134
+  filed (health 0.5-0.7s), #135 filed (ship signed toggle manifest),
+  core #64/#35/#37 + sensei #11 labeled 1.0-readiness, core #45
+  pgvector recipe commented.
 
-**Remaining / open:**
-- `/v1/you/suggestions` handler in dojo repo (not cloned here).
-- Live private-clone check (SSH) deferred.
-- Backlog wave 0 next: #274 (core-side close-outs).
-- Gateway requires 29 checks from one matrix run — prune if
-  path-filtered PRs block routinely. .env holds two API-key
-  generations; _ID/_BASE64 set is stale.
+**Remains:**
+- PR develop→main, merge, `make release` (tag v0.31.2), install.
+- Verify live: schema timing cold/warm (target ≪2s cold), toggles
+  effective (4 modules now false), health recheck for #134.
+- Close #132 with measurements; inspect sweeps spot-check.
 
-**Next command:** `gh run view 51097315077 --repo sensei-hq/sensei`
-until the release attempt completes; then backlog #274.
+**Next command:**
+`gh pr create --base main --head develop` (title: release v0.31.2),
+merge when green, then on main `make release`, then `make install`.
 
-**Known-broken (pre-existing):** forge_mirror pull errors;
-`GET /api/index/doctor` hangs; SDLC panic `signals.rs:513`;
-dojo_outbox 1 row held since 2026-08-29.
+**Open questions:**
+- #133 windows job was still running at merge (rust/lint/app/test
+  green); watch for it before tagging.
+- Toggle flip changes prod nav (metrics-impact etc. now off):
+  expected per v1 manifest pin; local overrides can re-enable.
+
+**Known broken:**
+- sensei-core CI deploy-upgrade red (pgvector missing in service
+  Postgres; core #45/#67) — pre-existing, unrelated.
+- Main e2e suite has pre-existing stock failures (scratch-daemon
+  500s) — not this slice.
