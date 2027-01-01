@@ -1,41 +1,41 @@
 # Checkpoint (current)
 
-**Slice:** #132 shipped (v0.31.2) + toggle-gating follow-up merged
-to develop (PR #138). Next slice: v1-readiness triage items.
+**Slice:** v1-blocker batch shipped as sensei v0.31.3 + core-v0.29.57.
+Windows/Linux legs are Pavan's; macOS path verified end to end.
 
 **Done:**
-- #132 fixed upstream (core#75 two-step graph version; core#76
-  embedded toggle defaults) → core-v0.29.55/56 → sensei v0.31.2
-  released, daemon+app installed. Live: schema 0.97s cold / 0.04s
-  warm; toggles effective (4 modules false).
-- PR #138: wizard skips gated reads (TDD, loaders.spec); inspect
-  harness toggle-aware. Sweeps on rebuilt bundle: screen-shell
-  46 routes 0 failures; console {} errors. Unit 3647 green.
-- Triage filed: #134 health 0.5-1.1s, #135 ship signed toggle
-  manifest, #137 daemon ECONNRESET ~1/200 concurrent; #25 closed;
-  #86 status-commented (items 1,2,4,5 done); core #45 pgvector
-  recipe; 1.0-readiness labels on sensei #11 + core #35/#37/#64.
+- Core #45 closed (pgvector CI service + PGUSER env; access-rules
+  green on develop). Core #64 closed (delete_scan_state FK nodes-first,
+  PR #79). Core #35 closed (pool statement_timeout 300s, PR #80).
+  Core #37 closed as already-fixed Dec 22 (chain pruning + once-warn).
+- Sensei #134 closed (/health TTL + version cache; live ~1ms steady
+  state). #135 closed (release keypair generated: secret
+  SENSEI_TOGGLES_SIGNING_KEY + creds backup; signed manifest ships in
+  tarball + brew keg bin; verified live post-upgrade). #137 closed as
+  characterized (kern.ipc.somaxconn=128 accept-queue overflow;
+  REUSEPORT rejected — would break single-instance AddrInUse guard).
+- v0.31.3 released + installed (daemon via brew upgrade, app from CI
+  artifact). Core pin 0.29.57.
 
-**Remains (v1 blockers, see issues):**
-- sensei #11 Linux workspace-window bug (labelled 1.0-readiness).
-- core #64 delete_scan_state FK bug; #35 daemon DB-gone notice;
-  #37 gateway unregistered-adapter chains; #45/#67 deploy-upgrade
-  CI pgvector; #134 health latency; #137 connection resets.
-- #86 item 3 (scaffold move decision) + item 6 naming sweep.
-- Bump 0.31.3 when shipping #138's fix to releases (app currently
-  on 0.31.2 in /Applications; debug bundle has the fix).
+**Remains:**
+- Sensei #86 items 3+6 — maintainer decisions (scaffold move to
+  scripts? naming aliases?) — recommendations commented on #86.
+- 1.0 epics still open by design: sensei #85 mentor surface (+ core
+  #46 facets), #22 metrics targets, #23 memory verbs, #21/#20 team,
+  core #48/#49/#50/#52/#53 indexer/dojo, sensei #50-54 burndown.
+- #11 Linux window bug (Pavan), #15 Windows/Linux bootstrap (Pavan).
 
 **Next command:**
-Pick the smallest v1 blocker (core #45 pgvector CI image is
-config-only) or `make bump v=patch` to ship #138 as v0.31.3.
+Decide 1.0.0 scope (which epics block the major bump), or pick the
+next epic slice. `make bump v=major` when scope is called.
 
 **Open questions:**
-- Toggle flip hides delivery/libraries/marketplace/metrics nav in
-  prod (by v1 manifest design); local overrides can re-enable.
-- impact-traceability observatory total races live drift indexing
-  (pre-existing flake, matched 1619=1619 one run).
+- Release keypair custody: GitHub secret + ~/Developer/sensei-hq/creds/
+  toggles-release-key.hex — confirm backup location acceptable.
+- Scaffold/naming calls on #86.
 
 **Known broken:**
-- sensei-core CI deploy-upgrade red (pgvector; core #45/#67).
-- trackers busy-board test flakes in CI (passed 3/3 locally +
-  rerun green; timing-sensitive).
+- impact-traceability observatory total races live drift indexing
+  (pre-existing flake).
+- myapp --flag form (before --) crashes clap (from #102 comment, not
+  this slice).
