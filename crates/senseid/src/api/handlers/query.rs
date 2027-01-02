@@ -796,6 +796,46 @@ pub(crate) fn fuse_rankings(lexical: &[Hit], semantic: &[Hit]) -> Vec<Hit> {
     order.into_iter().filter_map(|id| items.remove(&id).map(|item| Hit { id, item })).collect()
 }
 
+/// Fuse lexical + semantic hits with a STRUCTURAL third arm
+/// (sensei-core#93): call-graph neighbour ids, ranked by the store,
+/// contribute reciprocal-rank score to hits ALREADY found by the other
+/// arms. Neighbours nobody else found are never invented into the
+/// result — their item shape (no signature/line) is not the shape this
+/// endpoint returns, and a structural neighbour is evidence FOR a hit,
+/// not a hit of its own. An empty structural arm reproduces the
+/// two-arm order exactly (the core fusion's degradation property).
+pub(crate) fn fuse_with_structural(
+    lexical: Vec<serde_json::Value>,
+    semantic: Vec<serde_json::Value>,
+    structural_ids: Vec<uuid::Uuid>,
+) -> Vec<serde_json::Value> {
+    let parse = |items: &[serde_json::Value]| -> Vec<uuid::Uuid> {
+        items
+            .iter()
+            .filter_map(|h| h["id"].as_str().and_then(|s| s.parse::<uuid::Uuid>().ok()))
+            .collect()
+    };
+    let lex_ids = parse(&lexical);
+    let sem_ids = parse(&semantic);
+    let known: std::collections::HashSet<uuid::Uuid> =
+        lex_ids.iter().chain(&sem_ids).copied().collect();
+    let structural: Vec<uuid::Uuid> =
+        structural_ids.into_iter().filter(|id| known.contains(id)).collect();
+    let fused_ids = sensei_engine::analysis::fusion::fuse_ids(&[
+        lex_ids.as_slice(),
+        sem_ids.as_slice(),
+        structural.as_slice(),
+    ]);
+    let mut by_id: std::collections::HashMap<String, serde_json::Value> =
+        std::collections::HashMap::new();
+    for item in lexical.into_iter().chain(semantic) {
+        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+            by_id.entry(id.to_string()).or_insert(item);
+        }
+    }
+    fused_ids.into_iter().filter_map(|id| by_id.remove(&id.to_string())).collect()
+}
+
 /// Convert JSON result items into `Hit`s keyed by their `id` field. Items
 /// without a string `id` are dropped (they can't be de-duplicated or fused).
 fn to_hits(items: Vec<serde_json::Value>) -> Vec<Hit> {
@@ -914,8 +954,37 @@ async fn fuse_semantic(
         return lexical;
     }
     let semantic: Vec<serde_json::Value> = sem_rows.into_iter().map(projector).collect();
-    let mut fused: Vec<serde_json::Value> =
-        fuse_rankings(&to_hits(lexical), &to_hits(semantic)).into_iter().map(|h| h.item).collect();
+    // Structural third arm (sensei-core#93): call-graph neighbours of the
+    // hits the other arms found, ranked by edge weight in the store.
+    // Fail-open like every arm here: a failed expansion is an empty arm,
+    // which the fusion degrades through exactly.
+    let seed_ids: Vec<uuid::Uuid> = lexical
+        .iter()
+        .chain(&semantic)
+        .filter_map(|h| h["id"].as_str().and_then(|s| s.parse::<uuid::Uuid>().ok()))
+        .take(SEM_CANDIDATES as usize)
+        .collect();
+    let structural_ids: Vec<uuid::Uuid> = state
+        .pg
+        .structural_neighbours(&sensei_store::pg_store::StructuralNeighbours {
+            folder_ids: ids,
+            seed_ids: &seed_ids,
+            kinds,
+            limit: SEM_CANDIDATES,
+        })
+        .await
+        .map(|rows| rows.into_iter().map(|(id, _, _, _)| id).collect())
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "fuse_semantic: structural_neighbours failed — two-arm fusion");
+            Vec::new()
+        });
+    // No structural candidates: the two-arm fusion, unchanged. With
+    // candidates: the three-arm core fusion over the same hits.
+    let mut fused = if structural_ids.is_empty() {
+        fuse_rankings(&to_hits(lexical), &to_hits(semantic)).into_iter().map(|h| h.item).collect()
+    } else {
+        fuse_with_structural(lexical, semantic, structural_ids)
+    };
     fused.truncate(HYBRID_MAX);
     fused
 }
@@ -1216,6 +1285,41 @@ mod tests {
         let semantic = [hit("X"), hit("Y"), hit("Z")];
         let fused = fuse_rankings(&[], &semantic);
         assert_eq!(ids(&fused), vec!["X", "Y", "Z"]);
+    }
+
+    fn uuid_item(n: u128) -> serde_json::Value {
+        serde_json::json!({ "id": uuid::Uuid::from_u128(n).to_string(), "name": format!("n{n}") })
+    }
+
+    #[test]
+    fn fuse_with_structural_empty_arm_is_two_arm_order() {
+        let fused = fuse_with_structural(
+            vec![uuid_item(1), uuid_item(2)],
+            vec![uuid_item(2), uuid_item(3)],
+            vec![],
+        );
+        let names: Vec<&str> = fused.iter().map(|v| v["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["n2", "n1", "n3"], "empty structural arm changes nothing");
+    }
+
+    #[test]
+    fn fuse_with_structural_lifts_the_shared_hit_and_invents_none() {
+        let unknown = uuid::Uuid::from_u128(99);
+        let fused = fuse_with_structural(
+            vec![uuid_item(1), uuid_item(2)],
+            vec![uuid_item(2), uuid_item(3)],
+            // Structural arm ranks n1 (lexical's top) first, then an
+            // unknown neighbour nobody else found, then n2.
+            vec![uuid::Uuid::from_u128(1), unknown, uuid::Uuid::from_u128(2)],
+        );
+        let names: Vec<&str> = fused.iter().map(|v| v["name"].as_str().unwrap()).collect();
+        assert_eq!(fused.len(), 3, "the unknown neighbour is not invented into results");
+        // n1: lex#1 + struct#1; n2: lex#2 + sem#1 + struct#3(restricted rank 2
+        // in the fused input list as passed? no — restricted list keeps order
+        // [1,2], so n2 gets struct rank 2). Either way both stay ahead of n3
+        // and the shared-everywhere n2 leads.
+        assert_eq!(names[0], "n2", "{names:?}");
+        assert_eq!(names[2], "n3", "{names:?}");
     }
 
     #[test]
