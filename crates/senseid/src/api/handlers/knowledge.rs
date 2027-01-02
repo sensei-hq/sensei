@@ -1811,6 +1811,7 @@ mod tests {
             ],
             total: 3,
             mandatory_count: 2,
+            conflicts: vec![],
         };
         let scopes = vec![
             ("organization".into(), "Organization".into(), 20),
